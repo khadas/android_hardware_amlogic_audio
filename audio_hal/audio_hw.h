@@ -279,6 +279,22 @@ struct aml_bt_output {
     size_t resampler_in_frames;
 };
 
+#ifdef LOWPOWER_DSP_FFV
+struct dsp_ffv_dev {
+    void*                   sound_trigger_lib;
+    /* interface of soundtrigger */
+    int                     (*sound_trigger_open_for_streaming)();
+    size_t                  (*sound_trigger_read_samples)(int, void*, size_t);
+    int                     (*sound_trigger_close_for_streaming)(int);
+    /* if signal_thread is true, suspend_task thread has started.*/
+    bool signal_thread;
+    pthread_t suspend_task;
+    /* parameters of suspend_mode node */
+    int suspend_mode_fd;
+    int suspend_mode_size;
+};
+#endif
+
 typedef enum DEVICE_TYPE {
     STB = 0,
     TV  = 1,
@@ -575,6 +591,11 @@ struct aml_audio_device {
     int a2dp_out_follow_bus_id;   /* for automotive bus output */
 #endif
     bool ms12_dynamic_sleep;
+
+#ifdef LOWPOWER_DSP_FFV
+    /* visible api about soundtrigger */
+    struct dsp_ffv_dev *dsp_ffv;
+#endif
 };
 
 struct meta_data {
@@ -809,6 +830,17 @@ struct aml_stream_out {
     bool enable_soundbar_mode;
 };
 
+#ifdef LOWPOWER_DSP_FFV
+struct dsp_ffv_in {
+    int fetch_size; /* in the suspend state, the size of data for detecting wake-up words */
+    size_t fetched_size; /* record the amount of data obtained by the app from fetch_buffer */
+    void* fetch_buffer; /* store keyword data recorded during pending status */
+    int sound_trigger_handle; /* the handle returned by sound_trigger_open_for_streaming */
+    uint64_t total_read; /* the total number of frames read on the DSP side */
+    struct timespec ts; /* get the timestamp on the arm side */
+};
+#endif
+
 typedef ssize_t (*write_func)(struct audio_stream_out *stream, const void *buffer, size_t bytes);
 
 #define MAX_PREPROCESSORS 3 /* maximum one AGC + one NS + one AEC per input stream */
@@ -861,6 +893,11 @@ struct aml_stream_in {
     int data_type;
     int hdmi_in_samplerate;
     bool is_tv_src_stream;
+    int read_mul_factor;
+#ifdef LOWPOWER_DSP_FFV
+    /* about ffv mic stream */
+    struct dsp_ffv_in *dsp_ffv_in_t;
+#endif
 };
 typedef  int (*do_standby_func)(struct aml_stream_out *out);
 typedef  int (*do_startup_func)(struct aml_stream_out *out);
