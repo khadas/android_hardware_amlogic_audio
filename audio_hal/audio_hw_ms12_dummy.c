@@ -563,3 +563,11 @@ void set_dolby_ms12_continuous_state(struct dolby_ms12_desc *ms12 __unused, int 
     return;
 }
 
+int dolby_ms12_deep_buffer_process(
+    struct audio_stream_out *stream __unused
+    , const void *buffer __unused
+    , size_t bytes __unused
+    , size_t *use_size __unused)
+{
+    return 0;
+}

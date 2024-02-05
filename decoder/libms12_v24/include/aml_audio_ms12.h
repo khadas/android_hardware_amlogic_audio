@@ -223,6 +223,14 @@ struct dolby_ms12_desc {
     int alsa_limit_frame;
     bool scheduler_sleep_enable;
     uint64_t scheduler_run_count;
+
+    void * deep_buf_virtual_buf_handle;
+    struct timespec  deep_buf_audio_timestamp;
+    uint64_t deep_buf_audio_frame_pos;
+    uint64_t deep_buf_audio_base_pos;
+    uint64_t deep_buf_audio_skip;
+    uint64_t last_deep_buf_audio_cost_pos;
+    bool deep_buf_write2alsa_status;
 };
 
 /*
