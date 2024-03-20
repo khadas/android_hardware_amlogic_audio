@@ -76,6 +76,7 @@
 #include "aml_audio_output.h"
 #include "aml_mmap_audio.h"
 #include "earc_utils.h"
+#include "aml_audio_uevent.h"
 
 #include <dolby_ms12_status.h>
 #include <SPDIFEncoderAD.h>
@@ -8006,6 +8007,9 @@ static int adev_close(hw_device_t *device)
     release_aec(adev->aec);
 #endif
 
+    aml_audio_uevent_close();
+
+
     destroy_vendor_post_process(&adev->native_postprocess);
 
     aml_destroy_stream_manager(adev);
@@ -8300,6 +8304,25 @@ static int adev_remove_device_effect(struct audio_hw_device *dev,
     return status;
 }
 #endif
+
+static int adev_uevent_callback(int uevent_type) {
+    struct aml_audio_device *adev = aml_adev_get_handle();
+
+    AM_LOGI("uevent type=%d", uevent_type);
+    switch (uevent_type) {
+        case UEVENT_TYPE_VMODE_CHANGE:
+            if ((adev->useAudioMixer)) {
+                subMixingOutputRestart(adev);
+            }
+            adev->reset_hdmitx_audio = true;
+            break;
+        default:
+        break;
+    }
+
+
+    return 0;
+}
 
 #define MAX_SPK_EXTRA_LATENCY_MS (100)
 #define DEFAULT_SPK_EXTRA_LATENCY_MS (15)
@@ -8752,6 +8775,8 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     }
 
     //adev_open_sys_resource_mgr(adev);
+
+    aml_audio_uevent_open(adev_uevent_callback);
 
     AM_LOGI("exit ------");
     return 0;

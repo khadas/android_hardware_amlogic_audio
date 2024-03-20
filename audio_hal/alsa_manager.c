@@ -668,6 +668,17 @@ write:
         return bytes;
     }
 
+    /*when it is pcm output only on hdmi tx, we need reset it*/
+    if (adev->reset_hdmitx_audio &&
+        (adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI) &&
+        adev->sink_max_channels == 2 &&
+        adev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
+        pcm_stop(aml_out->pcm);
+        adev->reset_hdmitx_audio = false;
+        ALOGI("%s reset hdmitx alsa", __func__);
+    }
+
+
     ret = pcm_write(aml_out->pcm, buffer, bytes);
     if (ret < 0) {
         const char *err_str = pcm_get_error(aml_out->pcm);
@@ -1234,6 +1245,11 @@ size_t aml_alsa_output_write_new(void *handle, const void *buffer, size_t bytes)
         alsa_write_new_rate_control(alsa_handle);
     }
 #endif
+    if (adev->reset_hdmitx_audio && ((alsa_handle->format == adev->sink_format) || (alsa_handle->format == AUDIO_FORMAT_E_AC3))) {
+        pcm_stop(alsa_handle->pcm);
+        adev->reset_hdmitx_audio = false;
+        ALOGI("%s reset hdmitx alsa", __func__);
+    }
 
     if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
         check_audio_level(audio_type, buffer, bytes);

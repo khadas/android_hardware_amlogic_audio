@@ -602,6 +602,7 @@ struct aml_audio_device {
     struct listnode stream_ListHead;
     pthread_mutex_t streamList_MutexLock;
     uint32_t streamCount;
+    bool reset_hdmitx_audio;
 };
 
 struct meta_data {
