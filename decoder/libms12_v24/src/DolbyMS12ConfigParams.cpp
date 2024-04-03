@@ -122,7 +122,7 @@ DolbyMS12ConfigParams::DolbyMS12ConfigParams():
     , mDBGOut(0)
     , mDRCModesOfDownmixedOutput(0)
     , mDAPDRCMode(0)
-    , mDownmixMode(0)
+    , mDownmixMode(1)//Dolby HEAAC decoder, for DTG Downmix Lo/Ro request.
     , mEvaluationMode(0)
     , mDonwnmix71PCMto51(0)
     , mLockingChannelModeENC(0)//Encoder Channel Mode Locking Mode as 5.1
@@ -713,7 +713,7 @@ int DolbyMS12ConfigParams::SetFunctionalSwitches(char **ConfigParams, int *row_i
         (*row_index)++;
     }
 
-    if (mDownmixMode == 1) {
+    {
         sprintf(ConfigParams[*row_index], "%s", "-dmx");
         (*row_index)++;
         sprintf(ConfigParams[*row_index], "%d", mDownmixMode);

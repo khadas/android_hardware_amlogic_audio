@@ -840,7 +840,7 @@ static void set_dolby_ms12_dap_init_mode(struct aml_audio_device *adev)
 static void set_dolby_ms12_downmix_mode(struct aml_audio_device *adev)
 {
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
-    int downmix_mode = DOWNMIX_MODE_LtRt; // Lt/Rt is default mode
+    int downmix_mode = DOWNMIX_MODE_LoRo; // set the Lo/Ro as default mode
     char buf[PROPERTY_VALUE_MAX] = {'\0'};
     int ret = -1;
     int value = 0;
