@@ -346,7 +346,7 @@ static void *outMmapThread(void *pArg) {
     u64BufferFrameNs = pstMananger->u64WritePeriodTimeNano * pstMananger->s32BufferBurstNum;
 
     prctl(PR_SET_NAME, (unsigned long)"outMmapThread");
-    aml_set_thread_priority("outMmapThread", pstThread->threadId);
+    aml_set_thread_sched_priority("outMmapThread", pstThread->threadId, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY);
     aml_audio_set_cpu23_affinity();
 
     while (false == pstThread->bExitThread) {

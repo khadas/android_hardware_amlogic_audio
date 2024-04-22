@@ -235,9 +235,7 @@ void *audio_patch_input_threadloop(void *data)
     }
 
     prctl(PR_SET_NAME, (unsigned long)"audio_input_patch");
-    aml_set_thread_priority("audio_input_patch", patch->audio_input_threadID);
-    /*affinity the thread to cpu 2/3 which has few IRQ*/
-    // aml_audio_set_cpu23_affinity();
+    aml_set_thread_sched_priority("audio_input_patch", patch->audio_input_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 1);
 
     if (ringbuffer) {
         ring_buffer_size = ringbuffer->size;
@@ -630,7 +628,7 @@ void *audio_patch_output_threadloop(void *data)
         return (void *)0;
     }
     prctl(PR_SET_NAME, (unsigned long)"audio_output_patch");
-    aml_set_thread_priority("audio_output_patch", patch->audio_output_threadID);
+    aml_set_thread_sched_priority("audio_output_patch", patch->audio_output_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 2);
     /*affinity the thread to cpu 2/3 which has few IRQ*/
     aml_audio_set_cpu23_affinity();
 
