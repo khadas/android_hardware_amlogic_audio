@@ -3231,10 +3231,11 @@ void *audio_dtv_patch_input_threadloop(void *data)
                   main_buffer = aml_audio_realloc(main_buffer, nNextReadSize);
                }
             } else {
-                if (patch->aformat == AUDIO_FORMAT_AC4 ||
-                    patch->aformat == AUDIO_FORMAT_AAC ||
-                    patch->aformat == AUDIO_FORMAT_AAC_LATM) {
-                    //aac need more data to do format parser
+                if (demux_info->main_fmt == AUDIO_FORMAT_AC4 ||
+                    demux_info->main_fmt == AUDIO_FORMAT_AAC ||
+                    demux_info->main_fmt == AUDIO_FORMAT_AAC_LATM ||
+                    demux_info->main_fmt == AUDIO_FORMAT_E_AC3) {
+                    //aac and single-pid-ad ddp need more data to do format parser
                     nNextReadSize = read_bytes;
                 } else if ((patch->aformat == AUDIO_FORMAT_MP3) || (patch->aformat == AUDIO_FORMAT_MP2)) {
                     nNextReadSize = read_bytes / 4;
@@ -3277,7 +3278,7 @@ void *audio_dtv_patch_input_threadloop(void *data)
                         if (need_ad_main_align) {
                             if (aml_dev->debug_flag)
                                 ALOGI("mAdEsData %p patch->cur_outapts  %" PRId64 "  mAdEsData->pts %" PRId64 " diff %" PRId64 "ms",mAdEsData,patch->dtvsync->cur_outapts,mAdEsData->pts,(patch->dtvsync->cur_outapts - mAdEsData->pts)/90);
-                            if (patch->dtvsync->cur_outapts > 0) {
+                            if (patch->dtvsync && patch->dtvsync->cur_outapts > 0) {
                                 demux_info->ad_package_status = check_ad_package_status(patch->dtvsync->cur_outapts, mAdEsData->pts, demux_info);
                                 if (demux_info->ad_package_status == AD_PACK_STATUS_DROP) {
                                     if (mAdEsData->data) {
