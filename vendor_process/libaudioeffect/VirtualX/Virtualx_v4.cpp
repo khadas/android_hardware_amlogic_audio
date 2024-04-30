@@ -17,7 +17,7 @@
  *
  */
 
-#define LOG_TAG "virtualx_V4_Effect"
+#define LOG_TAG "audio_hw_process_effect_VirtualX_V4"
 //#define LOG_NDEBUG 0
 
 #include <fcntl.h>
@@ -49,6 +49,8 @@ extern "C" {
 
 #include "../Utility/LibAudioEffect.h"
 
+#define BUILD_WITH_CERTIFICATION_TEST
+
 #define MODEL_NAME_DEFAULT "DEFAULT"
 #define VALUE_MAX 100
 #define VIRTUALX_MAX_IN_CHANNELS        ( 12 )
@@ -66,6 +68,7 @@ extern "C" {
 #define LIBVX_PATH_A "/vendor/lib/soundfx/libvxv4.so"
 #endif
 
+#define V4_CERT_INI_PATH "/vendor/etc/audio_config"
 
 // effect_handle_t interface implementation for virtualx effect
 extern const struct effect_interface_s VirtualxInterface;
@@ -138,6 +141,11 @@ typedef struct vxdata_s {
 
     VX_Cmd_Param *vxConfigCmds[MAX_VX_PARAM_COUNT];
     int vxParamCount;
+
+    /* Member Variables for VirtualX V4 Certification Testing */
+    //which module ini is loaded
+    int ini_type_num;
+    int cert_prop;
 } vxdata;
 
 
@@ -1458,6 +1466,47 @@ error:
     return result;
 }
 
+
+static const char *Test_module_ini[] = {
+    "DtsVx_Test_VirtualX.ini",
+    "DtsVx_Test_MBHL.ini",
+    "DtsVx_Test_Loundness.ini",
+    "DtsVx_Test_GEQ.ini",
+    "DtsVx_Test_AEQ.ini",
+    "DtsVx_Test_ILD.ini",
+    "DtsVx_Test_EIL.ini",
+};
+
+/*
+* Virtual:x CERTIFICATION test request verify many modules, such as vitualx, MBHL, Loundness, AEQ, GEQ, ILD, EIL.
+*  and each module using different parameter settings.
+*  To simplify the test process, we design below actions:
+*  1) define multi INI for different Module
+*  2) using property to control load specified module ini when created effect instance
+*  3) BUILD_WITH_CERTIFICATION_TEST only enable on debug version or always enabled.
+*/
+int get_default_ini_by_property(const char **ini_name, int *ini_num)
+{
+#ifdef BUILD_WITH_CERTIFICATION_TEST
+    char buf[PROPERTY_VALUE_MAX];
+    int ret = -1;
+    *ini_name = NULL;
+
+    ret = property_get("vendor.media.audiohal.vxini", buf, NULL);
+    if (ret > 0) {
+        int module_id = atoi(buf);
+        if (module_id >= 0 && module_id < AM_ARRAY_SIZE(Test_module_ini)) {
+            *ini_name = Test_module_ini[module_id];
+            *ini_num = module_id;
+            return 0;
+        }
+    }
+    return -1;
+#else
+    return -1;
+#endif
+}
+
 static int Virtualx_load_ini_file(vxContext *pContext)
 {
     enum {
@@ -1510,8 +1559,29 @@ static int Virtualx_load_ini_file(vxContext *pContext)
             continue;
         }
 
+        //Verify if V4 is working under certification conditions
+        if (vx_mode == 0) {
+            const char *prop_ini = NULL;
+            int ini_num = -1;
+            int temp_ret = get_default_ini_by_property(&prop_ini, &ini_num);
+            if (temp_ret == 0) {
+                ini_value = prop_ini;
+                data->ini_type_num = ini_num;
+                data->cert_prop = true;
+                ALOGI("%s() AAAA Using property INI:%s", __func__, ini_value);
+            } else {
+                data->ini_type_num = -1;
+                data->cert_prop = false;
+                ALOGI("%s() BBBB Using default INI:%s", __func__, ini_value);
+            }
+        }
+
         strncpy(vx_ini_list[vx_ini_count++], ini_value, MAX_INI_FILE_NAME_LEN);
+
         ALOGI("%s() %s = %s",__func__, ini_mode, ini_value);
+        if (data->cert_prop) {
+            break;
+        }
     }
     if (vx_ini_count == 0) {
         ALOGE("%s() Error, Not defined vx_ini on [VX_INI_LIST]!", __func__);
@@ -1519,21 +1589,26 @@ static int Virtualx_load_ini_file(vxContext *pContext)
         goto _error_exit;
     }
 
-    //parse the ini file one by one
-    endlabel = strrchr(ini_name, '/');
-    ini_name[endlabel - ini_name] = 0;
-    for (int i = 0; i < vx_ini_count; i++) {
-        result = load_vx_ini(pContext, i, ini_name, vx_ini_list[i]);
-        if (result < 0) {
-            break;
-        } else {
-            vx_ini_num++;
+    //parse the ini file one by one if virtualx not working on certification
+    if (!data->cert_prop) {
+        endlabel = strrchr(ini_name, '/');
+        ini_name[endlabel - ini_name] = 0;
+        for (int i = 0; i < vx_ini_count; i++) {
+            result = load_vx_ini(pContext, i, ini_name, vx_ini_list[i]);
+            if (result < 0) {
+                break;
+            } else {
+                vx_ini_num++;
+            }
         }
+    } else {
+        result = load_vx_ini(pContext, 0, V4_CERT_INI_PATH, vx_ini_list[0]);
+        vx_ini_num = (result < 0 ? vx_ini_num : vx_ini_num + 1);
     }
 
 _error_exit:
     /* if parser ini failed, use default value */
-    ALOGD("%s() Successfully load ini_file count:%d", __FUNCTION__, vx_ini_num);
+    ALOGD("%s() Successfully load ini_file count:%d cert_prop:%d", __FUNCTION__, vx_ini_num, data->cert_prop);
     delete pIniParser;
     pIniParser = NULL;
     return 0;
@@ -1839,6 +1914,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
             ALOGI("Set VX output channel:%d outmode:%d\n", value, outmode);
             break;
         }
+        case PARAM_VX_ENABLE_I32:
         case VIRTUALX_PARAM_ENABLE:
         {
             if (!pContext->gVXLibHandler) {
@@ -1846,18 +1922,28 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
                 return 0;
             }
             set_done = true;
-            value = *(int32_t *)pValue;
-            pData->enable = value;
+
+            if (paramIndex == VIRTUALX_PARAM_ENABLE) { /* old style parameter: Integer */
+                value = *(int32_t *)pValue;
+                pData->enable = value;
+            } else { /*new style parameter: c-string */
+                const char *pValueStr = (const char *)pValue;
+                char valueBuf[VX_MAX_PARAM_VALUE_STR_LEN] = {0};
+                strncpy(valueBuf, pValueStr, VX_MAX_PARAM_VALUE_STR_LEN);
+                value = atoi(valueBuf);
+            }
+
             if (value) {
                 VX_Cmd_Param *virtualXModeOnTable[5] = {NULL};
                 int count = get_VirtualXModeOn_CMDs(virtualXModeOnTable);
                 ret = set_vx_param_by_cmd_ptrs(pContext, virtualXModeOnTable, count);
             } else {
                 VX_Cmd_Param *virtualXModeOffTable[5] = {NULL};
-                int count = get_VirtualXModeOn_CMDs(virtualXModeOffTable);
+                int count = get_VirtualXModeOff_CMDs(virtualXModeOffTable);
                 ret = set_vx_param_by_cmd_ptrs(pContext, virtualXModeOffTable, count);
             }
-            if (pData->enable) {
+
+            if (value) {
                 /* set dts decoder output mode: */
                 /* mode 0: auto output depending stream content */
                 /* mode 2: force 2ch output */
@@ -1867,7 +1953,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
                 setParameters(String8("VX_SET_DTS_Mode=2"));
             }
 
-            ALOGI("Set VX %s ret:%d", value ? "Enable" : "Disable", ret);
+            ALOGI("Set VirtualX: %s value:%d ret:%d", value ? "Enable" : "Disable", value, ret);
             break;
         }
         case VIRTUALX_PARAM_SURROUND_MODE:
@@ -2065,11 +2151,21 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
         return 0;
     }
 
-    //TODO
-    if (param || value || data || pValue) {
-        return 0;
+    switch (param) {
+    case VIRTUALX_PARAM_ENABLE:
+        value = data->enable;
+        *(uint32_t *) pValue = value;
+        ALOGD("%s: Get Enable status -> %d", __FUNCTION__, value);
+    break;
+    case VIRTUALX_CERT_INI_TYPE_NUM:
+        value = data->ini_type_num;
+        *(uint32_t *) pValue = value;
+        ALOGD("%s: Get INI Type Num: %d", __FUNCTION__, value);
+        break;
+    default:
+        ALOGE("%s: unknown param %d", __FUNCTION__, param);
+        return -EINVAL;
     }
-
     return 0;
 }
 

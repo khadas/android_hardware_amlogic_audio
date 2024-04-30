@@ -141,7 +141,7 @@ Virtualx_param_t *getVxParamInstance(Virtualx_param_t *table, int size, int para
     return retVxParam;
 }
 
-int set_param_from_cmd_line(int argc __unused, char **argv)
+int set_param_from_cmd_line(sp<AudioEffect>& gAudioEffect __unused, int argc __unused, char **argv)
 {
     int effectIndex = 0;
     int paramIndex = 0;
@@ -306,6 +306,10 @@ Retry_input:
     return -1;
 }
 
+int init_virtualx_test_env(int argc __unused, char **argv __unused)
+{
+    return 0;
+}
 
 int Virtualx_effect_func(sp<AudioEffect>& gAudioEffect, int paramIndex)
 {

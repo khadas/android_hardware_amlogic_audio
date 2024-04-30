@@ -32,6 +32,7 @@
 #include <media/AudioSystem.h>
 #include <media/AudioParameter.h>
 #include <system/audio_effect.h>
+#include <media/AudioTrack.h>
 #ifdef USE_IDENTITY_CREATE_AUDIOEFFECT
 #include <android/content/AttributionSourceState.h>
 #include <binder/MemoryDealer.h>
@@ -445,6 +446,34 @@ class AudioEffectCallback : public AudioEffect::IAudioEffectCallback {
     }
 };
 
+void write_mute_data()
+{
+    int status = 0;
+    const int cBufferSize = 2048;
+    sp<AudioTrack> track = new AudioTrack();
+    track->set(AUDIO_STREAM_DEFAULT, 48000, (audio_format_t)0x1, (audio_channel_mask_t)0x3, 1024);
+    status = track->initCheck();
+    if (status != 0) {
+        LOG("[Error:%d] AudioTrack::set() fail, ret:%d\n",__LINE__, status);
+        return;
+    }
+
+    track->start();
+
+    char *source = (char *)malloc(cBufferSize);
+    if (!source) {
+        LOG("[Error:%d] No memory!\n",__LINE__);
+        return;
+    }
+    memset(source, 0x0, cBufferSize);
+    for (int i = 0; i < 6; i++) {
+        track->write(source, cBufferSize);
+    }
+
+    free(source);
+    track.clear();
+}
+
 #ifdef USE_IDENTITY_CREATE_AUDIOEFFECT
 static const char* gPackageName = "AudioEffectTool";
 static sp<AudioEffect> create_audio_effect(String16 name16 __unused, int index)
@@ -494,6 +523,10 @@ static sp<AudioEffect> create_audio_effect(String16 name16, int index)
     }
 
     pAudioEffect->setEnabled(true);
+
+    //active effect chain
+    write_mute_data();
+
     LOG("effect %d is %s\n", index, pAudioEffect->getEnabled()?"enabled":"disabled");
     return pAudioEffect;
 }
@@ -585,6 +618,7 @@ int main(int argc,char **argv)
     String16 name16[EFFECT_MAX] = {String16("AudioEffectEQTest"), String16("AudioEffectHPEQTest"),
         String16("AudioEffectGEQTest"),String16("AudioEffectVirtualxTest")};
     sp<AudioEffect> gAudioEffect[EFFECT_MAX] = {0};
+    sp<AudioEffect> new_effect;
 
     if (argc < 4) {
         if (argc == 1) {
@@ -651,18 +685,24 @@ int main(int argc,char **argv)
         }
         break;
     case EFFECT_VIRTUALX:
-        ret = set_param_from_cmd_line(argc, argv);
-        if (ret < 0) {
-            LOG("main() Virtualx parse cmd line for VX Param fail!\n");
+        /* 1) initial Env setting from command line */
+        init_virtualx_test_env(argc, argv);
+        /* 2) new AudioEffect */
+        new_effect = create_audio_effect(name16[EFFECT_VIRTUALX], EFFECT_VIRTUALX);
+        if (new_effect == NULL) {
+            LOG("create Virtualx effect failed\n");
+            goto Error;
         }
-        gParamIndex = ret;
+        gAudioEffect[EFFECT_VIRTUALX] = new_effect;
+        /* 3) set_parameters() or assign parameter value from command line */
+        gParamIndex = set_param_from_cmd_line(new_effect, argc, argv);
         break;
     default:
         LOG("EffectIndex = %d is invalid\n", gEffectIndex);
         return -1;
     }
 
-    sp<AudioEffect> new_effect;
+
     while (1) {
         switch (gEffectIndex) {
         case EFFECT_BALANCE:
@@ -717,13 +757,18 @@ int main(int argc,char **argv)
             gAudioEffect[EFFECT_GEQ] = new_effect;
             break;
          case EFFECT_VIRTUALX:
-            new_effect = create_audio_effect(name16[EFFECT_VIRTUALX], EFFECT_VIRTUALX);
-            if (new_effect == NULL) {
-                LOG("create Virtualx effect failed\n");
-                goto Error;
+            if (gAudioEffect[EFFECT_VIRTUALX] == NULL) {
+                new_effect = create_audio_effect(name16[EFFECT_VIRTUALX], EFFECT_VIRTUALX);
+                if (new_effect == NULL) {
+                    LOG("create Virtualx effect failed\n");
+                    goto Error;
+                }
+                gAudioEffect[EFFECT_VIRTUALX] = new_effect;
             }
-             gAudioEffect[EFFECT_VIRTUALX] = new_effect;
             //------------set Virtualx parameters-------------------------------------------
+            if (gParamIndex < 0) {
+                break;
+            }
             if (Virtualx_effect_func(gAudioEffect[gEffectIndex], gParamIndex) < 0) {
                 LOG("Virtualx Test failed\n");
             }

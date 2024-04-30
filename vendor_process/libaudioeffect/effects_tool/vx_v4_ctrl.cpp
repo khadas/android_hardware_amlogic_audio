@@ -6,6 +6,7 @@
 #include <sys/types.h>
 #include <errno.h>
 #include <media/AudioEffect.h>
+#include <cutils/properties.h>
 
 #include "Virtualx_v4.h"
 #include "vx_ctrl.h"
@@ -19,6 +20,8 @@
 
 #define LOG(x...)               printf("[AudioEffect] " x)
 #define LOGV(format,...)
+
+#define V4_CERT_INI_PATH "/vendor/etc/audio_config"
 
 const char *VXStatusstr[] = {"Disable", "Enable"};
 
@@ -726,8 +729,6 @@ VX_Cmd_Param * get_VXCmd_from_param_index(int paramIndex)
 /******************************** End ********************************************/
 
 
-
-
 void init_effect_param_data(Virtualx_param_t *vxParam, int paramIndex, const char *vbuf)
 {
     if (paramIndex < 0 || !vbuf) {
@@ -748,7 +749,8 @@ void init_effect_param_data(Virtualx_param_t *vxParam, int paramIndex, const cha
         (paramIndex == PARAM_LOUDNESS_CONTROL_IO_MODE_I32) ||
         (paramIndex == PARAM_AEQ_ENABLE_I32) ||
         (paramIndex == VIRTUALX_EFFECT_ENABLE) ||
-        (paramIndex == VIRTUALX_USER_MODE))
+        (paramIndex == VIRTUALX_USER_MODE) ||
+        (paramIndex == VIRTUALX_CERT_INI_TYPE_NUM))
     {
         vxParam->param.vsize = sizeof(int);
         sscanf(vbuf, "%d", &vxParam->v);
@@ -762,53 +764,6 @@ void init_effect_param_data(Virtualx_param_t *vxParam, int paramIndex, const cha
     }
 }
 
-
-int set_param_from_cmd_line(int argc __unused, char **argv)
-{
-    int effectIndex = 0;
-    int paramIndex = -1;
-    char paramIndexBuf[128] = {0};
-    Virtualx_param_t *vxParam  = getVxParamInstance();
-    VX_Cmd_Param *vxCmd = getVxCmdParamInstance();
-
-    memset(vxParam, 0, sizeof(Virtualx_param_t));
-    setVxCmdParamInstance(NULL);
-
-    sscanf(argv[1], "%d", &effectIndex);
-    strncpy(paramIndexBuf, argv[2], 128);
-
-    if (strstr(paramIndexBuf, "--") != NULL)
-    {
-        vxCmd = get_VXCmd_from_param_name(paramIndexBuf);
-        if (!vxCmd) {
-            LOG(">>main() parse <ParamIndex> Failed! paramIndexBuf:%s\n", paramIndexBuf);
-            return -1;
-        }
-
-        setVxCmdParamInstance(vxCmd);
-        paramIndex = vxCmd->userId;
-    }
-    else
-    {
-        if (sscanf(paramIndexBuf, "%d", &paramIndex) != 1) {
-            LOG(">>main() [%d] <ParamIndex> Failed!\n",__LINE__);
-            return -1;
-        }
-
-        vxCmd = get_VXCmd_from_param_index(paramIndex);
-        if (!vxCmd) {
-            LOG(">>main() [%d] Not find VXCmd for ParamIndex:%d\n",__LINE__, paramIndex);
-            return -1;
-        }
-
-        setVxCmdParamInstance(vxCmd);
-    }
-
-    //-------------------set parameter value by paramIndex integer -----------------------------
-    init_effect_param_data(vxParam, paramIndex, argv[3]);
-    LOGV(">>main() [%d] EffectIndex:%d, ParamIndex:%d, ParamValueBuf:%s\n",__LINE__, effectIndex, paramIndex, argv[3]);
-    return paramIndex;
-}
 
 int getIntData (int *data)
 {
@@ -930,7 +885,17 @@ int set_param_for_file_cmd_line(sp<AudioEffect>& gAudioEffect, char *line_buf)
     return ret;
 }
 
-void load_ini_session(sp<AudioEffect>& gAudioEffect, const char *iniName)
+/*
+    Function: read parameters from file (.ini) by specified test case number
+              and apply it by AudioEffect
+
+    Two working style:
+    s1) specify test case number by command line
+        user input test case number, ex: 1, 2, ...
+    s2) auto find settings by case_id
+*/
+#define CASE_ALL_SETTING 666
+int load_ini_session(sp<AudioEffect>& gAudioEffect, const char *iniName, int case_id)
 {
     ssize_t read;
     char *line = NULL;
@@ -942,17 +907,27 @@ void load_ini_session(sp<AudioEffect>& gAudioEffect, const char *iniName)
     int load_common_setting = 0;
     int param_count = 0;
 
-    snprintf(filePathName, 128, "/mnt/vendor/odm_ext/etc/tvconfig/audio/%s", iniName);
+    snprintf(filePathName, 128, "%s/%s", V4_CERT_INI_PATH, iniName);
     FILE* fp = fopen(filePathName, "r");
     if (!fp) {
         LOG("[Failed] fopen() %s\n", filePathName);
-        return;
+        return -1;
     }
 
-    LOG("Please enter Test case Num: ");
-    if (getIntData (&caseNum) < 0) {
-        LOG("[Failed] Invalid case Num, Exit!\n");
-        return;
+    //s1: waiting user input case number in command line
+    if (case_id < 0)
+    {
+        LOG("Please enter Test case Num: ");
+        if (getIntData (&caseNum) < 0) {
+            LOG("[Failed] Invalid case Num, Exit!\n");
+            fclose(fp);
+            fp = NULL;
+            return -1;
+        }
+    }
+    else //s2: auto find settings in ini by case_id
+    {
+        caseNum = case_id;
     }
 
     LOG("[Test case %d] Start ...\n", caseNum);
@@ -976,13 +951,12 @@ void load_ini_session(sp<AudioEffect>& gAudioEffect, const char *iniName)
             }
             continue;
         }
-
-        if (caseNum == 666) //load all setting without case
+        else if (caseNum == CASE_ALL_SETTING) //load all settings in INI
         {
             set_param_for_file_cmd_line(gAudioEffect, line);
         }
         else
-        { //load specified case number setting
+        { //try to match the specified case number from 'line', context format: test case_xx ~ yy
             if (found == 0) {
                 char *temp = NULL;
                 if ((temp = strstr(line, "case_")) != NULL) {
@@ -990,6 +964,14 @@ void load_ini_session(sp<AudioEffect>& gAudioEffect, const char *iniName)
                     if (temp_case_num == caseNum) {
                         found = 1;
                         continue;
+                    }
+
+                    if ((temp_case_num < caseNum) && ((temp = strstr(line, "~")) != NULL)) {
+                        int tail_num = atoi(temp + 1);
+                        if (tail_num >= caseNum) {
+                            found = 1;
+                            continue;
+                        }
                     }
                 }
             }
@@ -1004,7 +986,17 @@ void load_ini_session(sp<AudioEffect>& gAudioEffect, const char *iniName)
             }
         }
     }
+
     LOG("[Test case %d] Done! Apply params:%d\n", caseNum, param_count);
+    if (line) {
+        free(line);
+        line = NULL;
+    }
+    if (fp) {
+        fclose(fp);
+        fp = NULL;
+    }
+    return 0;
 }
 
 //Only support part of paramIndex setting
@@ -1035,7 +1027,7 @@ int set_param_from_scanf(sp<AudioEffect>& gAudioEffect, int effectIndex __unused
         setVxCmdParamInstance(vxCmd);
         paramIndex = vxCmd->userId;
 
-        if (paramIndex == DTS_PARAM_READE_INI) {
+        if (paramIndex == VIRTUALX_CERT_READE_INI) {
             goto _load_ini;
         }
     }
@@ -1046,7 +1038,7 @@ int set_param_from_scanf(sp<AudioEffect>& gAudioEffect, int effectIndex __unused
             return -1;
         }
 
-        if (paramIndex == DTS_PARAM_READE_INI) {
+        if (paramIndex == VIRTUALX_CERT_READE_INI) {
             goto _load_ini;
         }
 
@@ -1065,10 +1057,221 @@ int set_param_from_scanf(sp<AudioEffect>& gAudioEffect, int effectIndex __unused
     return paramIndex;
 
 _load_ini:
-    load_ini_session(gAudioEffect, valueBuf);
+    load_ini_session(gAudioEffect, valueBuf, -1);
     return -1;
 }
 
+int set_virtualx_lib_ini_prop(int value)
+{
+    const int MAX_VIRTUALX_MODULE_COUNT = 7;
+    if (value < 0 || value > MAX_VIRTUALX_MODULE_COUNT) {
+        LOG("[NG] Line:%d Invalid property value:%d\n", value);
+        return -1;
+    }
+
+    char buf[PROPERTY_VALUE_MAX];
+    int ret = -1;
+
+    snprintf(buf, PROPERTY_VALUE_MAX, "%d", value);
+    ret = property_set("vendor.media.audiohal.vxini", buf);
+    LOG("++[%s] property_set() test INI:%d\n", (ret >= 0? "OK" : "NG"), value);
+    return ret;
+}
+
+const char *module_id_to_ini(int m_id)
+{
+    switch (m_id) {
+    case 0:
+        return "t-virtualx.ini";  //0 -- VirtualX_module
+    case 1:
+        return "t-mbhl.ini";      //1 -- VirtualX_module
+    case 2:
+        return "t-loudness.ini"; // 3 -- Loudness_module
+    case 3:
+        return "t-geq.ini";      // 4 -- GEQ_module
+    case 4:
+        return "t-aeq.ini";      // 5 -- AEQ_module
+    case 5:
+        return "t-ild.ini";      // 6 -- ILD_module
+    case 6:
+        return "t-eil.ini";      // 7 -- EIL_module
+    default:{
+        LOG("Error, Not support module: %d\n", m_id);
+        return NULL;
+    }
+    }
+    return NULL;
+}
+
+int init_virtualx_test_env(int argc, char **argv)
+{
+    int effectIndex = 0;
+    int paramIndex = -1;
+    char paramIndexBuf[128] = {0};
+
+    sscanf(argv[1], "%d", &effectIndex);
+    strncpy(paramIndexBuf, argv[2], 128);
+
+    if (argc == 5) {
+        if (sscanf(paramIndexBuf, "%d", &paramIndex) != 1) {
+            LOG("[Error:%d] <ParamIndex> Failed!\n", __LINE__);
+            return -1;
+        }
+
+        if (paramIndex != VIRTUALX_CERT_ONE_LINE || !strstr(argv[3], "m:") || !strstr(argv[4], "t:")) {
+            LOG("[Error:%d] Invalid commnd, pls use below command:\n",__LINE__);
+            LOG("AudioEffectTool 4 98 m:x t:y\n");
+            return -1;
+        }
+
+        int m_id = -1, t_id = -1;
+        sscanf(argv[3], "m:%d", &m_id);
+        sscanf(argv[4], "t:%d", &t_id);
+        if (m_id < 0 || m_id > 6) {
+            LOG("[Error:%d] Un-support module:%d\n",__LINE__, m_id);
+            return -1;
+        }
+        if (t_id < 0 || t_id > 200) {
+            LOG("[Error:%d] Un-support module:%d\n",__LINE__, m_id);
+            return -1;
+        }
+
+        //1.set test module ini property, the secified ini will be loaded by virtual:x lib
+        set_virtualx_lib_ini_prop(m_id);
+    }
+    return 0;
+}
+
+int Virtualx_get_int(sp<AudioEffect>& gAudioEffect, int paramIndex, int *value)
+{
+    int ret = 0;
+    Virtualx_param_t *vxParam  = getVxParamInstance();
+    char valueBuf[16] = {0};
+
+    init_effect_param_data(vxParam, paramIndex, valueBuf);
+
+    ret = gAudioEffect->getParameter(&vxParam->param);
+    if (ret < 0) {
+        return -EINVAL;
+    }
+
+    *value =  vxParam->v;
+    return 0;
+}
+
+int check_virtualx_ini_type(sp<AudioEffect>& gAudioEffect, int module_ini)
+{
+    int ret = -1;
+    int ini_ret = -1;
+
+    ret = Virtualx_get_int(gAudioEffect, VIRTUALX_CERT_INI_TYPE_NUM, &ini_ret);
+    if (module_ini != ini_ret) {
+        LOG("Error:%d Virtual load INI:%d != Test Module INI:%d\n", __LINE__, module_ini, ini_ret);
+        return -1;
+    }
+    return 0;
+}
+
+/*
+    Vitualx Test support three type comand format:
+    1) AudioEffectTool <EffectIndex> <ParamIndex-String> <ParamValue-String>
+       EX: AudioEffectTool 4 --mbhl-en 1
+    2) AudioEffectTool <EffectIndex> <ParamIndex-Int> <ParamValue-int/folat>
+       EX: AudioEffectTool 4 82 1
+    3) AudioEffectTool <EffectIndex> <CMD> <Module ID> <TestCase ID>
+        EX: AudioEffectTool 4 98 m:1 t:20  //Start MBHL_module TestCase:20 Test
+        EX: AudioEffectTool 4 98 m:3 t:20  //Start GEQ_module TestCase:20 Test
+*/
+int set_param_from_cmd_line(sp<AudioEffect>& gAudioEffect, int argc __unused, char **argv)
+{
+    int effectIndex = 0;
+    int paramIndex = -1;
+    char paramIndexBuf[128] = {0};
+    Virtualx_param_t *vxParam  = getVxParamInstance();
+    VX_Cmd_Param *vxCmd = getVxCmdParamInstance();
+
+    memset(vxParam, 0, sizeof(Virtualx_param_t));
+    setVxCmdParamInstance(NULL);
+
+    sscanf(argv[1], "%d", &effectIndex);
+    strncpy(paramIndexBuf, argv[2], 128);
+
+    if (strstr(paramIndexBuf, "--") != NULL)
+    {
+        vxCmd = get_VXCmd_from_param_name(paramIndexBuf);
+        if (!vxCmd) {
+            LOG(">>main() parse <ParamIndex> Failed! paramIndexBuf:%s\n", paramIndexBuf);
+            return -1;
+        }
+
+        setVxCmdParamInstance(vxCmd);
+        paramIndex = vxCmd->userId;
+    }
+    else if (argc == 5)
+    {
+        if (sscanf(paramIndexBuf, "%d", &paramIndex) != 1) {
+            LOG("[Error:%d] <ParamIndex> Failed!\n", __LINE__);
+            return -1;
+        }
+
+        if (paramIndex != VIRTUALX_CERT_ONE_LINE || !strstr(argv[3], "m:") || !strstr(argv[4], "t:")) {
+            LOG("[Error:%d] Invalid commnd, pls use below command:\n",__LINE__);
+            LOG("AudioEffectTool 4 98 m:x t:y\n");
+            return -1;
+        }
+
+        int m_id = -1, t_id = -1;
+        sscanf(argv[3], "m:%d", &m_id);
+        sscanf(argv[4], "t:%d", &t_id);
+        if (m_id < 0 || m_id > 6) {
+            LOG("[Error:%d] Un-support module:%d\n",__LINE__, m_id);
+            return -1;
+        }
+        if (t_id < 0 || t_id > 200) {
+            LOG("[Error:%d] Un-support module:%d\n",__LINE__, m_id);
+            return -1;
+        }
+
+        const char *module_ini = module_id_to_ini(m_id);
+        if (!module_ini) {
+            LOG("[Error:%d] module_ini = NULL, module:%d\n",__LINE__, m_id);
+            return -1;
+        }
+
+        //2.To check whether libvirtualx loaded the correct INI.
+        if (check_virtualx_ini_type(gAudioEffect, m_id) < 0) {
+            LOG("[Error:%d] VirtualX Lib load INI Fail!\n",__LINE__);
+            return -1;
+        }
+
+        //3.load app ini settings
+        load_ini_session(gAudioEffect, module_ini, t_id);
+
+        LOG("[OK] Module: %s  TestCase: %d Done!\n", module_ini, t_id);
+        return -1;
+    }
+    else
+    {
+        if (sscanf(paramIndexBuf, "%d", &paramIndex) != 1) {
+            LOG(">>main() [%d] <ParamIndex> Failed!\n",__LINE__);
+            return -1;
+        }
+
+        vxCmd = get_VXCmd_from_param_index(paramIndex);
+        if (!vxCmd) {
+            LOG(">>main() [%d] Not find VXCmd for ParamIndex:%d\n",__LINE__, paramIndex);
+            return -1;
+        }
+
+        setVxCmdParamInstance(vxCmd);
+    }
+
+    //-------------------set parameter value by paramIndex integer -----------------------------
+    init_effect_param_data(vxParam, paramIndex, argv[3]);
+
+    LOGV(">>main() [%d] EffectIndex:%d, ParamIndex:%d, ParamValueBuf:%s\n",__LINE__, effectIndex, paramIndex, argv[3]);
+    return paramIndex;
+}
 
 int Virtualx_effect_func(sp<AudioEffect>& gAudioEffect, int paramIndex)
 {

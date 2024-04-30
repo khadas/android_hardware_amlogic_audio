@@ -259,8 +259,11 @@ typedef enum {
     AUDIO_ALL_PARAM_DUMP = 92,
     VIRTUALX_EFFECT_ENABLE = 93,
     DTS_PARAM_DECODER_TYPE = 94,
-    DTS_PARAM_READE_INI = 95,
     VIRTUALX_USER_MODE = 96,
+    /* V4 Certification Test-Specific Params */
+    VIRTUALX_CERT_READE_INI = 97,
+    VIRTUALX_CERT_ONE_LINE = 98,
+    VIRTUALX_CERT_INI_TYPE_NUM = 99,
 } Virtualx_params;
 
 

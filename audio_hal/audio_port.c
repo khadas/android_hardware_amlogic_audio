@@ -872,6 +872,9 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
     struct audioCfg *target_cfg = &port->cfg;
     int samples = bytes / audio_bytes_per_sample(src_cfg->format);
     int frames = samples / src_cfg->channelCnt;
+    //TBD: All processing within this API is performed for 2 channels input buffer
+    // if multi-channel support is required, you need to recalculate the values of src_frame_size
+    size_t src_frame_size = audio_bytes_per_sample(src_cfg->format) * 2/*channel*/;
     int dest_sample_size = audio_bytes_per_sample(target_cfg->format);
     size_t buffer_need_size = bytes + EFFECT_PROCESS_BLOCK_SIZE;
     const int out_channels = 8;
@@ -929,6 +932,10 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
                 if (port->postprocess) {
                     audio_post_process(port->postprocess, vol_buf, frames, src_cfg->format);
                 }
+
+                if (get_debug_value(AML_DUMP_AUDIOHAL_TV) || get_port_dump_enable(DUMP_OUTPUT_PORT_PROCESS)) {
+                    aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_spk_processed.raw", vol_buf, src_frame_size * frames);
+                }
             } else if (dev == AML_AUDIO_OUT_DEV_TYPE_SPDIF) {
                 vol *= port->eq_data->p_gain.spdif_arc;
             } else if (dev == AML_AUDIO_OUT_DEV_TYPE_OTHER) {
@@ -972,10 +979,12 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
     //TV fix config:PCM32/8ch/48000
     //expand 2ch to 8ch, so out bytes apply 4 by format
     port->processed_bytes = samples * audio_bytes_per_sample(AUDIO_FORMAT_PCM_32_BIT) * 4;
+
+#if 0
+    //This dump exist in next processing - output_port_write_alsa, so remove it
     if (get_debug_value(AML_DUMP_AUDIOHAL_TV) || get_port_dump_enable(DUMP_OUTPUT_PORT_PROCESS)) {
         aml_dump_audio_bitstreams("/data/vendor/audiohal/port_processed.raw", port->processed_buf, port->processed_bytes);
     }
-#if 0
     AM_LOGI("src_format:%d src_frame_size:%d dest_format:%d dest_frame_size:%d in_bytes:%d",
         src_cfg->format, src_cfg->frame_size, target_cfg->format, target_cfg->frame_size, bytes);
 #endif

@@ -419,7 +419,7 @@ int audio_VX_post_process(struct aml_native_postprocess *native_postprocess, int
             proced_samples = out_frames * 2;   // (frameCount * effect_out_ch) For TV, Virtual:X always output 2ch.
             memcpy_by_audio_format(in_buffer, format, processing_buffer, native_postprocess->proc_format, proced_samples);
             if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/after_vx_processed.raw", in_buffer, proced_samples * 2);
+                aml_dump_audio_bitstreams("/data/vendor/audiohal/after_vx_processed.raw", in_buffer, proced_samples * audio_bytes_per_sample(format));
             }
         }
     }
