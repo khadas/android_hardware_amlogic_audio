@@ -5080,7 +5080,6 @@ int disable_dtv_patch_for_tuner_framework(struct audio_stream_out *stream)
     } else {
         ALOGE("%s[%d]:adev %p, patch %p", __func__, __LINE__, adev, get_dev_patch(adev));
         set_dev_patch_running(adev, 0);
-        get_dev_patch(adev)->cbs_patch = false;
     }
     return ret;
 }
@@ -5097,8 +5096,12 @@ int out_pause_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     aml_dtvsync_t *dtvsync = &dtv_audio_instances->dtvsync[path_id];
 
     clock_gettime(CLOCK_MONOTONIC, &aml_out->cbs_cmd_timestamp);
+
     /*make dtv patch pause via cmds*/
-    ALOGD("%s[%d]:the audio_patching is %d. decoder state: %d", __func__, __LINE__, is_dev_patch_running(adev), get_dev_patch(adev)->dtv_decoder_state);
+    if (get_dev_patch(adev)) {
+        ALOGD("%s[%d]:the audio_patching is %d. decoder state: %d", __func__, __LINE__, is_dev_patch_running(adev), get_dev_patch(adev)->dtv_decoder_state);
+    }
+
     if (dtv_tuner_framework(stream)) {
         if (aml_out->stream_status == STREAM_PAUSED) {
             return ret;
@@ -5126,8 +5129,12 @@ int out_resume_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     int path_id = aml_out->demux_id;
     aml_demux_audiopara_t *dmx_info = &dtv_audio_instances->demux_info[path_id];
     aml_dtvsync_t *dtvsync = &dtv_audio_instances->dtvsync[path_id];
+
     /*make dtv patch resume via cmds*/
-    ALOGD("%s[%d]:the audio_patching is %d. decoder state: %d", __func__, __LINE__, is_dev_patch_running(adev), get_dev_patch(adev)->dtv_decoder_state);
+    if (get_dev_patch(adev)) {
+        ALOGD("%s[%d]:the audio_patching is %d. decoder state: %d", __func__, __LINE__, is_dev_patch_running(adev), get_dev_patch(adev)->dtv_decoder_state);
+    }
+
     if (dtv_tuner_framework(stream)) {
         if (aml_out->stream_status != STREAM_PAUSED) {
             return ret;
@@ -5165,8 +5172,12 @@ int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     costtime_ms = calc_time_interval_us(&aml_out->cbs_cmd_timestamp, &curtime) / 1000;
     clock_gettime(CLOCK_MONOTONIC, &aml_out->cbs_cmd_timestamp);
     ALOGI("costtime_ms %d",costtime_ms);
+
     /*make dtv flush via cmds*/
-    ALOGD("%s[%d]:the audio_patching is %d. decoder state: %d", __func__, __LINE__, is_dev_patch_running(adev), get_dev_patch(adev)->dtv_decoder_state);
+    if (get_dev_patch(adev)) {
+        ALOGD("%s[%d]:the audio_patching is %d. decoder state: %d", __func__, __LINE__, is_dev_patch_running(adev), get_dev_patch(adev)->dtv_decoder_state);
+    }
+
     if (dtv_tuner_framework(stream)) {
         if (dmx_info->dual_decoder_support) {
             Stop_Dmx_AD_Audio(demux_handle);
@@ -5201,7 +5212,10 @@ int out_standby_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
     int path_id = aml_out->demux_id;
     /*make dtv standby via cmds*/
-    ALOGD("%s[%d]:the audio_patching is %d. decoder state: %d", __func__, __LINE__, is_dev_patch_running(adev), get_dev_patch(adev)->dtv_decoder_state);
+    if (get_dev_patch(adev))  {
+        ALOGD("%s[%d]:the audio_patching is %d. decoder state: %d", __func__, __LINE__, is_dev_patch_running(adev), get_dev_patch(adev)->dtv_decoder_state);
+    }
+
     if (dtv_tuner_framework(stream)) {
          if (dtv_tuner_framework(stream)) {
              if (aml_out->stream_status != STREAM_STANDBY) {
