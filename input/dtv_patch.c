@@ -5066,6 +5066,7 @@ int disable_dtv_patch_for_tuner_framework(struct audio_stream_out *stream)
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = (struct aml_audio_device *)aml_out->dev;
     struct audio_hw_device *dev = (struct audio_hw_device *)adev;
+    aml_dtv_audio_instances_t *dtv_audio_instances =  get_dtv_audio_instance(adev);
     int ret = 0,val = 0,path_id = aml_out->demux_id;
     if (!adev) {
         ALOGE("%s[%d]:adev is NULL", __func__, __LINE__);
@@ -5078,7 +5079,8 @@ int disable_dtv_patch_for_tuner_framework(struct audio_stream_out *stream)
         dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, val);
 
         /*2.release dtv patch*/
-        patch_mgr_release_patch(adev, PATCH_TYPE_DTV);
+        if (dtv_audio_instances->dtv_scene == DTV_TUNER_FRAMEWORK)
+            patch_mgr_release_patch(adev, PATCH_TYPE_DTV);
         ALOGD("%s[%d]:the audio_patching: %d, patch: %p, ret: %d", __func__, __LINE__, is_dev_patch_running(adev), get_dev_patch(adev), ret);
     } else {
         ALOGE("%s[%d]:adev %p, patch %p", __func__, __LINE__, adev, get_dev_patch(adev));

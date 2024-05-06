@@ -297,12 +297,15 @@ int release_patch_internal(struct patch_manager *patch_mgr, int type)
 {
     int ret = 0;
     struct aml_audio_patch *patch = get_dev_patch(patch_mgr->adev);
-
     ALOGI("%s() type:%s patch_src:%s ",__func__,
         patch_type_to_str(type), patchSrc2Str(patch_mgr->patch_src));
-    if (!patch_mgr->atv_dtv_switch)
-        patch_mgr->tv_have_exit = true;
     acquire_patch_mgr_lock(patch_mgr);
+
+#ifdef ENABLE_DVB_PATCH
+    aml_dtv_audio_instances_t *dtv_audio_instances =  get_dtv_audio_instance(patch_mgr->adev);
+    if (!patch_mgr->atv_dtv_switch  && dtv_audio_instances->dtv_scene == DTV_AUDIO_PATCH)
+        patch_mgr->tv_have_exit = true;
+#endif
 
     switch (type)
     {
@@ -639,6 +642,8 @@ int set_tv_source_switch_parameters(struct audio_hw_device *dev, struct str_parm
     if (ret >= 0 && is_TV(adev)) {
         if (strncmp(value, "dtv", 3) == 0) {
 #ifdef ENABLE_DVB_PATCH
+            aml_dtv_audio_instances_t *dtv_audio_instances =  get_dtv_audio_instance(adev);
+
             // no audio patching in dtv
             if (is_dev_patch_running(adev) && is_same_patch_src(adev, SRC_ATV)) {
                 adev->patch_manager->atv_dtv_switch = true;
@@ -650,7 +655,9 @@ int set_tv_source_switch_parameters(struct audio_hw_device *dev, struct str_parm
                 patchSrc2Str(get_dev_patch_src(adev)), is_dev_patch_running(adev));
             if (adev->patch_manager)
                 ALOGI("[%s] tv_have_exit %d",__FUNCTION__,adev->patch_manager->tv_have_exit);
-            if ((is_same_patch_src(adev, SRC_DTV) && is_dev_patch_running(adev))  || (get_dev_patch(adev) && get_dev_patch(adev)->is_dtv_src) || (adev->patch_manager->tv_have_exit)) {
+            if ((is_same_patch_src(adev, SRC_DTV) && is_dev_patch_running(adev))  ||
+                (get_dev_patch(adev) && get_dev_patch(adev)->is_dtv_src) ||
+                (adev->patch_manager->tv_have_exit)) {
                 ALOGI("[audiohal_kpi] %s dtv patch exit or tv_have_exit(%d) do nothing \n  ", __func__,adev->patch_manager->tv_have_exit);
             } else {
                 ALOGI("[audiohal_kpi] %s, now create the dtv patch now\n ", __func__);
@@ -660,6 +667,7 @@ int set_tv_source_switch_parameters(struct audio_hw_device *dev, struct str_parm
                                             AUDIO_DEVICE_OUT_SPEAKER,
                                             PATCH_TYPE_DTV);
                 ALOGI("[audiohal_kpi] %s, now end create dtv patch the audio_patching is %d ", __func__, is_dev_patch_running(adev));
+                dtv_audio_instances->dtv_scene = DTV_AUDIO_PATCH;
             }
 #endif
         } else if (strncmp(value, "atv", 3) == 0) {
