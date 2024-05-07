@@ -795,6 +795,7 @@ struct aml_stream_out {
     uint64_t submix_sleep_start_us;
     uint64_t submix_sleep_time_us;
     bool is_heaac_changed;
+    uint64_t in_frame_pts;
 
 };
 
