@@ -550,6 +550,7 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
                     Start_Dmx_Main_Audio(demux_handle);
                     if (demux_info->dual_decoder_support)
                         Start_Dmx_AD_Audio(demux_handle);
+                    demux_info->ad_package_status = AD_PACK_STATUS_HOLD;
                     if (dtvsync->mediasync_new == NULL) {
                         dtvsync->mediasync_new = aml_dtvsync_create(dtvsync);
                         dtvsync->sync_type = DTVSYNC_MEDIASYNC;
@@ -3325,8 +3326,8 @@ void *audio_dtv_patch_input_threadloop(void *data)
 
                         dtv_package->ad_size = mAdEsData->size;
                         dtv_package->ad_data = (char *)mAdEsData->data;
-                        demux_info->ad_pan  = mAdEsData->adpan;
-                        demux_info->ad_fade = mAdEsData->adfade;
+                        dtv_package->adpan  = mAdEsData->adpan;
+                        dtv_package->adfade = mAdEsData->adfade;
                         if (aml_dev->debug_flag)
                             ALOGI("ad mAdEsData->size %d mAdEsData->pts%" PRId64 "",mAdEsData->size,mAdEsData->pts);
                         aml_audio_free(mAdEsData);
@@ -3530,8 +3531,8 @@ void *audio_dtv_patch_input_threadloop(void *data)
                                 } else {
                                     dtv_package->ad_size = mAdEsData->size;
                                     dtv_package->ad_data = (char *)mAdEsData->data;
-                                    demux_info->ad_pan  = mAdEsData->adpan;
-                                    demux_info->ad_fade = mAdEsData->adfade;
+                                    dtv_package->adpan  = mAdEsData->adpan;
+                                    dtv_package->adfade = mAdEsData->adfade;
                                     aml_audio_free(mAdEsData);
                                     mAdEsData = NULL;
                                 }
@@ -3984,35 +3985,9 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
 
         if (patch->dtvsync->last_package_pts != DTVSYNC_INIT_PTS &&
             ((data_arrive_jitter_ms >= DTV_AUDIO_DATA_JITTERMS_THRESHOLD) ||
-            (data_pts_jitter_ms >= AUDIO_PTS_DISCONTINUE_THRESHOLD))) {
-            struct snd_pcm_status status;
-            if (aml_out->pcm) {
-                pcm_ioctl(aml_out->pcm, SNDRV_PCM_IOCTL_STATUS, &status);
-                if (status.state == PCM_STATE_XRUN) {
-                    ALOGI("es data arrive jitter %" PRIu64 " ms and underrun do fade ", data_arrive_jitter_ms);
-                    set_ms12_main_audio_mute(&aml_dev->ms12, true, 0);
-                    aml_dev->mute_start = true;
-                }
-            }
-            if (data_pts_jitter_ms >= AUDIO_PTS_DISCONTINUE_THRESHOLD) {
-                ALOGI("es data pts jitter %" PRIu64 " ms  do flush", data_pts_jitter_ms);
-                aml_audio_flush_dtv_output(aml_out);
-#if 0
-                while (!patch->output_thread_exit) {
-                    if (dtv_package_is_full(list)) {
-                        break;
-                    }
-                    if (list->current && list->current->pts_dts_flag != 0) {
-                        if (list->current->pts - p_package->pts >= DTV_AUDIO_REPLAY_NEED_CACHE_MS) {
-                            break;
-                        } else {
-                            ALOGI("dtv package cache %" PRIu64 "ms ", (list->current->pts - p_package->pts) / 90);
-                        }
-                    }
-                    usleep(100000);
-                }
-#endif
-            }
+            (data_pts_jitter_ms >= AUDIO_PTS_DISCONTINUE_THRESHOLD / 90))) {
+            set_ms12_main_audio_mute(&aml_dev->ms12, true, 0);
+            aml_dev->mute_start = true;
         }
 
         if (patch->cur_package->pts != DTVSYNC_INVALID_PTS) {
@@ -4030,11 +4005,11 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
                 struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
                 set_ms12_fade_pan
                 (ms12
-                , demux_info->ad_fade /* fade byte*/
+                , patch->cur_package->adfade /* fade byte*/
                 , 0 /*gain_byte_center*/
                 , 0 /*gain_byte_front */
                 , 0 /*gain_byte_surround*/
-                , demux_info->ad_pan /*pan byte*/
+                , patch->cur_package->adpan /*pan byte*/
                 );
             }
         } else {
