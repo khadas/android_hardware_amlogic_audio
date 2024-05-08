@@ -172,6 +172,7 @@ struct aml_audio_patch
     unsigned int input_thread_created;
     unsigned int output_thread_created;
     uint64_t decoder_offset;
+	uint64_t parser_offset;
     uint64_t input_skipped_bytes;
     unsigned int outlen_after_last_validpts;
     unsigned long last_valid_pts;

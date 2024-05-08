@@ -2888,7 +2888,8 @@ int audio_dtv_patch_output_dual_decoder(struct aml_audio_patch *patch,
                                    (void *)&main_frame_buffer,
                                    &main_frame_size, &ac3_info);
             if (main_frame_size <= 0) {
-                ALOGW("do not get main dolby frames !!!");
+                if (aml_dev->debug_flag > 0)
+                    ALOGD("do not get main dolby frames !!!");
                 break;
             }
             used_size += parser_used_size;
@@ -3015,7 +3016,8 @@ int audio_dtv_patch_output_dual_decoder(struct aml_audio_patch *patch,
                                    (void *)&main_frame_buffer,
                                    &main_frame_size, &(patch->main_heaac_info));
             if (main_frame_size <= 0) {
-                ALOGW("do not get main aac frames !!!");
+                if (aml_dev->debug_flag > 0)
+                    ALOGW("do not get main aac frames !!!");
                 break;
             }
             used_size += parser_used_size;
@@ -3088,7 +3090,8 @@ int audio_dtv_patch_output_dual_decoder(struct aml_audio_patch *patch,
 
         }
         if (ad_data_size >= ad_used_size) {
-            ALOGV("ad_data_size  %d ad_used_size %d", ad_data_size, ad_used_size);
+            if (aml_dev->debug_flag > 0)
+              ALOGD("ad_data_size  %d ad_used_size %d", ad_data_size, ad_used_size);
             if (ad_data_size > ad_used_size)
                 memmove((char *)patch->ad_remain_buf, (char *)ad_data_buffer + ad_used_size, ad_data_size - ad_used_size);
             patch->ad_remain_size = ad_data_size - ad_used_size;
@@ -3952,8 +3955,8 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
             aml_out->hal_format = aml_out->hal_internal_format = patch->aformat;
             get_sink_format(stream_out);
         }
-
-        ALOGV("++%s line %d patch %p aml_out %p aml_out->hal_internal_format %#x\n ", __FUNCTION__, __LINE__, patch, aml_out, aml_out->hal_internal_format);
+        if (aml_dev->debug_flag > 0)
+            ALOGD("++%s line %d patch %p aml_out %p aml_out->hal_internal_format %#x\n ", __FUNCTION__, __LINE__, patch, aml_out, aml_out->hal_internal_format);
         if (patch->dtvsync) {
             if (is_HDMI_reconnected(aml_dev) || aml_dev->a2dp_updated || patch->need_reconfig_mediasync) {
                 patch->need_reconfig_mediasync = false;
@@ -4002,9 +4005,9 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
             patch->dtvsync->last_package_pts = patch->cur_package->pts;
         }
 
-
-
-        ALOGV("AD %d %d", demux_info->dual_decoder_support, demux_info->ad_pid);
+        if (aml_dev->debug_flag > 0) {
+            ALOGD("AD %d %d", demux_info->dual_decoder_support, demux_info->ad_pid);
+        }
 
         if (need_enable_dual_decoder(patch)) {
             ALOGV("AD pid %d fade %d  pan %d mixing_level %d advol %d", demux_info->ad_pid,  demux_info->ad_fade, demux_info->ad_pan,demux_info->mixing_level, demux_info->advol_level);
@@ -4024,6 +4027,7 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
             audio_dtv_patch_output_single_decoder(patch, stream_out);
         }
 
+        patch->parser_offset += p_package->size;
         aml_dec_t *aml_dec = aml_out->aml_dec;
 
         if (demux_info->dual_decoder_support != aml_out->dec_config.ad_decoder_supported ) {
@@ -4057,7 +4061,6 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
             aml_out->dec_config.ad_placement = demux_info->ad_placement;
             aml_decoder_set_config(aml_dec, AML_DEC_CONFIG_PLACEMENT, &aml_out->dec_config);
         }
-
         pthread_mutex_unlock(&(patch->dtv_output_mutex));
     }
     aml_audio_free(patch->out_buf);
@@ -4185,7 +4188,7 @@ static void *audio_dtv_patch_process_threadloop_v2(void *data)
                 if (patch->resample_outbuf) {
                     memset(patch->resample_outbuf, 0, OUTPUT_BUFFER_SIZE * 3);
                 }
-
+                patch->parser_offset = 0;
                 if (patch->dtv_aformat == ACODEC_FMT_AC3) {
                     patch->aformat = AUDIO_FORMAT_AC3;
                     patch->decoder_offset = 0;

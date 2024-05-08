@@ -2112,7 +2112,7 @@ void get_dtv_checkin_pts (struct audio_stream_out *stream, int64_t *in_frame_pts
         if (patch->cur_package) {
             if (!is_dtv_multi_demux(adev) && adev->singleDmxNonTunnelMode) {
                 if (aml_out->aml_dec) {
-                    checkout_pts.offset = patch->decoder_offset;
+                    checkout_pts.offset = patch->parser_offset;
                     if (patch->PServerDev != -1) {
                         PtsServ_ioctl(patch->PServerDev, PTSSERVER_IOC_CHECKOUT_APTS, (unsigned long)&checkout_pts);
                     }
@@ -2132,7 +2132,7 @@ void get_dtv_checkin_pts (struct audio_stream_out *stream, int64_t *in_frame_pts
                     if (adev->debug_flag > 1)
                         ALOGD("offset:%" PRId64 " in_frame_pts:%" PRId64 " PtsServ_checkout_pts64:%" PRId64 " aml_dec->out_frame_pts  %" PRId64 "\n",checkout_pts.offset,*in_frame_pts, checkout_pts.pts_64,out_frame_pts);
                 } else {
-                    checkout_pts.offset = patch->decoder_offset;
+                    checkout_pts.offset = patch->parser_offset;
                     if (patch->PServerDev != -1) {
                         PtsServ_ioctl(patch->PServerDev, PTSSERVER_IOC_CHECKOUT_APTS, (unsigned long)&checkout_pts);
                     }
