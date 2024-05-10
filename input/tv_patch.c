@@ -411,7 +411,6 @@ void *audio_patch_input_threadloop(void *data)
         }
 
         audio_pcpd_format_detect(patch->audio_parse_para);
-
         /* For chip T5D or older version chip, there is limitation to process data type detection in hardware design.*/
         /* So it needs to do process below to make data detection fast than before to avoid noise happen. */
         if (old_chip_with_hw_det && IS_DIGITAL_IN_HW(patch->input_src)) {
@@ -489,11 +488,6 @@ void *audio_patch_input_threadloop(void *data)
         patch->in_buf = NULL;
     }
 
-    if (in->input_tmp_buffer) {
-        aml_audio_free(in->input_tmp_buffer);
-        in->input_tmp_buffer = NULL;
-        in->input_tmp_buffer_size = 0;
-    }
     ALOGD("%s: exit", __func__);
 
     return (void *)0;

@@ -5152,7 +5152,11 @@ void adev_close_input_stream(struct audio_hw_device *dev,
     if (in->ref_buf) {
         aml_audio_free(in->ref_buf);
     }
-
+    if (in->input_tmp_buffer) {
+        aml_audio_free(in->input_tmp_buffer);
+        in->input_tmp_buffer = NULL;
+        in->input_tmp_buffer_size = 0;
+    }
 #ifdef ENABLE_AEC_APP
     if (in->device & AUDIO_DEVICE_IN_ECHO_REFERENCE) {
         destroy_aec_mic_config(adev->aec);
@@ -5161,7 +5165,7 @@ void adev_close_input_stream(struct audio_hw_device *dev,
     pthread_mutex_destroy(&in->pre_lock);
     pthread_mutex_destroy(&in->lock);
     AM_LOGI("io %d: in:%p exit ------", in->io_handle, in);
-    aml_audio_free(stream);
+    aml_audio_free(in);
     stream = NULL;
     in = NULL;
     return;
