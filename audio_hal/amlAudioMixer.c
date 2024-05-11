@@ -2059,6 +2059,10 @@ int pcm_mixer_thread_run(struct amlAudioMixer *audio_mixer)
     audio_mixer->submix_scheduler_state = SUBMIX_SCHEDULER_RUNNING;
     if (is_TV(audio_mixer->adev)) {
         audio_mixer->submix_scheduler_state = SUBMIX_SCHEDULER_STANDBY;
+        /*AUTOMOTIVE doesn't support standby function now*/
+#ifdef ENABLE_AUTOMOTIVE_AUDIO_FUNCTION
+        audio_mixer->submix_scheduler_state = SUBMIX_SCHEDULER_RUNNING;
+#endif
     }
     audio_mixer->last_scheduler_state = audio_mixer->submix_scheduler_state;
 
