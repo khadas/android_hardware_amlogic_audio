@@ -92,28 +92,28 @@ void audio_digital_input_format_check(struct aml_audio_patch *patch)
             if (is_dts_format(aml_out->hal_internal_format)) {
                 if (aml_out->hal_internal_format == AUDIO_FORMAT_DTS_HD) {
                     /* For DTS-HD case, needs enlarge buffer and start threshold to anti-xrun */
-                    aml_out->config.period_count = 12;
-                    aml_out->config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
+                    patch->dts_pcm_config.period_count = 12;
+                    patch->dts_pcm_config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
                     // The maximum dts-hd frame duration is 4096 frames, needs to be greater than this to avoid underruns at the start.
-                    aml_out->config.start_threshold = 4608; // 4096 + 512
+                    patch->dts_pcm_config.start_threshold = 4608; // 4096 + 512
                 } else {
                     // reset to default
-                    aml_out->config.period_count = DEFAULT_PLAYBACK_PERIOD_CNT;
-                    aml_out->config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
-                    aml_out->config.start_threshold = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
+                    patch->dts_pcm_config.period_count = DEFAULT_PLAYBACK_PERIOD_CNT;
+                    patch->dts_pcm_config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
+                    patch->dts_pcm_config.start_threshold = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
                 }
 
                 if (audio_parse_get_audio_type_direct(patch->audio_parse_para) == DTSCD ) {
-                    aml_out->is_dtscd = true;
+                    patch->is_dtscd = true;
                 } else {
-                    aml_out->is_dtscd = false;
+                    patch->is_dtscd = false;
                 }
             } else {
                 adev->dolby_lib_type = adev->dolby_lib_type_last;
                 // reset to default
-                aml_out->config.period_count = DEFAULT_PLAYBACK_PERIOD_CNT;
-                aml_out->config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
-                aml_out->config.start_threshold = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
+                patch->dts_pcm_config.period_count = DEFAULT_PLAYBACK_PERIOD_CNT;
+                patch->dts_pcm_config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
+                patch->dts_pcm_config.start_threshold = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
             }
             /* reset audio patch ringbuffer */
             ring_buffer_reset(&patch->aml_ringbuffer);
@@ -544,6 +544,12 @@ int teardown_output_format_change(struct aml_audio_patch *patch, struct audio_st
 
     new_aml_out = (struct aml_stream_out *)stream_out;
     *new_stream = stream_out;
+
+    if (is_dts_format(new_aml_out->hal_internal_format)) {
+        memcpy(&new_aml_out->config, &patch->dts_pcm_config, sizeof(new_aml_out->config));
+        new_aml_out->is_dtscd = patch->is_dtscd;
+    }
+
     return  0;
 }
 
