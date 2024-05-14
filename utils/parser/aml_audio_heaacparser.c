@@ -1335,8 +1335,6 @@ resync:
                 heaac_parser_handle->format_checked_flag = 0;
                 heaac_info->is_loas = 0;
             }
-            heaac_parser_handle->status = PARSER_SYNCING;
-            heaac_parser_handle->buf_remain = 0;
         }
     }
     else if (is_adts) {
