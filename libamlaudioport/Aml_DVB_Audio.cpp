@@ -156,7 +156,7 @@ int dvb_audio_get_es_pts_dts_flag(int demux_id) {
     int ret = 0;
     struct str_parms *parms;
     String8 mString = aml_audioport->getParameters(String8("hal_param_dtv_es_pts_dts_flag"));
-    if (!mString.isEmpty()) {
+    if (mString.size() != 0) {
        parms = str_parms_create_str(mString.c_str());
        ret = str_parms_get_int(parms, "hal_param_dtv_es_pts_dts_flag", &dtv_es_pts_dts_flag);
        if (ret < 0)
@@ -182,7 +182,7 @@ int dvb_audio_get_cmd_close_status(int demux_id) {
     aml_audioport->setParameters(String8(temp_buf));
 
     String8 mString = aml_audioport->getParameters(String8("hal_param_dtv_cmd_close"));
-    if (!mString.isEmpty()) {
+    if (mString.size() != 0) {
        parms = str_parms_create_str(mString.c_str());
        ret = str_parms_get_int(parms, "hal_param_dtv_cmd_close", &hal_param_dtv_cmd_close);
        if (ret < 0)
