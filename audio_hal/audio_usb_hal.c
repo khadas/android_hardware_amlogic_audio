@@ -44,7 +44,6 @@
 #include "aml_dump_debug.h"
 #include "audio_hal_debug.h"
 #include "audio_usb_hal.h"
-#include "sub_mixing_factory.h"
 #include "aml_malloc_debug.h"
 
 static void stream_lock_init(struct stream_lock *lock) {

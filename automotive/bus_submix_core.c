@@ -21,11 +21,11 @@
 #include <string.h>
 #include <inttypes.h>
 
+#include "audio_hw.h"
 #include "bus_submix_core.h"
 #include "amlAudioMixer.h"
 #include "audio_port.h"
 #include "audio_hw_utils.h"
-#include "audio_hw.h"
 #include "aml_channel_index.h"
 
 input_port * create_mixer_port(BusSubMixCore *mixCore,
@@ -131,8 +131,8 @@ BusSubMixCore *get_bus_mix_core(struct aml_audio_device *adev)
         return adev->bus_mixer_core;
     }
 
-    if (!adev->sm) {
-        initHalSubMixing(&adev->sm, MIXER_LPCM, adev, false);
+    if (adev->useAudioMixer && !adev->mixerData) {
+        initHalSubMixing(MIXER_LPCM, adev, false);
     }
 
     BusSubMixCore *mixCore = aml_audio_calloc(1, sizeof(BusSubMixCore));
@@ -140,7 +140,7 @@ BusSubMixCore *get_bus_mix_core(struct aml_audio_device *adev)
         AM_LOGE("No memory, return!");
         goto err;
     }
-    mixCore->audio_mixer = (struct amlAudioMixer*)adev->sm->mixerData;
+    mixCore->audio_mixer = (struct amlAudioMixer*)adev->mixerData;
     adev->bus_mixer_core = mixCore;
     if (pthread_mutex_init(&mixCore->lock, NULL) != 0) {
         AM_LOGE("pthread_mutex_init fail, errno:%s", strerror(errno));
@@ -160,8 +160,8 @@ void release_bus_mix_core(struct aml_audio_device *adev)
         return;
     }
 
-    if (adev->sm) {
-        deleteHalSubMixing(adev->sm);
+    if (adev->mixerData) {
+        deleteHalSubMixing(adev);
     }
 
     pthread_mutex_destroy(&adev->bus_mixer_core->lock);

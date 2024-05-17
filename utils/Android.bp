@@ -106,6 +106,7 @@ cc_library_headers {
     export_include_dirs: [
         "include",
         "ini/include",
+        "parser/include",
     ],
 }
 
@@ -135,5 +136,6 @@ compile_multilib: "32",
 
     local_include_dirs: [
         "include",
+        "parser/include",
     ],
 }

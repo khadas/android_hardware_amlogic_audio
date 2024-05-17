@@ -183,7 +183,7 @@ enum patch_src_assortion android_input_dev_convert_to_hal_patch_src(audio_device
 enum input_source android_input_dev_convert_to_hal_input_src(audio_devices_t android_dev);
 
 const char* patchSrc2Str(enum patch_src_assortion type);
-const char* usecase2Str(stream_usecase_t type);
+const char* streamType2Str(stream_type_t type);
 const char* outputPort2Str(enum OUT_PORT type);
 const char* inputPort2Str(enum IN_PORT type);
 const char* mixerInputType2Str(aml_mixer_input_port_type_e type);
@@ -339,6 +339,7 @@ int adev_open_sys_resource_mgr(struct aml_audio_device *adev);
 int adev_close_sys_resource_mgr(struct aml_audio_device *adev);
 int get_loudness_level(void);
 int get_digital_terresteral_tv_standards(void);
+char *aml_strlower(char *str);
 
 inline bool is_dts_format(audio_format_t format) {
     switch (format) {

@@ -52,6 +52,7 @@
 #include "dtv_private_object.h"
 #include "audio_hw_resource_mgr.h"
 #include "aml_mmap_audio.h"
+#include "aml_stream_manager.h"
 
 /*
  *@brief
@@ -508,7 +509,7 @@ int aml_set_ms12_scheduler_state(struct dolby_ms12_desc *ms12)
 
     if (sch_state == MS12_SCHEDULER_STANDBY) {
         /*If there are other streams present, the ms12 status to running*/
-        if (adev->usecase_masks != 0 || !is_TV(adev) || mmap_audio_has_active_client(adev->mmap_audio_manager)) {
+        if (aml_get_is_exist_active_stream() || !is_TV(adev) || mmap_audio_has_active_client(adev->mmap_audio_manager)) {
             sch_state = MS12_SCHEDULER_RUNNING;
         }
     }

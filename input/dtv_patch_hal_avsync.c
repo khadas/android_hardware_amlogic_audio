@@ -64,6 +64,7 @@
 #include "device_patch.h"
 #include "dtv_private_object.h"
 #include "audio_hw_resource_mgr.h"
+#include "aml_stream_manager.h"
 
 static struct timespec start_time;
 
@@ -3601,7 +3602,7 @@ void call_dtv_avsync_callback(struct audio_stream_out *stream,size_t bytes) {
     ALOGI("[%s:%d]",__FUNCTION__,__LINE__);
     //register the dtv avsync callback function
     if (patch && !is_dtv_multi_demux(adev)) {
-        if (is_dtv && need_hw_mix(adev->usecase_masks)) {
+        if (is_dtv && aml_get_is_need_hw_mix(aml_out)) {
         if (get_dev_patch(adev)->avsync_callback && aml_out->dtvsync_enable)
             get_dev_patch(adev)->avsync_callback(stream, bytes, adev->sink_format);
         }
@@ -3621,8 +3622,7 @@ void call_dtv_avsync_callback(struct audio_stream_out *stream,size_t bytes) {
 int drop_dtv_pcm(struct audio_stream_out *stream, const void *buffer, size_t bytes) {
     struct aml_stream_out *out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = out->dev;
-    struct subMixing *sm = adev->sm;
-    struct amlAudioMixer *audio_mixer = sm->mixerData;
+    struct amlAudioMixer *audio_mixer = adev->mixerData;
     const void *tmp_buffer;
     int ret;
     struct aml_audio_patch *patch = (struct aml_audio_patch *)get_dev_patch(adev);

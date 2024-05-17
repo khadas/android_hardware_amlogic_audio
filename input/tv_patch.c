@@ -54,7 +54,6 @@
 #include "dolby_lib_api.h"
 #include "spdif_encoder_api.h"
 #include "audio_port.h"
-#include "amlAudioMixer.h"
 
 void audio_digital_input_format_check(struct aml_audio_patch *patch)
 {
@@ -435,6 +434,24 @@ void *audio_patch_input_threadloop(void *data)
             }else {
                 if (is_tv_mute(aml_dev)) {
                     clear_buffer_for_avsync(patch);
+                    if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useAudioMixer) {
+                        if (aml_dev->mixerData) {
+                            struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
+                            if (audio_mixer->in_ports[aml_dev->port_index]) {
+                                input_port *port = audio_mixer->in_ports[aml_dev->port_index];
+                                ring_buffer_reset(port->r_buf);
+                            }
+                        }
+                    }
+                    if ((audio_is_linear_pcm(patch->aformat)) && is_game_mode(aml_dev)) {
+                        ring_buffer_reset(ringbuffer);
+                        if (aml_dev->pcm_handle[I2S_DEVICE]) {
+                            ret = pcm_ioctl(aml_dev->pcm_handle[I2S_DEVICE], SNDRV_PCM_IOCTL_RESET, 0);
+                            if (ret < 0) {
+                                ALOGE("cannot reset pcm!");
+                            }
+                        }
+                    }
                     enable_tv_mute(aml_dev, false);
                 }
 
@@ -659,7 +676,7 @@ void *audio_patch_output_threadloop(void *data)
     pthread_mutex_lock(&aml_dev->lock);
     aml_out = direct_active(aml_dev);
     if (aml_out) {
-        ALOGI("%s stream %p active,need standby aml_out->usecase:%s ", __func__, aml_out, usecase2Str(aml_out->usecase));
+        ALOGI("%s stream %p active,need standby aml_out->streamType:%s ", __func__, aml_out, streamType2Str(aml_out->streamType));
         pthread_mutex_lock(&aml_out->lock);
         do_output_standby_l((struct audio_stream *)aml_out);
         pthread_mutex_unlock(&aml_out->lock);
@@ -698,7 +715,7 @@ void *audio_patch_output_threadloop(void *data)
         int period_mul;
 
         /* for submix ringbuffer */
-        if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useSubMix)
+        if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useAudioMixer)
             aml_dev->port_index = out->inputPortID;
 
         if (patch->format_change && !patch->output_teardown_over) {
@@ -915,7 +932,7 @@ int create_tv_patch(struct aml_audio_device *aml_dev,
         goto err_out_thread;
     }
 
-    if (aml_dev->useSubMix) {
+    if (aml_dev->useAudioMixer) {
         float src_gain = aml_audio_get_s_gain_by_src(aml_dev, get_dev_patch_src(aml_dev));
 
         subMixingSetSrcGain(aml_dev, src_gain);
@@ -969,7 +986,7 @@ int release_tv_patch(struct aml_audio_device *aml_dev)
     stop_dtv_patch(aml_dev);
     set_dev_patch_src(aml_dev, SRC_INVAL);
     /* when exit audio HAL patch, set src gain to default: media */
-    if (aml_dev->useSubMix) {
+    if (aml_dev->useAudioMixer) {
         float src_gain = aml_audio_get_s_gain_by_src(aml_dev, SRC_OTHER);
 
         subMixingSetSrcGain(aml_dev, src_gain);

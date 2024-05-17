@@ -120,6 +120,88 @@ static aml_dec_func_t * get_decoder_function(audio_format_t format, int dts_lib_
     return NULL;
 }
 
+
+static aml_dec_func_t *get_dynamic_decoder_function(aml_dec_t *aml_dec, audio_format_t format, int dts_lib_type)
+{
+    aml_dec_func_t *pFunc = NULL;
+    if (aml_dec && aml_dec->decFunc) {
+        return aml_dec->decFunc;
+    }
+
+    switch ((uint32_t)format) {
+    case AUDIO_FORMAT_AC3:
+    case AUDIO_FORMAT_E_AC3: {
+        pFunc = get_ddp_dec_func_handle();
+        return pFunc;
+    }
+    case AUDIO_FORMAT_DOLBY_TRUEHD:
+    case AUDIO_FORMAT_MAT:
+        pFunc = get_iec_dec_func_handle();
+        return pFunc;
+    case AUDIO_FORMAT_DTS: {
+        if (dts_lib_type == eDTSXLib) {
+            pFunc = get_dtsx_dec_func_handle();
+            return pFunc;
+        }
+        else {
+            pFunc = get_dca_dec_func_handle();
+            return pFunc;
+        }
+    }
+    case AUDIO_FORMAT_DTS_HD: {
+        if (dts_lib_type == eDTSXLib) {
+            pFunc = get_dtsx_dec_func_handle();
+            return pFunc;
+        }
+        else if (dts_lib_type == eDTSHDLib) {
+           pFunc = get_dca_dec_func_handle();
+           return pFunc;
+        }
+        else {
+            pFunc = get_iec_dec_func_handle();
+            return pFunc;
+        }
+    }
+    case AUDIO_FORMAT_PCM_16_BIT:
+    case AUDIO_FORMAT_PCM_32_BIT:
+    case AUDIO_FORMAT_PCM_8_BIT:
+    case AUDIO_FORMAT_PCM_8_24_BIT: {
+        pFunc = get_pcm_dec_func_handle();
+        return pFunc;
+    }
+    case AUDIO_FORMAT_MP3:
+    case AUDIO_FORMAT_MP2: {
+        pFunc = get_mad_dec_func_handle();
+        return pFunc;
+    }
+    case AUDIO_FORMAT_AAC:
+    case AUDIO_FORMAT_AAC_LATM:
+    case AUDIO_FORMAT_HE_AAC_V2: {
+        pFunc = get_faad_dec_func_handle();
+        return pFunc;
+    }
+    case AUDIO_FORMAT_MPEGH:
+    case AUDIO_FORMAT_MPEGH_BL_L3:
+    case AUDIO_FORMAT_MPEGH_BL_L4:
+    case AUDIO_FORMAT_MPEGH_LC_L3:
+    case AUDIO_FORMAT_MPEGH_LC_L4: {
+        pFunc = get_mpegh_dec_func_handle();
+        AM_LOGI("  aml_mpegh_func %p  pFunc:%p", (void *)&aml_mpegh_func, pFunc);
+        return pFunc;
+    }
+    default:
+        if (format == AUDIO_FORMAT_DRA) {
+            pFunc = get_dra_dec_func_handle();
+            AM_LOGI("  aml_dra_func %p  pFunc:%p", (void *)&aml_dra_func, pFunc);
+            return pFunc;
+        }
+        ALOGE("[%s:%d] doesn't support decoder format:%#x", __func__, __LINE__, format);
+        return NULL;
+    }
+
+    return NULL;
+}
+
 int aml_decoder_init(aml_dec_t **ppaml_dec, audio_format_t format, aml_dec_config_t * dec_config)
 {
     int ret = -1;
@@ -130,7 +212,7 @@ int aml_decoder_init(aml_dec_t **ppaml_dec, audio_format_t format, aml_dec_confi
         return -1;
     }
 
-    dec_fun = get_decoder_function(format, dec_config->dts_lib_type);
+    dec_fun = get_dynamic_decoder_function(NULL, format, dec_config->dts_lib_type);
     aml_dec_t *aml_dec_handle = NULL;
     if (dec_fun == NULL) {
         ALOGE("%s got dec_fun as NULL!\n", __func__);
@@ -165,6 +247,8 @@ int aml_decoder_init(aml_dec_t **ppaml_dec, audio_format_t format, aml_dec_confi
     aml_dec_handle->ad_size = 0;
     aml_dec_handle->convert_buf_size = 0;
     aml_dec_handle->sample_convert_buf = NULL;
+    aml_dec_handle->decFunc = dec_fun;
+
     if (get_debug_value(AML_DEBUG_AUDIOHAL_SYNCPTS)) {
         aml_dec_handle->debug_synced_frame_pts_flag = true;
     } else {
@@ -193,7 +277,7 @@ int aml_decoder_release(aml_dec_t *aml_dec)
         aml_dec->convert_buf_size = 0;
     }
 
-    dec_fun = get_decoder_function(aml_dec->format, aml_dec->dts_lib_type);
+    dec_fun = get_dynamic_decoder_function(aml_dec, aml_dec->format, aml_dec->dts_lib_type);
     if (dec_fun == NULL) {
         return -1;
     }
@@ -205,8 +289,6 @@ int aml_decoder_release(aml_dec_t *aml_dec)
     }
 
     return ret;
-
-
 }
 
 int aml_decoder_flush(aml_dec_t *aml_dec)
@@ -218,7 +300,7 @@ int aml_decoder_flush(aml_dec_t *aml_dec)
         return -1;
     }
 
-    dec_fun = get_decoder_function(aml_dec->format, aml_dec->dts_lib_type);
+    dec_fun = get_dynamic_decoder_function(aml_dec, aml_dec->format, aml_dec->dts_lib_type);
     if (dec_fun == NULL) {
         return -1;
     }
@@ -242,7 +324,7 @@ int aml_decoder_set_config(aml_dec_t *aml_dec, aml_dec_config_type_t config_type
         ALOGE("%s aml_dec is NULL\n", __func__);
         return -1;
     }
-    dec_fun = get_decoder_function(aml_dec->format, aml_dec->dts_lib_type);
+    dec_fun = get_dynamic_decoder_function(aml_dec, aml_dec->format, aml_dec->dts_lib_type);
     if (dec_fun == NULL) {
         return -1;
     }
@@ -262,7 +344,7 @@ int aml_decoder_get_info(aml_dec_t *aml_dec, aml_dec_info_type_t info_type, aml_
         ALOGE("%s aml_dec is NULL\n", __func__);
         return -1;
     }
-    dec_fun = get_decoder_function(aml_dec->format, aml_dec->dts_lib_type);
+    dec_fun = get_dynamic_decoder_function(aml_dec, aml_dec->format, aml_dec->dts_lib_type);
     if (dec_fun == NULL) {
         return -1;
     }
@@ -324,9 +406,9 @@ int aml_decoder_process(aml_dec_t *aml_dec, unsigned char*buffer, int bytes, int
         return -1;
     }
 
-    dec_fun = get_decoder_function(aml_dec->format, aml_dec->dts_lib_type);
+    dec_fun = get_dynamic_decoder_function(aml_dec, aml_dec->format, aml_dec->dts_lib_type);
     if (dec_fun == NULL) {
-        ALOGW("[%s:%d] get_decoder_function format:%#x is null", __func__, __LINE__, aml_dec->format);
+        ALOGW("[%s:%d] get_dynamic_decoder_function format:%#x is null", __func__, __LINE__, aml_dec->format);
         return -1;
     }
     /*if we have fragment size output*/

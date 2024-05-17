@@ -676,7 +676,7 @@ write:
         const char *err_str = pcm_get_error(aml_out->pcm);
         ALOGE("%s write failed,pcm handle %p err=%s, stream %p, %s",
             __func__, aml_out->pcm, err_str,
-            aml_out, usecase2Str(aml_out->usecase));
+            aml_out, streamType2Str(aml_out->streamType));
         /* if pcm is in suspend status, we should prepare then write */
         if (strstr(err_str, "pipe") > 0)
             pcm_ioctl(aml_out->pcm, SNDRV_PCM_IOCTL_PREPARE);

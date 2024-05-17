@@ -283,7 +283,7 @@ bool aml_dtvsync_insertpcm(struct audio_stream_out *stream, audio_format_t forma
     memset(output_buf, 0, insert_size);
 
     if (!is_ms12) {
-        mixer_main_buffer_write_sm(stream, output_buf, insert_size);
+        out_write_pcm_to_AudioMixer(stream, output_buf, insert_size, NULL);
     } else {
         aml_audio_ms12_process_wrapper(stream, patch->out_buf, insert_size);
     }

@@ -31,8 +31,10 @@
 #include "dolby_lib_api.h"
 #include "aml_alsa_mixer.h"
 #include "audio_hw_resource_mgr.h"
-#include "audio_port.h"
+
 #include "amlAudioMixer.h"
+#include "audio_port.h"
+
 #include "tv_patch_ctrl.h"
 #include "audio_hw_ms12_v2.h"
 
@@ -173,7 +175,7 @@ int clear_buffer_for_avsync(struct aml_audio_patch *patch)
     struct aml_audio_device *aml_dev = (struct aml_audio_device *)adev_get_handle();
     int ret = 0;
 
-    if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useSubMix) {
+    if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useAudioMixer) {
         input_port *in_port = aml_get_inport(aml_dev);
         if (!in_port) {
             AM_LOGE("%s() Error, Failed to get input port, return!", __func__);
@@ -217,6 +219,8 @@ static int smringbuffer_seek(struct aml_audio_patch *patch, int tune_val)
     struct aml_audio_device *aml_dev;
     aml_dev = (struct aml_audio_device *)patch->dev;
     input_port *in_port = aml_get_inport(aml_dev);
+    struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
+    input_port *port = audio_mixer->in_ports[aml_dev->port_index];
     int space = 0, seek_space = 0, frame_size = 0;
 
     if (!in_port) {
@@ -469,7 +473,7 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
     rbuf_ltcy = calc_frame_to_latency(frames, patch->aformat);
     patch->audio_latency.ringbuffer_latency = rbuf_ltcy;
 
-    if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useSubMix) {
+    if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useAudioMixer) {
         input_port *in_port = aml_get_inport(aml_dev);
         if (in_port) {
             rbuf_avail = get_buffer_read_space(in_port->r_buf);
@@ -823,7 +827,7 @@ int aml_dev_try_avsync(struct aml_audio_patch *patch)
         tune_val -= seek_duration_ret;
 
         /* for submix ringbuffer tuning */
-        if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useSubMix) {
+        if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useAudioMixer) {
                 sm_tune_val = avDiff - seek_duration_ret;
                 if (sm_tune_val < 0) {
                     seek_duration_ret = smringbuffer_seek(patch, sm_tune_val);

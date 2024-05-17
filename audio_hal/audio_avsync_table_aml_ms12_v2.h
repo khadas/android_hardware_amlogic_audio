@@ -403,7 +403,7 @@
 
 #define  AVSYNC_NONMS12_NETFLIX_TUNNEL_PCM_LATENCY                   (-28)  // -32 -> -28
 #define  AVSYNC_NONMS12_NETFLIX_TUNNEL_MULTICH_PCM_LATENCY           (-30)  // -15 -> -30
-#define  AVSYNC_NONMS12_NETFLIX_TUNNEL_DDP_LATENCY                   (-10)  // 30 -> 54 -> 2 -> -10
+#define  AVSYNC_NONMS12_NETFLIX_TUNNEL_DDP_LATENCY                   (-22)  // 30 -> 54 -> 2 -> -22
 
 #define  AVSYNC_NONMS12_NETFLIX_TUNNEL_PCM_LATENCY_PROPERTY          "vendor.media.audio.hal.nonms12.netflix.tunnel.pcm"
 #define  AVSYNC_NONMS12_NETFLIX_TUNNEL_MULTICH_PCM_LATENCY_PROPERTY  "vendor.media.audio.hal.nonms12.netflix.tunnel.multich.pcm"

@@ -577,7 +577,7 @@ int stream_check_reconfig_param(struct audio_stream_out *stream)
 
             reconfig_dev_pic_mode_ms12(adev, true);
         }
-        if (adev->dolby_lib_type == eDolbyDcvLib && adev->useSubMix)
+        if (adev->dolby_lib_type == eDolbyDcvLib && adev->useAudioMixer)
             tv_obj->gamemode_reconfig_alsa = true;
         else
             alsa_out_reconfig_params(stream);

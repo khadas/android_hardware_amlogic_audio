@@ -1467,7 +1467,7 @@ int aml_audio_get_ms12_presentation_position(const struct audio_stream_out *stre
         *frames = (*frames * out->hal_rate) / MM_FULL_POWER_SAMPLING_RATE;
     }
 
-    if (out->usecase == STREAM_PCM_HWSYNC) {
+    if (out->streamType == STREAM_PCM_HWSYNC) {
         //write data not update to trigge underrun
         //~580ms from xts Audio Pause to Resume, so setup the threshold 200ms
         struct timespec ts;

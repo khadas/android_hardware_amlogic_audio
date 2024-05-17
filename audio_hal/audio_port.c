@@ -49,7 +49,7 @@
 #endif
 
 #define BUFF_CNT                    (4)
-#define SYS_BUFF_CNT                (4)
+#define SYS_BUFF_CNT                (5)
 #define DIRECT_BUFF_CNT             (8)
 #define MMAP_BUFF_CNT               (8) /* Sometimes the time interval between BT stack writes is 40ms. */
 
@@ -67,12 +67,12 @@ static int get_port_dump_enable(int dump_type) {
     return (value & dump_type);
 }
 
-input_port *aml_get_inport(struct aml_audio_device *adev)
+input_port *aml_get_inport(void *dev)
 {
+    struct aml_audio_device *adev = (struct aml_audio_device *)dev;
     input_port *port = NULL;
-    if (adev->sm && adev->sm->mixerData) {
-        struct subMixing *sm = adev->sm;
-        struct amlAudioMixer *audio_mixer = sm->mixerData;
+    if (adev && adev->mixerData) {
+        struct amlAudioMixer *audio_mixer = adev->mixerData;
         if (audio_mixer->in_ports[adev->port_index]) {
             port = audio_mixer->in_ports[adev->port_index];
         }
@@ -80,12 +80,12 @@ input_port *aml_get_inport(struct aml_audio_device *adev)
     return port;
 }
 
-output_port *aml_get_outport(struct aml_audio_device *adev)
+output_port *aml_get_outport(void *dev)
 {
+    struct aml_audio_device *adev = (struct aml_audio_device *)dev;
     output_port *port = NULL;
-    if (adev->sm && adev->sm->mixerData) {
-        struct subMixing *sm = adev->sm;
-        struct amlAudioMixer *audio_mixer = sm->mixerData;
+    if (adev && adev->mixerData) {
+        struct amlAudioMixer *audio_mixer = adev->mixerData;
         if (audio_mixer->out_ports[audio_mixer->cur_output_port_type]) {
             port = audio_mixer->out_ports[audio_mixer->cur_output_port_type];
         } else {
@@ -138,11 +138,8 @@ bool is_direct_flags(audio_output_flags_t flags) {
 
 uint32_t inport_get_latency_frames(input_port *port) {
     int frame_size = 4;
+    frame_size = port->cfg.frame_size;
     uint32_t latency_frames = inport_buffer_level(port) / frame_size;
-    // return full frames latency when no data in ring buffer
-    if (latency_frames == 0)
-        return port->r_buf->size / frame_size;
-
     return latency_frames;
 }
 
@@ -186,10 +183,10 @@ void inport_reset(input_port *port)
     AM_LOGD("");
     port->port_status = STOPPED;
     //port->is_hwsync = false;
-    port->consumed_bytes = 0;
     port->data_valid = 0;
     port->bytes_to_insert = 0;
     port->bytes_to_skip = 0;
+    port->consumed_bytes = 0;
     port->initial_frames = 0;
     port->mix_consumed_frames = 0;
     port->presentation_frames = 0;
@@ -522,11 +519,7 @@ input_port *new_input_port(
     enPortType = get_input_port_type(&aConfig, flags);
     // system buffer larger than direct to cache more for mixing?
     if (enPortType == AML_MIXER_INPUT_PORT_PCM_SYSTEM) {
-        if (adev->is_netflix) {
-            input_port_rbuf_size = thunk_size * 8;
-        } else {
-            input_port_rbuf_size = thunk_size * SYS_BUFF_CNT;
-        }
+        input_port_rbuf_size = thunk_size * SYS_BUFF_CNT;
     } else if (AML_MIXER_INPUT_PORT_PCM_DIRECT == enPortType) {
         input_port_rbuf_size = thunk_size * DIRECT_BUFF_CNT;
     } else if (AML_MIXER_INPUT_PORT_PCM_MMAP == enPortType) {
@@ -559,7 +552,8 @@ multi_aaudio_init:
     port->data = data;
     port->data_buf_frame_cnt = buf_frames;
     port->data_len_bytes = thunk_size;
-    port->buffer_len_ns = (input_port_rbuf_size / port->cfg.frame_size) * 1000000000LL / port->cfg.sampleRate;
+    port->buffer_len_ns = (int64_t)(input_port_rbuf_size / port->cfg.frame_size) * 1000000000LL / port->cfg.sampleRate;
+    port->start_threshold_ns = (int64_t)(port->inport_start_threshold / port->cfg.frame_size) * 1000000000LL / port->cfg.sampleRate;
     if (is_multi_aaudio) {
         port->first_read = false;
         port->read = multi_aaudio_input_port_read;
@@ -675,7 +669,7 @@ int set_port_input_avail_cbk(input_port *port,
 }
 
 int set_port_meta_data_cbk(input_port *port,
-        meta_data_cbk_t meta_data_cbk,
+        /*meta_data_cbk_t*/void *meta_data_cbk,
         void *data)
 {
     if (false == port->is_hwsync) {
@@ -907,7 +901,7 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
     }
 
     if (get_debug_value(AML_DUMP_AUDIOHAL_TV) || get_port_dump_enable(DUMP_OUTPUT_PORT_PROCESS)) {
-        aml_dump_audio_bitstreams("/data/vendor/audiohal/port_befor_postprocess.raw", buffer, bytes);
+        aml_dump_audio_bitstreams("/data/vendor/audiohal/port_before_postprocess.raw", buffer, bytes);
     }
 
     for (int dev = AML_AUDIO_OUT_DEV_TYPE_SPEAKER; dev < AML_AUDIO_OUT_DEV_TYPE_BUTT; dev++) {
@@ -1012,7 +1006,7 @@ static ssize_t output_port_stereo_post_process(output_port *port, void *buffer, 
     struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
 
     if (get_debug_value(AML_DUMP_AUDIOHAL_TV) || get_port_dump_enable(DUMP_OUTPUT_PORT_PROCESS)) {
-        aml_dump_audio_bitstreams("/data/vendor/audiohal/port_befor_postprocess.raw", buf16, bytes);
+        aml_dump_audio_bitstreams("/data/vendor/audiohal/port_before_postprocess.raw", buf16, bytes);
     }
 
     if (port->postprocess)
@@ -1136,6 +1130,7 @@ static ssize_t output_port_write_alsa(output_port *port, void *buffer, int bytes
             }
 
         }
+
         if (written > 0 && get_port_dump_enable(DUMP_OUTPUT_PORT_WRITE)) {
             aml_dump_audio_bitstreams("/data/vendor/audiohal/audioOutPort.raw", buffer, written);
         }
@@ -1447,7 +1442,6 @@ static ssize_t multich_output_port_write(output_port *mc_port, void *buffer, int
         mc_port->alsa_delay_ms = calculate_delay_ms;
     }
     mc_port->alsa_delay_ts = ts_end;
-
     return ret;
 }
 
@@ -1516,8 +1510,8 @@ output_port *new_mc_output_port(struct audioCfg *config, size_t buf_frames)
     mc_port->port_status = STOPPED;
 
     memcpy(&mc_port->cfg, config, sizeof(struct audioCfg));
-    AM_LOGI("mc_port: frame_size:%d, format:%#x, sampleRate:%d, channels:%d",
-        config->frame_size, config->format, config->sampleRate, config->channelCnt);
+    AM_LOGI("mc_port: frame_size:%d, format:%#x, sampleRate:%d, channels:%d, channelMask:0x%x",
+        config->frame_size, config->format, config->sampleRate, config->channelCnt, config->channelMask);
     AM_LOGI("ok");
     return mc_port;
 

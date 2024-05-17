@@ -36,6 +36,7 @@
 #include <aml_android_utils.h>
 #include "audio_hw_ms12_common.h"
 #include "aml_audio_ms12_sync.h"
+#include "audio_hwsync_wrap.h"
 #include "aml_audio_output.h"
 #include "tv_private_object.h"
 #include "dtv_private_object.h"
@@ -301,9 +302,13 @@ static int aml_audio_ms12_process(struct audio_stream_out *stream, const void *w
     return return_bytes;
 }
 
-int aml_audio_ms12_render(struct audio_stream_out *stream, const void *buffer, size_t bytes)
+int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
 {
 #ifndef AUDIO_HAL_DISABLE_MS12
+    aml_audio_buffer_t *inBuffer = (aml_audio_buffer_t *)abuffer;
+    const void *buffer = inBuffer->pData;
+    size_t bytes = inBuffer->size;
+
     int ret = -1;
     int dec_used_size = 0;
     int used_size = 0;
@@ -334,6 +339,33 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, const void *buffer, s
     if (is_dolby_ms12_support_compression_format(aml_out->hal_internal_format)
         || is_multi_channel_pcm(stream)) {
         bypass_aml_dec = true;
+    }
+
+    if (aml_out->hw_sync_mode) {
+         audio_hwsync_t *hw_sync = aml_out->hwsync;
+         uint64_t apts64 = 0;
+         uint64_t  cur_pts = inBuffer->apts;
+         bool amaster_mode = true;
+         if (hw_sync->wait_video_done == false && hw_sync->use_mediasync) {
+             apts64 = cur_pts & ULLONG_MAX;
+             aml_out->is_waiting_video = true;
+             aml_hwsync_wait_video_start(hw_sync);
+             aml_hwsync_wait_video_drop(hw_sync, apts64);
+             aml_out->is_waiting_video = false;
+             hw_sync->wait_video_done = true;
+         } else {
+             aml_hwsync_wrap_is_amaster(hw_sync, &amaster_mode);
+             if (!amaster_mode) {
+                 aml_out->restore_vmaster = true;
+                 aml_hwsync_wrap_set_amaster(hw_sync, true);
+             }
+         }
+         aml_audio_hwsync_checkin_apts(aml_out->hwsync, aml_out->hwsync->payload_offset, cur_pts);
+         if ((AML_DIGITAL_AUDIO_MODE_BYPASS != adev->digital_audio_mode) && continuous_mode(adev) &&
+             !audio_is_linear_pcm(aml_out->hal_internal_format) && adev->is_netflix) {
+             dolby_ms12_hwsync_checkin_pts(aml_out->hwsync->payload_offset, cur_pts);
+         }
+         aml_out->hwsync->payload_offset += bytes;
     }
 
     if (bypass_aml_dec) {
@@ -367,6 +399,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, const void *buffer, s
             }
         }
 #endif
+
         /* audio data/apts, then we send the audio data*/
         aml_audio_ms12_process(stream, buffer, bytes);
 #ifdef ENABLE_DVB_PATCH
@@ -404,7 +437,9 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, const void *buffer, s
             do {
                 if (adev->debug_flag)
                     ALOGI("left_bytes %d dec_used_size %d", left_bytes, dec_used_size);
+                pthread_mutex_lock(&aml_out->dec_MutexLock);
                 ret = aml_decoder_process(aml_dec, (unsigned char *)buffer + dec_used_size, left_bytes, &used_size);
+                pthread_mutex_unlock(&aml_out->dec_MutexLock);
 
                 if (ret < 0) {
                     ALOGV("aml_decoder_process error");

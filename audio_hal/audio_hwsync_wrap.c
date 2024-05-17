@@ -25,6 +25,7 @@
 #include <cutils/log.h>
 #include <cutils/properties.h>
 #include <sys/utsname.h>
+#include <utils/Timers.h>
 
 #include "audio_hw_utils.h"
 #include "audio_hwsync.h"
@@ -82,7 +83,7 @@ int aml_hwsync_wrap_set_start_pts(audio_hwsync_t *p_hwsync, uint32_t pts)
 
 int aml_hwsync_wrap_set_start_pts64(audio_hwsync_t *p_hwsync, uint64_t pts)
 {
-    ALOGI("%s(), set tsync start pts64: %" PRId64 "", __func__, pts);
+    ALOGI("%s(), set start pts64: %" PRId64 "", __func__, pts);
     if (!p_hwsync->use_mediasync) {
         return aml_hwsync_wrap_single_set_tsync_start_pts64(pts);
     }

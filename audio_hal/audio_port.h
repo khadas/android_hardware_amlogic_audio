@@ -22,8 +22,6 @@
 #include <cutils/list.h>
 #include <alsa_device_profile.h>
 
-#include "hw_avsync.h"
-#include "sub_mixing_factory.h"
 #include "karaoke_manager.h"
 
 /* Max number of pcm mixing ports */
@@ -82,10 +80,10 @@ typedef struct {
     char info[0];
 } port_message;
 
-typedef int (*meta_data_cbk_t)(void *cookie,
+/*typedef int (*meta_data_cbk_t)(void *cookie,
             uint64_t offset,
             struct hw_avsync_header *header,
-            int *diff_ms);
+            int *diff_ms);*/
 
 
 typedef struct INPUT_PORT {
@@ -114,8 +112,7 @@ typedef struct INPUT_PORT {
     void *input_avail_cbk_data;
     int (*on_input_avail_cbk)(void *data);
     void *meta_data_cbk_data;
-
-    meta_data_cbk_t meta_data_cbk;
+    /*meta_data_cbk_t*/void * meta_data_cbk; //these cbk can be deleted later.
     float volume;
     struct fade_out fout;
     struct listnode msg_list;
@@ -131,6 +128,7 @@ typedef struct INPUT_PORT {
     bool pts_valid;
     bool        first_read;
     int         inport_start_threshold;
+    int64_t     start_threshold_ns;
     /* channel mux mixer need these configs*/
     uint32_t mux_channel_table[MAX_IN_PORT_CHANNEL_COUNT];
     uint32_t mux_channels;
@@ -220,7 +218,7 @@ int set_port_notify_cbk(input_port *port,
 int set_port_input_avail_cbk(input_port *port,
         int (*on_input_avail_cbk)(void *data), void *data);
 int set_port_meta_data_cbk(input_port *port,
-        meta_data_cbk_t meta_data_cbk,
+        /*meta_data_cbk_t*/void * meta_data_cbk,
         void *data);
 int send_inport_message(input_port *port, PORT_MSG msg);
 int send_outport_message(output_port *port, PORT_MSG msg, void *info, int info_len);
@@ -250,8 +248,8 @@ output_port *new_output_port(
         struct audioCfg *config,
         size_t buf_frames);
 
-input_port *aml_get_inport(struct aml_audio_device *adev);
-output_port  *aml_get_outport(struct aml_audio_device *adev);
+input_port *aml_get_inport(void *adev);
+output_port  *aml_get_outport(void *adev);
 
 int free_output_port(output_port *port);
 int resize_output_port_buffer(output_port *port, size_t buf_frames);

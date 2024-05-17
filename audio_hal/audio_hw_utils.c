@@ -60,6 +60,7 @@
 #include "device_patch.h"
 #include "aml_audio_spdifout.h"
 #include "dolby_lib_api.h"
+#include <ctype.h>
 
 
 #ifdef LOG_NDEBUG_FUNCTION
@@ -1048,8 +1049,7 @@ uint32_t out_get_outport_latency(const struct audio_stream_out *stream)
 {
     struct aml_stream_out *out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = out->dev;
-    struct subMixing *sm = adev->sm;
-    struct amlAudioMixer *audio_mixer = sm->mixerData;
+    struct amlAudioMixer *audio_mixer = adev->mixerData;
     int frames = 0, latency_ms = 0;
 
     if (out->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) {
@@ -1115,10 +1115,9 @@ uint32_t out_get_alsa_latency_frames(const struct audio_stream_out *stream)
     }
 
     whole_latency_frames = out->config.period_size * out->config.period_count / 2;
-    if (adev->useSubMix) {
+    if (adev->useAudioMixer) {
         int delay_ms = 0;
-        struct subMixing *sm = adev->sm;
-        struct amlAudioMixer *audio_mixer = sm->mixerData;
+        struct amlAudioMixer *audio_mixer = adev->mixerData;
         if (out->standby)
             return whole_latency_frames;
 
@@ -1775,8 +1774,8 @@ int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, s
     }
     detect_data_unit = (DETECT_AUDIO_TIME_UNIT * hal_frame_size * hal_rate / 1000);
 
-    AM_LOGV("out_stream usecase:%d-->%s, hal_format:%#x hal_ch:%u --> hal_frame_size:%u, hal_rate:%u, DETECT_AUDIO_DATA_UNIT:%u, bytes:%zu",
-          out->usecase, usecase2Str(out->usecase), hal_format, hal_ch, hal_frame_size, hal_rate, detect_data_unit, bytes);
+    AM_LOGV("out_stream type:%d-->%s, hal_format:%#x hal_ch:%u --> hal_frame_size:%u, hal_rate:%u, DETECT_AUDIO_DATA_UNIT:%u, bytes:%zu",
+          out->streamType, streamType2Str(out->streamType), hal_format, hal_ch, hal_frame_size, hal_rate, detect_data_unit, bytes);
 
     while (out->audio_data_handle_state < AUDIO_DATA_HANDLE_FINISHED && remaining_size) {
         AM_LOGD("remaining_size:%zu,  out->audio_data_handle_status:%u", remaining_size, out->audio_data_handle_state);
@@ -2392,7 +2391,7 @@ const char* patchSrc2Str(enum patch_src_assortion type)
     ENUM_TYPE_TO_STR_END
 }
 
-const char* usecase2Str(stream_usecase_t type)
+const char* streamType2Str(stream_type_t type)
 {
     ENUM_TYPE_TO_STR_START("STREAM_");
     ENUM_TYPE_TO_STR(STREAM_PCM_NORMAL)
@@ -2404,7 +2403,7 @@ const char* usecase2Str(stream_usecase_t type)
     ENUM_TYPE_TO_STR(STREAM_RAW_PATCH)
     ENUM_TYPE_TO_STR(STREAM_PCM_MMAP)
     ENUM_TYPE_TO_STR(STREAM_PCM_DEEP_BUF)
-    ENUM_TYPE_TO_STR(STREAM_USECASE_MAX)
+    ENUM_TYPE_TO_STR(STREAM_TYPE_MAX)
     ENUM_TYPE_TO_STR_END
 }
 
@@ -3696,4 +3695,13 @@ int get_loudness_level(void)//LUFS or LKFS
     return loudness_level;
 }
 
-
+char *aml_strlower(char *str)
+{
+    int i = 0;
+    char *new = str;
+    while (*str != 0) {
+        *str = tolower(*str);
+        str++;
+    }
+    return new;
+}

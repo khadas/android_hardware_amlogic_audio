@@ -381,6 +381,7 @@ bool mediasync_wrap_getSyncMode(void* handle, sync_mode *mode) {
             if (gDebugFlag || *mode != MEDIA_SYNC_AMASTER) {
                ALOGD(" mediasync_wrap_getSyncMode, mode=%d \n", *mode);
             }
+            ALOGV(" mediasync_wrap_getSyncMode, mode=%d \n", *mode);
             return true;
          } else {
             ALOGE("[%s] no ok\n", __func__);

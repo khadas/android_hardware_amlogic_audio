@@ -55,7 +55,7 @@
 #include "audio_hw_ms12_common.h"
 #include "aml_audio_report.h"
 #include "audio_hw_resource_mgr.h"
-
+#include "aml_stream_manager.h"
 
 #ifdef ENABLE_DVB_PATCH
 #include "dtv_patch_dtvsync.h"
@@ -1090,7 +1090,7 @@ int get_the_dolby_ms12_prepared(
     }
 
     if (input_sample_rate != OUTPUT_ALSA_SAMPLERATE &&
-        (aml_out->usecase == STREAM_PCM_HWSYNC || aml_out->usecase == STREAM_PCM_DIRECT)
+        (aml_out->streamType == STREAM_PCM_HWSYNC || aml_out->streamType == STREAM_PCM_DIRECT)
         && !is_multi_channel_pcm((struct audio_stream_out *)aml_out)) {
         ALOGD("%s change SampleRate from %d to %d, for ms12 config.", __func__, input_sample_rate, OUTPUT_ALSA_SAMPLERATE);
         input_sample_rate = OUTPUT_ALSA_SAMPLERATE;
@@ -4386,14 +4386,8 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
 
     {
         /*SWPL-173341: if the deef buffer is active, this main stream can preempt it*/
-        struct aml_stream_out *active_out = NULL;
-        for (int i = 0 ; i < STREAM_USECASE_MAX; i++) {
-            active_out = adev->active_outputs[i];
-            if (active_out && !active_out->standby && (active_out->is_system_audio_usage_media || (active_out->flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER))) {
-                aml_out->is_preempt_system_audio_usage_media_stream = true;
-                ALOGI("%s() line %d it can preempt the system audio usage media (the deep buffer) stream", __func__, __LINE__);
-            }
-        }
+        //checking preempt loggic was moved to stream manager code.
+        aml_out->is_preempt_system_audio_usage_media_stream = aml_is_preempt_deep_buffer_stream(aml_out);
     }
 
 

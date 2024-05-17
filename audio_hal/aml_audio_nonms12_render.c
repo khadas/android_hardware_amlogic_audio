@@ -44,7 +44,7 @@
 #include "audio_hw_resource_mgr.h"
 #include "dtv_patch_hal_avsync.h"
 #include "audio_hw_ms12.h"
-
+#include "aml_stream_manager.h"
 
 extern unsigned long decoder_apts_lookup(unsigned int offset);
 extern int32_t PtsServ_ioctl(int32_t PServerDevId, int32_t PServerCmd, uint64_t param);
@@ -143,6 +143,13 @@ ssize_t aml_audio_spdif_output(struct audio_stream_out *stream, void **spdifout_
         return ret;
     }
 
+    //current stream not write spdif alsa, if there had active raw stream.
+    ret = aml_check_spdif_write_policy(aml_out);
+    if (ret != AML_WRITE_POLICY_APPROVAL) {
+        AM_LOGV(" aml_out:%p  format:0x%x  writePolicy:%d", aml_out, aml_out->hal_internal_format, ret);
+        return ret;
+    }
+
     if (*spdifout_handle == NULL) {
         spdif_config_t spdif_config = { 0 };
         spdif_config.audio_format = data_info->data_format;
@@ -178,13 +185,22 @@ ssize_t aml_audio_spdif_output(struct audio_stream_out *stream, void **spdifout_
     }
 
     ALOGV("[%s:%d] format =0x%x length =%d", __func__, __LINE__, data_info->data_format, data_info->data_len);
-    aml_audio_spdifout_process(*spdifout_handle, data_info->buf, data_info->data_len);
+    ret = aml_audio_spdifout_process(*spdifout_handle, data_info->buf, data_info->data_len);
+    if (ret == AML_SPDIFOUT_PROCESS_ALSA_IS_NULL) {
+        ALOGW("%s: close spdifout %p, then auto reopen it next call", __func__,*spdifout_handle);
+        aml_audio_spdifout_close(*spdifout_handle);
+        *spdifout_handle = NULL;
+    }
 
     return ret;
 }
 
-int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer, size_t bytes)
+int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 {
+    aml_audio_buffer_t *inBuffer = (aml_audio_buffer_t *)abuffer;
+    const void *buffer = inBuffer->pData;
+    size_t bytes = inBuffer->size;
+
     int decoder_ret = -1,ret = -1;
     int dec_used_size = 0;
     int left_bytes = 0;
@@ -214,7 +230,12 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer
     bool dtv_stream_flag = patch && is_same_patch_src(adev, SRC_DTV) && aml_out->is_tv_src_stream;
     bool do_sync_flag = patch && dtv_stream_flag && patch->skip_amadec_flag;
 #endif
-
+    aml_audio_buffer_info_t *pBuffer = aml_out->audio_buffer;
+    aml_audio_buffer_t *outPcmBuffer = pBuffer->outBuffer[AUDIO_BUFFER_OUT_PCM];
+    aml_audio_buffer_t *outRawBuffer = pBuffer->outBuffer[AUDIO_BUFFER_OUT_RAW];
+    aml_audio_buffer_t *outConvertRawBuffer = pBuffer->outBuffer[AUDIO_BUFFER_OUT_CONVERT_RAW];
+    buffer_data_format_t pcmDataFormat = {0};
+    bool useAudioMixer = false;
 
     if (aml_out->aml_dec == NULL) {
         config_output(stream, true);
@@ -260,8 +281,15 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer
         do {
             ALOGV("%s() in raw len=%d", __func__, left_bytes);
             used_size = 0;
-
+            pthread_mutex_lock(&aml_out->dec_MutexLock);
             decoder_ret = aml_decoder_process(aml_dec, (unsigned char *)buffer + dec_used_size, left_bytes, &used_size);
+            pthread_mutex_unlock(&aml_out->dec_MutexLock);
+
+            /*if (adev && is_same_patch_src(adev,SRC_DTV) && is_dev_patch_running(adev) && is_dolby_ddp_support_compression_format(aml_out->hal_internal_format)) {
+                struct dolby_ddp_dec *ddp_dec = (struct dolby_ddp_dec *)aml_dec;
+                patch->in_read_frame_size = ddp_dec->curFrmSize;
+            }*/  //TBD
+
             if (decoder_ret == AML_DEC_RETURN_TYPE_CACHE_DATA) {
                 ALOGV("[%s:%d] cache the data to decode", __func__, __LINE__);
                 break;
@@ -273,6 +301,10 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer
                 check_audio_level("dec pcm", dec_pcm_data->buf, dec_pcm_data->data_len);
             }
 
+            pcmDataFormat.channelCount = dec_pcm_data->data_ch;
+            pcmDataFormat.channelMask = audio_channel_out_mask_from_count(dec_pcm_data->data_ch);
+            pcmDataFormat.format = dec_pcm_data->data_format;
+            pcmDataFormat.sampleRate = dec_pcm_data->data_sr;
             left_bytes -= used_size;
             dec_used_size += used_size;
             ALOGV("used_size %d total used size %d %s() left_bytes =%d pcm len =%d raw len=%d",
@@ -388,6 +420,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer
                 if (!is_TV(adev)) {
                     aml_out->config.channels = dec_pcm_data->data_ch;
                 }
+                pcmDataFormat.sampleRate = output_sr;
 
                 /*process the stream volume before mix*/
                 aml_audio_stream_volume_process(stream, dec_data, audio_bytes_per_sample(output_format), dec_pcm_data->data_ch, pcm_len);
@@ -401,6 +434,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer
                         if (ret > 0) {
                             pcm_len = ret; /* VX will downmix 6ch/8ch to 2ch, pcm size will be changed */
                             dec_pcm_data->data_ch = 2;
+                            pcmDataFormat.channelCount = 2;
+                            pcmDataFormat.channelMask = audio_channel_out_mask_from_count(pcmDataFormat.channelCount);
                         }
                     }
                 }
@@ -509,12 +544,50 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer
                         aml_dap_close(&(adev->ms12));
                 }
 
+                //wrap this out pcm Buffer
+                {
+                    outPcmBuffer->pData = dec_data;
+                    outPcmBuffer->size = pcm_len;
+                    outPcmBuffer->apts = inBuffer->apts;
+                    outPcmBuffer->isAptsValid = inBuffer->isAptsValid;
+                    outPcmBuffer->bufFormat.channelCount = pcmDataFormat.channelCount;
+                    outPcmBuffer->bufFormat.channelMask = pcmDataFormat.channelMask;
+                    outPcmBuffer->bufFormat.format = pcmDataFormat.format;
+                    outPcmBuffer->bufFormat.sampleRate = pcmDataFormat.sampleRate;
+                    //AM_LOGI("aml_out:%p aml_out->inputPortID:%d channelCount:%d format:0x%x sampleRate:%d",
+                    //    aml_out, aml_out->inputPortID, outPcmBuffer->bufFormat.channelCount, outPcmBuffer->bufFormat.format, outPcmBuffer->bufFormat.sampleRate);
+                }
+                if (aml_out->inputPortID == -1) {//need to init input port when stream first run here.
+                    aml_out->audioCfg.channel_mask = outPcmBuffer->bufFormat.channelMask;//aml_out->hal_channel_mask;
+                    aml_out->audioCfg.sample_rate = outPcmBuffer->bufFormat.sampleRate;
+                    aml_out->audioCfg.format = outPcmBuffer->bufFormat.format;
+                    //init input port
+                    if (adev->useAudioMixer) {
+                        init_mixer_input_port(adev->mixerData, &aml_out->audioCfg, aml_out->flags,
+                            on_notify_cbk, aml_out, on_input_avail_cbk, aml_out, NULL, NULL, 1.0);
+                        AM_LOGI("direct port:%s", mixerInputType2Str(get_input_port_type(&aml_out->audioCfg, aml_out->flags)));
+                    }
+                    if (!adev->useAudioMixer && is_dts_format(aml_out->hal_internal_format) && eDolbyMS12Lib != adev->dolby_lib_type_last) {
+                        adev->useAudioMixer = true;
+                        ret = initHalSubMixing(MIXER_LPCM, adev, is_TV(adev));
+                        adev->raw_to_pcm_flag = false;
+                        init_mixer_input_port(adev->mixerData, &aml_out->audioCfg, aml_out->flags,
+                            on_notify_cbk, aml_out, on_input_avail_cbk, aml_out, NULL, NULL, 1.0);
+                        AM_LOGI("direct port:%s", mixerInputType2Str(get_input_port_type(&aml_out->audioCfg, aml_out->flags)));
+                    }
+                }
+
                 if (adev->ms12.dap_only_enable) {
                     ;//do nothing here.
                 }
                 else {
                     /* For MS12 lib with DTS output, no submixer exists */
                     if (eDolbyMS12Lib == adev->dolby_lib_type_last) {
+                        if (outPcmBuffer) {
+                            //AM_LOGI("pData:%p size:%zu apts:%"PRIu64" ms", buffer, bytes, apts/90);
+                            if (aml_out->hw_sync_mode && aml_out->hwsync && aml_out->hwsync->mediasync)
+                                aml_do_hwsync_action(stream, (void *)outPcmBuffer);
+                        }
                         struct aml_hw_mixer_buffer in_buf;
                         in_buf.data = dec_data;
                         in_buf.bytes = pcm_len;
@@ -530,11 +603,12 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer
                             data_info.channel_mask = audio_channel_out_mask_from_count(dec_pcm_data->data_ch);
                             ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, out_buf.data, out_buf.bytes, &data_info);
                         }
-                    } else if (adev->useSubMix) {
+                    } else if (adev->useAudioMixer) {
                         if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
                             check_audio_level("after process", dec_data, pcm_len);
                         }
                         aml_out->hwsync_header_stripped = true;
+                        useAudioMixer = true;
                         if (adev->dev2mix_patch) {
                             if (patch && (patch->need_do_avsync == true) && (patch->input_signal_stable == false) &&
                                 ((adev->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) || (adev->out_device & AUDIO_DEVICE_OUT_ALL_USB)) &&
@@ -544,8 +618,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer
                                 memset((char *)dec_data, 0, pcm_len);
                             }
                         }
-    #ifdef ENABLE_DVB_PATCH
-
+#ifdef ENABLE_DVB_PATCH
                         if (is_same_patch_src(adev, SRC_DTV)) {
                             if (patch && !get_dev_patch(adev)->skip_amadec_flag) {
                                 call_dtv_avsync_callback(stream,pcm_len);
@@ -554,19 +627,29 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer
                                     if (ret_size >= pcm_len)
                                         return pcm_len;
                                     else
-                                        mixer_main_buffer_write_sm(stream, (unsigned char*)dec_data + ret_size, pcm_len - ret_size);
+                                        ret = out_write_pcm_to_AudioMixer(stream, (unsigned char*)dec_data + ret_size, pcm_len - ret_size, NULL);
                                 } else
-                                    mixer_main_buffer_write_sm(stream, dec_data, pcm_len);
+                                    ret = out_write_pcm_to_AudioMixer(stream, dec_data, pcm_len, NULL);
                             } else
-                                mixer_main_buffer_write_sm(stream, dec_data, pcm_len);
+                                ret = out_write_pcm_to_AudioMixer(stream, dec_data, pcm_len, NULL);
+
+                            if (ret < 0) {
+                                AM_LOGI(" written to audioMxier error:%d", ret);
+                                break;
+                            }
                         } else
-   #endif
+#endif
                        {
-                             //here stream without right initial config "audioCfg", so set it
-                            aml_out->audioCfg.format = output_format;
-                            aml_out->audioCfg.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
-                            aml_out->audioCfg.sample_rate = OUTPUT_ALSA_SAMPLERATE;
-                            mixer_main_buffer_write_sm(stream, dec_data, pcm_len);
+
+                            //config audioCfg with decoder output format of AudioBuffer
+                            aml_out->audioCfg.format = outPcmBuffer->bufFormat.format;
+                            aml_out->audioCfg.channel_mask = outPcmBuffer->bufFormat.channelMask;
+                            aml_out->audioCfg.sample_rate = outPcmBuffer->bufFormat.sampleRate;
+                            ret = out_write_pcm_to_AudioMixer(stream, dec_data, pcm_len, outPcmBuffer);
+                            if (ret < 0) {//-22 is INVALID
+                                AM_LOGI(" written to audioMxier error:%d", ret);
+                                break;
+                            }
                         }
                     } else { /*no submix */
                         //AM_LOGI("aml_hw_mixer -> hw_mix -> audio_output");
@@ -587,15 +670,30 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer
             }
 
             // write raw data
-            /*for pcm case, we check whether it has multi channel pcm or 96k/88.2k pcm */
-            if (!dts_pcm_direct_output && !speed_enabled && audio_is_linear_pcm(aml_dec->format) && raw_in_data->data_ch > 2) {
+            /*for pcm case, we check whether it has multi channel pcm or 96k/88.2k pcm
+            **multi channel pcm, no go through here, as multi ch pcm send to audioMixer with out_write_pcm_to_AudioMixer.
+            **And AudioMixer has mc output/spdifout to handle this case.
+            */
+            /*if (!dts_pcm_direct_output && !speed_enabled && audio_is_linear_pcm(aml_dec->format) && raw_in_data->data_ch > 2) {
                 aml_audio_stream_volume_process(stream, raw_in_data->buf, sizeof(int16_t), raw_in_data->data_ch, raw_in_data->data_len);
                 aml_audio_spdif_output(stream, &aml_out->spdifout_handle, raw_in_data);
-            } else if (dts_pcm_direct_output && !speed_enabled) {
+            } else */if (dts_pcm_direct_output && !speed_enabled) {
                 aml_audio_stream_volume_process(stream, dec_pcm_data->buf, sizeof(int16_t), dec_pcm_data->data_ch, dec_pcm_data->data_len);
                 aml_audio_spdif_output(stream, &aml_out->spdifout_handle, dec_pcm_data);
             }
 
+
+            //wrap this out Raw Buffer
+            {
+                outRawBuffer->pData = raw_in_data->buf;
+                outRawBuffer->size = raw_in_data->data_len;
+                outRawBuffer->apts = inBuffer->apts;
+                outRawBuffer->isAptsValid = inBuffer->isAptsValid;
+                outRawBuffer->bufFormat.channelCount = raw_in_data->data_ch;
+                outRawBuffer->bufFormat.channelMask = audio_channel_out_mask_from_count(raw_in_data->data_ch);
+                outRawBuffer->bufFormat.format = raw_in_data->data_format;
+                outRawBuffer->bufFormat.sampleRate = raw_in_data->data_sr;
+            }
             if (!dts_pcm_direct_output && !speed_enabled && aml_out->optical_format != AUDIO_FORMAT_PCM_16_BIT) {
                 if (aml_dec->format == AUDIO_FORMAT_E_AC3 || aml_dec->format == AUDIO_FORMAT_AC3) {
                     if (adev->dual_spdif_support) {
@@ -621,7 +719,10 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer
                 } else {
                     aml_audio_spdif_output(stream, &aml_out->spdifout_handle, dec_raw_data);
                 }
+            }
 
+            if (useAudioMixer) {
+                audio_mixer_post_sleep(aml_out);
             }
 
             /*special case  for dts , dts decoder need to follow aml_dec_api.h */
@@ -784,6 +885,11 @@ static void ddp_decoder_config_prepare(struct audio_stream_out *stream, aml_dcv_
     } else {
         ddp_config->is_iec61937 = false;
     }
+    //aml parser use the individual iec/spdif parser,
+    //so ddp decoder can't setup this flag.
+    if (aml_out->aml_parser) {
+        ddp_config->is_iec61937 = false;
+    }
 
     ddp_config->is_pcmout_32bits = ((get_primary_out_format(adev) == AUDIO_FORMAT_PCM_32_BIT) && adev->dolby_decode_enable);
 
@@ -832,6 +938,11 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
         } else {
             dtsx_config->is_iec61937 = false;
         }
+        //aml parser use the individual iec/spdif parser,
+        //so dts decoder can't setup this flag.
+        if (aml_out->aml_parser) {
+            dtsx_config->is_iec61937 = false;
+        }
         dtsx_config->dev = (void *)adev;
 
         if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS) {
@@ -871,6 +982,11 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
         if ((aml_out->hal_format == AUDIO_FORMAT_IEC61937 || aml_out->is_tv_src_stream) && !dts_config->is_dtscd) {
             dts_config->is_iec61937 = true;
         } else {
+            dts_config->is_iec61937 = false;
+        }
+        //aml parser use the individual iec/spdif parser,
+        //so dts decoder can't setup this flag.
+        if (aml_out->aml_parser) {
             dts_config->is_iec61937 = false;
         }
 
@@ -943,7 +1059,7 @@ static void pcm_decoder_config_prepare(struct audio_stream_out *stream, aml_pcm_
     struct aml_audio_device *adev = aml_out->dev;
     struct aml_arc_hdmi_desc * hdmi_descs = get_arc_hdmi_cap(adev);
 
-    pcm_config->channel    = aml_out->hal_ch;
+    pcm_config->input_channel = aml_out->hal_ch;
     pcm_config->samplerate = aml_out->hal_rate;
     pcm_config->pcm_format = aml_out->hal_format;
     pcm_config->max_out_channels = hdmi_descs->pcm_fmt.max_channels;

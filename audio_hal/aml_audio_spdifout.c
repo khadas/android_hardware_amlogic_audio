@@ -789,7 +789,7 @@ int aml_audio_spdifout_close(void *phandle)
         spdifout_phandle->spdif_mute = false;
     }
 
-    if (aml_dev->useSubMix) {
+    if (aml_dev->useAudioMixer) {
         subMixingOutputRestart(aml_dev);
         ALOGI("%s reset submix", __func__);
     }

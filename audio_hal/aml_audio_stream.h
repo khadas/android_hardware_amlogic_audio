@@ -282,9 +282,9 @@ enum {
     ATTEND_TYPE_EARC = 2
 };
 
-static inline bool is_main_write_usecase(stream_usecase_t usecase)
+static inline bool is_main_write_usecase(stream_type_t streamType)
 {
-    return usecase > 0;
+    return streamType > 0;
 }
 
 static inline bool is_digital_raw_format(audio_format_t format)
@@ -307,6 +307,7 @@ static inline bool is_digital_raw_format(audio_format_t format)
     case AUDIO_FORMAT_AAC_HE_V1:
     case AUDIO_FORMAT_AAC_HE_V2:
     case AUDIO_FORMAT_AAC_LATM:
+    case AUDIO_FORMAT_DRA:
         return true;
     default:
         return false;
@@ -363,7 +364,7 @@ static inline bool is_iec61937_format(struct audio_stream_out *stream)
     return (aml_out->hal_format == AUDIO_FORMAT_IEC61937);
 }
 
-static inline stream_usecase_t attr_to_usecase(uint32_t devices __unused,
+static inline stream_type_t attr_to_streamType(uint32_t devices __unused,
         audio_format_t format, uint32_t flags)
 {
     // hwsync case
@@ -374,7 +375,7 @@ static inline stream_usecase_t attr_to_usecase(uint32_t devices __unused,
         } else if (is_digital_raw_format(format)) {
             return STREAM_RAW_HWSYNC;
         } else {
-            return STREAM_USECASE_MAX;
+            return STREAM_TYPE_MAX;
         }
     }
 
@@ -396,25 +397,25 @@ static inline stream_usecase_t attr_to_usecase(uint32_t devices __unused,
         return STREAM_PCM_NORMAL;
     }
 }
-static inline stream_usecase_t convert_usecase_mask_to_stream_usecase(usecase_mask_t mask)
+static inline stream_type_t convert_usecase_mask_to_stream_usecase(usecase_mask_t mask)
 {
     int i = 0;
-    for (i = 0; i < STREAM_USECASE_MAX; i++) {
+    for (i = 0; i < STREAM_TYPE_MAX; i++) {
         if ((1 << i) & mask) {
             break;
         }
     }
     ALOGI("%s mask %#x i %d", __func__, mask, i);
-    if (i >= STREAM_USECASE_MAX) {
-        return STREAM_USECASE_MAX;
+    if (i >= STREAM_TYPE_MAX) {
+        return STREAM_TYPE_MAX;
     } else {
-        return (stream_usecase_t)i;
+        return (stream_type_t)i;
     }
 }
 
-static inline alsa_device_t usecase_to_device(stream_usecase_t usecase)
+static inline alsa_device_t usecase_to_device(stream_type_t streamType)
 {
-    switch (usecase) {
+    switch (streamType) {
     case STREAM_PCM_NORMAL:
     case STREAM_PCM_DIRECT:
     case STREAM_PCM_HWSYNC:
@@ -437,7 +438,7 @@ static inline bool is_hdmi_out(audio_devices_t cur_out_devices) {
 struct audio_stream_out;
 struct audio_stream_in;
 
-stream_usecase_t convert_usecase_mask_to_stream_usecase(usecase_mask_t mask);
+stream_type_t convert_usecase_mask_to_stream_usecase(usecase_mask_t mask);
 
 static inline bool need_hw_mix(usecase_mask_t masks)
 {
@@ -478,6 +479,8 @@ bool is_mmap_stream_and_pcm_format(struct aml_stream_out *out);
 void get_audio_indicator(struct aml_audio_device *dev, char *temp_buf);
 void update_audio_format(struct aml_audio_device *adev, audio_format_t format);
 
+int aml_init_audio_buffer(struct aml_stream_out *out);
+int aml_deinit_audio_buffer(struct aml_stream_out *out);
 
 /*
  *@brief update the sink format after HDMI/HDMI-ARC hot plugged

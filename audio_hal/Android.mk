@@ -79,10 +79,7 @@ include $(BUILD_PREBUILT)
         ../vendor_process/aml_ai_audio.c \
         dolby_lib_api.c \
         amlAudioMixer.c \
-        hw_avsync.c \
-        hw_avsync_callbacks.c \
         audio_port.c \
-        sub_mixing_factory.c \
         aml_audio_timer.c \
         audio_virtual_buf.c \
         aml_audio_ease.c \
@@ -107,6 +104,8 @@ include $(BUILD_PREBUILT)
         aml_audio_scaletempo.c \
         aml_audio_output.c \
         audio_dummy_streamout.c \
+        aml_stream_manager.c \
+        aml_parser_manager.c
 
     LOCAL_C_INCLUDES += \
         system/media/audio_utils/include \

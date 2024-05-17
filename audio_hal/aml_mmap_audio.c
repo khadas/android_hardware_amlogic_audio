@@ -155,7 +155,7 @@ static void *outMmapThread(void *pArg) {
 
             apply_volume(out->volume_l, pu8TempBufferAddr, 2, u32BurstSizeByte);
 
-            if (out->dev->useSubMix) {
+            if (out->dev->useAudioMixer) {
                 out->stream.write(&out->stream, pu8TempBufferAddr, u32BurstSizeByte);
             } else {
                 out_write_new(&out->stream, pu8TempBufferAddr, u32BurstSizeByte);

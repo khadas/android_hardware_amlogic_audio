@@ -23,6 +23,8 @@
 
 
 int create_async_write_thread(void);
+int destroy_async_write_thread(void);
+
 
 void aml_async_dump_data(const void *data_ptr, int data_size, const char *file_name);
 

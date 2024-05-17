@@ -723,15 +723,11 @@ void aml_stream_out_info_print(struct aml_stream_out *aml_out, uint64_t *frames,
 void aml_stream_out_dump(struct aml_stream_out *aml_out, int fd)
 {
     if (aml_out) {
-        dprintf(fd, "\t\t-usecase: %s\n", usecase2Str(aml_out->usecase));
+        dprintf(fd, "\t\t-usecase: %s\n", streamType2Str(aml_out->streamType));
         dprintf(fd, "\t\t-out device: %#x\n", aml_out->out_device);
         dprintf(fd, "\t\t-is tv source stream: %s\n", aml_out->is_tv_src_stream?"true":"false");
         dprintf(fd, "\t\t-stream status:%d %s\n", aml_out->stream_status, stream_status_2_string[aml_out->stream_status]);
         dprintf(fd, "\t\t-standby: %s\n", aml_out->standby?"true":"false");
-        if (aml_out->is_normal_pcm) {
-            dprintf(fd, "\t\t-normal pcm: %s\n",
-                write_func_to_str(aml_out->write_func));
-        }
 
         uint64_t frames;
         struct timespec timestamp;
@@ -742,9 +738,9 @@ void aml_stream_out_dump(struct aml_stream_out *aml_out, int fd)
 
 void aml_adev_stream_out_dump(struct aml_audio_device *aml_dev, int fd) {
     dprintf(fd, "\n-------------[AML_HAL] aml TV out stream -------------------------\n");
-    dprintf(fd, "[AML_HAL]    usecase_masks: %#x\n", aml_dev->usecase_masks);
+    dprintf(fd, "[AML_HAL]    streamCount: %#x\n", aml_dev->streamCount);
     dprintf(fd, "[AML_HAL]    stream outs:\n");
-    for (int i = 0; i < STREAM_USECASE_MAX ; i++) {
+    for (int i = 0; i < STREAM_TYPE_MAX ; i++) {
         struct aml_stream_out *aml_out = aml_dev->active_outputs[i];
         if (aml_out && aml_out->is_tv_src_stream) {
             dprintf(fd, "\tout: %d, pointer: %p\n", i, aml_out);
@@ -1379,6 +1375,82 @@ uint32_t tv_in_read(struct audio_stream_in *stream, void* buffer, size_t bytes)
     return bytes;
 }
 
+int aml_deinit_audio_buffer(struct aml_stream_out *out)
+{
+    out->audio_buffer = aml_audio_calloc(1, sizeof(aml_audio_buffer_info_t));
+    if (out->audio_buffer) {
+        aml_audio_buffer_info_t *pBuffer = out->audio_buffer;
+        int index = -1;
+        for (index = 0; index < AUDIO_BUFFER_MAX; ++index) {
+            if (pBuffer->outBuffer[index]) {
+                aml_audio_free(pBuffer->outBuffer[index]);
+                pBuffer->outBuffer[index] = NULL;
+            }
+        }
+        if (out->parsedDataBuf) {
+            aml_audio_free(out->parsedDataBuf);
+            out->parsedDataBuf = NULL;
+        }
+        if (pBuffer->parsedBuffer) {
+            aml_audio_free(pBuffer->parsedBuffer);
+            pBuffer->parsedBuffer = NULL;
+        }
+        if (pBuffer->inBuffer) {
+            aml_audio_free(pBuffer->inBuffer);
+            pBuffer->inBuffer = NULL;
+        }
+        aml_audio_free(out->audio_buffer);
+        out->audio_buffer = NULL;
+    }
+    return 0;
+}
+
+int aml_init_audio_buffer(struct aml_stream_out *out)
+{
+    int ret = 0;
+
+    out->audio_buffer = aml_audio_calloc(1, sizeof(aml_audio_buffer_info_t));
+    if (out->audio_buffer == NULL) {
+        AM_LOGE("alloc audio_buffer failed, errno:%d %s\n", errno, strerror(errno));
+        ret = -1;
+        goto alloc_err;
+    } else {
+        aml_audio_buffer_info_t *pBuffer = (struct aml_audio_buffer_info *)out->audio_buffer;
+        pBuffer->inBuffer = (struct aml_audio_buffer *)aml_audio_calloc(1, sizeof(aml_audio_buffer_t));
+        if (pBuffer->inBuffer == NULL) {
+            AM_LOGE("alloc pBuffer->inBuffer failed, errno:%d %s\n", errno, strerror(errno));
+            ret = -1;
+            goto alloc_err;
+        }
+        pBuffer->parsedBuffer = (struct aml_audio_buffer *)aml_audio_calloc(1, sizeof(aml_audio_buffer_t));
+        if (pBuffer->parsedBuffer == NULL) {
+            AM_LOGE("alloc pBuffer->parsedBuffer failed, errno:%d %s\n", errno, strerror(errno));
+            ret = -1;
+            goto alloc_err;
+        } else {
+            out->parsedDataBuf = aml_audio_calloc(1, AUDIO_BUFFER_DATA_SIZE);
+            if (out->parsedDataBuf == NULL) {
+                AM_LOGE("alloc out->parsedDataBuf failed, errno:%d %s\n", errno, strerror(errno));
+                ret = -1;
+                goto alloc_err;
+            }
+        }
+        int index = -1;
+        for (index = 0; index < AUDIO_BUFFER_MAX; ++index) {
+            pBuffer->outBuffer[index] = (struct aml_audio_buffer *)aml_audio_calloc(1, sizeof(aml_audio_buffer_t));
+            if (pBuffer->outBuffer[index] == NULL) {
+                AM_LOGE("alloc pBuffer->outBuffer failed, errno:%d %s\n", errno, strerror(errno));
+                ret = -1;
+                goto alloc_err;
+            }
+        }
+    }
+
+    return ret;
+alloc_err:
+    aml_deinit_audio_buffer(out);
+    return ret;
+}
 
 int aml_audio_earctx_get_type(struct aml_audio_device *adev)
 {

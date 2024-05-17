@@ -17,6 +17,8 @@
 #ifndef __AML_DUMP_DEBUG_H__
 #define __AML_DUMP_DEBUG_H__
 
+#include "aml_audio_base.h"
+
 #define CC_DUMP_SRC_TYPE_INPUT         (0)
 #define CC_DUMP_SRC_TYPE_OUTPUT        (1)
 #define CC_DUMP_SRC_TYPE_INPUT_PARSE   (2)

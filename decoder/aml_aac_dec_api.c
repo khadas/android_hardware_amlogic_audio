@@ -331,6 +331,10 @@ static int faad_decoder_release(aml_dec_t * aml_dec)
         ad_faad_op->release((void *)ad_faad_op);
 
         unload_faad_decoder_lib(aac_dec);
+        if (aml_dec->decFunc) {
+            aml_audio_free(aml_dec->decFunc);
+            aml_dec->decFunc = NULL;
+        }
         aml_audio_free(aml_dec);
     }
     ALOGI("%s success", __func__);
@@ -629,6 +633,7 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
     }
     dump_faad_data(dec_pcm_data->buf, dec_pcm_data->data_len, "/data/vendor/audiohal/faad_output.pcm");
     ALOGV("decode len %d buffer len %d used_size_return %d", dec_pcm_data->data_len, dec_pcm_data->buf_size,used_size_return);
+
     return used_size_return;
 }
 
@@ -710,6 +715,25 @@ int faad_decoder_config(aml_dec_t * aml_dec, aml_dec_config_type_t config_type, 
     return ret;
 }
 
+aml_dec_func_t *get_faad_dec_func_handle(void)
+{
+    aml_dec_func_t *amlDcvFunc = NULL;
+
+    amlDcvFunc = (struct aml_dec_func *)aml_audio_calloc(1, sizeof(struct aml_dec_func));
+    if (amlDcvFunc) {
+        amlDcvFunc->f_init       = faad_decoder_init;
+        amlDcvFunc->f_release    = faad_decoder_release;
+        amlDcvFunc->f_process    = faad_decoder_process;
+        amlDcvFunc->f_config     = faad_decoder_config;
+        amlDcvFunc->f_info       = faad_decoder_getinfo;
+        amlDcvFunc->f_flush      = faad_decoder_flush;
+    } else {
+        AM_LOGE(" calloc amlDcvFunc:%p failed", amlDcvFunc);
+        amlDcvFunc = NULL;
+    }
+
+    return amlDcvFunc;
+}
 
 aml_dec_func_t aml_faad_func = {
     .f_init                 = faad_decoder_init,

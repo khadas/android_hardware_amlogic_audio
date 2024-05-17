@@ -22,6 +22,7 @@
 #include "aml_ringbuffer.h"
 #include "aml_volume_utils.h"
 #include "aml_malloc_debug.h"
+#include "aml_dump_debug.h"
 
 #define ACODEC_FMT_NULL -1
 #define ACODEC_FMT_MPEG 0
@@ -84,8 +85,19 @@ typedef enum {
 } aml_dec_info_type_t;
 
 typedef enum {
+    //dca decoder only output pcm data for all kinds of types input data(dd/ddp).
     AML_DEC_CONTROL_DECODING            = 0,
+    /*
+    * if ddp input, dcv output pcm data and convert dd data.
+    * if dd input, dcv output pcm data and spdif dd (bypass dd) data.
+    * this convert control is default config in AudioHal dcv decoder.
+    */
     AML_DEC_CONTROL_CONVERT             = 1,
+    /*
+    * dcv decoder not open covert feature. Output pcm and spdif data.
+    * if ddp input, dcv output pcm data and spidf ddp data.
+    * if dd input, dcv output pcm data and spdif dd data.
+    */
     AML_DEC_CONTROL_RAW                 = 2,
 } aml_dec_control_type_t;
 
@@ -158,6 +170,7 @@ typedef struct aml_dec {
     int output_format;
     void* sample_convert_buf;
     size_t convert_buf_size;
+    void *decFunc;
 } aml_dec_t;
 
 typedef struct aml_dcv_config {
@@ -196,11 +209,12 @@ typedef struct aml_dtsx_config {
 typedef struct aml_pcm_config {
     audio_format_t pcm_format;
     int samplerate;
-    int channel;
+    int input_channel;
     int lpcm_channel;
     int max_out_channels;
     int width;
     unsigned int lpcm_header;
+    int output_channel;
 } aml_pcm_config_t;
 
 
@@ -267,7 +281,6 @@ typedef union aml_dec_info {
     aml_dec_stream_info_t dec_info;          /* AML_DEC_STREAM_INFO*/
     aml_dec_output_info_t dec_output_info;   /* AML_DEC_OUTPUT_INFO */
 } aml_dec_info_t;
-
 
 
 typedef int (*F_Init)(aml_dec_t **ppaml_dec, aml_dec_config_t * dec_config);

@@ -50,6 +50,7 @@
 #include "audio_hw_ms12_common.h"
 #include "dtv_private_object.h"
 #include "audio_hw_resource_mgr.h"
+#include "aml_stream_manager.h"
 
 ssize_t processing_multich_pcm(struct audio_stream_out *stream,
                                 const void *buffer,
@@ -669,7 +670,7 @@ ssize_t hw_write (struct audio_stream_out *stream
             __func__, buffer, bytes, output_format, aml_out, aml_out->hw_sync_mode);
     }
     if (patch && !is_dtv_multi_demux(adev)) {
-        if (is_dtv && need_hw_mix(adev->usecase_masks)) {
+        if (is_dtv && aml_get_is_need_hw_mix(aml_out)) {
         if (patch->avsync_callback && aml_out->dtvsync_enable)
             patch->avsync_callback(stream, bytes, output_format);
         }
@@ -688,7 +689,7 @@ ssize_t hw_write (struct audio_stream_out *stream
     aml_out->alsa_output_format = output_format;
     if (aml_out->stream_status != STREAM_HW_WRITING || aml_out->pcm == NULL) {
         ALOGI("%s, aml_out %p alsa open output_format %#x\n", __func__, aml_out, output_format);
-        if (adev->useSubMix) {
+        if (adev->useAudioMixer) {
             if (/*adev->audio_patching &&*/
                 output_format != AUDIO_FORMAT_PCM_16_BIT &&
                 output_format != AUDIO_FORMAT_PCM) {
@@ -698,7 +699,7 @@ ssize_t hw_write (struct audio_stream_out *stream
                     ALOGE("%s() open failed", __func__);
                 }
             } else {
-                aml_out->pcm = getSubMixingPCMdev(adev->sm);
+                aml_out->pcm = getSubMixingPCMdev(adev->mixerData);
                 if (aml_out->pcm == NULL) {
                     ALOGE("%s() get pcm handle failed", __func__);
                 }

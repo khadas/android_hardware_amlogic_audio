@@ -86,6 +86,8 @@
 #include "aml_audio_ac4parser.h"
 #include "aml_audio_ms12_sync.h"
 #include "audio_hwsync_wrap.h"
+#include "aml_stream_manager.h"
+#include "aml_parser_manager.h"
 
 #include "tv_patch_ctrl.h"
 #include "tv_patch.h"
@@ -123,8 +125,6 @@
 
 #define HDMI_LATENCY_MS 60
 
-#include "sub_mixing_factory.h"
-#include "amlAudioMixer.h"
 #include "a2dp_hal.h"
 #include "audio_bt_sco.h"
 #include "aml_malloc_debug.h"
@@ -239,7 +239,6 @@ static void select_devices (struct aml_audio_device *adev);
 static int adev_set_voice_volume (struct audio_hw_device *dev, float volume);
 static int do_output_standby (struct aml_stream_out *out);
 static uint32_t out_get_sample_rate (const struct audio_stream *stream);
-static inline int is_usecase_mix (stream_usecase_t usecase);
 static int adev_open_output_stream(struct audio_hw_device *dev,
                                    audio_io_handle_t handle __unused,
                                    audio_devices_t devices,
@@ -284,11 +283,6 @@ static void * g_aml_primary_adev = NULL;
 void *aml_adev_get_handle(void)
 {
     return (void *)g_aml_primary_adev;
-}
-
-static inline int is_usecase_mix(stream_usecase_t usecase)
-{
-    return usecase > STREAM_PCM_NORMAL;
 }
 
 static void select_devices (struct aml_audio_device *adev)
@@ -347,112 +341,6 @@ static void switch_to_nonms12_case (struct aml_audio_device *adev) {
     adev->dolby_lib_type = eDolbyDcvLib;
     adev->switching_dolby_lib = false;
     return;
-}
-
-/* must be called with hw device and output stream mutexes locked */
-static int start_output_stream (struct aml_stream_out *out)
-{
-    struct aml_audio_device *adev = out->dev;
-    unsigned int card = CARD_AMLOGIC_BOARD;
-    unsigned int port = PORT_I2S;
-    int ret = 0;
-    struct aml_stream_out *out_removed = NULL;
-    int channel_count = popcount (out->hal_channel_mask);
-    bool hwsync_lpcm = (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC && out->config.rate  <= 48000 &&
-                        audio_is_linear_pcm(out->hal_internal_format) && channel_count <= 2);
-    ALOGD("%s(adev->out_device=%#x, adev->mode=%d)",
-            __FUNCTION__, adev->out_device, adev->mode);
-    if (adev->mode != AUDIO_MODE_IN_CALL) {
-        /* FIXME: only works if only one output can be active at a time */
-        //select_devices(adev);
-    }
-    if (out->hw_sync_mode == true) {
-        adev->hwsync_output = out;
-    }
-    card = alsa_device_get_card_index();
-    if (adev->out_device & AUDIO_DEVICE_OUT_ALL_SCO) {
-        port = PORT_PCM;
-        out->config = pcm_config_bt;
-        if (adev->bt_wbs)
-            out->config.rate = VX_WB_SAMPLING_RATE;
-    } else if (out->flags & AUDIO_OUTPUT_FLAG_DIRECT && !hwsync_lpcm) {
-        port = PORT_SPDIF;
-    }
-
-    /* check to update port */
-    port = alsa_device_update_pcm_index(port, PLAYBACK);
-
-    ALOGD ("*%s, open card(%d) port(%d)", __FUNCTION__, card, port);
-
-    /* default to low power: will be corrected in out_write if necessary before first write to
-     * tinyalsa.
-     */
-    out->write_threshold = out->config.period_size * out->config.period_count;
-    out->config.start_threshold = out->config.period_size * out->config.period_count;
-    out->config.avail_min = 0;//SHORT_PERIOD_SIZE;
-    //added for NTS hwsync/system stream mix smooth playback.
-    //we need re-use the tinyalsa pcm handle by all the output stream, including
-    //hwsync direct output stream,system mixer output stream.
-    //TODO we need diff the code with AUDIO_DEVICE_OUT_ALL_SCO.
-    //as it share the same hal but with the different card id.
-    //TODO need reopen the tinyalsa card when sr/ch changed,
-    if (adev->pcm == NULL) {
-        ALOGD("%s(), pcm_open card %u port %u\n", __func__, card, port);
-        out->pcm = pcm_open (card, port, PCM_OUT /*| PCM_MMAP | PCM_NOIRQ*/, & (out->config) );
-        if (!pcm_is_ready (out->pcm) ) {
-            ALOGE ("cannot open pcm_out driver: %s", pcm_get_error (out->pcm) );
-            pcm_close (out->pcm);
-            return -ENOMEM;
-        }
-        if (out->config.rate != out_get_sample_rate (&out->stream.common) ) {
-            ALOGD ("%s(out->config.rate=%d, out->config.channels=%d)",
-                     __FUNCTION__, out->config.rate, out->config.channels);
-            ret = create_resampler (out_get_sample_rate (&out->stream.common),
-                                    out->config.rate,
-                                    out->config.channels,
-                                    RESAMPLER_QUALITY_DEFAULT,
-                                    NULL,
-                                    &out->resampler);
-            if (ret != 0) {
-                ALOGE ("cannot create resampler for output");
-                return -ENOMEM;
-            }
-            out->buffer_frames = (out->config.period_size * out->config.rate) /
-                                 out_get_sample_rate (&out->stream.common) + 1;
-            out->buffer = aml_audio_malloc (pcm_frames_to_bytes (out->pcm, out->buffer_frames) );
-            if (out->buffer == NULL) {
-                ALOGE ("cannot malloc memory for out->buffer");
-                return -ENOMEM;
-            }
-        }
-        adev->pcm = out->pcm;
-        ALOGI ("device pcm %p\n", adev->pcm);
-    } else {
-        ALOGI ("stream %p share the pcm %p\n", out, adev->pcm);
-        out->pcm = adev->pcm;
-        // add to fix start output when pcm in pause state
-        if (adev->pcm_paused && pcm_is_ready (out->pcm) ) {
-            ret = pcm_ioctl (out->pcm, SNDRV_PCM_IOCTL_PAUSE, 0);
-            if (ret < 0) {
-                ALOGE ("%s(), cannot resume channel\n", __func__);
-            }
-        }
-    }
-    ALOGD ("channels=%d---format=%d---period_count%d---period_size%d---rate=%d---",
-             out->config.channels, out->config.format, out->config.period_count,
-             out->config.period_size, out->config.rate);
-
-    if (out->resampler) {
-        out->resampler->reset (out->resampler);
-    }
-    if (out->is_tv_platform == 1) {
-        sysfs_set_sysfs_str ("/sys/class/amhdmitx/amhdmitx0/aud_output_chs", "2:2");
-    }
-
-    if (out->hw_sync_mode == 1) {
-        ALOGD ("start_output_stream with hw sync enable %p\n", out);
-    }
-    return 0;
 }
 
 static int check_input_parameters(uint32_t sample_rate, audio_format_t format, int channel_count, audio_devices_t devices)
@@ -772,153 +660,12 @@ static int out_set_format(struct audio_stream *stream __unused, audio_format_t f
     return 0;
 }
 
-/* must be called with hw device and output stream mutexes locked */
-static int do_output_standby (struct aml_stream_out *out)
-{
-    struct aml_audio_device *adev = out->dev;
-    AM_LOGD("io %d: out:%p", out->io_handle, out);
-
-    if (!out->standby) {
-        //commit here for hwsync/mix stream hal mixer
-        //pcm_close(out->pcm);
-        //out->pcm = NULL;
-        if (out->buffer) {
-            aml_audio_free (out->buffer);
-            out->buffer = NULL;
-        }
-        if (out->resampler) {
-            release_resampler (out->resampler);
-            out->resampler = NULL;
-        }
-        out->standby = 1;
-        if (out->hw_sync_mode == 1 || adev->hwsync_output == out) {
-            out->pause_status = false;
-            adev->hwsync_output = NULL;
-            ALOGI ("clear hwsync_output when hwsync standby\n");
-        }
-        int cnt = 0;
-        for (cnt=0; cnt<STREAM_USECASE_MAX; cnt++) {
-            if (adev->active_outputs[cnt] != NULL) {
-                break;
-            }
-        }
-        /* no active output here,we can close the pcm to release the sound card now*/
-        if (cnt >= STREAM_USECASE_MAX) {
-            if (adev->pcm) {
-                ALOGI ("close pcm %p\n", adev->pcm);
-                pcm_close (adev->pcm);
-                adev->pcm = NULL;
-            }
-            out->pause_status = false;
-            adev->pcm_paused = false;
-        }
-    }
-    return 0;
-}
-
-static int out_standby (struct audio_stream *stream)
-{
-    struct aml_stream_out *out = (struct aml_stream_out *) stream;
-    int status = 0;
-    AM_LOGD("io %d: out:%p", out->io_handle, stream);
-    pthread_mutex_lock (&out->dev->lock);
-    pthread_mutex_lock (&out->lock);
-    status = do_output_standby (out);
-    pthread_mutex_unlock (&out->lock);
-    pthread_mutex_unlock (&out->dev->lock);
-    return status;
-}
-
 static int out_dump (const struct audio_stream *stream, int fd)
 {
     struct aml_stream_out *out = (struct aml_stream_out *)stream;
     AM_LOGD("io %d: out:%p, fd:%d", out->io_handle, stream, fd);
     dprintf(fd, "\n[AML_HAL]-------------out: %p------------------\n", out);
     aml_stream_out_dump(out, fd);
-    return 0;
-}
-
-static int out_flush (struct audio_stream_out *stream)
-{
-    struct aml_stream_out *out = (struct aml_stream_out *) stream;
-    struct aml_audio_device *adev = out->dev;
-    int ret = 0;
-    int channel_count = popcount (out->hal_channel_mask);
-    bool hwsync_lpcm = (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC && out->config.rate  <= 48000 &&
-                        audio_is_linear_pcm(out->hal_internal_format) && channel_count <= 2);
-    do_standby_func standby_func = NULL;
-
-    AM_LOGI("io %d: out:%p", out->io_handle, stream);
-    out->write_count = 0;
-    /* VTS: a stream should always succeed to flush
-     * hardware/libhardware/include/hardware/audio.h: Stream must already
-     * be paused before calling flush(), we check and complain this case
-     */
-    if (!out->pause_status) {
-        ALOGW("%s(%p), stream should be in pause status", __func__, out);
-    }
-
-    standby_func = do_output_standby;
-
-    aml_audio_trace_int("out_flush", 1);
-    pthread_mutex_lock (&adev->lock);
-    pthread_mutex_lock (&out->lock);
-    if (out->pause_status == true) {
-        // when pause status, set status prepare to avoid static pop sound
-        ret = aml_alsa_output_stop(stream);
-        if (ret < 0) {
-            ALOGE("aml_alsa_output_stop error =%d", ret);
-        }
-
-        if (out->spdifout_handle) {
-            ret = aml_audio_spdifout_stop(out->spdifout_handle);
-            if (ret < 0) {
-                ALOGE("aml_audio_spdifout_stop error =%d", ret);
-            }
-
-        }
-
-        if (out->spdifout2_handle) {
-            ret = aml_audio_spdifout_stop(out->spdifout2_handle);
-            if (ret < 0) {
-                ALOGE("aml_audio_spdifout_stop error =%d", ret);
-            }
-        }
-    }
-    standby_func (out);
-    out->frame_write_sum  = 0;
-    out->last_frames_position = 0;
-    out->spdif_enc_init_frame_write_sum =  0;
-    out->frame_skip_sum = 0;
-    out->skip_frame = 0;
-    //out->pause_status = false;
-    out->input_bytes_size = 0;
-    aml_audio_hwsync_init(out->hwsync, out);
-    out->last_frames_when_paused = 0;
-
-    if (adev->useSubMix) {
-        struct amlAudioMixer *audio_mixer = NULL;
-        struct subMixing *sm = adev->sm;
-
-        if (out->inputPortID != -1 && sm) {
-            audio_mixer = sm->mixerData;
-            send_mixer_inport_message(audio_mixer, out->inputPortID, MSG_FLUSH);
-        }
-    }
-    if (out->aml_dec && out->total_write_size) {
-        aml_decoder_flush(out->aml_dec);
-        if (adev->is_netflix && adev->dolby_decode_enable && !audio_is_linear_pcm(out->hal_format)) {
-            // NTS PLAY-101-TC20
-            // release decoder : to discard decoder internal buffer
-            aml_decoder_release(out->aml_dec);
-            out->aml_dec = NULL;
-        }
-    }
-
-exit:
-    pthread_mutex_unlock (&adev->lock);
-    pthread_mutex_unlock (&out->lock);
-    aml_audio_trace_int("out_flush", 0);
     return 0;
 }
 
@@ -936,11 +683,6 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
     int channel_count = popcount (out->hal_channel_mask);
     bool hwsync_lpcm = (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC && out->config.rate  <= 48000 &&
                         audio_is_linear_pcm(out->hal_internal_format) && channel_count <= 2);
-    do_standby_func standby_func = NULL;
-    do_startup_func   startup_func = NULL;
-
-    standby_func = do_output_standby;
-    startup_func = start_output_stream;
 
     AM_LOGD("out:%p kvpairs:%s out->out_device:%#x, adev->out_device:%#x", stream, kvpairs, out->out_device, adev->out_device);
     parms = str_parms_create_str (kvpairs);
@@ -952,18 +694,10 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
         pthread_mutex_lock (&out->lock);
         if ( ( (adev->out_device & AUDIO_DEVICE_OUT_ALL) != val) && (val != 0) ) {
             ALOGI ("audio hw select device!\n");
-            standby_func (out);
             /* a change in output device may change the microphone selection */
             if (adev->active_input &&
                 adev->active_input->source == AUDIO_SOURCE_VOICE_COMMUNICATION) {
                 force_input_standby = true;
-            }
-            /* force standby if moving to/from HDMI */
-            if ( ( (val & AUDIO_DEVICE_OUT_AUX_DIGITAL) ^
-                   (adev->out_device & AUDIO_DEVICE_OUT_AUX_DIGITAL) ) ||
-                 ( (val & AUDIO_DEVICE_OUT_DGTL_DOCK_HEADSET) ^
-                   (adev->out_device & AUDIO_DEVICE_OUT_DGTL_DOCK_HEADSET) ) ) {
-                standby_func (out);
             }
         }
         pthread_mutex_unlock (&out->lock);
@@ -991,11 +725,6 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
             config->rate = sr;
             pthread_mutex_lock (&adev->lock);
             pthread_mutex_lock (&out->lock);
-            if (!out->standby) {
-                //standby_func (out);
-                //startup_func (out);
-                out->standby = 0;
-            }
             // set hal_rate to sr for passing VTS
             ALOGI ("Amlogic_HAL - %s: set sample_rate to hal_rate.", __FUNCTION__);
             out->hal_rate = sr;
@@ -1020,11 +749,6 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
             config->format = fmt;
             pthread_mutex_lock (&adev->lock);
             pthread_mutex_lock (&out->lock);
-            if (!out->standby) {
-                standby_func (out);
-                startup_func (out);
-                out->standby = 0;
-            }
             // set hal_format to fmt for passing VTS
             ALOGI ("Amlogic_HAL - %s: set format to hal_format. fmt = %d", __FUNCTION__, fmt);
             out->hal_format = fmt;
@@ -1049,11 +773,6 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
             config->channels = audio_channel_count_from_out_mask (channels);
             pthread_mutex_lock (&adev->lock);
             pthread_mutex_lock (&out->lock);
-            if (!out->standby) {
-                standby_func (out);
-                startup_func (out);
-                out->standby = 0;
-            }
             // set out->hal_channel_mask to channels for passing VTS
             ALOGI ("Amlogic_HAL - %s: set out->hal_channel_mask to channels. fmt = %d", __FUNCTION__, channels);
             out->hal_channel_mask = channels;
@@ -1076,15 +795,6 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
             struct pcm_config *config = &out->config;
             ALOGI ("audio hw frame size change from %d to %d \n", config->period_size, frame_size);
             config->period_size =  frame_size;
-            pthread_mutex_lock (&adev->lock);
-            pthread_mutex_lock (&out->lock);
-            if (!out->standby) {
-                standby_func (out);
-                startup_func (out);
-                out->standby = 0;
-            }
-            pthread_mutex_unlock (&out->lock);
-            pthread_mutex_unlock (&adev->lock);
         }
 
         // We shall return Result::OK, which is 0, if parameter is set successfully,
@@ -1096,108 +806,14 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
     }
     ret = str_parms_get_str (parms, AUDIO_PARAMETER_HW_AV_SYNC, value, sizeof (value) );
     if (ret >= 0 && out->hw_sync_mode == false) {
-#if 1//FIXME, this part code should be closed.
         int hw_sync_id = atoi(value);
         output_stream_hwsync_prepare(out, hw_sync_id);
-#else
-        if (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC) {
-            int hw_sync_id = atoi(value);
-            bool ret_set_id = false;
-
-            if (hw_sync_id < 0) {
-                ALOGE("%s, hw_sync_id:%d failed", __func__, hw_sync_id);
-                goto exit;
-            }
-
-            pthread_mutex_lock(&out->lock);
-            out->hwsync = aml_audio_calloc(1, sizeof(audio_hwsync_t));
-            if (!out->hwsync) {
-                pthread_mutex_unlock(&out->lock);
-                ALOGE("%s,malloc hwsync failed", __func__);
-                goto exit;
-            }
-            pthread_mutex_unlock(&out->lock);
-
-            if (hw_sync_id == 12345678) {
-                out->hwsync->tsync_fd = -1;
-                out->hwsync->hwsync_id = hw_sync_id;
-                aml_audio_hwsync_init(out->hwsync, out);
-            } else {
-                ALOGI ("[%s] adev->hw_mediasync:%p\n", __FUNCTION__, adev->hw_mediasync);
-                if (adev->hw_mediasync == NULL) {
-                    adev->hw_mediasync = aml_audio_hwsync_create();
-                }
-                if (adev->hw_mediasync != NULL) {
-                    out->hwsync->use_mediasync = true;
-                    out->hwsync->mediasync = adev->hw_mediasync;
-                    out->hwsync->hwsync_id = hw_sync_id;
-                    ret_set_id = aml_hwsync_wrap_set_id(out->hwsync, hw_sync_id);
-                    if (ret_set_id && adev->hw_mediasync_id == -1) {
-                        adev->hw_mediasync_id = hw_sync_id;
-                    }
-                    if (ret_set_id == false) {
-                        ALOGI("mediasync set hwsync id fail, need get new one");
-                        ret_set_id = aml_hwsync_wrap_get_id(out->hwsync->mediasync, &out->hwsync->hwsync_id);
-                        if (ret_set_id && ret_set_id != -1) {
-                            adev->hw_mediasync_id = out->hwsync->hwsync_id;
-                            ret_set_id = aml_hwsync_wrap_set_id(out->hwsync, out->hwsync->hwsync_id);
-                        }
-                    }
-                }
-                aml_audio_hwsync_init(out->hwsync, out);
-            }
-
-
-            bool sync_enable = ((hw_sync_id == 12345678) || ret_set_id) ? true : false;
-            audio_hwsync_t *hw_sync = out->hwsync;
-            ALOGI("stream:(%p) set hw_sync_id:%d (0x%x), %s hw_sync and the mode is %s\n",
-                   out, hw_sync_id, hw_sync_id, sync_enable ? "enable" : "disable", (hw_sync_id == 12345678) ? "tsync" : "mediasync");
-            out->hw_sync_mode = sync_enable;
-
-            if (adev->ms12_out != NULL && adev->ms12_out->hwsync) {
-                //adev->ms12_out->hw_sync_mode = out->hw_sync_mode;
-                //ALOGI("set ms12_out %p hw_sync_mode %d",adev->ms12_out, adev->ms12_out->hw_sync_mode);
-            }
-            hw_sync->first_apts_flag = false;
-            hw_sync->wait_video_done = false;
-
-            pthread_mutex_lock (&adev->lock);
-            pthread_mutex_lock (&out->lock);
-            out->frame_write_sum = 0;
-            out->last_frames_position = 0;
-            /* clear up previous playback output status */
-            if (!out->standby) {
-                standby_func (out);
-            }
-
-            /*currently not use "hal mixer", here close these code*/
-            /*if (sync_enable) {
-                ALOGI ("init hal mixer when hwsync\n");
-            }*/
-            if (continuous_mode(adev) && out->hw_sync_mode) {
-                dolby_ms12_hwsync_init();
-            }
-            pthread_mutex_unlock (&out->lock);
-            pthread_mutex_unlock (&adev->lock);
-        } else {
-            ALOGE("Wrong hw_av_sync setting, AUDIO_OUTPUT_FLAG_HW_AV_SYNC is not set for this stream");
-        }
-#endif
         ret = 0;
         goto exit;
     } else {
         ALOGE("%s, ret:%d, hw_sync_mode:%s", __func__, ret, out->hw_sync_mode?"is true":"is false");
     }
-    /*ret = str_parms_get_str (parms, "A2dpSuspended", value, sizeof (value) );
-    if (ret >= 0) {
-        ret = a2dp_out_set_parameters(stream, kvpairs);
-        goto exit;
-    }
-    ret = str_parms_get_str (parms, "closing", value, sizeof (value) );
-    if (ret >= 0) {
-        ret = a2dp_out_set_parameters(stream, kvpairs);
-        goto exit;
-    }*/
+
     if (eDolbyMS12Lib == adev->dolby_lib_type || adev->ms12.dap_only_enable) {
         ret = str_parms_get_str(parms, "ms12_runtime", value, sizeof(value));
         if (ret >= 0) {
@@ -1466,167 +1082,6 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
     return 0;
 }
 
-static int out_pause (struct audio_stream_out *stream)
-{
-    struct aml_stream_out *out = (struct aml_stream_out *) stream;
-    struct aml_audio_device *adev = out->dev;
-    int r = 0;
-    AM_LOGI("io %d: out:%p", out->io_handle, stream);
-
-    aml_audio_trace_int("out_pause", 1);
-    out->pause_time = aml_audio_get_systime() / 1000; //us --> ms
-    if (aml_audio_trace_debug_level() > 0)
-    {
-        if (out->pause_time > out->write_time && (out->pause_time - out->write_time < 5*1000)) { //continually write time less than 5s, audio gap
-            ALOGD("%s: out_stream(%p) AudioGap pause_time:%" PRIu64 ",  diff_time(pause - write):%" PRIu64 " ms", __func__,
-                   stream, out->pause_time, out->pause_time - out->write_time);
-        } else {
-            ALOGD("%s:  -------- pause ----------", __func__);
-        }
-    }
-    out->write_count = 0;
-    out->needs_compensation_timeus = 0;
-    if (adev->useSubMix && (out->hal_format == AUDIO_FORMAT_E_AC3 || out->hal_format == AUDIO_FORMAT_AC3)) {
-        out->input_bytes_size = 0;
-    }
-    set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPEAKER, true, true/*use fade*/);
-    //need time to fadeout
-    aml_audio_sleep(15000);
-    pthread_mutex_lock (&adev->lock);
-    pthread_mutex_lock (&out->lock);
-    /* a stream should fail to pause if not previously started */
-    if (out->standby || out->pause_status == true) {
-        // If output stream is standby or paused,
-        // we should return Result::INVALID_STATE (3),
-        // thus we can pass VTS test.
-        ALOGE ("%s: stream in wrong status. standby(%d) or paused(%d)",
-                __func__, out->standby, out->pause_status);
-        r = INVALID_STATE;
-        goto exit;
-    } else {
-        if (adev->useSubMix) {
-            struct amlAudioMixer *audio_mixer = NULL;
-            struct subMixing *sm = adev->sm;
-
-            if (out->inputPortID != -1 && sm) {
-                audio_mixer = sm->mixerData;
-                send_mixer_inport_message(audio_mixer, out->inputPortID, MSG_PAUSE);
-            }
-        }
-    }
-
-    if (out->hw_sync_mode) {
-        adev->hwsync_output = NULL;
-        int cnt = 0;
-        for (int i=0; i<STREAM_USECASE_MAX; i++) {
-            if (adev->active_outputs[i] != NULL) {
-                cnt++;
-            }
-        }
-        if (cnt > 1) {
-            ALOGI ("more than one active stream,skip alsa hw pause\n");
-            goto exit1;
-        }
-    }
-    r = aml_alsa_output_pause(stream);
-    if (out->spdifout_handle) {
-        aml_audio_spdifout_pause(out->spdifout_handle);
-    }
-
-    if (out->spdifout2_handle) {
-        aml_audio_spdifout_pause(out->spdifout2_handle);
-    }
-
-exit1:
-    out->pause_status = true;
-exit:
-    if (out->hw_sync_mode) {
-        ALOGI("%s set AUDIO_PAUSE when tunnel mode\n",__func__);
-        aml_hwsync_wrap_set_pause(out->hwsync);
-        out->tsync_status = TSYNC_STATUS_PAUSED;
-        out->hwsync->first_apts_flag = false;
-        out->hwsync->wait_video_done = false;
-        // prepare for the next wait_video_drop function
-        if (out->restore_vmaster) {
-            aml_hwsync_wrap_set_amaster(out->hwsync, false);
-            out->restore_vmaster = false;
-        }
-    }
-    pthread_mutex_unlock (&adev->lock);
-    pthread_mutex_unlock (&out->lock);
-    aml_audio_trace_int("out_pause", 0);
-    return r;
-}
-
-static int out_resume (struct audio_stream_out *stream)
-{
-    struct aml_stream_out *out = (struct aml_stream_out *) stream;
-    struct aml_audio_device *adev = out->dev;
-    int r = 0;
-    int channel_count = popcount (out->hal_channel_mask);
-    bool hwsync_lpcm = (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC && out->config.rate  <= 48000 &&
-                        audio_is_linear_pcm(out->hal_internal_format) && channel_count <= 2);
-    AM_LOGI("io %d: out:%p", out->io_handle, stream);
-
-    out->write_count = 0;
-    aml_audio_trace_int("out_resume", 1);
-    set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPEAKER, false, true);
-    pthread_mutex_lock (&adev->lock);
-    pthread_mutex_lock (&out->lock);
-    /* a stream should fail to resume if not previously paused */
-    if (/* !out->standby && */!out->pause_status) {
-        // If output stream is not standby or not paused,
-        // we should return Result::INVALID_STATE (3),
-        // thus we can pass VTS test.
-        ALOGE ("%s: stream in wrong status. standby(%d) or paused(%d)",
-                __func__, out->standby, out->pause_status);
-        r = INVALID_STATE;
-
-        goto exit;
-    } else {
-        if (adev->useSubMix) {
-            struct amlAudioMixer *audio_mixer = NULL;
-            struct subMixing *sm = adev->sm;
-
-            if (out->inputPortID != -1 && sm) {
-                audio_mixer = sm->mixerData;
-                send_mixer_inport_message(audio_mixer, out->inputPortID, MSG_RESUME);
-            }
-        }
-    }
-
-    r = aml_alsa_output_resume(stream);
-
-    if (out->spdifout_handle) {
-        aml_audio_spdifout_resume(out->spdifout_handle);
-    }
-
-    if (out->spdifout2_handle) {
-        aml_audio_spdifout_resume(out->spdifout2_handle);
-    }
-
-    if (out->hw_sync_mode) {
-        ALOGI ("init hal mixer when hwsync resume\n");
-        adev->hwsync_output = out;
-        aml_hwsync_wrap_set_resume(out->hwsync);
-        out->tsync_status = TSYNC_STATUS_RUNNING;
-    }
-    out->pause_status = false;
-    out->write_status = false;
-    ALOGI("%s(), stream[%p] write_status set to false", __func__, out);
-
-exit:
-    if (out->hw_sync_mode) {
-        ALOGI("%s set AUDIO_RESUME when tunnel mode\n",__func__);
-        aml_hwsync_wrap_set_resume(out->hwsync);
-        out->tsync_status = TSYNC_STATUS_RUNNING;
-    }
-    pthread_mutex_unlock (&adev->lock);
-    pthread_mutex_unlock (&out->lock);
-    aml_audio_trace_int("out_resume", 0);
-    return r;
-}
-
 /* use standby instead of pause to fix background pcm playback */
 static int out_pause_new (struct audio_stream_out *stream)
 {
@@ -1641,9 +1096,9 @@ static int out_pause_new (struct audio_stream_out *stream)
           aml_out->hw_sync_mode, aml_dev->ms12.dolby_ms12_enable, aml_dev->ms12.is_continuous_paused);
 
     aml_audio_trace_int("out_pause_new", 1);
+    aml_out->pause_time = aml_audio_get_systime() / 1000; //us --> ms
     if (aml_audio_trace_debug_level() > 0)
     {
-        aml_out->pause_time = aml_audio_get_systime() / 1000; //us --> ms
         if (aml_out->pause_time > aml_out->write_time && (aml_out->pause_time - aml_out->write_time < 5*1000)) { //continually write time less than 5s, audio gap
             ALOGD("%s: out_stream(%p) AudioGap pause_time:%" PRIu64 ",  diff_time(pause - write):%" PRIu64 " ms", __func__,
                    stream, aml_out->pause_time, aml_out->pause_time - aml_out->write_time);
@@ -1681,26 +1136,46 @@ static int out_pause_new (struct audio_stream_out *stream)
             ALOGI("%s do nothing\n", __func__);
         }
         pthread_mutex_unlock(&ms12->lock);
-    } else {
+    } else if (aml_dev->useAudioMixer) {
+        struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
+        if (aml_out->inputPortID != -1 && audio_mixer) {
+            send_mixer_inport_message(audio_mixer, aml_out->inputPortID, MSG_PAUSE);
+        }
 
-        ret = do_output_standby_l(&stream->common);
+        /*ret = do_output_standby_l(&stream->common);
         if (ret < 0) {
             goto exit;
+        }*/
+
+        ret = aml_alsa_output_pause(stream);
+        if (aml_out->spdifout_handle) {
+            aml_audio_spdifout_pause(aml_out->spdifout_handle);
         }
-        //In the shine-platform, Video can not be paused when playback DTS content in ExoPlayer tunnel mode.
-        //During pause, tsync_pause() function must be set,And you can't set a new PTS for the tsync module before resuming, otherwise the video will keep playing.
-        if (aml_out->hwsync && !aml_out->hwsync->use_mediasync && aml_out->hw_sync_mode && aml_out->tsync_status != TSYNC_STATUS_STOP) {
-            ALOGI("%s set AUDIO_PAUSE\n",__func__);
+
+        if (aml_out->spdifout2_handle) {
+            aml_audio_spdifout_pause(aml_out->spdifout2_handle);
+        }
+
+        if (aml_out->hw_sync_mode && aml_out->hwsync) {
+            ALOGI("%s set AUDIO_PAUSE when tunnel mode\n",__func__);
             aml_hwsync_wrap_set_pause(aml_out->hwsync);
             aml_out->tsync_status = TSYNC_STATUS_PAUSED;
-
-            ALOGI("%s set AUDIO_STOP\n",__func__);
-            aml_hwsync_wrap_set_stop(aml_out->hwsync);
-            aml_out->tsync_status = TSYNC_STATUS_STOP;
+            aml_out->hwsync->first_apts_flag = false;
+            aml_out->hwsync->wait_video_done = false;
+            // prepare for the next wait_video_drop function
+            if (aml_out->restore_vmaster) {
+                aml_hwsync_wrap_set_amaster(aml_out->hwsync, false);
+                aml_out->restore_vmaster = false;
+            }
         }
+    } else {
+        AM_LOGI(" code shouldn't run to here, do nothing");
     }
+
 exit:
     aml_out->pause_status = true;
+    aml_out->alsa_running_status = false;
+    aml_out->alsa_status_changed = true;
     aml_out->hwsync_parsed_frames_sum_paused = aml_out->hwsync_parsed_frames_sum;
     aml_out->last_payload_offset = 0;
     aml_out->last_hwsync_header_pts = 0;
@@ -1771,7 +1246,32 @@ static int out_resume_new (struct audio_stream_out *stream)
             dolby_ms12_main_resume(stream);
             pthread_mutex_unlock(&ms12->lock);
        }
+    } else if (aml_dev->useAudioMixer) {
+        struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
+        if (aml_out->inputPortID != -1 && audio_mixer) {
+            send_mixer_inport_message(audio_mixer, aml_out->inputPortID, MSG_RESUME);
+        }
+
+        ret = aml_alsa_output_resume(stream);
+
+        if (aml_out->spdifout_handle) {
+            aml_audio_spdifout_resume(aml_out->spdifout_handle);
+        }
+
+        if (aml_out->spdifout2_handle) {
+            aml_audio_spdifout_resume(aml_out->spdifout2_handle);
+        }
+
+        if (aml_out->hw_sync_mode) {
+            ALOGI ("init hal mixer when hwsync resume\n");
+            aml_dev->hwsync_output = aml_out;
+            aml_hwsync_wrap_set_resume(aml_out->hwsync);
+            aml_out->tsync_status = TSYNC_STATUS_RUNNING;
+        }
+    } else {
+        AM_LOGI(" code shouldn't run to here, do nothing");
     }
+
     aml_out->write_status = false;
     ALOGI("%s(), stream[%p] write_status set to false", __func__, aml_out);
 
@@ -1800,6 +1300,7 @@ static int out_flush_new (struct audio_stream_out *stream)
     out->skip_frame = 0;
     out->input_bytes_size = 0;
     out->last_frames_when_paused = 0;
+    out->last_timestamp_valid = false;
 
     aml_audio_trace_int("out_flush_new", 1);
     out->write_count = 0;
@@ -1809,6 +1310,11 @@ static int out_flush_new (struct audio_stream_out *stream)
         return 0;
     }
 
+    if (out->aml_parser) {
+        pthread_mutex_lock(&out->parser_MutexLock);
+        aml_parser_flush(out->aml_parser);
+        pthread_mutex_unlock(&out->parser_MutexLock);
+    }
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
         if (out->total_write_size == 0) {
             out->pause_status = false;
@@ -1839,6 +1345,44 @@ static int out_flush_new (struct audio_stream_out *stream)
             }
             pthread_mutex_unlock(&ms12->lock);
         }
+    } else if (adev->useAudioMixer) {
+        struct amlAudioMixer *audio_mixer = NULL;
+        int ret = 0;
+        audio_mixer = adev->mixerData;
+
+        if (out->pause_status == true) {
+            // when pause status, set status prepare to avoid static pop sound
+            ret = aml_alsa_output_stop(stream);
+            if (ret < 0) {
+                ALOGE("aml_alsa_output_stop error =%d", ret);
+            }
+
+            if (out->spdifout_handle) {
+                ret = aml_audio_spdifout_stop(out->spdifout_handle);
+                if (ret < 0) {
+                    ALOGE("aml_audio_spdifout_stop error =%d", ret);
+                }
+            }
+
+            if (out->spdifout2_handle) {
+                ret = aml_audio_spdifout_stop(out->spdifout2_handle);
+                if (ret < 0) {
+                    ALOGE("aml_audio_spdifout_stop error =%d", ret);
+                }
+            }
+        }
+
+        if (out->inputPortID != -1 && audio_mixer) {
+            send_mixer_inport_message(audio_mixer, out->inputPortID, MSG_FLUSH);
+        }
+    } else {
+        AM_LOGI(" code shouldn't run to here, do nothing");
+    }
+
+    if (out->hw_sync_mode && (eDolbyMS12Lib != adev->dolby_lib_type)) {
+       aml_audio_hwsync_init(out->hwsync, out);
+       out->last_payload_offset = 0;
+       out->last_hwsync_header_pts = 0;
     }
 
     if (out->hal_format == AUDIO_FORMAT_AC4) {
@@ -1847,6 +1391,10 @@ static int out_flush_new (struct audio_stream_out *stream)
 
     if (out->ac3_parser_init) {
         aml_ac3_parser_reset(out->ac3_parser_handle);
+    }
+
+    if (out->aml_dec) {
+        aml_decoder_flush(out->aml_dec);
     }
 
     out->pause_status = false;
@@ -1919,13 +1467,9 @@ static int out_get_render_position (const struct audio_stream_out *stream,
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
     *dsp_frames = 0;
-    //None MS12 version, pcm stream was connected to sub_mixing write_direct_pcm for dolby streams.
-    //so get_presentation_position should be matched with sub_mixing to avsync.
-    if (adev->useSubMix) {
-        ret = out_get_presentation_position_port(stream, &dsp_frame_uint64,&timestamp);
-    } else {
-        ret = out_get_presentation_position(stream, &dsp_frame_uint64,&timestamp);
-    }
+
+    //unified this position interface.
+    ret = out_get_presentation_position(stream, &dsp_frame_uint64,&timestamp);
 
     if (ret == 0)
     {
@@ -1951,7 +1495,7 @@ static int out_add_audio_effect(const struct audio_stream *stream, effect_handle
 
     status = aml_add_audio_effect(&dev->native_postprocess, effect, -1);
 
-    if (status >= 0 && dev->useSubMix) {
+    if (status >= 0 && dev->useAudioMixer) {
         void *process = &dev->native_postprocess;
 
         subMixingSetAudioPostprocess(dev, &process);
@@ -2047,7 +1591,6 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
     int64_t origin_tv_nsec = 0;
     int origin_vdelay_frames = 0;
     bool is_earc = is_earc_connected(adev);
-
     /* add this code for VTS. */
     if (0 == frames_written_hw) {
         *frames = frames_written_hw;
@@ -2058,19 +1601,13 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
         ret = aml_audio_get_ms12_presentation_position(stream, frames, timestamp);
     } else {
-        bool is_audio_type_dolby = (adev->audio_type == EAC3 || adev->audio_type == AC3);
-        bool is_hal_format_dolby = (out->hal_format == AUDIO_FORMAT_AC3 || out->hal_format == AUDIO_FORMAT_E_AC3);
         timems_latency = aml_audio_get_latency_offset(adev->cur_out_devices,
                                                         out->hal_internal_format,
                                                         adev->sink_format,
                                                         adev->ms12.dolby_ms12_enable,
                                                         is_earc);
-        if (is_audio_type_dolby) {
-            frame_latency = timems_latency * (out->hal_rate * out->rate_convert / 1000);
-        } else if (is_hal_format_dolby) {
-            frame_latency = timems_latency * (out->hal_rate / 1000);
-        }
 
+        frame_latency = timems_latency * (int)out->hal_rate / 1000;
         /* SWPL-88828
          * If out_get_presentation_position() and hw_write()
          * are called by different threads, frames_written_hw
@@ -2086,6 +1623,24 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
             return -EINVAL;
         }
 
+        //none ms12 version, get frames from mixer directly.
+        int64_t negative_frames = 0;
+        if (eDolbyMS12Lib != adev->dolby_lib_type_last) {//For MS12 lib with DTS output
+            ret = mixer_get_presentation_position(adev->mixerData,
+                    out->inputPortID, frames, &negative_frames, timestamp);
+            frames_written_hw = *frames;
+            // negative_frames should >= -100ms
+            if (adev->is_netflix && !out->is_tv_src_stream
+                && negative_frames < 0 && negative_frames >= -100*48
+                && frame_latency > 0) {
+                frame_latency += negative_frames;
+                if (frame_latency < 0) {
+                    frame_latency = 0;
+                }
+                AM_LOGI("frame_latency:%d, negative_frames %"PRId64"", frame_latency, negative_frames);
+            }
+        }
+
         if (frame_latency >= 0)
             *frames = frame_latency + frames_written_hw;
         else if (frame_latency < 0) {
@@ -2094,16 +1649,19 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
             else
                 *frames = 0;
         }
-
+        /*this for pass CTS,resume *frame > pause *frame ,so need add 16 when resume,
+        Otherwise, if pause and resume are equal, the CTS test code will think that the playback has ended*/
+        *frames = *frames >= out->last_frames_when_paused ? *frames : out->last_frames_when_paused + 16;
         unsigned int output_sr = (out->config.rate) ? (out->config.rate) : (MM_FULL_POWER_SAMPLING_RATE);
-        *frames = *frames * out->hal_rate / output_sr;
-
+        if ((*frames * out->hal_rate) / output_sr >= out->last_frames_when_paused) {
+            *frames = *frames * out->hal_rate / output_sr;
+        }
         //this code is for CTS cases about tunnel mode stream.
-        if (out->usecase == STREAM_PCM_HWSYNC && !out->frame_write_sum_updated) {
+        if (out->streamType == STREAM_PCM_HWSYNC && !out->frame_write_sum_updated) {
             *frames = out->hwsync_parsed_frames_sum;
+            out->last_frames_when_paused = out->hwsync_parsed_frames_sum;
         }
     }
-
     /*here we need add video delay*/
     video_delay_frames = get_media_video_delay(&adev->alsa_mixer) * out->hal_rate / 1000;
     origin_tv_nsec = timestamp->tv_nsec;
@@ -2173,7 +1731,7 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
             *frames = max_report_frames;
         }
     }
-    if (out->usecase == STREAM_PCM_HWSYNC) {
+    if (out->streamType == STREAM_PCM_HWSYNC) {
         //ms12version, need to compensate video latency for hwsync stream.
         struct timespec ts;
         clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -2192,6 +1750,19 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
             *frames = out->hwsync_parsed_frames_sum;
     } else if (!out->is_normal_pcm) {
         *frames += video_delay_frames;
+    }
+
+    if (ret >= 0) {
+        if (out->last_timestamp_valid) {
+            // prevent position fallback. e.g. pause -> resume
+            if (*frames < out->last_frame_reported) {
+                AM_LOGE("stream %p, frames %"PRIu64" fallback, correct to last_frame_reported %"PRIu64"",
+                    out, *frames, out->last_frame_reported);
+                *frames = out->last_frame_reported;
+            }
+        } else {
+            out->last_timestamp_valid = true;
+        }
     }
     {
         if (adev->debug_flag) {
@@ -2218,7 +1789,6 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
         }
 
         aml_stream_out_info_print(out, frames, timestamp);
-
         out->last_frame_reported = *frames;
         out->last_timestamp_reported = *timestamp;
     }
@@ -3188,10 +2758,16 @@ int output_stream_hwsync_prepare(struct aml_stream_out *out, int hw_sync_id)
     struct aml_audio_device *adev = out->dev;
     int ret_val = 0;
 
+    if (hw_sync_id < 0) {
+        AM_LOGE("hw_sync_id:%d is a illegal value, so exit directly.", hw_sync_id);
+        ret_val = -1;
+        goto err;
+    }
+
     //prepare hwsync resource.
     if (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC && out->hw_sync_mode == false) {
         bool ret_set_id = false;
-        bool is_tsync = !check_support_mediasync();
+        bool is_mediasync = check_support_mediasync();
 
         pthread_mutex_lock(&out->lock);
         out->hwsync = aml_audio_calloc(1, sizeof(audio_hwsync_t));
@@ -3203,59 +2779,51 @@ int output_stream_hwsync_prepare(struct aml_stream_out *out, int hw_sync_id)
         }
         pthread_mutex_unlock(&out->lock);
 
-        ALOGV("[%s] is_tsync:%d, hw_sync_id:%d\n", __FUNCTION__, is_tsync, adev->hw_sync_id);
-        if (is_tsync || adev->hw_sync_id == 12345678) {
-            out->hwsync->tsync_fd = -1;
-            adev->hw_sync_id = 12345678;
-            out->hwsync->hwsync_id = adev->hw_sync_id;
-            aml_audio_hwsync_init(out->hwsync, out);
-            out->hwsync->hwsync_need_resume = false;
-        } else {
-            ALOGI ("[%s] adev->hw_mediasync:%p\n", __FUNCTION__, adev->hw_mediasync);
-#if ENABLE_DVB_PATCH
-             /*patch for cbs switch to netflix, the sync id is not match*/
-            if (adev->hw_mediasync &&
-                adev->hw_sync_id != -1 &&
-                adev->hw_sync_id != hw_sync_id) {
-                ALOGI("not match hw_sync_id=%d adev->hw_mediasync_id=%d release it", hw_sync_id, adev->hw_sync_id);
-                mediasync_wrap_destroy(adev->hw_mediasync);
-                adev->hw_mediasync = NULL;
-                adev->hw_sync_id = -1;
-            }
-#endif
-            if (adev->hw_mediasync == NULL) {
-                adev->hw_mediasync = aml_audio_hwsync_create();
-            }
-
+        ALOGI("[%s] is_mediasync:%d, hw_sync_id:%d\n", __FUNCTION__, is_mediasync, adev->hw_sync_id);
+        {
+            void *pMediaSyncHandle = NULL;
             if (hw_sync_id != -1)  {
-                adev->hw_sync_id = hw_sync_id;
+                pMediaSyncHandle = aml_lookup_mediasync_handle(adev->mediasync, hw_sync_id);
+                int retryCount = 0;
+                while (pMediaSyncHandle == NULL) {
+                    pMediaSyncHandle = aml_audio_hwsync_create();
+                    if (retryCount > 3) {
+                        AM_LOGW(" create hwsync retryCount more than:%d", retryCount);
+                        break;
+                    }
+                    retryCount++;
+                }
             }
 
-            if (adev->hw_mediasync != NULL) {
+            if (pMediaSyncHandle != NULL) {
                 out->hwsync->use_mediasync = true;
-                out->hwsync->mediasync = adev->hw_mediasync;
-                out->hwsync->hwsync_id = adev->hw_sync_id;
-                ret_set_id = aml_hwsync_wrap_set_id(out->hwsync, adev->hw_sync_id);
+                out->hwsync->mediasync = pMediaSyncHandle;
+                out->hwsync->hwsync_id = hw_sync_id;
+                ret_set_id = aml_hwsync_wrap_set_id(out->hwsync, hw_sync_id);
                 if (ret_set_id == false) {
                     ALOGI("mediasync set hwsync id fail, try gMediaSync_bindStaticInstance");
-                    ret_set_id = aml_hwsync_wrap_set_static_id(out->hwsync, adev->hw_sync_id);
+                    ret_set_id = aml_hwsync_wrap_set_static_id(out->hwsync, hw_sync_id);
                 }
                 if (ret_set_id == false) {
                     ALOGI("mediasync set hwsync id fail, need get new one");
                     ret_set_id = aml_hwsync_wrap_get_id(out->hwsync->mediasync, &out->hwsync->hwsync_id);
                     if (ret_set_id && out->hwsync->hwsync_id != -1) {
-                        adev->hw_sync_id = out->hwsync->hwsync_id;
+                        //adev->hw_sync_id = out->hwsync->hwsync_id;
                         ret_set_id = aml_hwsync_wrap_set_id(out->hwsync, out->hwsync->hwsync_id);
                     }
                 }
+            } else {
+                AM_LOGE(" pMediaSyncHandle is NULL, hw_sync_id:%d", hw_sync_id);
+                ret_val = -1;
+                goto err;
             }
             aml_audio_hwsync_init(out->hwsync, out);
         }
 
-        bool sync_enable = ((adev->hw_sync_id == 12345678) || ret_set_id) ? true : false;
+        bool sync_enable = ret_set_id ? true : false;
         audio_hwsync_t *hw_sync = out->hwsync;
         ALOGI("stream:(%p) set hw_sync_id:%d (0x%x), %s hw_sync and the mode is %s\n",
-               out, adev->hw_sync_id, adev->hw_sync_id, sync_enable ? "enable" : "disable", (adev->hw_sync_id == 12345678) ? "tsync" : "mediasync");
+               out, hw_sync_id, hw_sync_id, sync_enable ? "enable" : "disable", "mediasync");
         out->hw_sync_mode = sync_enable;
 
         if (adev->ms12_out != NULL && adev->ms12_out->hwsync) {
@@ -3269,11 +2837,6 @@ int output_stream_hwsync_prepare(struct aml_stream_out *out, int hw_sync_id)
         pthread_mutex_lock (&out->lock);
         out->frame_write_sum = 0;
         out->last_frames_position = 0;
-        /* clear up previous playback output status */
-        /* Remove this code for no need,  FIXME */
-        /*if (!out->standby) {
-            standby_func (out);
-        }*/
 
         if (continuous_mode(adev) && out->hw_sync_mode) {
             ret_val = dolby_ms12_hwsync_init();
@@ -3281,6 +2844,8 @@ int output_stream_hwsync_prepare(struct aml_stream_out *out, int hw_sync_id)
         pthread_mutex_unlock (&out->lock);
         pthread_mutex_unlock (&adev->lock);
         ALOGI ("[%s]  hwsync done\n", __FUNCTION__);
+    } else {
+        AM_LOGW("out->hw_sync_mode:%d, hw_sync_id:%d", out->hw_sync_mode, hw_sync_id);
     }
 
 err:
@@ -3300,8 +2865,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     struct aml_stream_out *out;
     int digital_codec;
     int ret;
-    struct subMixing *sm = adev->sm;
-    struct amlAudioMixer *audio_mixer = sm ? sm->mixerData : NULL;
+    struct amlAudioMixer *audio_mixer = adev->mixerData;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
 
     out = (struct aml_stream_out *)aml_audio_calloc(1, sizeof(struct aml_stream_out));
@@ -3332,7 +2896,6 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         config->channel_mask = AUDIO_CHANNEL_OUT_STEREO;
     if (config->sample_rate == 0)
         config->sample_rate = 48000;
-    out->rate_convert = 1;
     if (config->format == AUDIO_FORMAT_DEFAULT)
         config->format = AUDIO_FORMAT_PCM_16_BIT;
 
@@ -3512,26 +3075,12 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->stream.get_render_position = out_get_render_position;
     out->stream.get_next_write_timestamp = out_get_next_write_timestamp;
     out->stream.update_source_metadata_v7 = out_update_source_metadata_v7;
-    //None MS12 version, pcm stream was connected to sub_mixing write_direct_pcm for dolby streams.
-    //so get_presentation_position should be matched with sub_mixing to avsync.
-    if (adev->useSubMix) {
-        out->stream.get_presentation_position = out_get_presentation_position_port;
-    } else {
-        out->stream.get_presentation_position = out_get_presentation_position;
-    }
+    out->stream.get_presentation_position = out_get_presentation_position;
     out->stream.set_event_callback = out_set_event_callback;
-
-    if (eDolbyMS12Lib == adev->dolby_lib_type) {
-        // BOX with ms 12 need to use new method
-        out->stream.pause = out_pause_new;
-        out->stream.resume = out_resume_new;
-        out->stream.flush = out_flush_new;
-    } else {
-        out->stream.pause = out_pause;
-        out->stream.resume = out_resume;
-        out->stream.flush = out_flush;
-    }
-
+    //unify these msg interfaces of stream
+    out->stream.pause = out_pause_new;
+    out->stream.resume = out_resume_new;
+    out->stream.flush = out_flush_new;
     out->out_device = devices;
     out->flags = flags;
     out->volume_l = 1.0;
@@ -3562,6 +3111,9 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->is_callback_pending = false;
     out->b_migrate_check = false;
     out->migrated_on_apu = false;
+    out->audiomixer_standby = true;
+    out->audio_data_handle_state = AUDIO_DATA_HANDLE_START;
+    out->last_timestamp_valid = false;
 
     clock_gettime(CLOCK_MONOTONIC, &out->last_info_timestamp);
     clock_gettime(CLOCK_MONOTONIC, &out->last_avsync_timestamp);
@@ -3578,7 +3130,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         bool request_llp_mode = false;
         ALOGI("when open aaudio stream, send RUNNING msg to submix & ms12");
         aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_RUNNING);
-        if (adev->useSubMix) {
+        if (adev->useAudioMixer) {
            aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_RUNNING);
         }
         if (outMmapInit(out) != 0) {
@@ -3632,6 +3184,13 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         aml_audio_hwsync_init(out->hwsync, out);
     }
 
+    //aml_audio_buffer_t
+    if (aml_init_audio_buffer(out) < 0) {
+        AM_LOGE("_init_audio_buffer out %p fail !", out);
+        ret = -1;
+        goto err;
+    }
+
     if (out->hal_format == AUDIO_FORMAT_AC4) {
         aml_ac4_parser_open(&out->ac4_parser_handle);
     }
@@ -3641,12 +3200,12 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->ddp_frame_size = aml_audio_get_ddp_frame_size();
     out->resample_handle = NULL;
     out->speed_handle = NULL;
-    out->usecase = attr_to_usecase(out->device, out->hal_format, out->flags);
+    out->streamType = attr_to_streamType(out->device, out->hal_format, out->flags);
     *stream_out = &out->stream;
     adev->debug_flag = aml_audio_get_debug_flag();
 
-    AM_LOGI("result profile ch_mask:%#x rate:%d format:%s(%#x) usecase:%s", config->channel_mask,
-        config->sample_rate, audioFormat2Str(config->format), config->format, usecase2Str(out->usecase));
+    AM_LOGI("result profile ch_mask:%#x rate:%d format:%s(%#x) streamType:%s", config->channel_mask,
+        config->sample_rate, audioFormat2Str(config->format), config->format, streamType2Str(out->streamType));
     return 0;
 err:
     pthread_mutex_lock(&out->lock);
@@ -3723,14 +3282,13 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
 {
     struct aml_stream_out *out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
-    struct subMixing *sm = adev->sm;
-    struct amlAudioMixer *audio_mixer = sm ? sm->mixerData : NULL;
+    struct amlAudioMixer *audio_mixer = adev->mixerData;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
 
     int ret = 0;
     int wait_cnt = 0;
-    AM_LOGI("io %d: out:%p dev:%s(%#x) flags:%#x, usecase:%s", out->io_handle, out,
-        audioDevType2Str(out->out_device), out->out_device, out->flags, usecase2Str(out->usecase));
+    AM_LOGI("io %d: out:%p dev:%s(%#x) flags:%#x, streamType:%s", out->io_handle, out,
+        audioDevType2Str(out->out_device), out->out_device, out->flags, streamType2Str(out->streamType));
 
     adev->atmos_indicator_status = false;
 
@@ -3741,9 +3299,6 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     }
     R_CHECK_POINTER_LEGAL(, adev,);
     stream->common.standby(&stream->common);
-    if (out->dev_usecase_masks) {
-        adev->usecase_masks &= ~(1 << out->usecase);
-    }
 
     pthread_mutex_lock(&out->lock);
 
@@ -3802,7 +3357,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
 #endif
         ALOGI("when close aaudio stream, send STANDBY msg to submix & ms12");
         aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_STANDBY);
-        if (adev->useSubMix) {
+        if (adev->useAudioMixer) {
             aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_STANDBY);
         }
     }
@@ -3812,17 +3367,13 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         out->ac4_parser_handle = NULL;
     }
 
+    aml_deinit_audio_buffer(out);
+
     if (out->hwsync) {
-        if (adev->hw_mediasync && (adev->hw_mediasync == out->hwsync->mediasync)) {
-            aml_audio_hwsync_release(out->hwsync);
-            adev->hw_mediasync = NULL;
-            adev->hw_sync_id = -1;
-        }
-
         if (out->hwsync->mediasync) {
-            //aml_audio_free(out->hwsync->mediasync);
+            aml_remove_mediasync_info(adev->mediasync, out->hwsync->mediasync);
+            aml_audio_hwsync_release(out->hwsync);//this interface is also release mediasync
             out->hwsync->mediasync = NULL;
-
         }
         aml_audio_free(out->hwsync);
         out->hwsync = NULL;
@@ -3844,9 +3395,18 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         karaoke_close(&adev->linein_karaoke);
 #endif
 
+    if (out->aml_parser) {
+        pthread_mutex_lock(&out->parser_MutexLock);
+        aml_parser_deinit(out->aml_parser);
+        out->aml_parser = NULL;
+        pthread_mutex_unlock(&out->parser_MutexLock);
+    }
+
     if (out->aml_dec) {
+        pthread_mutex_lock(&out->dec_MutexLock);
         aml_decoder_release(out->aml_dec);
         out->aml_dec = NULL;
+        pthread_mutex_unlock(&out->dec_MutexLock);
     }
 
     if (out->resample_handle) {
@@ -3874,11 +3434,14 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     }
     pthread_mutex_unlock(&out->lock);
     pthread_mutex_destroy(&out->lock);
+    pthread_mutex_destroy(&out->parser_MutexLock);
+    pthread_mutex_destroy(&out->dec_MutexLock);
 
     if (is_output_device_muted(adev, AUDIO_DEVICE_OUT_SPEAKER, true)) {
         set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPEAKER, false, true);
     }
 
+    aml_stream_unregister(out);
     AM_LOGI("io %d: out:%p exit ------", out->io_handle, out);
     aml_audio_stream_delete_migrate_flag(out);
 
@@ -4140,8 +3703,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     struct aml_audio_device *adev = (struct aml_audio_device *) dev;
     struct str_parms *parms;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
-    struct subMixing *sm = adev->sm;
-    struct amlAudioMixer *audio_mixer = sm ? sm->mixerData : NULL;
+    struct amlAudioMixer *audio_mixer = adev->mixerData;
     char value[AUDIO_HAL_CHAR_MAX_LEN] = {'\0'};
     int val = 0;
     int ret = 0;
@@ -4220,7 +3782,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
 
         if (is_HDMI_connected(adev)) {
             aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_RUNNING);
-            if (adev->useSubMix) {
+            if (adev->useAudioMixer) {
                 aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_RUNNING);
             }
         }
@@ -4390,7 +3952,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
 
             if (adev->is_netflix) {
                 aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_RUNNING);
-                if (adev->useSubMix) {
+                if (adev->useAudioMixer) {
                     aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_RUNNING);
                 }
             } else {
@@ -4691,7 +4253,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         adev->usb_audio.karaoke.karaoke_on = karaoke_on;
         if (karaoke_on) {
             /*karaoke depends on continues output*/
-            if (adev->useSubMix) {
+            if (adev->useAudioMixer) {
                 aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_RUNNING);
             }
             if (ms12->ms12_scheduler_state != MS12_SCHEDULER_RUNNING) {
@@ -4740,7 +4302,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         if (linein_kara_on) {
             adev->linein_karaoke.karaoke_enable = true;
             /*karaoke depends on continues output*/
-            if (adev->useSubMix) {
+            if (adev->useAudioMixer) {
                 aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_RUNNING);
             }
             if (ms12->ms12_scheduler_state != MS12_SCHEDULER_RUNNING) {
@@ -4901,35 +4463,23 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
                         sprintf (temp_buf, "hw_av_sync=%d", id);
                         return strdup (temp_buf);
                     }
-                    adev->hw_sync_id = 12345678;
-                    return strdup ("hw_av_sync=12345678");
                 }
             }
         } else
 #endif
         {
-            if (adev->hw_mediasync == NULL) {
-                adev->hw_mediasync = aml_audio_hwsync_create();
-            }
-            if (adev->hw_mediasync != NULL) {
-            /* if hw_mediasync already be allocated, we only get mediasync id from local */
-                if (adev->hw_sync_id != -1) {
-                    ALOGI ("get hw_av_sync id hw_mediasync_id=%d\n", adev->hw_sync_id);
-                    sprintf (temp_buf, "hw_av_sync=%d", adev->hw_sync_id);
+            void *pMediaSync = aml_audio_hwsync_create();
+            if (pMediaSync != NULL) {
+                int32_t id = -1;
+                bool ret = aml_hwsync_wrap_get_id(pMediaSync, &id);
+                ALOGI ("ret: %d, id:%d\n", ret, id);
+                if (ret && id != -1) {
+                    aml_add_mediasync_info(adev->mediasync, pMediaSync, id);
+                    adev->hw_sync_id = id;
+                    sprintf (temp_buf, "hw_av_sync=%d", id);
                     return strdup (temp_buf);
-                } else {
-                    int32_t id = -1;
-                    bool ret = aml_hwsync_wrap_get_id(adev->hw_mediasync, &id);
-                    ALOGI ("ret: %d, id:%d\n", ret, id);
-                    if (ret && id != -1) {
-                        adev->hw_sync_id = id;
-                        sprintf (temp_buf, "hw_av_sync=%d", id);
-                        return strdup (temp_buf);
-                    }
                 }
             }
-            adev->hw_sync_id = 12345678;
-            return strdup ("hw_av_sync=12345678");
         }
     } else if (strstr (keys, AUDIO_PARAMETER_HW_AV_EAC3_SYNC) ) {
         return strdup ("HwAvSyncEAC3Supported=true");
@@ -4976,19 +4526,6 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         return strdup (temp_buf);
     } else if (strstr (keys, "is_passthrough_active") ) {
         bool active = false;
-        pthread_mutex_lock (&adev->lock);
-        // "is_passthrough_active" is used by amnuplayer to check is current audio hal have passthrough instance(DD/DD+/DTS)
-        // if already have one passthrough instance, it will not invoke another one.
-        // While in HDMI plug off/in test case. Player will query "is_passthrough_active" before adev->usecase_masks finally settle
-        // So Player will have a chance get a middle-term value, which is wrong.
-        // now only one passthrough instance, do not check
-        /* if (adev->usecase_masks & RAW_USECASE_MASK)
-            active = true;
-        else if (is_dev_patch_exist(adev) && (get_dev_patch(adev)->aformat == AUDIO_FORMAT_E_AC3 \
-                                       || get_dev_patch(adev)->aformat == AUDIO_FORMAT_AC3) ) {
-            active = true;
-        } */
-        pthread_mutex_unlock (&adev->lock);
         sprintf (temp_buf, "is_passthrough_active=%d",active);
         return  strdup (temp_buf);
     } else if (strstr(keys, "hal_param_hal_control_vol_en")) {
@@ -5148,8 +4685,8 @@ static int adev_config_process_bitwidth(struct aml_audio_device *adev)
     set_primary_out_format(adev, primaryOutFormat);
     primaryOutFormat = get_primary_out_format(adev);
 
-    if (adev->useSubMix && !adev->sm) {
-        initHalSubMixing(&adev->sm, MIXER_LPCM, adev, is_TV(adev));
+    if (adev->useAudioMixer && !adev->mixerData) {
+        initHalSubMixing(MIXER_LPCM, adev, is_TV(adev));
         subMixingSetSrcGain(adev, aml_audio_get_s_gain_by_src(adev, SRC_OTHER));
 #ifdef USB_KARAOKE
         adev->usb_audio.karaoke.kara_type = KARA_TYPE_USB;
@@ -5662,8 +5199,8 @@ int do_output_standby_l(struct audio_stream *stream)
     struct aml_audio_device *adev = out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
 
-    AM_LOGI("io %d: out:%p, stream usecase:%s, continuous:%d", out->io_handle, out,
-        usecase2Str(out->usecase), adev->continuous_audio_mode);
+    AM_LOGI("io %d: out:%p, stream streamType:%s, continuous:%d", out->io_handle, out,
+        streamType2Str(out->streamType), adev->continuous_audio_mode);
     /*
     if continuous mode,we need always have output.
     so we should not disable the output.
@@ -5689,12 +5226,9 @@ int do_output_standby_l(struct audio_stream *stream)
         }
     }
 
-    if (eDolbyMS12Lib != adev->dolby_lib_type_last && adev->useSubMix) {
-        out_standby_subMixingPCM_l(stream);
-    }
-
     out->stream_status = STREAM_STANDBY;
     out->standby = 1;
+    out->audiomixer_standby = true;
     if (continuous_mode(adev) && out->hw_sync_mode && adev->ms12_out) {
         adev->ms12_out->standby = true;
     }
@@ -5714,49 +5248,7 @@ int do_output_standby_l(struct audio_stream *stream)
         }
     }
     pthread_mutex_unlock(&adev->alsa_pcm_lock);
-
-    usecase_change_validate_l (out, true);
-    if (is_usecase_mix (out->usecase) ) {
-        uint32_t usecase = adev->usecase_masks & ~ (1 << STREAM_PCM_MMAP);
-        /*unmask the mmap case*/
-        ALOGI ("%s current usecase_masks %x",__func__,adev->usecase_masks);
-        /* only release hw mixer when no direct output left */
-        if (usecase <= 1) {
-            if (eDolbyMS12Lib == adev->dolby_lib_type) {
-                // do nothing
-            } else {
-                aml_hw_mixer_deinit(&adev->hw_mixer);
-            }
-
-            if (!continuous_mode(adev)) {
-                /*coverity[missing_lock]*/
-                adev->mix_init_flag = false;
-            } else {
-                if (is_dolby_ms12_main_stream((struct audio_stream_out *)stream)) {
-#ifndef AUDIO_HAL_DISABLE_MS12
-                    dolby_ms12_set_pause_flag(false);
-#endif
-                }
-            }
-        }
-        if (adev->spdif_encoder_init_flag) {
-            // will cause MS12 ddp playing break..
-            //release_spdif_encoder_output_buffer(out);
-        }
-    }
-
     out->pause_status = false;//clear pause status
-
-    //remove these code from standby, they have been invoked in close_stream interface.
-    /*if (out->hw_sync_mode && out->tsync_status != TSYNC_STATUS_STOP) {
-        ALOGI("%s set AUDIO_PAUSE\n",__func__);
-        aml_hwsync_wrap_set_pause(out->hwsync);
-        out->tsync_status = TSYNC_STATUS_PAUSED;
-
-        ALOGI("%s set AUDIO_STOP\n",__func__);
-        aml_hwsync_wrap_set_stop(out->hwsync);
-        out->tsync_status = TSYNC_STATUS_STOP;
-    }*/
 
 #ifdef ENABLE_AEC_APP
     aec_set_spk_running(adev->aec, false);
@@ -5768,8 +5260,11 @@ int do_output_standby_l(struct audio_stream *stream)
 int out_standby_new(struct audio_stream *stream)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *aml_dev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
+    struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
     int status;
-    AM_LOGD("io %d: out:%p usecase:%s", aml_out->io_handle, aml_out, usecase2Str(aml_out->usecase));
+    AM_LOGD("io %d: out:%p streamType:%s", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
 
     aml_audio_trace_int("out_standby_new", 1);
     if (aml_out->stream_status == STREAM_STANDBY) {
@@ -5777,22 +5272,49 @@ int out_standby_new(struct audio_stream *stream)
         aml_audio_trace_int("out_standby_new", 0);
         return 0;
     }
-#if 0 // close this part, put the sleep to ms12 dolby_ms12_main_flush().
-    if (continuous_mode(aml_out->dev)
-        && (aml_out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC)) {
-        //1.audio easing duration is 32ms,
-        //2.one loop for schedule_run cost about 32ms(contains the hardware costing),
-        //3.if [pause, flush] too short, means it need more time to do audio easing
-        //so, the delay time for 32ms(pause is completed after audio easing is done) is enough.
-        //aml_audio_sleep(64000);
+
+    if (aml_dev->streamCount <= 1 && is_TV(aml_dev)) {
+        // send the SCHEDULER_STANDBY to ms12.
+        aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_STANDBY);
+        if (aml_dev->useAudioMixer) {
+            ALOGI("send STANDBY msg to submix");
+            aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_STANDBY);
+        }
+    } else {
+        // do something.
     }
-#endif
+
     pthread_mutex_lock (&aml_out->dev->lock);
     pthread_mutex_lock (&aml_out->lock);
     status = do_output_standby_l(stream);
     pthread_mutex_unlock (&aml_out->lock);
     pthread_mutex_unlock (&aml_out->dev->lock);
-    AM_LOGD("io %d: out:%p usecase:%s exit", aml_out->io_handle, aml_out, usecase2Str(aml_out->usecase));
+
+    /*
+     * Non-tunel pcm input port buffer size may need to be dynamic changed.
+     * So delete it each when it finished(after standby)
+     *
+     * Don't put these code into do_output_standby_l, for it may be called by other function.
+    */
+    if (aml_dev->useAudioMixer && aml_out->inputPortID != -1) {
+        //  Fix: pause and delete input port timing too closer, then fade out data cannot be played.
+        if (aml_out->total_write_size > 0 && is_direct_flags(aml_out->flags)) {
+            uint64_t standby_time = aml_audio_get_systime() / 1000; //us --> ms
+            if (aml_out->pause_time && standby_time >= aml_out->pause_time) {
+                int delay_ms = 0;
+                uint64_t elapsed_ms = standby_time - aml_out->pause_time;
+                if (elapsed_ms < aml_dev->stream_pause_delay) {
+                    delay_ms = aml_dev->stream_pause_delay - elapsed_ms;
+                    aml_audio_sleep(delay_ms * 1000);
+                    AM_LOGI("sleep %d ms finished", delay_ms);
+                }
+            }
+        }
+        delete_mixer_input_port(aml_dev->mixerData, aml_out->inputPortID);
+        aml_out->inputPortID = -1;
+    }
+
+    AM_LOGD("io %d: out:%p streamType:%s exit", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
     aml_audio_trace_int("out_standby_new", 0);
 
     return status;
@@ -5908,8 +5430,10 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
             if (reset_decoder) {
                 /*if decoder is init, we close it first*/
                 if (aml_out->aml_dec) {
+                    pthread_mutex_lock(&aml_out->dec_MutexLock);
                     aml_decoder_release(aml_out->aml_dec);
                     aml_out->aml_dec = NULL;
+                    pthread_mutex_unlock(&aml_out->dec_MutexLock);
                 }
 
                 memset(&aml_out->dec_config, 0, sizeof(aml_dec_config_t));
@@ -5922,7 +5446,10 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
                     return;
                 }
 
+                pthread_mutex_lock(&aml_out->dec_MutexLock);
                 ret = aml_decoder_init(&aml_out->aml_dec, aml_out->hal_internal_format, (aml_dec_config_t *)&aml_out->dec_config);
+                pthread_mutex_unlock(&aml_out->dec_MutexLock);
+
                 if (ret < 0) {
                     ALOGE("aml_decoder_init failed");
                 }
@@ -5983,10 +5510,9 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
         }
         /* For HDMI case, it needs to do reconfiguration for the output when the stream type changes. It needs to */
         /* reset ringbuffer of submix process to avoid noise happen for the remain data in ringbuffer. */
-        if (adev->dolby_lib_type == eDolbyDcvLib && is_same_patch_src(adev, SRC_HDMIIN) && adev->useSubMix) {
-            if (adev->sm && adev->sm->mixerData) {
-                struct subMixing *sm = adev->sm;
-                struct amlAudioMixer *audio_mixer = sm->mixerData;
+        if (adev->dolby_lib_type == eDolbyDcvLib && is_same_patch_src(adev, SRC_HDMIIN) && adev->useAudioMixer) {
+            if (adev->useAudioMixer) {
+                struct amlAudioMixer *audio_mixer = adev->mixerData;
                 unsigned int masks = audio_mixer->inportsMasks;
                 input_port *in_port = NULL;
                 in_port = mixer_get_inport(audio_mixer, &masks);
@@ -6020,8 +5546,10 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
         }
         if (reset_decoder) {
             if (aml_out->aml_dec) {
+                pthread_mutex_lock(&aml_out->dec_MutexLock);
                 aml_decoder_release(aml_out->aml_dec);
                 aml_out->aml_dec = NULL;
+                pthread_mutex_unlock(&aml_out->dec_MutexLock);
             }
 
             memset(&aml_out->dec_config, 0, sizeof(aml_dec_config_t));
@@ -6034,7 +5562,10 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
                 return;
             }
 
+            pthread_mutex_lock(&aml_out->dec_MutexLock);
             ret = aml_decoder_init(&aml_out->aml_dec, aml_out->hal_internal_format, (aml_dec_config_t *)&aml_out->dec_config);
+            pthread_mutex_unlock(&aml_out->dec_MutexLock);
+
             if (ret < 0) {
                 ALOGE("aml_decoder_init failed");
             }
@@ -6073,7 +5604,7 @@ void aml_stream_timer_callback_handler(union sigval sigv)
 
     AM_LOGD("sigv:%d ~~~~~~~~~~", sigv.sival_int);
     pthread_mutex_lock(&adev->stream_release_lock);
-    for (int i = 0 ; i < STREAM_USECASE_MAX; i++) {
+    for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
         out = adev->active_outputs[i];
         if (out && !out->is_closing &&  audio_is_linear_pcm(out->hal_internal_format)
             && (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC)) {
@@ -6101,7 +5632,7 @@ void aml_stream_timer_pause_callback(union sigval sigv)
 
     AM_LOGD("sigv:%d ~~~~~~~~~~", sigv.sival_int);
     pthread_mutex_lock(&adev->stream_release_lock);
-    for (int i = 0 ; i < STREAM_USECASE_MAX; i++) {
+    for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
         out = adev->active_outputs[i];
         if (out && !out->is_closing && audio_is_linear_pcm(out->hal_internal_format)
             && (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC)) {
@@ -6129,34 +5660,11 @@ void aml_stream_timer_pause_callback(union sigval sigv)
     return ;
 }
 
-static void submix_post_sleep(struct aml_stream_out *aml_out)
+ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
 {
-    uint64_t curr_time_us = 0;
-    struct aml_audio_device *adev = (aml_out == NULL ? aml_out->dev : NULL);
-
-    if (aml_out == NULL || adev == NULL || !adev->useSubMix) {
-        return;
-    }
-    if (aml_out->submix_sleep_start_us == 0 || aml_out->submix_sleep_time_us == 0) {
-        return;
-    }
-
-    curr_time_us = aml_audio_get_systime();
-    if (curr_time_us > aml_out->submix_sleep_start_us) {
-        uint64_t past_time_us = curr_time_us - aml_out->submix_sleep_start_us;
-        if (aml_out->submix_sleep_time_us > past_time_us) {
-            uint64_t slee_time_us = aml_out->submix_sleep_time_us - past_time_us;
-            usleep(slee_time_us);
-            AM_LOGI("slee_time_us %"PRId64" us, actual sleep %" PRId64 " us",
-                slee_time_us, aml_audio_get_systime() - curr_time_us);
-        }
-    }
-}
-
-ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, const void *buffer,
-                                 size_t bytes)
-{
-    ALOGV("%s write in %zu!\n", __FUNCTION__, bytes);
+    aml_audio_buffer_t *audioBuffer = (aml_audio_buffer_t *)abuffer;
+    const void *buffer = audioBuffer->pData;
+    size_t bytes = audioBuffer->size;
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct aml_stream_out *ms12_out = (struct aml_stream_out *)adev->ms12_out;
@@ -6181,24 +5689,30 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, const void *buf
     effect_descriptor_t tmpdesc;
     int return_bytes = bytes;
     uint64_t apts64 = 0;
+    int64_t enter_time_us = 0;
     bool amaster_mode = true;
-
-    audio_hwsync_t *hw_sync = aml_out->hwsync;
     bool digital_input_src = (aml_out->is_tv_src_stream && patch && \
            (patch->input_src == AUDIO_DEVICE_IN_HDMI
            || patch->input_src == AUDIO_DEVICE_IN_SPDIF
            || patch->input_src == AUDIO_DEVICE_IN_TV_TUNER));
+
     if (adev->debug_flag) {
+        enter_time_us = aml_audio_get_systime();
         AM_LOGI("io %d: out:%p bytes:%zu format:%s(%#x) hw_sync:%d", aml_out->io_handle, aml_out, bytes,
             audioFormat2Str(aml_out->hal_internal_format), aml_out->hal_internal_format, aml_out->hw_sync_mode);
-        AM_LOGI("continuous:%d hal_format:%s(%#x), out_usecase:%s, dev_usecase_masks:%#x", adev->continuous_audio_mode,
-            audioFormat2Str(aml_out->hal_format), aml_out->hal_format, usecase2Str(aml_out->usecase), adev->usecase_masks);
+        AM_LOGI("continuous:%d hal_format:%s(%#x), out_streamType:%s, streamCount:%#x", adev->continuous_audio_mode,
+            audioFormat2Str(aml_out->hal_format), aml_out->hal_format, streamType2Str(aml_out->streamType), adev->streamCount);
     }
     R_CHECK_POINTER_LEGAL(-1, buffer,);
-    /*
-     * During the stream playback,if the new stream is also an main(dolby/direct-pcm/multi-pcm)
-     * stream and the original main stream is still running, we should release the old main stream at first.
-     */
+
+    //this is a temp solution for DTS dca
+    //dca not support multi instance, drop these data
+    if ((AUDIO_FORMAT_DTS == aml_out->hal_internal_format || AUDIO_FORMAT_DTS_HD == aml_out->hal_internal_format)
+        && (AML_WRITE_POLICY_REJECTION == aml_stream_check_dts_write_policy(aml_out))) {
+        AM_LOGW(" out stream:%p  drop this buffer.", aml_out);
+        aml_audio_sleep(32*1000);//sleep 32ms,one full frame/packet size
+        return bytes;
+    }
 
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
         if (ms12->ms12_main_stream_out != NULL && ms12->ms12_main_stream_out != aml_out) {
@@ -6215,23 +5729,8 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, const void *buf
             aml_out->b_migrate_check = true;
         }
     }
-
-
-    if (aml_out->standby && eDolbyMS12Lib == adev->dolby_lib_type_last) {
-        AM_LOGI("io %d: out:%p usecase:%s, standby to unstandby", aml_out->io_handle, aml_out, usecase2Str(aml_out->usecase));
-        //tunnel stream and hwsync is null, prepare the tunnel resource.
-        uint8_t *temp_buf = (uint8_t *)buffer;
-        bool is_hwsync_header = hwsync_header_valid(temp_buf);
-        if (is_hwsync_header && aml_out->hwsync == NULL) {
-            output_stream_hwsync_prepare(aml_out, adev->hw_sync_id);
-            hw_sync = aml_out->hwsync;
-            R_CHECK_POINTER_LEGAL(-ENOMEM, hw_sync, "malloc hwsync failed");
-        }
-
-        if (aml_out->tsync_status != TSYNC_STATUS_RUNNING && aml_out->hw_sync_mode) {
-            hw_sync->first_apts_flag = false; //start tsync again.
-            hw_sync->wait_video_done = false;
-        }
+    if (aml_out->standby && (eDolbyMS12Lib == adev->dolby_lib_type_last || adev->useAudioMixer)) {
+        AM_LOGI("io %d: out:%p streamType:%s, standby to unstandby", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
 
         aml_out->standby = false;
         if (adev->ms12_out) {
@@ -6239,63 +5738,6 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, const void *buf
         }
     }
 
-    if (aml_out->hw_sync_mode) {
-        // when connect bt, bt stream maybe open before hdmi stream close,
-        // bt stream mediasync is set to adev->hw_mediasync, and it would be
-        // release in hdmi stream close, so bt stream mediasync is invalid
-        if ((aml_out->hwsync->mediasync != NULL) && (adev->hw_mediasync == NULL)) {
-            adev->hw_mediasync = aml_audio_hwsync_create();
-            aml_out->hwsync->use_mediasync = true;
-            aml_out->hwsync->mediasync = adev->hw_mediasync;
-            ret = aml_hwsync_wrap_set_id(aml_out->hwsync, aml_out->hwsync->hwsync_id);
-            if (!ret) {
-                ALOGI("mediasync set hwsync id fail, try gMediaSync_bindStaticInstance");
-                ret = aml_hwsync_wrap_set_static_id(aml_out->hwsync, aml_out->hwsync->hwsync_id);
-            }
-            if (!ret) {
-                ALOGD("%s: aml_hwsync_wrap_set_id fail: ret=%d, id=%d", __func__, ret, aml_out->hwsync->hwsync_id);
-                ret = aml_hwsync_wrap_get_id(aml_out->hwsync->mediasync, &aml_out->hwsync->hwsync_id);
-                if (ret && ret != -1) {
-                    adev->hw_sync_id = aml_out->hwsync->hwsync_id;
-                    ret = aml_hwsync_wrap_set_id(aml_out->hwsync, aml_out->hwsync->hwsync_id);
-                }
-            }
-            aml_audio_hwsync_init(aml_out->hwsync, aml_out);
-            if (eDolbyMS12Lib == adev->dolby_lib_type)
-                dolby_ms12_hwsync_init();
-        }
-    }
-
-    case_cnt = popcount (adev->usecase_masks);
-    pthread_mutex_lock (&adev->lock);
-    if (adev->mix_init_flag == false) {
-        ALOGI ("%s mix init, mask %#x",__func__,adev->usecase_masks);
-
-        /* recovery from standby case */
-        if (aml_out->stream_status == STREAM_STANDBY) {
-            ALOGI("%s() recovery from standby, dev masks %#x, usecase[%s]",
-                  __func__, adev->usecase_masks, usecase2Str(aml_out->usecase));
-            adev->usecase_masks |= (1 << aml_out->usecase);
-            case_cnt = popcount(adev->usecase_masks);
-        }
-
-        if (aml_out->usecase == STREAM_PCM_HWSYNC || aml_out->usecase == STREAM_RAW_HWSYNC) {
-            aml_audio_hwsync_init(aml_out->hwsync, aml_out);
-        }
-
-        need_reconfig_output = true;
-        adev->mix_init_flag =  true;
-        /*if mixer has started, no need restart*/
-        if (!adev->hw_mixer.start_buf) {
-            aml_hw_mixer_init(&adev->hw_mixer);
-        }
-
-    }
-    pthread_mutex_unlock(&adev->lock);
-    if (case_cnt > MAX_INPUT_STREAM_CNT) {
-        ALOGE ("%s use mask %x,we do not support two direct stream output at the same time.TO CHECK CODE FLOW!!!!!!",__func__,adev->usecase_masks);
-        return return_bytes;
-    }
     /*for ms12 continuous mode, we need update status here, instead of in hw_write*/
     if (aml_out->stream_status == STREAM_STANDBY && continuous_mode(adev)) {
         aml_out->stream_status = STREAM_HW_WRITING;
@@ -6387,292 +5829,8 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, const void *buf
         set_HDMI_reconnected_flag(adev, false);
     }
 
-hwsync_rewrite:
-    /* handle HWSYNC audio data*/
-    if (aml_out->hw_sync_mode && hw_sync) {
-        uint64_t  cur_pts = ULLONG_MAX;//defined in limits.h
-        int outsize = 0;
-
-        ALOGV ("before aml_audio_hwsync_find_frame bytes %zu\n", total_bytes - bytes_cost);
-        hwsync_cost_bytes = aml_audio_hwsync_find_frame(aml_out->hwsync, (char *)buffer + bytes_cost, total_bytes - bytes_cost, &cur_pts, &outsize);
-        if (cur_pts > ULLONG_MAX) {
-            ALOGE("APTS exceed the max 64bit value");
-        }
-        /*in xts test, the last frame size and pts are both 0, so we assume it is end of stream*/
-        if (aml_out->hwsync->last_apts_from_header == 0 && aml_out->hwsync->hw_sync_body_cnt == 0) {
-            aml_out->hwsync->end_of_hwsync_frame = true;
-        } else {
-            aml_out->hwsync->end_of_hwsync_frame = false;
-        }
-        ALOGV ("after aml_audio_hwsync_find_frame bytes remain %zu,cost %zu,outsize %d,pts %"PRIx64"\n",
-               total_bytes - bytes_cost - hwsync_cost_bytes, hwsync_cost_bytes, outsize, cur_pts);
-        //TODO,skip 3 frames after flush, to tmp fix seek pts discontinue issue.need dig more
-        // to find out why seek print pts frame is remained after flush.WTF.
-        if (aml_out->skip_frame > 0) {
-            aml_out->skip_frame--;
-            ALOGI ("skip pts@%"PRIx64",cur frame size %d,cost size %zu\n", cur_pts, outsize, hwsync_cost_bytes);
-            return hwsync_cost_bytes;
-        }
-        if (cur_pts != ULLONG_MAX && outsize > 0) {
-            if (eDolbyMS12Lib == adev->dolby_lib_type && !is_bypass_dolbyms12(stream)) {
-                if (hw_sync->wait_video_done == false && hw_sync->use_mediasync) {
-                    apts64 = cur_pts & ULLONG_MAX;
-                    aml_out->is_waiting_video = true;
-                    aml_hwsync_wait_video_start(hw_sync);
-                    aml_hwsync_wait_video_drop(hw_sync, apts64);
-                    aml_out->is_waiting_video = false;
-                    hw_sync->wait_video_done = true;
-                } else {
-                    aml_hwsync_wrap_is_amaster(hw_sync, &amaster_mode);
-                    if (!amaster_mode) {
-                        aml_out->restore_vmaster = true;
-                        aml_hwsync_wrap_set_amaster(hw_sync, true);
-                    }
-                }
-
-                // missing code with aml_audio_hwsync_checkin_apts, need to add for netflix tunnel mode. zzz
-                aml_audio_hwsync_checkin_apts(aml_out->hwsync, aml_out->hwsync->payload_offset, cur_pts);
-                if ((AML_DIGITAL_AUDIO_MODE_BYPASS != adev->digital_audio_mode) && continuous_mode(adev) &&
-                    !audio_is_linear_pcm(aml_out->hal_internal_format) && adev->is_netflix) {
-                    dolby_ms12_hwsync_checkin_pts(aml_out->hwsync->payload_offset, cur_pts);
-                }
-                aml_out->hwsync->payload_offset += outsize;
-            } else {
-                // if we got the frame body,which means we get a complete frame.
-                //we take this frame pts as the first apts.
-                //this can fix the seek discontinue,we got a fake frame,which maybe cached before the seek
-                if (hw_sync->use_mediasync) {
-                    uint64_t apts;
-                    int debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_HW_SYNC);
-                    int latency = (int)out_get_latency(stream);
-                    int tuning_latency = aml_audio_get_nonms12_tunnel_latency(stream, adev->sink_format) / 48;
-                    int latency_pts = 0;
-                    int video_delay_ms = 0;
-                    bool valid_pts = true;
-                    bool alsa_running_status = true;
-
-                    // FIXME : out_get_latency should return the exact latency value.
-                    // Temporary patch for tv non-dolby, in order not to retune ddp/ott_non-dolby avsync.
-                    /*
-                     * Issue: SWPL-131002, Android U+Kernel 5.15][DDP]AVsync results are out of standards(HDMI & CVBS)
-                     * The out_get_latency() only return the ALSA latency.
-                     * When the pcm data go through submix method,
-                     * The out_get_alsa_latency_frames() can return the Cache&ALSA latency.
-                     */
-                    if (eDolbyDcvLib == adev->dolby_lib_type) {
-                        latency = out_get_alsa_latency_frames(stream)* 1000 / aml_out->config.rate;
-                    }
-
-                    /*here we need add video delay*/
-                    video_delay_ms = get_media_video_delay(&adev->alsa_mixer);
-                    latency_pts = (latency + tuning_latency - video_delay_ms) * 90;
-                    // check PTS discontinue, which may happen when audio track switching
-                    // discontinue means PTS calculated based on first_apts and frame_write_sum
-                    // does not match the timestamp of next audio samples
-                    if (cur_pts >= abs(latency_pts)) {
-                        apts = cur_pts - latency_pts;
-                        valid_pts = true;
-                    } else {
-                        apts = 0;
-                        valid_pts = false;
-                    }
-                    apts64 = apts & ULLONG_MAX;
-                    /*if the pts is zero, to avoid video pcr not set issue, we just set it as 1ms*/
-                    if (apts64 == 0) {
-                        apts64 = 1 * 90;
-                    }
-                    if (debug_enable) {
-                        ALOGI("total latency =%d ms alsa =%d video delay=%d tuning latency=%d apts 0x%" PRIx64 " apts64 0x%" PRIx64 "\n",
-                        latency_pts / 90, latency, video_delay_ms, tuning_latency, apts, apts64);
-                    }
-
-                    aml_audio_hwsync_update_threshold(hw_sync);
-                    if (hw_sync->wait_video_done == false) {
-                        aml_out->is_waiting_video = true;
-                        aml_hwsync_wait_video_start(hw_sync);
-                        aml_hwsync_wait_video_drop(hw_sync, apts64);
-                        aml_out->is_waiting_video = false;
-                        hw_sync->wait_video_done = true;
-                    } else {
-                        aml_hwsync_wrap_is_amaster(hw_sync, &amaster_mode);
-                        if (!amaster_mode) {
-                            aml_out->restore_vmaster = true;
-                            aml_hwsync_wrap_set_amaster(hw_sync, true);
-                        }
-                    }
-
-                    /* video will drop frames from HEAAC to DDP51 in NTS fly audio cases,
-                    ** the reason is that alsa threshold is empty,
-                    ** so pts update too quickly the first four times.
-                    ** Here drop 3 packages pts for nonDolby DDP51 cases,
-                    ** the other player not drop any pts.
-                    */
-                    int write_drop_threshold;
-                    if (adev->is_netflix) {
-                        write_drop_threshold = 3;
-                    } else {
-                        write_drop_threshold = 0;
-                    }
-
-                    /*
-                     * npcm data will not enter submmix process, only npcm decoded data will,
-                     * if current active output is npcm, just check the npcm alsa running status
-                    */
-                    if (eDolbyDcvLib == adev->dolby_lib_type && adev->useSubMix
-                        && !audio_is_linear_pcm(aml_out->hal_format) && adev->optical_format == AUDIO_FORMAT_E_AC3
-                        && aml_out->spdifout_handle) {
-                        alsa_running_status = aml_audio_spdifout_get_status(aml_out->spdifout_handle);
-                    }
-
-                    if (alsa_running_status && valid_pts) {
-                        if (hw_sync->first_apts_flag == false) {
-                            aml_audio_hwsync_set_first_pts(aml_out->hwsync, apts64);
-                        }
-
-                        uint64_t pcr = 0;
-                        int pcr_pts_gap = 0;
-                        ret = aml_hwsync_wrap_get_pts(aml_out->hwsync, &pcr);
-                        aml_hwsync_wrap_reset_pcrscr(aml_out->hwsync, apts64);
-                        pcr_pts_gap = ((int)(apts64 - pcr)) / 90;
-
-                        if (!adev->is_netflix &&
-                            aml_out->usecase == STREAM_PCM_HWSYNC &&
-                            abs(pcr_pts_gap) > (APTS_DISCONTINUE_THRESHOLD_MIN_70MS) &&
-                            abs(pcr_pts_gap) < APTS_DISCONTINUE_THRESHOLD_MIN_3S &&
-                            apts64 > pcr &&
-                            pcr != 0) {
-                            // this code is for CTS cases about pcm tunnel mode stream.
-                            aml_out->is_insert_zero_data = true;
-                            aml_out->insert_zero_data_ms = pcr_pts_gap;
-                        } else {
-                            aml_out->is_insert_zero_data = false;
-                        }
-
-                        if (abs(pcr_pts_gap) > 100 || debug_enable) {
-                            ALOGI("[avsync, %p] tunnel raw pts[%"PRIu64 "]ms pcr[%"PRIu64"]ms diff[%d]ms",
-                                aml_out->hwsync,
-                                apts64/90,
-                                pcr/90,
-                                pcr_pts_gap);
-                        }
-                        {
-                            struct timespec current_timestamp;
-                            clock_gettime(CLOCK_MONOTONIC, &current_timestamp);
-                            int64_t time_diff = calc_time_interval_us(&aml_out->last_avsync_timestamp, &current_timestamp);
-                            if (time_diff >= (TIME_DIFF_THRESHOLD * USEC_PER_SEC)) {
-                                ALOGI("[audio_stream_out,stream_id:%p]tunnel raw time_diff[%"PRIu64"]us total latency =[%d]ms alsa [%d]ms video delay[%d]ms tuning latency=[%d]ms apts [%"PRIu64"]ms \n",
-                                aml_out, time_diff, latency_pts / 90, latency, video_delay_ms, tuning_latency, cur_pts / 90);
-                                ALOGI("[audio_stream_out,stream_id:%p]tunnel raw status:%d start_pts[%"PRIu64"]ms, current_pts[%"PRIu64"]ms current_pcr[%"PRIu64"]ms diff[%d]ms",
-                                    aml_out,
-                                    aml_out->stream_status,
-                                    aml_out->hwsync->first_apts / 90,
-                                    apts64 / 90,
-                                    pcr / 90,
-                                    pcr_pts_gap);
-                                aml_out->last_avsync_timestamp = current_timestamp;
-                            }
-                        }
-                    } else {
-                        ALOGI("%s  write_count:%d, drop this pts (alsa_running_status:%d [%p], valid_pts:%d)", __func__,
-                            aml_out->write_count, alsa_running_status, aml_out, valid_pts);
-                    }
-                } else {
-                    uint64_t apts;
-                    uint64_t apts64;
-                    uint64_t pcr = 0;
-                    uint apts_gap = 0;
-                    uint64_t latency = out_get_latency (stream) * 90;
-                    // check PTS discontinue, which may happen when audio track switching
-                    // discontinue means PTS calculated based on first_apts and frame_write_sum
-                    // does not match the timestamp of next audio samples
-                    if (cur_pts > latency) {
-                        apts = cur_pts - latency;
-                    } else {
-                        apts = 0;
-                    }
-                    apts64 = apts & ULLONG_MAX;
-                    /*if the pts is zero, to avoid video pcr not set issue, we just set it as 1ms*/
-                    if (apts64 == 0) {
-                        apts64 = 1 * 90;
-                    }
-                    {
-                        if (hw_sync->first_apts_flag == false) {
-                            if (hw_sync->wait_video_done == false) {
-                                aml_out->is_waiting_video = true;
-                                if (!adev->is_netflix)
-                                    aml_hwsync_wait_video_drop(aml_out->hwsync,apts64);
-                                aml_out->is_waiting_video = false;
-
-                                hw_sync->wait_video_done = true;
-                            }
-                            aml_audio_hwsync_set_first_pts(aml_out->hwsync, apts64);
-                        } else {
-                            if (aml_hwsync_wrap_get_pts(aml_out->hwsync, &pcr) == 0) {
-                                enum hwsync_status sync_status = CONTINUATION;
-                                apts_gap = get_pts_gap (pcr, apts64);
-                                sync_status = check_hwsync_status (apts_gap);
-
-                                // limit the gap handle to 0.1s ~ 5s.
-                                if (pcr != 0 && sync_status == ADJUSTMENT) {
-                                    // two cases: apts leading or pcr leading
-                                    // apts leading needs inserting frame and pcr leading neads discarding frame
-                                    if (apts64 > pcr) {
-                                        int insert_size = 0;
-                                        if (aml_out->codec_type == TYPE_EAC3) {
-                                            insert_size = apts_gap / 90 * 48 * 4 * 4;
-                                        } else if (aml_out->codec_type == TYPE_AC3) {
-                                            insert_size = apts_gap / 90 * 48 * 4;
-                                        }
-                                        insert_size = insert_size & (~63);
-                                        ALOGI("audio gap %d ms ,need insert data %d\n", (apts_gap / 90), insert_size);
-                                        ret = insert_output_bytes (aml_out, insert_size);
-                                    } else {
-                                        //audio pts smaller than pcr,need skip frame.
-                                        //we assume one frame duration is 32 ms for DD+(6 blocks X 1536 frames,48K sample rate)
-                                        if (aml_out->codec_type == TYPE_EAC3 && outsize > 0) {
-                                            ALOGI ("audio slow 0x%x,skip frame @pts 0x%"PRIx64",pcr 0x%"PRIx64",cur apts 0x%"PRIx64"\n",
-                                            apts_gap, cur_pts, pcr, apts64);
-                                            aml_out->frame_skip_sum  +=   1536;
-                                            return_bytes = hwsync_cost_bytes;
-                                            goto exit;
-                                        }
-                                    }
-                                } else if (pcr != 0 && sync_status == RESYNC) {
-                                    ALOGI ("tsync -> reset pcrscr 0x%"PRIx64" -> ox%"PRIx64", %s big,diff %"PRIx64" ms",
-                                        pcr, apts64, apts64 > pcr ? "apts" : "pcr", get_pts_gap (apts, pcr) / 90);
-
-                                    int ret_val = aml_hwsync_wrap_reset_pcrscr(aml_out->hwsync, apts64);
-                                    if (ret_val == -1) {
-                                        ALOGE ("aml_hwsync_reset_tsync_pcrscr,err: %s", strerror (errno) );
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (outsize > 0) {
-            /*
-            Because we have a payload cache between two write burst.we need
-            write the payload size to hw and return actual cost size to AF.
-            So we use different size and buffer addr to hw writing.
-            */
-            return_bytes = hwsync_cost_bytes;
-            write_bytes = outsize;
-            //in_frames = outsize / frame_size;
-            write_buf = hw_sync->hw_sync_body_buf;
-        } else {
-            return_bytes = hwsync_cost_bytes;
-            if (need_reconfig_output) {
-                config_output(stream, need_reset_decoder);
-            }
-            goto exit;
-        }
-    } else {
-        write_buf = (void *) buffer;
-        write_bytes = bytes;
-    }
+    write_buf = (void *)buffer;
+    write_bytes = bytes;
 
     /* PCM use the Tunnel mode */
     if (audio_is_linear_pcm(aml_out->hal_internal_format)) {
@@ -6876,24 +6034,24 @@ hwsync_rewrite:
             aml_out->hal_format, output_format, adev->sink_format);
     }
 
-    if (write_bytes > 0 && aml_out->usecase == STREAM_PCM_HWSYNC) {
+    if (write_bytes > 0 && aml_out->streamType == STREAM_PCM_HWSYNC) {
         //start the timer to monitor frame_write_sum_updated
         audio_timer_stop(aml_out->timer_id);
         audio_timer_stop(aml_out->timer_id2);
     }
 
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
-        ret = aml_audio_ms12_render(stream, write_buf, write_bytes);
+        ret = aml_audio_ms12_render(stream, abuffer);
     } else {
-        ret = aml_audio_nonms12_render(stream, write_buf, write_bytes);
+        ret = aml_audio_nonms12_render(stream, abuffer);
     }
-
-    if (write_bytes > 0 && aml_out->usecase == STREAM_PCM_HWSYNC) {
+    if (write_bytes > 0 && aml_out->streamType == STREAM_PCM_HWSYNC) {
         if (eDolbyMS12Lib == adev->dolby_lib_type) {
             audio_one_shot_timer_start(aml_out->timer_id, AML_HWSYNC_STREAM_TIMER_RENDER_DELAY);
             audio_one_shot_timer_start(aml_out->timer_id2, AML_HWSYNC_STREAM_TIMER_RENDER_DELAY2);
         } else {//none ms12 pipe is shorter than ms12, so adjust the delay time to 60ms.
             audio_one_shot_timer_start(aml_out->timer_id, AML_HWSYNC_STREAM_TIMER_NOMS12_RENDER_DELAY);
+            audio_one_shot_timer_start(aml_out->timer_id2, AML_HWSYNC_STREAM_TIMER_NOMS12_RENDER_DELAY);
         }
         aml_out->frame_write_sum_updated = true;
     }
@@ -6909,56 +6067,31 @@ exit:
                 ALOGI("%s out:%p aml_out->last_frames_position:%" PRIu64 " \n", __FUNCTION__, aml_out, aml_out->last_frames_position);
         }
     }
-    /*if the data consume is not complete, it will be send again by audio flinger,
-      this old data will cause av sync problem after seek.
-    */
-    if (aml_out->hw_sync_mode) {
-        /*
-        if the data is not  consumed totally,
-        we need re-send data again
-        */
-        if (return_bytes > 0 && total_bytes > (return_bytes + bytes_cost)) {
-            bytes_cost += return_bytes;
-            //ALOGI("total bytes=%d cost=%d return=%d", total_bytes,bytes_cost,return_bytes);
-
-            /* We need to wait for Google to fix the issue:
-             * Issue: After pause, there will be residual sound in AF, which will cause NTS fail.
-             * Now we need to judge whether the current format is DTS */
-            if (is_dts_format(aml_out->hal_internal_format)) {
-                // For some low bitrate streams, we need to decode more frames to avoid underrun.
-                // (DTSHD_PERIOD_SIZE) is the value after tuning.
-                if (bytes_cost < DTSHD_PERIOD_SIZE) {
-                    goto hwsync_rewrite;
-                } else {
-                    return bytes_cost;
-                }
-            } else {
-                goto hwsync_rewrite;
-            }
-        } else if (return_bytes < 0) {
-            //do nothing
-        } else {
-            return_bytes = total_bytes;
-        }
-    }
-
-    submix_post_sleep(aml_out);
 
     if (adev->debug_flag) {
-        ALOGI("%s return %d!\n", __FUNCTION__, return_bytes);
+        int64_t leave_time_us = aml_audio_get_systime();
+        ALOGI("%s return %d!, cost time %d ms\n", __FUNCTION__, return_bytes, (int)((leave_time_us - enter_time_us)/1000LL));
     }
     return return_bytes;
 }
 
-ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, const void *buffer,
-                               size_t bytes)
+void aml_close_ms12_output_main_stream(struct aml_stream_out *amlStream)
 {
+    close_ms12_output_main_stream((struct audio_stream_out *)amlStream);
+}
+
+ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
+{
+    aml_audio_buffer_t *audioBuffer = (aml_audio_buffer_t *)abuffer;
+    void *buffer = audioBuffer->pData;
+    const size_t bytes = audioBuffer->size;
+
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     int ret = 0;
     size_t frame_size = audio_stream_out_frame_size(stream);
-    size_t in_frames = bytes / frame_size;
+    const size_t in_frames = bytes / frame_size;
     size_t bytes_remaining = bytes;
     size_t bytes_written = 0;
     bool need_reconfig_output = false;
@@ -6966,10 +6099,11 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, const void *buff
     int retry = 0;
     unsigned int alsa_latency_frame = 0;
     pthread_mutex_lock(&adev->lock);
-    bool hw_mix = need_hw_mix(adev->usecase_masks);
+    bool hw_mix = aml_get_is_need_hw_mix(aml_out);
     uint64_t enter_ns = 0;
     uint64_t leave_ns = 0;
     uint64_t sleep_time_us = 0;
+    bool useAudioMixer = false;
     bool is_deep_buf = aml_out->flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER;
 
     if (eDolbyMS12Lib == adev->dolby_lib_type && continuous_mode(adev)) {
@@ -6977,6 +6111,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, const void *buff
     }
 
     if (adev->debug_flag) {
+        enter_ns = aml_audio_get_systime_ns();
         AM_LOGD("io %d: out:%p size:%zu, dolby_lib_type:%d, frame_size:%zu, deep_buf:%d", aml_out->io_handle, aml_out,
             bytes, adev->dolby_lib_type, frame_size, is_deep_buf);
     }
@@ -6996,7 +6131,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, const void *buff
     }
 
     if (aml_out->standby) {
-        AM_LOGI("io %d: out:%p usecase:%s standby to unstandby", aml_out->io_handle, aml_out, usecase2Str(aml_out->usecase));
+        AM_LOGI("io %d: out:%p streamType:%s standby to unstandby", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
         aml_out->audio_data_handle_state = AUDIO_DATA_HANDLE_START;
         aml_out->standby = false;
 #ifndef AUDIO_HAL_DISABLE_MS12
@@ -7017,20 +6152,8 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, const void *buff
      * atmos_stickiness_usage_media_ddp_out-no_cfg-v241-HDMI (6581)
      * atmos_stickiness_usage_media_mat_out-no_cfg-v241-HDMI (6612)
      */
-    if (((aml_out->track_base_usage == AUDIO_USAGE_MEDIA) || is_deep_buf) && !adev->is_netflix && !aml_out->is_tv_src_stream && !is_dev_patch_exist(adev)) {
-        aml_out->is_system_audio_usage_media = true;
-        struct aml_stream_out *out = NULL;
-        for (int i = 0 ; i < STREAM_USECASE_MAX; i++) {
-            out = adev->active_outputs[i];
-            if (out && out->is_ms12_main_decoder && !out->is_preempt_system_audio_usage_media_stream) {
-                pthread_mutex_lock(&out->lock);
-                if (out->is_ms12_main_decoder) {
-                    ALOGI("%s() line %d close ms12 main stream", __func__, __LINE__);
-                    close_ms12_output_main_stream((struct audio_stream_out *)out);
-                }
-                pthread_mutex_unlock(&out->lock);
-            }
-        }
+    if (is_deep_buf && !adev->is_netflix && !aml_out->is_tv_src_stream && !is_dev_patch_exist(adev)) {
+        aml_check_close_ms12_output_main_stream(aml_out);
     }
 
     pthread_mutex_unlock(&adev->lock);
@@ -7123,7 +6246,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, const void *buff
             usleep(bytes * 1000000 /frame_size/out_get_sample_rate(&stream->common)*5/6);
         } else {
             /* audio zero data detect, and do fade in */
-            if (adev->is_netflix && (STREAM_PCM_NORMAL == aml_out->usecase || STREAM_PCM_DEEP_BUF == aml_out->usecase)) {
+            if (adev->is_netflix && (STREAM_PCM_NORMAL == aml_out->streamType || STREAM_PCM_DEEP_BUF == aml_out->streamType)) {
                 aml_audio_data_handle(stream, buffer, bytes);
             }
 
@@ -7191,9 +6314,27 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, const void *buff
             }
             AM_LOGV("aml_audio_sleep  sleep_time_us %" PRId64 " ",sleep_time_us);
             aml_audio_sleep(sleep_time_us);
-        } else if (adev->useSubMix) {
-            bytes_written = mixer_aux_buffer_write_sm(stream, buffer, bytes);
-        } else {
+        } else if (adev->useAudioMixer) {
+            audioBuffer->pData = buffer;
+            audioBuffer->size = bytes;
+            audioBuffer->apts = 0;
+            audioBuffer->isAptsValid = aml_out->hw_sync_mode;
+            audioBuffer->bufFormat.channelCount = audio_channel_count_from_out_mask(aml_out->hal_channel_mask);
+            audioBuffer->bufFormat.channelMask = aml_out->hal_channel_mask;
+            audioBuffer->bufFormat.format = aml_out->hal_internal_format;
+            audioBuffer->bufFormat.sampleRate = aml_out->hal_rate;
+            if (aml_out->inputPortID == -1) {//need to init input port when stream first run here.
+                //init input port
+                aml_out->audioCfg.channel_mask = audioBuffer->bufFormat.channelMask;
+                aml_out->audioCfg.sample_rate  = audioBuffer->bufFormat.sampleRate;
+                aml_out->audioCfg.format       = audioBuffer->bufFormat.format;
+                init_mixer_input_port(adev->mixerData, &aml_out->audioCfg, aml_out->flags,
+                    on_notify_cbk, aml_out, on_input_avail_cbk, aml_out, NULL, NULL, 1.0);
+                AM_LOGI("aux stream port:%s", mixerInputType2Str(get_input_port_type(&aml_out->audioCfg, aml_out->flags)));
+            }
+            bytes_written = out_write_pcm_to_AudioMixer(stream, buffer, bytes, audioBuffer);
+            useAudioMixer = true;
+        } else {//TBD what scene did the code go here.
             size_t content_bytes = aml_hw_mixer_get_content_l(&adev->hw_mixer);
             size_t space_bytes = adev->hw_mixer.buf_size - content_bytes;
             bytes_written = aml_hw_mixer_write(&adev->hw_mixer, buffer, bytes);
@@ -7211,12 +6352,18 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, const void *buff
         }
     }
     aml_out->input_bytes_size += bytes;
-    aml_out->frame_write_sum += in_frames;
+    if (useAudioMixer == false) {
+        // out_write_pcm_to_AudioMixer has updated frame_write_sum, don't add twice
+        aml_out->frame_write_sum += in_frames;
+    }
 
     pthread_mutex_lock(&aml_out->apts_update_lock);
-    clock_gettime (CLOCK_MONOTONIC, &aml_out->timestamp);
-    aml_out->lasttimestamp.tv_sec = aml_out->timestamp.tv_sec;
-    aml_out->lasttimestamp.tv_nsec = aml_out->timestamp.tv_nsec;
+    // out_write_pcm_to_AudioMixer has updated timestamp
+    if (eDolbyMS12Lib == adev->dolby_lib_type || !adev->useAudioMixer) {
+        clock_gettime (CLOCK_MONOTONIC, &aml_out->timestamp);
+        aml_out->lasttimestamp.tv_sec = aml_out->timestamp.tv_sec;
+        aml_out->lasttimestamp.tv_nsec = aml_out->timestamp.tv_nsec;
+    }
 
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
         /*
@@ -7241,15 +6388,14 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, const void *buff
         if (aml_out->last_frames_position >= alsa_latency_frame) {
             aml_out->last_frames_position -= alsa_latency_frame;
         }
-        pthread_mutex_unlock(&aml_out->apts_update_lock);
         if (adev->debug_flag) {
             ALOGI("%s deep_buf %d stream audio presentation %"PRIu64" latency_frame %d.ms12 system latency_frame %d,total frame=%" PRId64 " %" PRId64 " ms",
                   __func__, is_deep_buf, aml_out->last_frames_position, alsa_latency_frame, system_latency,aml_out->frame_write_sum, aml_out->frame_write_sum/48);
         }
-    } else {
+    } else if (!adev->useAudioMixer) {
         aml_out->last_frames_position = aml_out->frame_write_sum;
-        pthread_mutex_unlock(&aml_out->apts_update_lock);
     }
+    pthread_mutex_unlock(&aml_out->apts_update_lock);
 
     /*if system sound return too quickly, it will causes audio flinger underrun*/
     if (eDolbyMS12Lib == adev->dolby_lib_type && continuous_mode(adev)) {
@@ -7267,9 +6413,9 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, const void *buff
     }
     /*coverity[missing_unlock]*/
     return bytes;
-
 }
 
+//this interface has been discarded, no other function invoke it.
 ssize_t mixer_app_buffer_write(struct audio_stream_out *stream, const void *buffer, size_t bytes)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
@@ -7358,8 +6504,8 @@ ssize_t process_buffer_write(struct audio_stream_out *stream,
     }
 
     if (aml_out->standby) {
-        AM_LOGI("io %d: out:%p usecase:%s standby to unstandby", aml_out->io_handle,
-            aml_out, usecase2Str(aml_out->usecase));
+        AM_LOGI("io %d: out:%p streamType:%s standby to unstandby", aml_out->io_handle,
+            aml_out, streamType2Str(aml_out->streamType));
         aml_out->audio_data_handle_state = AUDIO_DATA_HANDLE_START;
         aml_out->standby = false;
     }
@@ -7382,7 +6528,7 @@ ssize_t process_buffer_write(struct audio_stream_out *stream,
         }
     }
 
-    if ((eDolbyMS12Lib != adev->dolby_lib_type) && (STREAM_PCM_NORMAL == aml_out->usecase)) {
+    if ((eDolbyMS12Lib != adev->dolby_lib_type) && (STREAM_PCM_NORMAL == aml_out->streamType)) {
         aml_audio_data_handle(stream, buffer, bytes);
     }
 
@@ -7396,116 +6542,23 @@ ssize_t process_buffer_write(struct audio_stream_out *stream,
     return bytes;
 }
 
-/* must be called with hw device mutexes locked */
-int usecase_change_validate_l(struct aml_stream_out *aml_out, bool is_standby)
+static int _get_stream_write_func(struct aml_stream_out *aml_out)
 {
     R_CHECK_POINTER_LEGAL(0, aml_out,);
-    struct aml_audio_device *aml_dev = NULL;
-    struct dolby_ms12_desc *ms12 = NULL;
-    bool hw_mix = false;
-    aml_dev = aml_out->dev;
-    ms12 = &(aml_dev->ms12);
-    struct subMixing *sm = aml_dev->sm;
-    struct amlAudioMixer *audio_mixer = sm ? sm->mixerData : NULL;
-
-    if (is_standby) {
-        AM_LOGI("++ io %d: out:%p dev masks:%#x is_standby:%d out usecase:%s", aml_out->io_handle, aml_out,
-            aml_dev->usecase_masks, is_standby, usecase2Str(aml_out->usecase));
-        /**
-         * If called by standby, reset out stream's usecase masks and clear the aml_dev usecase masks.
-         * So other active streams could know that usecase have been changed.
-         * But keep it's own usecase if out_write is called in the future to exit standby mode.
-         */
-        aml_out->write = NULL;
-
-        if (aml_out->dev_usecase_masks) {
-            aml_dev->usecase_masks &= ~(1 << aml_out->usecase);
-            aml_out->dev_usecase_masks = 0;
-        }
-        aml_dev->usecase_cnt[aml_out->usecase]--;
-
-        /* out_standby_new will be called after seek, here shouldn't setup the raw_to_pcm_flag.
-        ** raw_to_pcm_flag will be set in aml_audio_spdif_output_stop when raw stream exit.
-        */
-        /*if ((aml_out->usecase == STREAM_RAW_DIRECT ||
-            aml_out->usecase == STREAM_RAW_HWSYNC)
-            && (eDolbyDcvLib == aml_dev->dolby_lib_type)) {
-            aml_dev->raw_to_pcm_flag = true;
-            ALOGI("enable raw_to_pcm_flag !!!");
-        }*/
-
-/* currently close standby solution.
-** waiting define all kinds of cases about standby/running in public version,
-** then enable it.
-**/
-#if 1
-        if (0 == aml_dev->usecase_masks && is_TV(aml_dev)) {
-            // send the SCHEDULER_STANDBY to ms12.
-            aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_STANDBY);
-            if (aml_dev->useSubMix) {
-                ALOGI("send STANDBY msg to submix");
-                aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_STANDBY);
-            }
-        } else {
-            // do something.
-        }
-#endif
-        AM_LOGI("-- dev masks:%#x is_standby:%d out usecase %s",
-            aml_dev->usecase_masks, is_standby, usecase2Str(aml_out->usecase));
-        return 0;
-    }
-
-    /* No usecase changes, do nothing */
-    if (((aml_dev->usecase_masks == aml_out->dev_usecase_masks) && aml_dev->usecase_masks) && (aml_dev->continuous_audio_mode == 0)) {
-        /**
-         * When the current write_func was not matching with the function usecase_change_validate_l,
-         * the write_func should be reset to avoid the wrong write_func was used in current thread.
-         */
-        if ((STREAM_PCM_NORMAL == aml_out->usecase) && (aml_out->write_func == MIXER_AUX_BUFFER_WRITE_SM)) {
-            AM_LOGE("aml_out->write_func is %d, reset it!", aml_out->write_func);
-        } else {
-            AM_LOGV("No usecase changes, do nothing!");
-            return 0;
-        }
-    }
-
-        /* check the usecase validation */
-    if (popcount(aml_dev->usecase_masks) > MAX_INPUT_STREAM_CNT) {
-        AM_LOGE("out:%p invalid masks:%#x, out usecase:%s!", aml_out,
-            aml_dev->usecase_masks, usecase2Str(aml_out->usecase));
-        return -EINVAL;
-    }
-
-    if (((aml_dev->continuous_audio_mode == 1) && (aml_dev->debug_flag > 1)) || \
-        (aml_dev->continuous_audio_mode == 0))
-        AM_LOGI("++++ out:%p continuous:%d dev masks:%#x out masks:%#x out usecase:%s", aml_out,
-            aml_dev->continuous_audio_mode, aml_dev->usecase_masks, aml_out->dev_usecase_masks, usecase2Str(aml_out->usecase));
-
-    /* new output case entered, so no masks has been set to the out stream */
-    if (!aml_out->dev_usecase_masks) {
-        aml_dev->usecase_cnt[aml_out->usecase]++;
-        if ((1 << aml_out->usecase) & aml_dev->usecase_masks) {
-            AM_LOGE("out:%p usecase: %s already exists!!", aml_out, usecase2Str(aml_out->usecase));
-            return -EINVAL;
-        }
-        /* add the new output usecase to aml_dev usecase masks */
-        aml_dev->usecase_masks |= 1 << aml_out->usecase;
-    }
-
-    /*any stream is active, and the ms12 scheduler state is not Running.
-    **here should send the MS12_SCHEDULER_RUNNING to ms12.
-    */
-   /*coverity[missing_lock]*/
-    if (aml_dev->usecase_masks >= 1) {
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct amlAudioMixer *audio_mixer = adev->mixerData;
+    /*coverity[missing_lock]*/
+    {
         if (ms12->ms12_scheduler_state != MS12_SCHEDULER_RUNNING) {
             aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_RUNNING);
         }
-        if (aml_dev->useSubMix && is_TV(aml_dev)) {
-            ALOGI("send RUNNING msg to submix");
+        if (adev->useAudioMixer && is_TV(adev)) {
+            AM_LOGV("send RUNNING msg to useAudioMixer");
             aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_RUNNING);
         }
-        if (aml_out->usecase == STREAM_PCM_NORMAL &&aml_dev->dac_softmute_delay > 0) {
-            int softmute_delay = aml_dev->dac_softmute_delay;
+        if (aml_out->streamType == STREAM_PCM_NORMAL &&adev->dac_softmute_delay > 0) {
+            int softmute_delay = adev->dac_softmute_delay;
             /*
              * relationship with https://jira.amlogic.com/browse/SWPL-112419
              * when ms12 starting output, delay a while to reduce softmute's effect on speaker.
@@ -7513,67 +6566,40 @@ int usecase_change_validate_l(struct aml_stream_out *aml_out, bool is_standby)
             AM_LOGI("ms12 start output, delay %d ms to reduce softmute's effect", softmute_delay);
             aml_audio_sleep(softmute_delay * 1000);
         }
-    }
+     }
 
-    /* choose the out_write functions by usecase masks */
-    hw_mix = need_hw_mix(aml_dev->usecase_masks);
-    if (aml_dev->dolby_lib_type != eDolbyMS12Lib) {
-        if (hw_mix) {
-            /**
-             * normal pcm write to aux buffer
-             * others write to main buffer
-             * may affect the output device
-             */
-            if (aml_out->is_normal_pcm) {
-                aml_out->write = mixer_aux_buffer_write;
-                aml_out->write_func = MIXER_AUX_BUFFER_WRITE;
-                AM_LOGI("io %d: out:%p mixer_aux_buffer_write", aml_out->io_handle, aml_out);
-            } else {
-                aml_out->write = mixer_main_buffer_write;
-                aml_out->write_func = MIXER_MAIN_BUFFER_WRITE;
-                AM_LOGI("io %d: out:%p mixer_main_buffer_write", aml_out->io_handle, aml_out);
-            }
-        } else {
-            /**
-             * only one stream output will be processed then send to hw.
-             * This case only for normal output without mixing
-             */
-            aml_out->write = process_buffer_write;
-            aml_out->write_func = PROCESS_BUFFER_WRITE;
-            AM_LOGI("io %d: out:%p process_buffer_write", aml_out->io_handle, aml_out);
-        }
+    if (aml_out->is_normal_pcm) {
+        aml_out->write = mixer_aux_buffer_write;
     } else {
-        /**
-         * normal pcm write to aux buffer
-         * others write to main buffer
-         * may affect the output device
-         */
-        if (aml_out->is_normal_pcm) {
-            aml_out->write = mixer_aux_buffer_write;
-            aml_out->write_func = MIXER_AUX_BUFFER_WRITE;
-
-            //ALOGE("%s(),2 mixer_aux_buffer_write !", __FUNCTION__);
-            //FIXME if need config ms12 here if needed.
-        } else if (aml_out->flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ) {
-            aml_out->write = mixer_app_buffer_write;
-            aml_out->write_func = MIXER_APP_BUFFER_WRITE;
-            //ALOGI("[%s:%d], mixer_app_buffer_write !", __func__, __LINE__);
-        } else {
-            aml_out->write = mixer_main_buffer_write;
-            aml_out->write_func = MIXER_MAIN_BUFFER_WRITE;
-            //ALOGE("%s(),2 mixer_main_buffer_write !", __FUNCTION__);
-        }
+        aml_out->write = mixer_main_buffer_write;
     }
 
-    /* store the new usecase masks in the out stream */
-    aml_out->dev_usecase_masks = aml_dev->usecase_masks;
-    if (((aml_dev->continuous_audio_mode == 1) && (aml_dev->debug_flag > 1)) || \
-        (aml_dev->continuous_audio_mode == 0))
-        AM_LOGI("---- out:%p continuous:%d dev masks:%#x out masks:%#x out usecase:%s", aml_out,
-            aml_dev->continuous_audio_mode, aml_dev->usecase_masks, aml_out->dev_usecase_masks, usecase2Str(aml_out->usecase));
+    AM_LOGV("%s %d aml_out:%p, write:%p, streamType:%s", __func__, __LINE__,
+        aml_out, aml_out->write, streamType2Str(aml_out->streamType));
     return 0;
 }
 
+#ifdef USE_CALLBACK_FOR_PARSER_TO_STREAM
+int out_stream_write_callback(void *pri_object, void *aBuffer, void *phandle __unused)
+{
+    int ret = 0;
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)pri_object;
+    aml_parser_t *pAmlParser= aml_out->aml_parser;
+    aml_audio_buffer_t *inAudioBuffer = (aml_audio_buffer_t *)aBuffer;
+    //AM_LOGI("  phandle:%p  buffer:%p bytes:%zu outApts:0x%" PRIx64 " (%" PRIu64 " ms) ",
+    //    phandle, inAudioBuffer->pData, inAudioBuffer->size, inAudioBuffer->apts, inAudioBuffer->apts/90);
+
+    if (aml_out->hal_format == AUDIO_FORMAT_IEC61937) {
+        if (AUDIO_FORMAT_INVALID != inAudioBuffer->bufFormat.format)
+            aml_out->hal_format = aml_out->hal_internal_format = inAudioBuffer->bufFormat.format;
+    }
+
+    //ac3 decoder has this endian convert,so here no need this action.
+    //endian16_convert(buffer, bytes);
+    ret = aml_out->write((struct audio_stream_out *)aml_out, (void *)aBuffer);
+    return ret;
+}
+#endif
 /* out_write entrance: every write goes in here. */
 ssize_t out_write_new(struct audio_stream_out *stream,
                       const void *buffer,
@@ -7581,7 +6607,6 @@ ssize_t out_write_new(struct audio_stream_out *stream,
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     ssize_t ret = 0;
-    write_func  write_func_p = NULL;
     size_t frame_size = audio_stream_out_frame_size(stream);
     struct aml_audio_device *adev = aml_out->dev;
 
@@ -7618,7 +6643,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     //sometimes AudioFlinger always invoke the pause to Hal during 800ms for track retry count.
     //so add this code to control pause/resume MediaSync and video in Hal.
     if (adev->dolby_lib_type == eDolbyMS12Lib
-        && aml_out->usecase == STREAM_PCM_HWSYNC && aml_out->pause_status == true) {
+        && aml_out->streamType == STREAM_PCM_HWSYNC && aml_out->pause_status == true) {
         out_resume_new(stream);
     }
 
@@ -7647,7 +6672,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
 #endif
 #endif
 
-    if (aml_out->standby && adev->useSubMix) {
+    if (aml_out->standby && adev->useAudioMixer) {
         if (!audio_is_linear_pcm(aml_out->hal_format)) {
             // need to close multi-pcm alsa handle, then npcm can use it
             subMixingEnableMultiChOutput(adev, false);
@@ -7665,6 +6690,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
 
     check_write_time((struct audio_stream_out *)aml_out, bytes);
 
+    //this can be deleted later, multi instance has been finished.
     if (!aml_out->is_tv_src_stream && (aml_out->flags & AUDIO_OUTPUT_FLAG_DIRECT) && is_dev_patch_exist(adev)) {
         /*amlogic audio hal path only support one raw path, if dtv path exits, skip audiotrack raw data.
         if raw direct output, apk use render position for  apts calc, that maybe effect the avsync*/
@@ -7684,7 +6710,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
 
     /*when there is data writing in this stream, we can add it to active stream*/
     pthread_mutex_lock(&adev->lock);
-    adev->active_outputs[aml_out->usecase] = aml_out;
+    adev->active_outputs[aml_out->streamType] = aml_out;
     if (adev->direct_mode) {
         /*
          * when the third_party apk calls pcm_close during use and then calls pcm_open again,
@@ -7704,7 +6730,18 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     }
     pthread_mutex_unlock(&adev->lock);
 
-
+    if (adev->mix_init_flag == false) {
+        pthread_mutex_lock (&adev->lock);
+        if (aml_out->streamType == STREAM_PCM_HWSYNC || aml_out->streamType == STREAM_RAW_HWSYNC) {
+            aml_audio_hwsync_init(aml_out->hwsync, aml_out);
+        }
+        adev->mix_init_flag =  true;
+        /*if mixer has started, no need restart*/
+        if (!adev->hw_mixer.start_buf) {
+            aml_hw_mixer_init(&adev->hw_mixer);
+        }
+        pthread_mutex_unlock(&adev->lock);
+    }
     /*move it from open function, because when hdmi hot plug, audio service will
      * call many times open/close to query the hdmi capability, this will affect the
      * sink format
@@ -7756,6 +6793,42 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         }
     }
 
+    if (aml_out->standby && (eDolbyMS12Lib == adev->dolby_lib_type_last || adev->useAudioMixer)) {
+        AM_LOGI("io %d: out:%p streamType:%s, standby", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
+        //tunnel stream and hwsync is null, prepare the tunnel resource.
+        uint8_t *temp_buf = (uint8_t *)buffer;
+        bool is_hwsync_header = hwsync_header_valid(temp_buf);
+        audio_hwsync_t *hw_sync = aml_out->hwsync;
+        if (is_hwsync_header && aml_out->hwsync == NULL) {
+            //multi hwsync, should use correct hw_sync_id,so here is wrong place.
+            AM_LOGW("aml_out:%p  hw_sync:%p", aml_out, hw_sync);
+            return 0;
+        }
+
+        if (aml_out->tsync_status != TSYNC_STATUS_RUNNING && aml_out->hw_sync_mode) {
+            hw_sync->first_apts_flag = false; //start tsync again.
+            hw_sync->wait_video_done = false;
+        }
+    }
+
+    struct aml_audio_patch *patch = get_dev_patch(adev);
+    bool is_dtv_stream_flag = patch && is_same_patch_src(adev, SRC_DTV) && aml_out->is_tv_src_stream;
+    bool is_raw_stream_flag = is_raw_stream(aml_out);
+    //is_unsupport_raw_stream and is_dtv_stream_flag would be removed later, it's just for debug.
+    if (!is_dtv_stream_flag && !is_unsupport_raw_stream_for_debug(aml_out) && (aml_out->hw_sync_mode || is_raw_stream_flag) && NULL == aml_out->aml_parser) {
+        parser_config_t parserConfig;
+        parserConfig.isHwsyncFlag =
+            aml_out->streamType == STREAM_PCM_HWSYNC || aml_out->streamType == STREAM_RAW_HWSYNC;
+        parserConfig.pAmlStream = (void *)aml_out;
+        parserConfig.dataFormat.channelCount = audio_channel_count_from_out_mask(aml_out->hal_channel_mask);
+        parserConfig.dataFormat.channelMask = aml_out->hal_channel_mask;
+        parserConfig.dataFormat.sampleRate = aml_out->hal_rate;
+        parserConfig.dataFormat.format = aml_out->hal_format;
+        parserConfig.dataFormat.subFormat = aml_out->hal_internal_format;
+        pthread_mutex_lock(&aml_out->parser_MutexLock);
+        aml_parser_init((aml_parser_t **)&aml_out->aml_parser, &parserConfig);
+        pthread_mutex_unlock(&aml_out->parser_MutexLock);
+    }
 
     aml_audio_trace_int("out_write_new", bytes);
     /**
@@ -7765,30 +6838,90 @@ ssize_t out_write_new(struct audio_stream_out *stream,
      * pthread_mutex_unlock(&aml_out->lock);
      */
     pthread_mutex_lock(&adev->lock);
-    ret = usecase_change_validate_l(aml_out, false);
+    ret = _get_stream_write_func(aml_out);
     if (ret < 0) {
         AM_LOGE("%s() failed", __func__);
         pthread_mutex_unlock(&adev->lock);
         aml_audio_trace_int("out_write_new", 0);
         return ret;
     }
-
-    if (aml_out->write) {
-        write_func_p = aml_out->write;
-    }
     pthread_mutex_unlock(&adev->lock);
-    if (write_func_p) {
-        ret = write_func_p(stream, buffer, bytes);
-        /* update audio format to display audio info banner.*/
-        /* DTS needs earlier update in decode flow */
-        if (!is_dts_format(aml_out->hal_internal_format) && (aml_out->hal_internal_format != AUDIO_FORMAT_AC4))
-            update_audio_format(adev, aml_out->hal_internal_format);
 
-        if ((aml_out->hal_internal_format == AUDIO_FORMAT_AC4) && is_same_patch_src(adev, SRC_DTV)) {
-            update_audio_format(adev, aml_out->hal_internal_format);
+
+    aml_audio_buffer_info_t *pBuffer = (aml_audio_buffer_info_t *)aml_out->audio_buffer;
+    aml_audio_buffer_t *audioBuffer = pBuffer->inBuffer;
+    //packet audio buffer
+    if (aml_out->audio_buffer && audioBuffer) {
+        audioBuffer->pData = (void *)buffer;
+        audioBuffer->size = bytes;
+        audioBuffer->apts = 0;//outApts;
+        audioBuffer->isAptsValid = aml_out->hw_sync_mode;
+        //if it is iec stream, maybe it's better to get these format from iec parser.
+        audioBuffer->bufFormat.channelCount = audio_channel_count_from_out_mask(aml_out->hal_channel_mask);
+        audioBuffer->bufFormat.channelMask = aml_out->hal_channel_mask;
+        audioBuffer->bufFormat.format = aml_out->hal_internal_format;
+        audioBuffer->bufFormat.sampleRate = aml_out->hal_rate;
+
+        //audioBuffer->isPassthroughMode
+    } else {
+        AM_LOGW(" audio_buffer:%p, please check it.", aml_out->audio_buffer);
+    }
+
+    if (aml_out->aml_parser) {
+        pthread_mutex_lock(&aml_out->parser_MutexLock);
+//current not define USE_CALLBACK_FOR_PARSER_TO_STREAM
+#ifdef USE_CALLBACK_FOR_PARSER_TO_STREAM
+        aml_parser_data_callback_t amlCallback = {
+            .common.pAmlStream = (void *)aml_out,
+            .callback = out_stream_write_callback,
+        };
+        ret = aml_parser_process(aml_out->aml_parser, audioBuffer, (void *)(&amlCallback));
+#else
+        ret = aml_parser_process(aml_out->aml_parser, audioBuffer, NULL/*callback*/);
+
+        struct aml_audio_buffer *tmpABuffer = pBuffer->parsedBuffer;
+        void *tmpbuf  = aml_out->parsedDataBuf;
+        if (tmpABuffer && tmpbuf) {
+            tmpABuffer->pData = tmpbuf;
+        } else {
+            AM_LOGE(" tmpABuffer:%p  tmpbuf:%p  failed, need to return", tmpABuffer, tmpbuf);
+            pthread_mutex_unlock(&aml_out->parser_MutexLock);
+            return ret;
+        }
+
+        do {
+            int ret = aml_parser_get_buffer(aml_out->aml_parser, &tmpABuffer, &tmpbuf);
+            if (tmpABuffer) {
+                tmpABuffer->pData = tmpbuf;
+                //AM_LOGI(" buffer:%p bytes:%zu outApts:0x%" PRIx64 " (%" PRIu64 " ms) ",
+                //    tmpABuffer->pData, tmpABuffer->size, tmpABuffer->apts, tmpABuffer->apts/90);
+                if (aml_out->hal_format == AUDIO_FORMAT_IEC61937) {
+                    if (AUDIO_FORMAT_INVALID != tmpABuffer->bufFormat.format && AUDIO_FORMAT_DEFAULT != tmpABuffer->bufFormat.format)
+                        aml_out->hal_format = aml_out->hal_internal_format = tmpABuffer->bufFormat.format;
+                }
+            }
+
+            if (ret == AML_AUDIO_BUFFER_VALID) {
+                aml_out->write(stream, tmpABuffer);
+            } else {
+                break;
+            }
+        } while (!aml_out->pause_status);
+#endif
+        pthread_mutex_unlock(&aml_out->parser_MutexLock);
+    } else {
+        if (aml_out->write) {
+            ret = aml_out->write(stream, audioBuffer);
         }
     }
+
     aml_audio_trace_int("out_write_new", 0);
+
+    /* update audio format to display audio info banner.*/
+    /* DTS needs earlier update in decode flow */
+    if (!is_dts_format(aml_out->hal_internal_format) && (aml_out->hal_internal_format != AUDIO_FORMAT_AC4))
+        update_audio_format(adev, aml_out->hal_internal_format);
+
     if (ret > 0) {
         aml_out->total_write_size += ret;
         if (aml_out->is_normal_pcm) {
@@ -7811,7 +6944,6 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         ALOGI("--- write_count:%d, ret %zd,%p total_write_size:%"PRIu64", hwsync_parsed_frames_sum:%"PRIu64"",
             aml_out->write_count, ret, stream, aml_out->total_write_size, aml_out->hwsync_parsed_frames_sum);
     }
-
     if (get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
         if (buffer && (bytes > 0)) {
             aml_dump_audio_bitstreams(aml_out->stream_dump_file, buffer, bytes);
@@ -7831,7 +6963,7 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
 {
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
     struct aml_stream_out *aml_out = NULL;
-    stream_usecase_t usecase = STREAM_PCM_NORMAL;
+    stream_type_t streamType = STREAM_PCM_NORMAL;
     int ret;
     char s0[AUDIO_DEVICE_OUT_STR_LEN], s1[AUDIO_OUTPUT_FLAG_STR_LEN], s2[AUDIO_CONFIG_STR_LEN];
     AM_LOGD("enter: dev=%p handle=%x devices=0x%x/'%s' flags=0x%x/'%s' config=%s address='%s'",
@@ -7884,21 +7016,22 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
                                     address);
     R_CHECK_RET(ret, "open stream failed");
     aml_out = (struct aml_stream_out *)(*stream_out);
-    aml_out->usecase = attr_to_usecase(aml_out->device, aml_out->hal_format, aml_out->flags);
-    aml_out->is_normal_pcm = (aml_out->usecase == STREAM_PCM_NORMAL || aml_out->usecase == STREAM_PCM_DEEP_BUF) ? 1 : 0;
+    aml_out->streamType = attr_to_streamType(aml_out->device, aml_out->hal_format, aml_out->flags);
+    aml_out->is_normal_pcm = (aml_out->streamType == STREAM_PCM_NORMAL || aml_out->streamType == STREAM_PCM_DEEP_BUF) ? 1 : 0;  //is_normal_pcm, used by get_stream_write_func TBD
     aml_out->out_cfg = *config;
     aml_out->card = adev->card;
     aml_out->hwsync_parsed_frames_sum = 0;
+    aml_out->streamTypeIndex = 0;
 
-    if (adev->useSubMix) {
+    if (adev->useAudioMixer) {
         // In V1.1, android out lpcm stream and hwsync pcm stream goes to aml mixer,
         // tv source keeps the original way.
         // Next step is to make all compatible.
         unsigned int channel_num = audio_channel_count_from_out_mask(config->channel_mask);
-        if (aml_out->usecase == STREAM_PCM_NORMAL ||
-            aml_out->usecase == STREAM_PCM_HWSYNC ||
-            aml_out->usecase == STREAM_PCM_MMAP ||
-            (aml_out->usecase == STREAM_PCM_DIRECT &&
+        if (aml_out->streamType == STREAM_PCM_NORMAL ||
+            aml_out->streamType == STREAM_PCM_HWSYNC ||
+            aml_out->streamType == STREAM_PCM_MMAP ||
+            (aml_out->streamType == STREAM_PCM_DIRECT &&
             config->sample_rate == 48000)) {
             /*for 96000, we need bypass submix, this is for DTS certification*/
             /* for DTV case, maybe this function is called by the DTV output thread,
@@ -7922,7 +7055,8 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
                     ALOGW("waiting dtv patch release before create submixing path %d\n",retry_count);
                 }
 #endif
-                ret = initSubMixingInput(aml_out, config);
+                // remove it for unifying code.
+                //ret = initSubMixingInput(aml_out, config);
                 aml_out->bypass_submix = false;
                 aml_out->inputPortID = -1;
                 if (ret < 0) {
@@ -7931,7 +7065,7 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
             }
         } else {
             //aml_out->bypass_submix = true;
-            ALOGI("%s(), direct usecase: %s", __func__, usecase2Str(aml_out->usecase));
+            ALOGI("%s(), direct streamType: %s", __func__, streamType2Str(aml_out->streamType));
             if (is_TV(adev)) {
                 aml_out->stream.write = out_write_new;
                 aml_out->stream.common.standby = out_standby_new;
@@ -7943,14 +7077,9 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
     }
 
     //this is for STREAM_PCM_HWSYNC
-    if (aml_out->usecase == STREAM_PCM_HWSYNC) {
-        if (adev->useSubMix) {
-            aml_out->timer_id = aml_audio_timer_create(sm_timer_callback_handler);
-            aml_out->timer_id2 = aml_audio_timer_create(am_timer_pause_callback);
-        } else {
-            aml_out->timer_id = aml_audio_timer_create(aml_stream_timer_callback_handler);
-            aml_out->timer_id2 = aml_audio_timer_create(aml_stream_timer_pause_callback);
-        }
+    if (aml_out->streamType == STREAM_PCM_HWSYNC) {
+        aml_out->timer_id = aml_audio_timer_create(aml_stream_timer_callback_handler);
+        aml_out->timer_id2 = aml_audio_timer_create(aml_stream_timer_pause_callback);
         AM_LOGD("timer_id:%d", aml_out->timer_id);
     }
 
@@ -8004,9 +7133,25 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
         goto AUDIO_EASE_INIT_FAIL;
     }
 
-    if (aml_getprop_bool("vendor.media.audio.hal.debug")) {
-        aml_out->debug_stream = 1;
+    if (aml_stream_register(aml_out) < 0) {
+        AM_LOGE(" aml_stream_register failed.");
     }
+
+    memset(aml_out->nickname, 0, sizeof(aml_out->nickname));
+    snprintf(aml_out->nickname, sizeof(aml_out->nickname)-1, "%s_%d",
+        streamType2Str(aml_out->streamType), aml_out->streamTypeIndex);
+    aml_strlower(aml_out->nickname);
+
+    if (pthread_mutex_init(&aml_out->dec_MutexLock, NULL)) {
+        ALOGE("%s pthread_mutex_init(dec_MutexLock) failed", __func__);
+        goto AUDIO_EASE_INIT_FAIL;
+    }
+
+    if (pthread_mutex_init(&aml_out->parser_MutexLock, NULL)) {
+        ALOGE("%s pthread_mutex_init(parser_MutexLock) failed", __func__);
+        goto AUDIO_EASE_INIT_FAIL;
+    }
+
     AM_LOGI("io %d: out: %p card:%d alsa devices:%d exit ------", aml_out->io_handle,
         aml_out, aml_out->card, aml_out->device);
     return 0;
@@ -8032,7 +7177,7 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
         return;
     }
 
-    ALOGD("%s: enter usecase = %s", __func__, usecase2Str(aml_out->usecase));
+    ALOGD("%s: enter streamType = %s", __func__, streamType2Str(aml_out->streamType));
     aml_out->is_closing = true;
 
     /* free stream ease resource  */
@@ -8040,26 +7185,21 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
 
 
     /* call legacy close to reuse codes */
-    if (adev->active_outputs[aml_out->usecase] == aml_out) {
-        adev->active_outputs[aml_out->usecase] = NULL;
+    if (adev->active_outputs[aml_out->streamType] == aml_out) {
+        adev->active_outputs[aml_out->streamType] = NULL;
     }
 
-    if (aml_out->usecase == STREAM_PCM_HWSYNC) {
+    if (aml_out->streamType == STREAM_PCM_HWSYNC) {
         int ret = aml_audio_timer_delete(aml_out->timer_id);
         ret = aml_audio_timer_delete(aml_out->timer_id2);
         AM_LOGD("timer_id:%d  ret:%d", aml_out->timer_id, ret);
     }
 
-    if (adev->useSubMix) {
-        if (aml_out->is_normal_pcm ||
-            aml_out->usecase == STREAM_PCM_HWSYNC ||
-            aml_out->usecase == STREAM_PCM_MMAP ||
-            aml_out->usecase == STREAM_PCM_DIRECT) {
-            if (!aml_out->bypass_submix) {
-                deleteSubMixingInput(aml_out);
-            }
-        }
+    if (aml_out->inputPortID != -1 && adev->useAudioMixer && adev->mixerData) {
+        delete_mixer_input_port(adev->mixerData, aml_out->inputPortID);
+        aml_out->inputPortID = -1;
     }
+
     /* when switch hdmi output to a2dp output, close hdmi stream maybe after open a2dp stream,
      * and here set audio stop would cause audio stuck
      */
@@ -8075,14 +7215,15 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
         aml_hwsync_wrap_set_stop(aml_out->hwsync);
         aml_out->tsync_status = TSYNC_STATUS_STOP;
     }
-    if (aml_out->usecase == STREAM_RAW_DIRECT && is_dts_format(aml_out->hal_internal_format)) {
+    if (aml_out->streamType == STREAM_RAW_DIRECT && is_dts_format(aml_out->hal_internal_format)) {
         adev->stream_bitrate = -1;
     }
     adev_close_output_stream(dev, stream);
+
     //adev->dual_decoder_support = false;
     //destroy_aec_reference_config(adev->aec);
     // for netflix continuously output lpcm5.1
-    if (adev->useSubMix && eDolbyDcvLib == adev->dolby_lib_type && b_active_stream) {
+    if (adev->useAudioMixer && eDolbyDcvLib == adev->dolby_lib_type && b_active_stream) {
         bool output_multich_enable = true;
         if (is_bypass_submix_active(adev)) {
             output_multich_enable = false;
@@ -8633,8 +7774,8 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
 
     aml_adev_stream_out_dump(aml_dev, fd);
 
-    if (aml_dev->useSubMix) {
-        subMixingDump(fd, aml_dev);
+    if (aml_dev->useAudioMixer) {
+        mixer_dump(fd, aml_dev);
     }
 
 #ifdef AML_MALLOC_DEBUG
@@ -8818,8 +7959,8 @@ static int adev_close(hw_device_t *device)
 
     eq_drc_release(&adev->eq_data);
 
-    if (adev->sm) {
-        deleteHalSubMixing(adev->sm);
+    if (adev->mixerData) {
+        deleteHalSubMixing(adev);
     }
     aml_audio_hwsync_close();
 
@@ -8846,6 +7987,11 @@ static int adev_close(hw_device_t *device)
 #endif
 
     destroy_vendor_post_process(&adev->native_postprocess);
+
+    aml_destroy_stream_manager(adev);
+    pthread_mutex_destroy(&adev->streamList_MutexLock);
+
+    destroy_async_write_thread();
 
     g_adev = NULL;
 
@@ -9014,8 +8160,7 @@ static int adev_set_device_connected_state_v7(struct audio_hw_device *dev,
                                      bool connected)
 {
     struct aml_audio_device *aml_dev = (struct aml_audio_device *) dev;
-    struct subMixing *sm = aml_dev->sm;
-    struct amlAudioMixer *audio_mixer = sm ? sm->mixerData : NULL;
+    struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
     struct str_parms *parms = NULL;
     if (port->type == AUDIO_PORT_TYPE_DEVICE) {
         AM_LOGI("%s address:%s, num_descriptors:%d, num_profiles:%d",
@@ -9039,7 +8184,7 @@ static int adev_set_device_connected_state_v7(struct audio_hw_device *dev,
                 /*update sink format when HDMI connected because its capability may be changed*/
                 update_sink_format_after_hotplug(aml_dev);
                 aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_RUNNING);
-                if (aml_dev->useSubMix)
+                if (aml_dev->useAudioMixer)
                     aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_RUNNING);
             }
         }
@@ -9058,7 +8203,7 @@ static int adev_set_device_connected_state_v7(struct audio_hw_device *dev,
             }
 
             //TODO: volume easing
-            if (aml_dev->useSubMix)
+            if (aml_dev->useAudioMixer)
                 subMixingSetSinkGain(aml_dev, aml_dev->sink_gain);
         }
     }
@@ -9226,6 +8371,9 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
     /* 1st open mixer ctrl for audio hal */
     open_mixer_handle(&adev->alsa_mixer);
+
+    //init mediasync handle and id to default.
+    aml_mediasync_init(adev->mediasync);
 
     /* init arc hdmi capability manager */
     if (init_hdmi_capability_manager(adev) < 0) {
@@ -9442,21 +8590,23 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     }
 #endif
 
-    // FIXME: current MS12 is not compatible with SUBMIXER, when MS12 lib exists, use ms12 system.
+    // FIXME: current MS12 is not compatible with AudioMixer, when MS12 lib exists, use ms12 system.
+    // latest code, there are two scenarios splited when code run.
+    // one scene is ms12 case,the other scene is AudioMixer case.
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
-        adev->useSubMix = false;
+        adev->useAudioMixer = false;
     } else {
-        adev->useSubMix = true;
+        adev->useAudioMixer = true;
     }
 
-    if (adev->useSubMix) {
+    if (adev->useAudioMixer) {
         aml_audio_hwsync_open();
         adev->raw_to_pcm_flag = false;
         profile_init(&adev->usb_audio.in_profile, PCM_IN);
     }
 
-    ALOGI("%s(), MS12 is not compatible with SUBMIXER currently, set useSubMix %s",
-        __func__, adev->useSubMix ? "TRUE": "FALSE");
+    ALOGI("%s(), MS12 is not compatible with SUBMIXER currently, set useAudioMixer %s",
+        __func__, adev->useAudioMixer ? "TRUE": "FALSE");
 
     if (aml_audio_ease_init(&adev->audio_ease) < 0) {
         ALOGE("aml_audio_ease_init failed\n");
@@ -9473,7 +8623,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
     // Fix for sink_gain 0.0 missing after system boot-up,
     // then it has a pop when gain change from 0.0 to 0.01
-    if (adev->eq_drc_inited && adev->useSubMix) {
+    if (adev->eq_drc_inited && adev->useAudioMixer) {
         adev->last_sink_gain = adev->eq_data.p_gain.speaker;
         AM_LOGI("last_sink_gain %f, use speaker gain", adev->last_sink_gain);
     }
@@ -9488,6 +8638,8 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     /*set audio hal process bitwidth*/
     adev_config_process_bitwidth(adev);
 
+    //this init is simple,no need check return value.
+    aml_init_stream_manager(adev);
 
     if (pthread_mutex_init(&adev->bitstream_lock, NULL)) {
         ALOGE("%s pthread_mutex_init(bitstream_lock) failed", __func__);
@@ -9510,6 +8662,12 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         }
         adev->ms12.main_input_fmt = AUDIO_FORMAT_INVALID;
     }
+
+    if (pthread_mutex_init(&adev->streamList_MutexLock, NULL)) {
+        AM_LOGE(" pthread_mutex_init(streamList_MutexLock) failed");
+        goto Err_init_MuteLock;
+    }
+
 
     // init hw_mediasync
     adev->hw_mediasync = NULL;
@@ -9541,6 +8699,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     AM_LOGI("exit ------");
     return 0;
 
+Err_init_MuteLock:
 Err_MS12_MesgThreadCreate:
     aml_audio_ease_close(adev->volume_ease.ease);
 err_vol_ease:

@@ -17,6 +17,7 @@
 #ifndef _AML_IEC_DEC_API_H_
 #define _AML_IEC_DEC_API_H_
 
+aml_dec_func_t *get_iec_dec_func_handle(void);
 extern aml_dec_func_t aml_iec_func;
 
 #endif

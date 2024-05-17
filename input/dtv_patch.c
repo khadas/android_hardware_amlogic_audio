@@ -81,6 +81,7 @@
 #include "device_patch.h"
 #include "tv_patch.h"
 #include "dtv_private_object.h"
+#include "aml_stream_manager.h"
 
 #define IEC61937_PAPB (0xf8724e1f)
 #define mixing_level_base (32)
@@ -2172,8 +2173,8 @@ void *audio_dtv_patch_output_threadloop(void *data)
     pthread_mutex_lock(&aml_dev->lock);
     aml_out = direct_active(aml_dev);
     if (aml_out) {
-        ALOGI("%s live stream %p active,need standby aml_out->usecase:%d ",
-              __func__, aml_out, aml_out->usecase);
+        ALOGI("%s live stream %p active,need standby aml_out->streamType:%d ",
+              __func__, aml_out, aml_out->streamType);
         pthread_mutex_unlock(&aml_dev->lock);
         aml_dev->continuous_audio_mode = 0;
         /*
@@ -2643,7 +2644,7 @@ int audio_set_spdif_clock(struct aml_stream_out *stream, int type)
     if (!is_same_patch_src(dev, SRC_DTV) || !get_dev_patch(dev)->is_dtv_src) {
         return 0;
     }
-    if (!(dev->usecase_masks > 1)) {
+    if (!aml_get_is_need_hw_mix(stream)) {
         return 0;
     }
 
@@ -2791,7 +2792,7 @@ int audio_dtv_patch_output_single_decoder(struct aml_audio_patch *patch,
     }
     else if (patch->aformat == AUDIO_FORMAT_AC4) {
         if (!patch->ac4_parser_handle) {
-            aml_ac4_parser_open(&aml_out->ac4_parser_handle);
+            aml_ac4_parser_open(&patch->ac4_parser_handle);
         }
         void *main_frame_buffer = cur_package->data;
         int main_frame_size = cur_package->size;
@@ -3761,7 +3762,9 @@ void aml_audio_flush_dtv_output(struct aml_stream_out *aml_out) {
     if (aml_dev->dolby_lib_type == eDolbyMS12Lib) {
         if (!is_dolby_ms12_support_compression_format(aml_out->hal_internal_format)) {
            if (aml_out->aml_dec) {
+               pthread_mutex_lock(&aml_out->dec_MutexLock);
                aml_decoder_flush(aml_out->aml_dec);
+               pthread_mutex_unlock(&aml_out->dec_MutexLock);
             }
         }
 #ifndef AUDIO_HAL_DISABLE_MS12
@@ -3778,7 +3781,9 @@ void aml_audio_flush_dtv_output(struct aml_stream_out *aml_out) {
         aml_dev->ms12.dtv_decoder_offset_base = patch->decoder_offset;
     } else {
         if (aml_out->aml_dec) {
+            pthread_mutex_lock(&aml_out->dec_MutexLock);
             aml_decoder_flush(aml_out->aml_dec);
+            pthread_mutex_unlock(&aml_out->dec_MutexLock);
         }
     }
     if (aml_out->resample_handle) {
@@ -3818,8 +3823,8 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
     pthread_mutex_lock(&aml_dev->lock);
     aml_out = direct_active(aml_dev);
     if (aml_out) {
-        ALOGI("%s live stream %p active,need standby aml_out->usecase:%d ",
-              __func__, aml_out, aml_out->usecase);
+        ALOGI("%s live stream %p active,need standby aml_out->streamType:%d ",
+              __func__, aml_out, aml_out->streamType);
         pthread_mutex_unlock(&aml_dev->lock);
         //aml_dev->continuous_audio_mode = 0;
         /*
