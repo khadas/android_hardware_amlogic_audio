@@ -8934,7 +8934,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
     //TODO: move those default setting at HW resource mgr
     enable_device_force_routing(adev, true);
-    aml_audio_outport_enable(adev, AUDIO_DEVICE_OUT_SPEAKER, false);
     aml_audio_outport_enable(adev, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, false);
     aml_audio_outport_enable(adev, AUDIO_DEVICE_OUT_HDMI, false);
     aml_audio_outport_enable(adev, AUDIO_DEVICE_OUT_HDMI_ARC, false);
