@@ -388,9 +388,11 @@ int audio_VX_post_process(struct aml_native_postprocess *native_postprocess, int
     audio_buffer_t out_buf;
     size_t src_samples = bytes / audio_bytes_per_sample(format);
     size_t proced_samples = 0;
-    size_t frame_count = src_samples / native_postprocess->effect_in_ch;
     void *processing_buffer = in_buffer;
-    int buffer_need_size = bytes; // src_format to proc_format need size.
+    //virtual:x using source buffer to do memmove
+    //so, here should allocate enough buffer
+    //TODO: The management of buffer combinations will be implemented in the underlying layer
+    int buffer_need_size = bytes * 3; // src_format to proc_format need size.
     int out_frames = 0;
 
     if (native_postprocess->libvx_running) {
@@ -410,6 +412,7 @@ int audio_VX_post_process(struct aml_native_postprocess *native_postprocess, int
         native_postprocess->libvx_running && (native_postprocess->effect_in_ch == 6 || native_postprocess->effect_in_ch == 8)) {
         memcpy_by_audio_format(processing_buffer, native_postprocess->proc_format, in_buffer, format, src_samples);
         /* do multi channel processing for dts streaming in VX */
+        size_t frame_count = src_samples / native_postprocess->effect_in_ch;
         in_buf.frameCount = frame_count;
         out_buf.frameCount = frame_count;
         in_buf.s32 = out_buf.s32 = (int32_t *)processing_buffer;
