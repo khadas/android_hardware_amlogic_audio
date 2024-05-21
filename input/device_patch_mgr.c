@@ -661,13 +661,13 @@ int set_tv_source_switch_parameters(struct audio_hw_device *dev, struct str_parm
                 ALOGI("[audiohal_kpi] %s dtv patch exit or tv_have_exit(%d) do nothing \n  ", __func__,adev->patch_manager->tv_have_exit);
             } else {
                 ALOGI("[audiohal_kpi] %s, now create the dtv patch now\n ", __func__);
+                dtv_audio_instances->dtv_scene = DTV_AUDIO_PATCH;
                 ret = patch_mgr_create_patch(adev,
                                             SRC_DTV,
                                             AUDIO_DEVICE_IN_TV_TUNER,
                                             AUDIO_DEVICE_OUT_SPEAKER,
                                             PATCH_TYPE_DTV);
                 ALOGI("[audiohal_kpi] %s, now end create dtv patch the audio_patching is %d ", __func__, is_dev_patch_running(adev));
-                dtv_audio_instances->dtv_scene = DTV_AUDIO_PATCH;
             }
 #endif
         } else if (strncmp(value, "atv", 3) == 0) {
