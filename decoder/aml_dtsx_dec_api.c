@@ -985,6 +985,12 @@ static int _aml_dtsx_dualcore_init(dtsx_dec_t *p_dtsx_dec)
     p_config_params->core2_out_bitwidth = p_dtsx_dec->output_bitwidth;
     p_config_params->sink_support_multich_pcm = p_dtsx_dec->sink_support_multich_pcm;
 
+    /*For stb case,decoder don't enable LnD*/
+    if (p_dtsx_dec->device_type == STB) {
+        _dtsx_config_params.drc_enable[DTSX_OUTPUT_SPK] = 0;
+        _dtsx_config_params.loudness_enable[DTSX_OUTPUT_SPK] = 0;
+    }
+
     /* Prepare the init argv for core1 decoder */
     snprintf(p_dtsx_dec->init_argv[cmd_count++], DTSX_PARAM_STRING_LEN, "dtsx_core1_max_spkrout=%d", p_config_params->core1_dec_out);
     snprintf(p_dtsx_dec->init_argv[cmd_count++], DTSX_PARAM_STRING_LEN, "dtsx_unalignedsyncword");
