@@ -42,9 +42,10 @@
 #include "aml_alsa_mixer.h"
 #include "audio_post_process.h"
 #include "aml_dump_debug.h"
+#include "audio_hw_utils.h"
 
 //IVA AI prebuilt library
-static const char *AI_LIB_PATH = "/vendor/lib/libamlogic_ai_audio.so";
+static const char *AI_LIB_PATH = "/vendor/lib/libaaisdk.so";
 
 /*
 IVA AI lib required condition:
@@ -58,6 +59,9 @@ IVA AI lib required condition:
 #define FLOAT_TO_INT16(f_val) ((int16_t)((float)f_val * FLOAT_INT16_CONVERSION_FACTOR))
 #define INT16_TO_FLOAT(s_val) ((float)((float)s_val / FLOAT_INT16_CONVERSION_FACTOR))
 
+#define AI_SCENE_POST_USED_SIZE 3
+#define AI_SCENE_POST_HOP_SIZE 1
+#define AI_SCENE_CLASS_MODE 1
 #define ENABLE_ACR_DATA_DUMP 1
 
 struct audio_config_base DEFAULT_TARGET_CONFIG = {
@@ -72,23 +76,29 @@ enum ai_aq_state_e {
     AI_AQ_STATE_ACTIVE,
 };
 
+typedef enum ai_aq_result {
+    AI_AQ_RESULT_INSTANT,
+    AI_AQ_RESULT_GRADUAL,
+} ai_aq_result_e;
+
 struct ai_audio_libraries_context {
-    //dlopen libamlogic_ai_audio
+    //dlopen libaai_iva_audio
     void *dl_handle;
-    //instance for libamlogic_ai_audio
-    neu_iva_scene_class_handle_t iva_handle;
-    //New instance for libamlogic_ai_audio
-    neu_iva_scene_class_handle_t (*iva_init)(unsigned int mode, const char *model_path);
+    //instance for libaai_iva_audio
+    aai_iva_scene_handle_t iva_handle;
+    //New instance for libaai_iva_audio
+    aai_iva_scene_handle_t (*iva_init)(aai_iva_scene_param_t *pt_scene_param);
+    IVA_STATUS_E (*iva_get_param)(aai_iva_scene_handle_t iva_scene_handle, aai_iva_scene_param_t *pt_scene_param);
+    IVA_STATUS_E (*iva_set_param)(aai_iva_scene_handle_t iva_scene_handle, aai_iva_scene_param_t *pt_scene_param);
     //Control APIs based on iva_handle
-    IVA_STATUS_E (*iva_process)(neu_iva_scene_class_handle_t iva_scene_handle, int16_t *samples, int sampleCount, neu_iva_scene_class_result_t *results);
-    IVA_STATUS_E (*iva_deinit)(neu_iva_scene_class_handle_t iva_scene_handle, unsigned int mode);
-    IVA_STATUS_E (*iva_set_param)(neu_iva_scene_class_handle_t iva_scene_class_handle, const neu_iva_scene_class_parameter_t *params);
-    IVA_STATUS_E (*iva_get_param)(neu_iva_scene_class_handle_t iva_scene_class_handle, neu_iva_scene_class_parameter_t *params);
-    IVA_STATUS_E (*iva_reset)(neu_iva_scene_class_handle_t iva_scene_handle);
+    IVA_STATUS_E (*iva_process)(aai_iva_scene_handle_t iva_scene_handle, aai_iva_scene_input_t *pt_scene_input, aai_iva_scene_output_t *pt_scene_output);
+    IVA_STATUS_E (*iva_reset)(aai_iva_scene_handle_t iva_scene_handle);
+    IVA_STATUS_E (*iva_clear)(aai_iva_scene_output_t *pt_scene_output);
+    IVA_STATUS_E (*iva_deinit)(aai_iva_scene_handle_t iva_scene_handle);
 };
 
 enum buffer_status_e {
-    BUFFER_IS_EMPTY=0,
+    BUFFER_IS_EMPTY = 0,
     BUFFER_IS_PENDING,
     BUFFER_IS_BUSY,
 };
@@ -130,7 +140,7 @@ struct aml_ai_audio_module {
     int state;
     //AI libraries running status
     struct ai_audio_libraries_context aiLib;
-    neu_iva_scene_class_result_t aiResult;
+    aai_iva_scene_output_t aiResult;
     struct aml_mixer_handle *mixer_ctrl;
     //update flush_time if ai->process success
     struct timespec flush_time;
@@ -140,11 +150,11 @@ struct aml_ai_audio_module {
     pthread_mutex_t mutex;
     pthread_cond_t cond;
     bool req_thread_exit;
+    ai_aq_result_e ai_aq_result_case;
 };
 
-void ts_wait_time_us(struct timespec *ts, uint32_t time_us);
-bool is_ai_result_change(neu_iva_scene_class_result_t *new_val, neu_iva_scene_class_result_t *old_val);
-int update_ai_process_result(struct aml_ai_audio_module *module, float score, int32_t label);
+static bool is_ai_result_change(aai_iva_scene_output_t *new_val, aai_iva_scene_output_t *old_val, ai_aq_result_e ai_aq_result_case);
+static int update_ai_process_result(struct aml_ai_audio_module *module, float score, int32_t label);
 //iva libraries APIs
 static int iva_libraries_open(struct ai_audio_libraries_context *aiLibContext, const char *lib_path);
 static int iva_class_init(struct ai_audio_libraries_context *aiLibContext);
@@ -152,17 +162,17 @@ static int iva_class_deinit(struct ai_audio_libraries_context *aiLibContext);
 static int iva_libraries_close(struct ai_audio_libraries_context *aiLibContext);
 static int aml_ai_audio_dump_data(const char *path, const void *buf, size_t bytes);
 //Buffer Queue APIs
-int init_buf_queue(struct simple_buffer_queue* queue, int length);
-void deinit_buf_queue(struct simple_buffer_queue* queue);
-int pop_queue(struct simple_buffer_queue* queue, item_t* item);
-int push_queue(struct simple_buffer_queue* queue, item_t item);
-bool queue_is_empty(struct simple_buffer_queue* queue);
-int queue_length(struct simple_buffer_queue* queue);
+static int init_buf_queue(struct simple_buffer_queue* queue, int length);
+static void deinit_buf_queue(struct simple_buffer_queue* queue);
+static int pop_queue(struct simple_buffer_queue* queue, item_t* item);
+static int push_queue(struct simple_buffer_queue* queue, item_t item);
+static bool queue_is_empty(struct simple_buffer_queue* queue);
+static int queue_length(struct simple_buffer_queue* queue);
 //Buffer Unit control APIs
-buffer_info *get_free_buffer_l(struct aml_ai_audio_module *aiModule);
-size_t fill_buffer_l(buffer_info *buffer, uint8_t *data, size_t bytes);
-void empty_buffer_l(buffer_info *buffer);
-bool is_buffer_filled_done_l(const buffer_info *buffer);
+static buffer_info *get_free_buffer_l(struct aml_ai_audio_module *aiModule);
+static size_t fill_buffer_l(buffer_info *buffer, uint8_t *data, size_t bytes);
+static void empty_buffer_l(buffer_info *buffer);
+static bool is_buffer_filled_done_l(const buffer_info *buffer);
 
 
 /*
@@ -175,7 +185,7 @@ Data pipe:
     2) path2:
         - inBuf -> outBuf
 */
-int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *outBuf)
+int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *outBuf, audio_format_t format)
 {
     struct aml_ai_audio_module *aiModule;
     struct ai_audio_libraries_context *aiLibContext;
@@ -202,6 +212,7 @@ int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *ou
         return 0;
     }
 
+    aiModule->source_config.format = format;
     frameCount = inBuf->frameCount;
     uint32_t src_frame_size = audio_bytes_per_sample(aiModule->source_config.format) * \
                             audio_channel_count_from_out_mask(aiModule->source_config.channel_mask);
@@ -324,6 +335,8 @@ static void *iva_lib_thread_loop(void *arg)
     struct aml_ai_audio_module *aiModule = (struct aml_ai_audio_module *)arg;
     struct ai_audio_libraries_context *aiLib = &aiModule->aiLib;
     struct simple_buffer_queue *bufferQueue = &aiModule->bufQueue;
+    aai_iva_scene_input_t scene_input;
+    aai_iva_scene_output_t temp_result;
     int ret = 0;
     ALOGI("+%s() enter", __func__);
     while (true) {
@@ -359,15 +372,23 @@ static void *iva_lib_thread_loop(void *arg)
 
         int16_t *start = (int16_t*)filledBuffer->start;
         size_t frames = filledBuffer->bytes / 2;
+        scene_input.samples = (short *)start;
+        scene_input.num_samples = frames;
+        ret = aiLib->iva_process(aiLib->iva_handle, &scene_input, &temp_result);
 
-        neu_iva_scene_class_result_t temp_result;
-        ret = aiLib->iva_process(aiLib->iva_handle, start, frames, &temp_result);
+        /*ALOGI("%s, inference_enable = %d, instant_label = %d, instant_score = %.4f, gradual_label = %d, gradual_score = %.4f", __func__,
+        temp_result.inference_enable, temp_result.instant_label, temp_result.instant_score, temp_result.gradual_label, temp_result.gradual_score);*/
+
         if (temp_result.inference_enable == 1) {
             aiModule->acr_result_available = true;
             clock_gettime(CLOCK_MONOTONIC, &aiModule->flush_time);
-            if (is_ai_result_change(&temp_result, &aiModule->aiResult)) {
+            if (is_ai_result_change(&temp_result, &aiModule->aiResult, aiModule->ai_aq_result_case)) {
                 aiModule->aiResult = temp_result;
-                update_ai_process_result(aiModule, aiModule->aiResult.gradual_score, (int16_t)aiModule->aiResult.gradual_label);
+                if (AI_AQ_RESULT_INSTANT == aiModule->ai_aq_result_case) {
+                    update_ai_process_result(aiModule, aiModule->aiResult.instant_score, (int16_t)aiModule->aiResult.instant_label);
+                } else {
+                    update_ai_process_result(aiModule, aiModule->aiResult.gradual_score, (int16_t)aiModule->aiResult.gradual_label);
+                }
             }
         }
 
@@ -385,25 +406,34 @@ static void *iva_lib_thread_loop(void *arg)
     return NULL;
 }
 
-bool is_ai_result_change(neu_iva_scene_class_result_t *new_val, neu_iva_scene_class_result_t *old_val)
+static bool is_ai_result_change(aai_iva_scene_output_t *new_val, aai_iva_scene_output_t *old_val, ai_aq_result_e ai_aq_result_case)
 {
-    if (new_val->gradual_label != old_val->gradual_label) {
-        return true;
-    }
-    if (fabsf(new_val->gradual_score - old_val->gradual_score) > 0.00001) {
-        return true;
+    if (AI_AQ_RESULT_INSTANT == ai_aq_result_case) {
+        if (new_val->instant_label != old_val->instant_label) {
+            return true;
+        }
+        if (fabsf(new_val->instant_score - old_val->instant_score) > 0.00001) {
+            return true;
+        }
+    } else if (AI_AQ_RESULT_GRADUAL == ai_aq_result_case) {
+        if (new_val->gradual_label != old_val->gradual_label) {
+            return true;
+        }
+        if (fabsf(new_val->gradual_score - old_val->gradual_score) > 0.00001) {
+            return true;
+        }
     }
     return false;
 }
 
-int aml_ai_audio_module_set_mixer_ctrl(void *handle, struct aml_mixer_handle *mixer_ctrl)
+static int aml_ai_audio_module_set_mixer_ctrl(void *handle, struct aml_mixer_handle *mixer_ctrl)
 {
     struct aml_ai_audio_module *aiModule = (struct aml_ai_audio_module *)handle;
     aiModule->mixer_ctrl = mixer_ctrl;
     return 0;
 }
 
-int update_ai_process_result(struct aml_ai_audio_module *module, float score, int32_t label)
+static int update_ai_process_result(struct aml_ai_audio_module *module, float score, int32_t label)
 {
     if (!module->mixer_ctrl) {
         ALOGD("%s() fail, gradual_score = %.4f, gradual_label = %d", __func__,
@@ -449,7 +479,7 @@ int get_aml_ai_process_result(void *handle, float *score, int32_t *label)
     return set_value;
 }
 
-int aml_ai_audio_module_configure(void *handle, uint32_t sample_rate, int channels, audio_format_t format)
+static int aml_ai_audio_module_configure(void *handle, uint32_t sample_rate, int channels, audio_format_t format)
 {
     struct aml_ai_audio_module *aiModule = (struct aml_ai_audio_module *)handle;
     int ret = 0;
@@ -480,13 +510,8 @@ int aml_ai_audio_module_configure(void *handle, uint32_t sample_rate, int channe
     return ret;
 }
 
-int aml_ai_audio_module_reset(void *handle)
+static int aml_ai_audio_module_reset(__unused void *handle)
 {
-    struct aml_ai_audio_module *aiModule = (struct aml_ai_audio_module *)handle;
-    if (aiModule->state != AI_AQ_STATE_INITIALIZED && aiModule->state != AI_AQ_STATE_ACTIVE) {
-        return -EINVAL;
-    }
-    //TODO
     return 0;
 }
 
@@ -521,6 +546,12 @@ int aml_ai_audio_module_command(void *handle, int32_t cmdCode)
         break;
     case AIAQ_CMD_RESET:
         break;
+    case AIAQ_CMD_INSTANT:
+        aiModule->ai_aq_result_case = AI_AQ_RESULT_INSTANT;
+        break;
+    case AIAQ_CMD_GRADUAL:
+        aiModule->ai_aq_result_case = AI_AQ_RESULT_GRADUAL;
+        break;
     default:
         ALOGE("%s: invalid command %d", __FUNCTION__, cmdCode);
         return -EINVAL;
@@ -528,7 +559,7 @@ int aml_ai_audio_module_command(void *handle, int32_t cmdCode)
     return 0;
 }
 
-int aml_ai_audio_module_init(struct aml_ai_audio_module *aiModule)
+static int aml_ai_audio_module_init(struct aml_ai_audio_module *aiModule)
 {
     struct ai_audio_libraries_context *aiLibContext = &aiModule->aiLib;
     int ret;
@@ -573,7 +604,7 @@ int aml_ai_audio_module_init(struct aml_ai_audio_module *aiModule)
 }
 
 
-int aml_ai_audio_module_deinit(struct aml_ai_audio_module *aiModule)
+static int aml_ai_audio_module_deinit(struct aml_ai_audio_module *aiModule)
 {
     struct ai_audio_libraries_context *aiLibContext = &aiModule->aiLib;
     if (!aiLibContext->iva_handle) {
@@ -620,7 +651,7 @@ int aml_ai_audio_module_deinit(struct aml_ai_audio_module *aiModule)
     return 0;
 }
 
-int aml_ai_audio_module_create(void **handle)
+static int aml_ai_audio_module_create(void **handle)
 {
     struct aml_ai_audio_module *aiModule;
     int ret;
@@ -637,7 +668,7 @@ int aml_ai_audio_module_create(void **handle)
     return ret;
 }
 
-int aml_ai_audio_module_release(void *handle)
+static int aml_ai_audio_module_release(void *handle)
 {
     if (!handle) {
         return -EINVAL;
@@ -659,39 +690,45 @@ static int iva_libraries_open(struct ai_audio_libraries_context *aiLibContext, c
         return -EINVAL;
     }
 
-    aiLibContext->iva_init = dlsym(dl_handle, "neu_iva_scene_init");
+    aiLibContext->iva_init = dlsym(dl_handle, "aai_iva_scene_init");
     if (!aiLibContext->iva_init) {
-        ALOGE("%s() dlsym() neu_iva_scene_init error:%d", __func__, errno);
+        ALOGE("%s() dlsym() aai_iva_scene_init error:%d", __func__, errno);
         goto exit;
     }
 
-    aiLibContext->iva_process = dlsym(dl_handle, "neu_iva_scene_class_process");
-    if (!aiLibContext->iva_process) {
-        ALOGE("%s() dlsym() neu_iva_scene_class_process error:%d", __func__, errno);
-        goto exit;
-    }
-
-    aiLibContext->iva_deinit = dlsym(dl_handle, "neu_iva_scene_class_deinit");
-    if (!aiLibContext->iva_deinit) {
-        ALOGE("%s() dlsym() neu_iva_scene_class_deinit error:%d", __func__, errno);
-        goto exit;
-    }
-
-    aiLibContext->iva_set_param = dlsym(dl_handle, "neu_iva_scene_class_param_set");
-    if (!aiLibContext->iva_set_param) {
-        ALOGE("%s() dlsym() neu_iva_scene_class_param_set error:%d", __func__, errno);
-        goto exit;
-    }
-
-    aiLibContext->iva_get_param = dlsym(dl_handle, "neu_iva_scene_class_param_get");
+    aiLibContext->iva_get_param = dlsym(dl_handle, "aai_iva_scene_param_get");
     if (!aiLibContext->iva_get_param) {
-        ALOGE("%s() dlsym() neu_iva_scene_class_param_get error:%d", __func__, errno);
+        ALOGE("%s() dlsym() aai_iva_scene_param_get error:%d", __func__, errno);
         goto exit;
     }
 
-    aiLibContext->iva_reset = dlsym(dl_handle, "neu_iva_scene_class_reset");
+    aiLibContext->iva_set_param = dlsym(dl_handle, "aai_iva_scene_param_set");
+    if (!aiLibContext->iva_set_param) {
+        ALOGE("%s() dlsym() aai_iva_scene_param_set error:%d", __func__, errno);
+        goto exit;
+    }
+
+    aiLibContext->iva_process = dlsym(dl_handle, "aai_iva_scene_process");
+    if (!aiLibContext->iva_process) {
+        ALOGE("%s() dlsym() aai_iva_scene_process error:%d", __func__, errno);
+        goto exit;
+    }
+
+    aiLibContext->iva_reset = dlsym(dl_handle, "aai_iva_scene_reset");
     if (!aiLibContext->iva_reset) {
-        ALOGE("%s() dlsym() neu_iva_scene_class_reset error:%d", __func__, errno);
+        ALOGE("%s() dlsym() aai_iva_scene_reset error:%d", __func__, errno);
+        goto exit;
+    }
+
+    aiLibContext->iva_clear = dlsym(dl_handle, "aai_iva_scene_clear");
+    if (!aiLibContext->iva_clear) {
+        ALOGE("%s() dlsym() aai_iva_scene_clear error:%d", __func__, errno);
+        goto exit;
+    }
+
+    aiLibContext->iva_deinit = dlsym(dl_handle, "aai_iva_scene_deinit");
+    if (!aiLibContext->iva_deinit) {
+        ALOGE("%s() dlsym() aai_iva_scene_deinit error:%d", __func__, errno);
         goto exit;
     }
 
@@ -706,8 +743,13 @@ exit:
 
 static int iva_class_init(struct ai_audio_libraries_context *aiLibContext)
 {
-    neu_iva_scene_class_handle_t iva_scene_handle;
-    iva_scene_handle = aiLibContext->iva_init(NEU_IVA_SCENE_CLASS_TYPE, NULL);
+    aai_iva_scene_handle_t iva_scene_handle;
+    aai_iva_scene_param_t t_scene_param;
+    t_scene_param.post_used_size = AI_SCENE_POST_USED_SIZE;
+    t_scene_param.post_hop_size = AI_SCENE_POST_HOP_SIZE;
+    t_scene_param.class_mode = AI_SCENE_CLASS_MODE;
+    t_scene_param.model_path[0] = '\0';
+    iva_scene_handle = aiLibContext->iva_init(&t_scene_param);
     if (iva_scene_handle == NULL) {
         ALOGE("%s() The iva scene init fail !",__func__);
         return -1;
@@ -722,12 +764,33 @@ static int iva_class_deinit(struct ai_audio_libraries_context *aiLibContext)
     if (!aiLibContext->iva_handle) {
         return -EINVAL;
     }
-    aiLibContext->iva_deinit(aiLibContext->iva_handle, NEU_IVA_SCENE_CLASS_TYPE);
+    aiLibContext->iva_deinit(aiLibContext->iva_handle);
     return 0;
 }
 
 static int iva_libraries_close(struct ai_audio_libraries_context *aiLibContext)
 {
+    if (aiLibContext->iva_init) {
+        aiLibContext->iva_init = NULL;
+    }
+    if (aiLibContext->iva_get_param) {
+        aiLibContext->iva_get_param = NULL;
+    }
+    if (aiLibContext->iva_set_param) {
+        aiLibContext->iva_set_param = NULL;
+    }
+    if (aiLibContext->iva_process) {
+        aiLibContext->iva_process = NULL;
+    }
+    if (aiLibContext->iva_reset) {
+        aiLibContext->iva_reset = NULL;
+    }
+    if (aiLibContext->iva_clear) {
+        aiLibContext->iva_clear = NULL;
+    }
+    if (aiLibContext->iva_deinit) {
+        aiLibContext->iva_deinit = NULL;
+    }
     if (aiLibContext->dl_handle) {
         dlclose(aiLibContext->dl_handle);
         aiLibContext->dl_handle = NULL;
@@ -735,7 +798,7 @@ static int iva_libraries_close(struct ai_audio_libraries_context *aiLibContext)
     return 0;
 }
 
-int aml_ai_audio_dump_data(const char *path, const void *buf, size_t bytes)
+static int aml_ai_audio_dump_data(const char *path, const void *buf, size_t bytes)
 {
     if (!path) {
         return -1;
@@ -754,7 +817,7 @@ Return:
     2nd pri:
         got whole empty buffer obj
 */
-buffer_info *get_free_buffer_l(struct aml_ai_audio_module *aiModule)
+static buffer_info *get_free_buffer_l(struct aml_ai_audio_module *aiModule)
 {
     buffer_info *buf_list = aiModule->bufInfoList;
     int pending_index = -1;
@@ -780,11 +843,11 @@ Function: fill one buffer util data size = .capcity
 return:
     bytes copied from source buffer (data)
 */
-size_t fill_buffer_l(buffer_info *buffer, uint8_t *data, size_t bytes)
+static size_t fill_buffer_l(buffer_info *buffer, uint8_t *data, size_t bytes)
 {
     int request_bytes = buffer->capcity - buffer->bytes;
     if (request_bytes <= 0 || buffer->status == BUFFER_IS_BUSY || bytes == 0) {
-        ALOGE("%s() Error! capcity:%zu pading:%zu request:%d in_bytes:%zu status:%d",__func__,
+        ALOGE("%s() Error! capcity:%zu pading:%zu request:%d in_bytes:%zu status:%d", __func__,
             buffer->capcity, buffer->bytes, request_bytes, bytes, buffer->status);
         return bytes;
     }
@@ -802,19 +865,19 @@ size_t fill_buffer_l(buffer_info *buffer, uint8_t *data, size_t bytes)
     return copy_bytes;
 }
 
-void empty_buffer_l(buffer_info *buffer)
+static void empty_buffer_l(buffer_info *buffer)
 {
     buffer->bytes = 0;
     buffer->status = BUFFER_IS_EMPTY;
 }
 
-bool is_buffer_filled_done_l(const buffer_info *buffer)
+static bool is_buffer_filled_done_l(const buffer_info *buffer)
 {
     return (buffer->status == BUFFER_IS_BUSY ? true : false);
 }
 
 //############ simple buffer queue control APIs #############//
-int init_buf_queue(struct simple_buffer_queue* queue, int length)
+static int init_buf_queue(struct simple_buffer_queue* queue, int length)
 {
     if (length == 0) {
         ALOGW("%s() Invalid len:%d", __func__, length);
@@ -828,7 +891,7 @@ int init_buf_queue(struct simple_buffer_queue* queue, int length)
     return 0;
 }
 
-void deinit_buf_queue(struct simple_buffer_queue* queue)
+static void deinit_buf_queue(struct simple_buffer_queue* queue)
 {
     if (!queue->table) {
         free(queue->table);
@@ -836,12 +899,12 @@ void deinit_buf_queue(struct simple_buffer_queue* queue)
     }
 }
 
-void queue_reset(struct simple_buffer_queue* queue)
+static void queue_reset(struct simple_buffer_queue* queue)
 {
     queue->w = queue->r = 0;
 }
 
-int queue_length(struct simple_buffer_queue* queue)
+static int queue_length(struct simple_buffer_queue* queue)
 {
     int item_count = 0;
     if (queue->w >= queue->r) {
@@ -852,18 +915,18 @@ int queue_length(struct simple_buffer_queue* queue)
     return item_count;
 }
 
-bool queue_is_full(struct simple_buffer_queue* queue)
+static bool queue_is_full(struct simple_buffer_queue* queue)
 {
     int empty_size = queue->size - queue_length(queue) - 1;
     return (empty_size > 0 ? false : true);
 }
 
-bool queue_is_empty(struct simple_buffer_queue* queue)
+static bool queue_is_empty(struct simple_buffer_queue* queue)
 {
     return (queue->w == queue->r ? true : false);
 }
 
-int push_queue(struct simple_buffer_queue* queue, item_t item)
+static int push_queue(struct simple_buffer_queue* queue, item_t item)
 {
     if (queue_is_full(queue)) {
         return -1;
@@ -876,7 +939,7 @@ int push_queue(struct simple_buffer_queue* queue, item_t item)
     return 0;
 }
 
-int pop_queue(struct simple_buffer_queue* queue, item_t* item)
+static int pop_queue(struct simple_buffer_queue* queue, item_t* item)
 {
     if (queue_is_empty(queue)) {
         return -1;
@@ -892,7 +955,7 @@ int pop_queue(struct simple_buffer_queue* queue, item_t* item)
 /*
 Function: add AI module handle to post processor
 */
-int aml_add_ai_audio_handle(struct aml_native_postprocess *native_postprocess, void *handle)
+static int aml_add_ai_audio_handle(struct aml_native_postprocess *native_postprocess, void *handle)
 {
     if (handle == NULL) {
         return -EINVAL;
@@ -902,24 +965,11 @@ int aml_add_ai_audio_handle(struct aml_native_postprocess *native_postprocess, v
     return 0;
 }
 
-/*
-Function: remove AI module handle from post processor
-*/
-int aml_remove_ai_audio_handle(struct aml_native_postprocess *native_postprocess, void *handle)
-{
-    if (handle == NULL) {
-        return -EINVAL;
-    }
-
-    native_postprocess->ai_handle = NULL;
-    return 0;
-}
-
 int aml_open_ai_audio_module(struct aml_native_postprocess *native_postprocess, struct aml_mixer_handle* alsa_mixer)
 {
     void *ai_handle;
     int ret;
-    ALOGD("%s()",__func__);
+
     ret = aml_ai_audio_module_create(&ai_handle);
     if (ret < 0) {
         ALOGE("%s() create ai fail", __func__);
@@ -928,7 +978,7 @@ int aml_open_ai_audio_module(struct aml_native_postprocess *native_postprocess, 
 
     aml_ai_audio_module_set_mixer_ctrl(ai_handle, alsa_mixer);
 
-    ret = aml_ai_audio_module_configure(ai_handle, 48000, 2/*Channel*/, AUDIO_FORMAT_PCM_16_BIT);
+    ret = aml_ai_audio_module_configure(ai_handle, 48000, 2/*Channel*/, native_postprocess->src_format);
     if (ret < 0) {
         ALOGE("%s() configure ai fail", __func__);
         goto exit;
@@ -940,9 +990,8 @@ int aml_open_ai_audio_module(struct aml_native_postprocess *native_postprocess, 
         goto exit;
     }
 
-    ret = aml_ai_audio_module_command(ai_handle, AIAQ_CMD_ENABLE);
+    ret = aml_ai_audio_module_command(ai_handle, AIAQ_CMD_GRADUAL);
     return ret;
-
 exit:
     aml_ai_audio_module_release(ai_handle);
     return ret;
@@ -952,11 +1001,9 @@ int aml_close_ai_audio_module(struct aml_native_postprocess *native_postprocess)
 {
     void *ai_handle = native_postprocess->ai_handle;
     if (ai_handle) {
-        aml_ai_audio_module_command(ai_handle, AIAQ_CMD_DISABLE);
-        aml_remove_ai_audio_handle(native_postprocess, ai_handle);
-        aml_ai_audio_module_release(ai_handle);
+        aml_ai_audio_module_command(native_postprocess->ai_handle, AIAQ_CMD_DISABLE);
+        aml_ai_audio_module_release(native_postprocess->ai_handle);
         native_postprocess->ai_handle = NULL;
     }
     return 0;
 }
-

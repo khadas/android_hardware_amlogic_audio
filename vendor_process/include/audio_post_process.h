@@ -93,6 +93,7 @@ struct aml_native_postprocess {
     int AML_DTS_index;
     //native private process handle: AI AQ
     void *ai_handle;
+    bool aiaq_switch;
     //if any effect is do process() should hold dev->effects_lock
     pthread_mutex_t lock;
     struct aml_post_effect_ctrl effect_ctrl;

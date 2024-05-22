@@ -320,7 +320,6 @@ size_t audio_post_process(struct aml_native_postprocess *native_postprocess, voi
     audio_buffer_t in_buf;
     audio_buffer_t out_buf;
     int frames = in_frames;
-    bool ai_process_done = false;
 
     if (format != AUDIO_FORMAT_PCM_16_BIT && format != AUDIO_FORMAT_PCM_32_BIT) {
         ALOGE("%s() Not support format:%x return!",__func__, format);
@@ -337,15 +336,10 @@ size_t audio_post_process(struct aml_native_postprocess *native_postprocess, voi
         check_dts_config(native_postprocess);
     }
 
-    if (native_postprocess->libvx_running && native_postprocess->effect_in_ch == 6) {
-        ai_process_done = false;
-    } else {
-        if (native_postprocess->ai_handle) {
-            in_buf.frameCount =  out_buf.frameCount = frames;
-            in_buf.s16 = out_buf.s16 = in_buffer;
-            ret = aml_ai_audio_process(native_postprocess->ai_handle, &in_buf, &out_buf);
-            ai_process_done = true;
-        }
+    if (native_postprocess->ai_handle) {
+        in_buf.frameCount =  out_buf.frameCount = frames;
+        in_buf.raw = out_buf.raw = in_buffer;
+        ret = aml_ai_audio_process(native_postprocess->ai_handle, &in_buf, &out_buf, format);
     }
 
     for (j = 0; j < native_postprocess->num_postprocessors; j++) {

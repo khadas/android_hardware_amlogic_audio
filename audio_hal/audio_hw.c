@@ -8352,9 +8352,7 @@ static int adev_close(hw_device_t *device)
         ALOGD("%s, wait_count:%d, ms12 resource should be released finish\n", __func__, wait_count);
     }
 
-#ifdef ENABLE_AML_ACR
     aml_close_ai_audio_module(&adev->native_postprocess);
-#endif
 
     if (adev->out_16_buf) {
         aml_audio_free(adev->out_16_buf);
@@ -9079,12 +9077,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     }
 
     //adev_open_sys_resource_mgr(adev);
-
-#ifdef ENABLE_AML_ACR
-    if (aml_open_ai_audio_module(&adev->native_postprocess, &adev->alsa_mixer) < 0) {
-        aml_close_ai_audio_module(&adev->native_postprocess);
-    }
-#endif
 
     AM_LOGI("exit ------");
     return 0;

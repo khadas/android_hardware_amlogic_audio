@@ -27,13 +27,15 @@ enum aiaq_cmd_e {
     AIAQ_CMD_DISABLE = 0,
     AIAQ_CMD_ENABLE = 1,
     AIAQ_CMD_RESET = 2,
+    AIAQ_CMD_INSTANT = 3,
+    AIAQ_CMD_GRADUAL = 4,
 };
 
 int aml_open_ai_audio_module(struct aml_native_postprocess *native_postprocess, struct aml_mixer_handle* alsa_mixer);
 
 int aml_close_ai_audio_module(struct aml_native_postprocess *native_postprocess);
 
-int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *outBuf);
+int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *outBuf, audio_format_t format);
 
 int get_aml_ai_process_result(void *handle, float *score, int32_t *label);
 

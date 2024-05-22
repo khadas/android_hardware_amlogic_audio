@@ -14,8 +14,8 @@
 * limitations under the License.
 */
 
-#ifndef IVA_HPP
-#define IVA_HPP
+#ifndef _AAI_IVA_H_
+#define _AAI_IVA_H_
 
 typedef enum
 {
@@ -24,6 +24,5 @@ typedef enum
     IVA_STATUS_ERROR = -1,
     IVA_STATUS_OUT_OF_MEMORY = -2,
 } IVA_STATUS_E;
-
 
 #endif

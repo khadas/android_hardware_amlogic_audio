@@ -801,8 +801,21 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
             int enable = 0;
             sscanf(parm, "%d", &enable);
             enable = enable ? 1 : 0;
-            int tmp = aml_ai_audio_module_command(adev->native_postprocess.ai_handle, enable);
-            ALOGI("%s() AI AQ enable: %d, Ret:%d", __func__, enable, tmp);
+            bool aiaq_switch = adev->native_postprocess.aiaq_switch;
+            if (enable && (false == aiaq_switch)) {
+                if (aml_open_ai_audio_module(&adev->native_postprocess, &adev->alsa_mixer) < 0) {
+                    aml_close_ai_audio_module(&adev->native_postprocess);
+                } else {
+                    aml_ai_audio_module_command(adev->native_postprocess.ai_handle, AIAQ_CMD_ENABLE);
+                    adev->native_postprocess.aiaq_switch = true;
+                }
+            } else if (!enable && (true == aiaq_switch)) {
+                aml_ai_audio_module_command(adev->native_postprocess.ai_handle, AIAQ_CMD_DISABLE);
+                aml_close_ai_audio_module(&adev->native_postprocess);
+                adev->native_postprocess.aiaq_switch = false;
+            }
+            ALOGI("%s, UI set AIAQ enable = %d, last switch = %d, current enable: %d",
+                    __func__, enable, aiaq_switch, adev->native_postprocess.aiaq_switch);
             goto exit;
         }
     }

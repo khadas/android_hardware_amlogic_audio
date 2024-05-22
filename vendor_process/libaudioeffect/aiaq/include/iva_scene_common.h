@@ -1,5 +1,5 @@
 /*
-* Copyright (C) 2017 Amlogic Corporation.
+* Copyright (C) 2023 Amlogic Corporation.
 *
 * Licensed under the Apache License, Version 2.0 (the "License");
 * you may not use this file except in compliance with the License.
@@ -14,23 +14,59 @@
 * limitations under the License.
 */
 
-#ifndef NEU_IVA_SCENE_HCS_COMMON_H
-#define NEU_IVA_SCENE_HCS_COMMON_H
+#ifndef AAI_IVA_SCENE_HCS_COMMON_H
+#define AAI_IVA_SCENE_HCS_COMMON_H
 
-#define ASC_INVALID_LABEL (-100)
+#define ASC_LABEL_INVALID (-100) // invalid label as other
 
-typedef struct scene_class_context_struct *scene_class_ctx_pd_handle_t;
+typedef struct scene_context_struct_t *scene_context_handle_t;
 
-/**
- * audio scene classification mode
- */
-typedef enum
+enum AAI_IVA_SCENE_CLASS
 {
-    NEU_IVA_SCENE_CLASS_TYPE = 0x1
-} SCENE_CLASS_MODE;
+    AAI_IVA_SCENE_SPORTS = 0,
+    AAI_IVA_SCENE_NEWS = 1,
+    AAI_IVA_SCENE_TV_MOVIES = 2,
+    AAI_IVA_SCENE_MUSIC_CLASSICAL = 3,
+    AAI_IVA_SCENE_MUSIC_POP = 4,
+    AAI_IVA_SCENE_MUSIC_ROCK = 5,
+    AAI_IVA_SCENE_MUSIC_FOLK = 6,
+    AAI_IVA_SCENE_MUSIC_JAZZ = 7,
+    AAI_IVA_SCENE_MUSIC_HIPHOP = 8,
+    AAI_IVA_SCENE_MUSIC_METAL = 9,
+    AAI_IVA_SCENE_INVALID = -100,
+};
 
 /**
- * struct of output result
+ * 1. audio scene parameter struct
+ */
+typedef struct
+{
+    int post_used_size; // size used by the postprocessing; range:[2,100], default:6
+    int post_hop_size;  // interval size for the postprocessing; range:[1,100], default:6
+    int class_mode;     // a. mode=0, 10 classes; b. mode=1, 4 classes; default:0
+
+    /*
+     * Note: The following are the fixed parameters of the associated model,
+     * only allowed for input call initialization and not allowed for return.
+     */
+
+    /*
+     * If '\0', the default path will be used.
+     */
+    char model_path[256];
+} aai_iva_scene_param_t;
+
+/**
+ * 2. audio scene input struct
+ */
+typedef struct
+{
+    short *samples;  // input PCM samples buffer
+    int num_samples; // number of input PCM samples
+} aai_iva_scene_input_t;
+
+/**
+ * 3. audio scene output struct
  */
 typedef struct
 {
@@ -38,33 +74,16 @@ typedef struct
     int instant_label;    // instant label: 0~10 (note: current num of classification)
     float instant_score;  // instant score
 
-    int gradual_label;    // gradual label
-    float gradual_score;  // gradual score
-} neu_iva_scene_class_result_t;
+    int gradual_label;   // gradual label
+    float gradual_score; // gradual score
+} aai_iva_scene_output_t;
 
 /**
- * struct of input parameter
+ * 4. audio scene handle struct
  */
 typedef struct
 {
-    int post_used_size; // size used by the postprocessing
-    int post_hop_size;  // interval size for the postprocessing
-} scene_class_parameter_t;
-
-/**
- * struct of input parameter
- */
-typedef struct neu_iva_scene_class_parameter
-{
-    scene_class_parameter_t t_scene_class_param;
-} neu_iva_scene_class_parameter_t;
-
-/**
- * module结构体，该结构体由上层创建，主要包含模型句柄以及各个模式的上下文context
- */
-typedef struct
-{
-    scene_class_ctx_pd_handle_t ctx_pd; // audio scene classification 功能上下文
-} neu_iva_scene_class_struct_t, *neu_iva_scene_class_handle_t;
+    scene_context_handle_t ctx_hdl; // audio scene context handle
+} aai_iva_scene_struct_t, *aai_iva_scene_handle_t;
 
 #endif

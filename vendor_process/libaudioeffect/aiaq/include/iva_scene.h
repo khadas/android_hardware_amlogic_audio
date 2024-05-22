@@ -14,12 +14,8 @@
 * limitations under the License.
 */
 
-#ifndef NEU_IVA_SCENE_NCNN_H
-#define NEU_IVA_SCENE_NCNN_H
-
-//#include <vector>
-// #include <glib.h>
-// #include <stdint.h>
+#ifndef AAI_IVA_SCENE_H
+#define AAI_IVA_SCENE_H
 
 #include "iva.h"
 #include "iva_scene_common.h"
@@ -28,54 +24,64 @@
 extern "C"
 {
 #endif
-    /**
-     * [neu_iva_scene_class_init 根据用户选择的MODE进行模型初始化及加载]
-     * @param  mode              [模式，上层可选择多种模式传入，目前支持NEU_IVA_SCENE_CLASS_TYPE]
-     * @param  model_path        [模型存放路径，设置为NULL即可]
-     * @return                   [module输入参数结构体指针，由上层创建]
-     */
-    neu_iva_scene_class_handle_t neu_iva_scene_init(unsigned int mode, const char *model_path);
 
     /**
-     * [neu_iva_scene_class_process 一帧处理]
-     * @param  iva_scene_handle  [module句柄指针，由上层创建]
-     * @param  samples           [输入一帧音频PCM样本buf指针]
-     * @param  sampleCount       [输入一帧音频PCM样本长度]
-     * @param  results           [输出一帧音频PCM样本处理结果的结构指针]
-     * @return                   [返回执行状态]
+     * aai_iva_scene_init          create and initialize module handle
+     * @param  pt_scene_param      input parameter struct pointer
+     * @return                     module handle
      */
-    IVA_STATUS_E neu_iva_scene_class_process(neu_iva_scene_class_handle_t iva_scene_handle, int16_t *samples, int sampleCount, neu_iva_scene_class_result_t *results);
+    aai_iva_scene_handle_t aai_iva_scene_init(aai_iva_scene_param_t *pt_scene_param);
 
     /**
-     * [neu_iva_scene_class_deinit 析构模型与上下文context]
-     * @param  iva_scene_handle  [module句柄指针，由上层创建]
-     * @param  mode              [模式，上层可选择多种模式传入，目前支持NEU_IVA_SCENE_CLASS_TYPE]
-     * @return                   [返回执行状态]
+     * aai_iva_scene_param_get     get module parameters
+     * @param  iva_scene_handle    module handle
+     * @param  pt_scene_param      input parameter struct pointer
+     * @return                     status
      */
-    IVA_STATUS_E neu_iva_scene_class_deinit(neu_iva_scene_class_handle_t iva_scene_handle, unsigned int mode);
+    IVA_STATUS_E aai_iva_scene_param_get(aai_iva_scene_handle_t iva_scene_handle,
+                                         aai_iva_scene_param_t *pt_scene_param);
 
     /**
-     * [neu_iva_scene_class_param_set 设置相关参数或阈值]
-     * @param  iva_scene_class_handle [module句柄指针，由上层创建]
-     * @param  params                 [用户设置的参数阈值]
-     * @return                        [返回执行状态]
+     * aai_iva_scene_param_set     set module parameters
+     * @param  iva_scene_handle    module handle
+     * @param  pt_scene_param      input parameter struct pointer
+     * @return                     status
      */
-    IVA_STATUS_E neu_iva_scene_class_param_set(neu_iva_scene_class_handle_t iva_scene_class_handle, const neu_iva_scene_class_parameter_t *params);
+    IVA_STATUS_E aai_iva_scene_param_set(aai_iva_scene_handle_t iva_scene_handle,
+                                         aai_iva_scene_param_t *pt_scene_param);
 
     /**
-     * [neu_iva_scene_class_param_get 获取相关参数或阈值]
-     * @param  iva_scene_class_handle [module句柄指针，由上层创建]
-     * @param  params                 [返回给上层的参数阈值]
-     * @return                        [返回执行状态]
+     * aai_iva_scene_process       module processing once
+     * @param  iva_scene_handle    module handle
+     * @param  pt_scene_input      input struct pointer
+     * @param  pt_scene_output     output struct pointer
+     * @return                     status
      */
-    IVA_STATUS_E neu_iva_scene_class_param_get(neu_iva_scene_class_handle_t iva_scene_class_handle, neu_iva_scene_class_parameter_t *params);
+    IVA_STATUS_E aai_iva_scene_process(aai_iva_scene_handle_t iva_scene_handle,
+                                       aai_iva_scene_input_t *pt_scene_input,
+                                       aai_iva_scene_output_t *pt_scene_output);
 
     /**
-     * [neu_iva_scene_class_reset     复位]
-     * @param  iva_scene_class_handle [module句柄指针，由上层创建]
-     * @return                        [返回执行状态]
+     * aai_iva_scene_reset         module reset
+     * @param  iva_scene_handle    module handle
+     * @return                     status
      */
-    IVA_STATUS_E neu_iva_scene_class_reset(neu_iva_scene_class_handle_t iva_scene_handle);
+    IVA_STATUS_E aai_iva_scene_reset(aai_iva_scene_handle_t iva_scene_handle);
+
+    /**
+     * aai_iva_scene_clear         release resource for output struct
+     * @param  pt_scene_output     output struct pointer
+     * @return                     status
+     * @note                       it is a empty function in audio API
+     */
+    IVA_STATUS_E aai_iva_scene_clear(aai_iva_scene_output_t *pt_scene_output);
+
+    /**
+     * aai_iva_scene_deinit        release module handle
+     * @param  iva_scene_handle    module handle
+     * @return                     status
+     */
+    IVA_STATUS_E aai_iva_scene_deinit(aai_iva_scene_handle_t iva_scene_handle);
 
 #ifdef __cplusplus
 }
