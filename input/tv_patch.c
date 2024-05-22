@@ -629,6 +629,7 @@ void *audio_patch_output_threadloop(void *data)
                 stream_out = new_stream_out;
                 patch->output_stream = (struct aml_stream_out *)new_stream_out;
                 patch->output_teardown_over = true;
+                write_bytes = out->config.period_size * audio_stream_out_frame_size(&out->stream);
             }
             AM_LOGI("---output handle format change done, ret:%d", ret);
         }

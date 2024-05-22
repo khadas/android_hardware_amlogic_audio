@@ -621,7 +621,7 @@ int pcm_read(struct pcm *pcm, void *data, unsigned int count)
 {
     struct snd_xferi x;
 
-    if (!(pcm->flags & PCM_IN))
+    if (pcm && !(pcm->flags & PCM_IN))
         return -EINVAL;
 
     x.buf = data;
