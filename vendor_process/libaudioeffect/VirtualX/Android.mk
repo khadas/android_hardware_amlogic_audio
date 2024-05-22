@@ -25,12 +25,10 @@ LOCAL_C_INCLUDES := \
     system/core/libutils/include
 
 ifeq ($(BOARD_AUDIO_EFFECT_DTS_VX_VERSION), v2)
-    $(info "---- DTS VX build version = v2 ---")
     LOCAL_SRC_FILES := Virtualx.cpp \
 
     LOCAL_SRC_FILES += ../Utility/AudioFade.c
 else
-    $(info "---- DTS VX build version = v4 ---")
     LOCAL_SRC_FILES := Virtualx_v4.cpp
 endif
 

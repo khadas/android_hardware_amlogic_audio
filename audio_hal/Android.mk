@@ -178,9 +178,7 @@ LOCAL_CFLAGS += -DENABLE_AML_ACR
 
 #For DTS VX version selected
 ifeq ($(BOARD_AUDIO_EFFECT_DTS_VX_VERSION), v2)
-    $(info "--- build DTS_VX_VERSION = v2 ---")
 else
-    $(info "--- DTS_VX_V4_ENABLE = true ---")
     LOCAL_CFLAGS += -DDTS_VX_V4_ENABLE
 endif
 
@@ -206,7 +204,6 @@ endif
 ### Automotive audio hal impl ###
 ifeq ($(PRODUCT_TYPE), car)
         LOCAL_CFLAGS += -DENABLE_AUTOMOTIVE_AUDIO_FUNCTION
-        $(info "--------- automotive audio function is enabled --------")
 
         LOCAL_SRC_FILES += ../automotive/bus_stream_out.c \
                            ../automotive/bus_mix_playback_handler.c \
@@ -233,10 +230,8 @@ ifneq ($(TARGET_BUILD_VARIANT),user)
 endif
 
 ifeq ($(strip $(TARGET_WITH_TV_AUDIO_MODE)),true)
-$(info "---------tv audio mode, compiler configured 8 channels output by default--------")
 LOCAL_CFLAGS += -DTV_AUDIO_OUTPUT
 else
-$(info "---------ott audio mode, compiler configure 2 channels output by default--------")
 #LOCAL_CFLAGS += -DUSB_KARAOKE
 endif
     #LOCAL_CFLAGS += -Wall -Wunknown-pragmas

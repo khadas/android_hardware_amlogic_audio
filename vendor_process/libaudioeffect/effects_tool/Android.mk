@@ -11,10 +11,8 @@ LOCAL_SYSTEM_EXT_MODULE := true
 LOCAL_SRC_FILES := main.cpp
 
 ifeq ($(BOARD_AUDIO_EFFECT_DTS_VX_VERSION), v2)
-    $(info "---- DTS effect tool build version = v2 ---")
     LOCAL_SRC_FILES += vx_v2_ctrl.cpp
 else
-    $(info "---- DTS effect tool build version = v4 ---")
     LOCAL_SRC_FILES += vx_v4_ctrl.cpp
 endif
 
