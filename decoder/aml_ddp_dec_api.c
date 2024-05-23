@@ -437,11 +437,10 @@ static int dcv_decoder_init(int decoding_mode, aml_dec_control_type_t digital_ra
         ALOGE("%s,can not find decoder config function,%s\n", __FUNCTION__, dlerror());
     } else {
         ALOGV("<%s::%d>--[ddp_decoder_config:]", __FUNCTION__, __LINE__);
-    }
-
-    if (is_pcmout_32bits) {
-        int out_bps = 32;
-        (*ddp_decoder_config)(NULL, DDP_CONFIG_OUT_BITDEPTH, (ddp_config_t *)&out_bps);
+        if (is_pcmout_32bits) {
+            int out_bps = 32;
+            (*ddp_decoder_config)(NULL, DDP_CONFIG_OUT_BITDEPTH, (ddp_config_t *)&out_bps);
+        }
     }
 
     (*ddp_decoder_init)(decoding_mode, digital_raw, &handle);
