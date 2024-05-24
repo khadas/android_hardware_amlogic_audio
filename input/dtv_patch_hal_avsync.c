@@ -2122,11 +2122,6 @@ void get_dtv_checkin_pts (struct audio_stream_out *stream, int64_t *in_frame_pts
                     if (checkout_pts.pts_90k != -1) {
                         *in_frame_pts = checkout_pts.pts_90k;
                         *out_frames = 0;
-                    } else {
-                        if (out_frame_pts)  {
-                            *in_frame_pts = out_frame_pts;
-                        }
-                        *out_frames = 0;
                     }
                     patch->cur_package->pts = *in_frame_pts;
                     if (adev->debug_flag > 1)

@@ -303,11 +303,11 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, const void *buffer
                 // aml_dump_audio_bitstreams("/data/vendor/audiohal/dec_data.raw", dec_pcm_data->buf, dec_pcm_data->data_len);
                 aml_dec->out_frame_pts = aml_dec->in_frame_pts + (90 * aml_dec->out_frames /(dec_pcm_data->data_sr / 1000));
                 if (dec_pcm_data->data_ch != 0)
-                    aml_dec->out_frames += dec_pcm_data->data_len /( 2 * dec_pcm_data->data_ch);
+                    aml_dec->out_frames += dec_pcm_data->data_len / (int)(audio_bytes_per_sample(get_primary_out_format(adev)) * dec_pcm_data->data_ch);
                 if (get_debug_value(AML_DEBUG_AUDIOHAL_AUT)) {
                     ALOGI("pes_pts: %" PRIx64 ", frame_pts: %" PRIx64 ", pcm[len:%d, dur:%dms, total_dur:%dms].",\
                         aml_dec->in_frame_pts, aml_dec->out_frame_pts, dec_pcm_data->data_len,\
-                        dec_pcm_data->data_len * 1000 /( 2 * dec_pcm_data->data_ch * dec_pcm_data->data_sr),\
+                        dec_pcm_data->data_len * 1000 / ((int)audio_bytes_per_sample(get_primary_out_format(adev)) * dec_pcm_data->data_ch * dec_pcm_data->data_sr),\
                         aml_dec->out_frames /(dec_pcm_data->data_sr / 1000));
                 }
                 if (is_dolby_ddp_support_compression_format(aml_out->hal_internal_format)) {

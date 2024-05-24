@@ -3249,10 +3249,10 @@ void *audio_dtv_patch_input_threadloop(void *data)
                   main_buffer = aml_audio_realloc(main_buffer, nNextReadSize);
                }
             } else {
-                if (demux_info->main_fmt == AUDIO_FORMAT_AC4 ||
-                    demux_info->main_fmt == AUDIO_FORMAT_AAC ||
-                    demux_info->main_fmt == AUDIO_FORMAT_AAC_LATM ||
-                    demux_info->main_fmt == AUDIO_FORMAT_E_AC3) {
+                if (demux_info->main_fmt == ACODEC_FMT_AC4 ||
+                    demux_info->main_fmt == ACODEC_FMT_AAC ||
+                    demux_info->main_fmt == ACODEC_FMT_AAC_LATM ||
+                    demux_info->main_fmt == ACODEC_FMT_EAC3) {
                     //aac and single-pid-ad ddp need more data to do format parser
                     nNextReadSize = read_bytes;
                 } else if ((patch->aformat == AUDIO_FORMAT_MP3) || (patch->aformat == AUDIO_FORMAT_MP2)) {

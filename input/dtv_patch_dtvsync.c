@@ -757,7 +757,7 @@ void aml_dtvsync_ms12_get_policy(struct audio_stream_out *stream)
     do {
         m_audiopolicy.param1 = patch->dtv_default_i2s_clock;
         m_audiopolicy.param2 = dtv_get_i2s_output_clock(patch);
-        if (patch->cur_package->pts) {
+        if ((int64_t)patch->cur_package->pts >= 0) {
             ret = aml_dtvsync_audioprocess(patch->dtvsync, patch->cur_package->pts,
                                     patch->dtvsync->cur_outapts,
                                     MEDIASYNC_UNIT_PTS, &m_audiopolicy);
@@ -765,7 +765,6 @@ void aml_dtvsync_ms12_get_policy(struct audio_stream_out *stream)
             ret = aml_dtvsync_audioprocess(patch->dtvsync, aml_out->in_frame_pts,
                                     patch->dtvsync->cur_outapts,
                                     MEDIASYNC_UNIT_PTS, &m_audiopolicy);
-
         }
 
         if (!ret) {
