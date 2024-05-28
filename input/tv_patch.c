@@ -528,7 +528,9 @@ int teardown_output_format_change(struct aml_audio_patch *patch, struct audio_st
     *new_stream = stream_out;
 
     if (is_dts_format(new_aml_out->hal_internal_format)) {
-        memcpy(&new_aml_out->config, &patch->dts_pcm_config, sizeof(new_aml_out->config));
+        new_aml_out->config.period_count = patch->dts_pcm_config.period_count;
+        new_aml_out->config.period_size = patch->dts_pcm_config.period_size;
+        new_aml_out->config.start_threshold = patch->dts_pcm_config.start_threshold;
         new_aml_out->is_dtscd = patch->is_dtscd;
     }
 
