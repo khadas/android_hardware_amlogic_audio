@@ -979,6 +979,7 @@ static void* audio_type_parse_threadloop(void *data)
         } else {
             if (auge_chip || txlx_chip) {
                 bool layout_b = false;
+                bool mute = false;
                 // get audio format from hw.
                 if (audio_type_status->input_dev == AUDIO_DEVICE_IN_HDMI) {
                     audio_type_status->cur_audio_type = hdmiin_audio_format_detection(audio_type_status->mixer_handle);
@@ -986,19 +987,23 @@ static void* audio_type_parse_threadloop(void *data)
                     audio_type_status->cur_audio_type = spdifin_audio_format_detection(audio_type_status->mixer_handle);
                 } else if (audio_type_status->input_dev == AUDIO_DEVICE_IN_HDMI_ARC) {
                     type = non_pcm_coding_type_to_codec(eArcIn_coding_type_detection(audio_type_status->mixer_handle));
+                    mute = eArcIn_get_cs_mute(audio_type_status->mixer_handle);
                     if (type != NOT_READY)
                         audio_type_status->cur_audio_type = type;
                 }
 
                 if (audio_type_status->audio_type != LPCM && audio_type_status->cur_audio_type == LPCM) {
                     enable_HW_resample(audio_type_status->mixer_handle, cur_samplerate);
-                    audio_type_status->reset_input = true;
+                    audio_type_status->fmt_change = true;
                 } else if (audio_type_status->audio_type == LPCM && audio_type_status->cur_audio_type != LPCM){
                     ALOGV("Raw data found: type(%d)\n", audio_type_status->cur_audio_type);
                     enable_HW_resample(audio_type_status->mixer_handle, HW_RESAMPLE_DISABLE);
-                    audio_type_status->reset_input = true;
+                    audio_type_status->fmt_change = true;
+                } else if (audio_type_status->earc_mute != mute) {
+                    audio_type_status->fmt_change = true;
                 }
 
+                audio_type_status->earc_mute = mute;
                 audio_type_status->audio_type = audio_type_status->cur_audio_type;
                 if (audio_type_status->hdmi_packet != cur_audio_packet) {
                     audio_type_status->hdmi_packet = cur_audio_packet;
@@ -1216,5 +1221,25 @@ void audio_fmt_check(audio_type_parse_t *status, void *buffer, size_t bytes)
         memset(buffer, 0, bytes);
         audio_type_status->audio_type = audio_type_status->cur_audio_type;
     }
+}
+
+bool is_audio_parse_fmt_change(audio_type_parse_t *status)
+{
+    if (!status) {
+        ALOGV("%s, NULL pointer\n", __FUNCTION__);
+        return false;
+    }
+    return status->fmt_change;
+}
+
+int clear_audio_parse_fmt_change(audio_type_parse_t *status)
+{
+    if (!status) {
+        ALOGV("%s, NULL pointer\n", __FUNCTION__);
+        return -1;
+    }
+
+    status->fmt_change = false;
+    return 0;
 }
 

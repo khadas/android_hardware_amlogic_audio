@@ -294,7 +294,6 @@ static void *ms12_message_threadloop(void *data)
     adev = ms12_to_adev(ms12);
     prctl(PR_SET_NAME, (unsigned long)"MS12_CommThread");
     aml_set_thread_sched_priority("MS12_CommThread", pthread_self(), AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 1);
-    aml_audio_set_cpu23_affinity();
 
     do {
         struct ms12_mesg_desc *mesg_p = NULL;
