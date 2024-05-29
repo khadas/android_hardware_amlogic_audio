@@ -630,6 +630,8 @@ struct aml_stream_out {
     unsigned multich;
     int codec_type;
     uint64_t frame_write_sum;
+    uint64_t last_frames_when_paused;
+    /*Record frames when paused*/
     uint64_t frame_skip_sum;
     uint64_t last_frames_position;
     uint64_t spdif_enc_init_frame_write_sum;

@@ -896,16 +896,21 @@ int out_get_presentation_position_port(
             pthread_mutex_lock(&out->apts_update_lock);
             *frames = frames_written_hw;
             *timestamp = out->timestamp;
+            out->last_frames_when_paused = frames_written_hw;
             pthread_mutex_unlock(&out->apts_update_lock);
         } else {
             pthread_mutex_lock(&out->apts_update_lock);
             ret = mixer_get_presentation_position(audio_mixer,
                 out->inputPortID, frames, &negative_frames, timestamp);
             pthread_mutex_unlock(&out->apts_update_lock);
+            //this for pass xts,resume *frame > pause *frame
+            *frames = *frames > out->last_frames_when_paused ? *frames : frames_written_hw;
             // convert the frames for resample in AudioHal
-            if (out->hal_rate != MM_FULL_POWER_SAMPLING_RATE) {
+            if (out->hal_rate != MM_FULL_POWER_SAMPLING_RATE &&
+                (*frames * out->hal_rate) / MM_FULL_POWER_SAMPLING_RATE >= out->last_frames_when_paused) {
                 *frames = (*frames * out->hal_rate) / MM_FULL_POWER_SAMPLING_RATE;
             }
+
 
         }
         if (adev->debug_flag)

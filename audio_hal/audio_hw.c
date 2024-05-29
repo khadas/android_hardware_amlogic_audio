@@ -872,6 +872,7 @@ static int out_flush (struct audio_stream_out *stream)
     //out->pause_status = false;
     out->input_bytes_size = 0;
     aml_audio_hwsync_init(out->hwsync, out);
+    out->last_frames_when_paused = 0;
 
     if (adev->useSubMix) {
         struct amlAudioMixer *audio_mixer = NULL;
@@ -1757,6 +1758,7 @@ static int out_flush_new (struct audio_stream_out *stream)
     out->frame_skip_sum = 0;
     out->skip_frame = 0;
     out->input_bytes_size = 0;
+    out->last_frames_when_paused = 0;
 
     aml_audio_trace_int("out_flush_new", 1);
     out->write_count = 0;
