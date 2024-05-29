@@ -81,6 +81,7 @@ struct bus_stream_out {
     int dest_bus_count;
     char address[MAX_ADDRESS_LEN];
     bool standby;
+    bool sink_to_a2dp;
     struct playback_handler_base *playback_handler;
     pthread_mutex_t lock;
 };
@@ -213,6 +214,31 @@ static int bus_stream_out_standby(struct audio_stream *stream)
     return 0;
 }
 
+static int bus_stream_out_restore(struct audio_stream_out *stream)
+{
+    struct bus_stream_out *out = (struct bus_stream_out *)stream;
+    struct playback_handler_base *playback_handler = out->playback_handler;
+
+    if (playback_handler != NULL) {
+        playback_handler->close(playback_handler);
+        delete_bus_playback_handler(playback_handler);
+        out->playback_handler = NULL;
+    }
+
+    if (!out->playback_handler) {
+        playback_handler = create_bus_playback_handler(out->adev, &out->stream, &out->dest_config, out->bus_id, out->mux_channel_mask);
+        if (playback_handler != NULL) {
+            playback_handler->open(playback_handler, out->written_all_frames);
+            out->playback_handler = playback_handler;
+        } else {
+            AM_LOGE("%s() new playback_handler fail, return!", __func__);
+        }
+    }
+
+    AM_LOGD("stream:%p presentation_frame: %"PRIu64"", stream, out->written_all_frames);
+    return 0;
+}
+
 static ssize_t bus_out_write(struct audio_stream_out *stream, const void* buffer, size_t bytes)
 {
     struct bus_stream_out *out = (struct bus_stream_out *)stream;
@@ -244,7 +270,16 @@ static ssize_t bus_out_write(struct audio_stream_out *stream, const void* buffer
     if (is_include_a2dp_out_port(adev->out_device) && adev->a2dp_out_follow_bus_id == out->bus_id) {
         audio_config_base_t in_data_config = {out->src_config.sample_rate, out->src_config.channel_mask, out->src_config.format};
         a2dp_out_write(adev, &in_data_config, buffer, bytes);
+        out->sink_to_a2dp = true;
     } else {
+        //when stream sink switch from a2dp to normal playback handler
+        //then restore playback handler
+        if (out->sink_to_a2dp) {
+            bus_stream_out_restore(stream);
+            playback_handler = out->playback_handler;
+            out->sink_to_a2dp = false;
+        }
+
         apply_volume(out->volume, (void *)buffer, sample_size, bytes);
         if (playback_handler) {
             playback_handler->write(playback_handler, buffer, bytes);
@@ -262,6 +297,7 @@ static ssize_t bus_out_write(struct audio_stream_out *stream, const void* buffer
 static int bus_out_get_presentation_position(const struct audio_stream_out *stream, uint64_t *frames, struct timespec *timestamp)
 {
     struct bus_stream_out *out = (struct bus_stream_out *) stream;
+    struct aml_audio_device *adev = out->adev;
     int ret = -1;
 
     if (out->written_all_frames == 0) {
@@ -271,15 +307,35 @@ static int bus_out_get_presentation_position(const struct audio_stream_out *stre
     }
 
     pthread_mutex_lock(&out->lock);
-    if (out->playback_handler != NULL) {
-        ret = out->playback_handler->get_presentation_position(out->playback_handler, frames, timestamp);
+
+    if (is_include_a2dp_out_port(adev->out_device) && adev->a2dp_out_follow_bus_id == out->bus_id) {
+        uint64_t a2dp_latency_frames = a2dp_out_get_latency(adev) * out->src_config.sample_rate / MSEC_PER_SEC;
+        if (out->written_all_frames > a2dp_latency_frames) {
+            *frames = out->written_all_frames - a2dp_latency_frames;
+        }  else {
+            *frames = 0;
+        }
+        clock_gettime(CLOCK_MONOTONIC, timestamp);
+        ret = 0;
     }
+    else if (out->playback_handler != NULL)
+    {
+        //Avoiding timestamp retrieve when sink device changed
+        if (out->sink_to_a2dp) {
+            ret = -EINVAL;
+        } else {
+            ret = out->playback_handler->get_presentation_position(out->playback_handler, frames, timestamp);
+        }
+    }
+
     pthread_mutex_unlock(&out->lock);
 
     if (ret < 0) {
         *frames = out->written_all_frames;
         *timestamp = out->written_timestamp;
+        AM_LOGW("Warning! ret:%d stream:%p written: %"PRIu64" presentation_frame: %"PRIu64"", ret, stream, out->written_all_frames, *frames);
     }
+
     out->last_timestamp_report = *timestamp;
     out->last_frames_report = *frames;
     //AM_LOGD("ret:%d stream:%p written: %"PRIu64" presentation_frame: %"PRIu64"", ret, stream, out->written_all_frames, *frames);
