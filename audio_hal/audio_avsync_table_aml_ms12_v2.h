@@ -112,9 +112,9 @@
 /* HDMI eARC tune */
 #define  AVSYNC_MS12_HDMI_EARC_OUT_PCM_LATENCY                    (0)
 #define  AVSYNC_MS12_HDMI_EARC_OUT_PCM_LATENCY_PROPERTY           "vendor.media.audio.hal.ms12.earc.pcm"
-#define  AVSYNC_MS12_HDMI_EARC_OUT_DD_LATENCY                     (100)
+#define  AVSYNC_MS12_HDMI_EARC_OUT_DD_LATENCY                     (50)
 #define  AVSYNC_MS12_HDMI_EARC_OUT_DD_LATENCY_PROPERTY           "vendor.media.audio.hal.ms12.earc.dd"
-#define  AVSYNC_MS12_HDMI_EARC_OUT_DDP_LATENCY                    (100)
+#define  AVSYNC_MS12_HDMI_EARC_OUT_DDP_LATENCY                    (50)
 #define  AVSYNC_MS12_HDMI_EARC_OUT_DDP_LATENCY_PROPERTY           "vendor.media.audio.hal.ms12.earc.ddp"
 #define  AVSYNC_MS12_HDMI_EARC_OUT_MAT_LATENCY                    (0)
 #define  AVSYNC_MS12_HDMI_EARC_OUT_MAT_LATENCY_PROPERTY           "vendor.media.audio.hal.ms12.earc.mat"
