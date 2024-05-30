@@ -2239,6 +2239,7 @@ int start_input_stream(struct aml_stream_in *in)
     if (!pcm_is_ready(in->pcm)) {
         ALOGE("%s: cannot open pcm_in driver: %s", __func__, pcm_get_error(in->pcm));
         pcm_close (in->pcm);
+        in->pcm = NULL;
         if (!(in->device & AUDIO_DEVICE_IN_BUILTIN_MIC) && !(in->device & AUDIO_DEVICE_IN_ECHO_REFERENCE)) {
            adev->active_input = NULL;
         }
@@ -2337,8 +2338,10 @@ int do_input_standby(struct aml_stream_in *in)
     struct aml_audio_device *adev = in->dev;
 
     if (!in->standby) {
-        pcm_close (in->pcm);
-        in->pcm = NULL;
+        if (in->pcm) {
+            pcm_close (in->pcm);
+            in->pcm = NULL;
+        }
 
         if (!(in->device & AUDIO_DEVICE_IN_BUILTIN_MIC) && !(in->device & AUDIO_DEVICE_IN_ECHO_REFERENCE)) {
            adev->active_input = NULL;

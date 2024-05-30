@@ -257,6 +257,8 @@ void *audio_patch_input_threadloop(void *data)
                 AM_LOGE("old stream or new stream is NULL");
                 break;
             }
+            //notify input teardown OK
+            pthread_cond_signal(&patch->cond);
             AM_LOGE("---input handle format change over, ret:%d", ret);
         }
 
@@ -634,8 +636,11 @@ void *audio_patch_output_threadloop(void *data)
             AM_LOGI("---output handle format change done, ret:%d", ret);
         }
         if (patch->format_change && !patch->input_teardown_over) {
-            usleep(200);
             AM_LOGI("Sleep a little to wait input handle format change over!");
+            pthread_mutex_lock(&patch->mutex);
+            ts_wait_time(&ts, 100000);
+            pthread_cond_timedwait(&patch->cond, &patch->mutex, &ts);
+            pthread_mutex_unlock(&patch->mutex);
             continue;
         }
 
