@@ -1226,7 +1226,7 @@ static char *usb_hal_out_get_parameters(const struct audio_stream *stream, const
             struct pcm_config pcm_config = {
                 .rate = data_config.sample_rate,
                 .channels = audio_channel_count_from_out_mask(data_config.channel_mask),
-                .format = pcm_format_from_audio_format(data_config.format),
+                .format = pcm_format_from_audio_format(get_primary_out_format(adev)),
                 .period_count = 4,
                 .period_size = 1536,
             };
