@@ -100,6 +100,13 @@ typedef struct  aml_dtvsync {
     dtvsync_type_t sync_type;
     uint64_t last_package_pts;
     uint64_t last_lookup_apts;
+    /* checkin list start with offset 0,
+    so lookup size need start with  offset 0,
+    recording the ms12 first framesize and
+    lookup size deceasing the recoding size
+    to align with the checkin size.
+    */
+    int lookup_offset;
 } aml_dtvsync_t;
 
 
