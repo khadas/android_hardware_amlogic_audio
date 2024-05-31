@@ -34,6 +34,7 @@
 #include "audio_port.h"
 #include "amlAudioMixer.h"
 #include "tv_patch_ctrl.h"
+#include "audio_hw_ms12_v2.h"
 
 #define  ONE_DD_FRAME_TIME     32
 #define  ONE_MAT_FRAME_TIME    20
@@ -456,6 +457,7 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
     int ret = 0;
     size_t rbuf_avail = 0;
     struct pcm *pcm = NULL;
+    int ms12_latency_pipeline = 0;
 
     if (!patch) {
         return 0;
@@ -500,25 +502,28 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
         aml_dev->ms12_out) {
 
         audio_format_t format = aml_dev->ms12_out->hal_internal_format;
-        int ms12_latency_decoder = MS12_DECODER_LATENCY;
-        int ms12_latency_pipeline = MS12_PIPELINE_LATENCY;
         int ms12_latency_dap = MS12_DAP_LATENCY;
-        int ms12_latency_encoder = MS12_ENCODER_LATENCY;
+        struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
 
-        ms12_ltcy += ms12_latency_pipeline;
-
-        if (!audio_is_linear_pcm(format)) {
-            if ((format == AUDIO_FORMAT_AC3) || (format == AUDIO_FORMAT_E_AC3))
-                ms12_ltcy += ms12_latency_decoder + MS12_DD_DDP_BUFFER_LATENCY;
-            else if ((format == AUDIO_FORMAT_MAT) || (format == AUDIO_FORMAT_DOLBY_TRUEHD))
-                ms12_ltcy += ms12_latency_decoder + MS12_MAT_BUFFER_LATENCY;
+        if (aml_dev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
+            ms12_latency_pipeline = dolby_ms12_get_latency(ms12, AUDIO_FORMAT_PCM_16_BIT);
+        } else if (aml_dev->sink_format == AUDIO_FORMAT_AC3 ||
+            aml_dev->sink_format == AUDIO_FORMAT_E_AC3 ||
+            aml_dev->sink_format == AUDIO_FORMAT_MAT) {
+            if ((aml_dev->optical_format == AUDIO_FORMAT_AC3) ||
+                (aml_dev->optical_format == AUDIO_FORMAT_E_AC3)) {
+                /* For dd/ddp output of AVR, add more 80ms latency */
+                ms12_latency_pipeline = dolby_ms12_get_latency(ms12, AUDIO_FORMAT_AC3);
+            } else if (aml_dev->optical_format == AUDIO_FORMAT_MAT) {
+                ms12_latency_pipeline = dolby_ms12_get_latency(ms12, AUDIO_FORMAT_MAT);
+            }
         }
+
+        ms12_latency_pipeline = calc_frame_to_latency(ms12_latency_pipeline, AUDIO_FORMAT_PCM_16_BIT);
+        ms12_ltcy += ms12_latency_pipeline;
 
         if (aml_dev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
             ms12_ltcy += ms12_latency_dap;
-        } else if ((aml_dev->optical_format == AUDIO_FORMAT_AC3) ||
-                   (aml_dev->optical_format == AUDIO_FORMAT_E_AC3)) {
-            ms12_ltcy += ms12_latency_encoder;
         }
 
         /* if arc is connected and format setting is "Passthrough", bypass MS12 */
@@ -568,7 +573,12 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
     }
 
     if (aml_dev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
-        out_path_ltcy = alsa_out_i2s_ltcy + spk_tuning_ltcy;
+        if ((eDolbyMS12Lib == aml_dev->dolby_lib_type) &&
+             aml_dev->ms12.dolby_ms12_enable &&
+             aml_dev->ms12_out)
+            out_path_ltcy += spk_tuning_ltcy;
+        else
+            out_path_ltcy = alsa_out_i2s_ltcy + spk_tuning_ltcy;
         alsa_output_latency = alsa_out_i2s_ltcy;
         /* In AVR case, for PCM only AVR or UI setting to PCM */
         /* add more 10ms AVR latency */
