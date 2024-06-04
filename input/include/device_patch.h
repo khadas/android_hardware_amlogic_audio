@@ -288,6 +288,11 @@ struct aml_audio_patch
     /* update new stream param for dts format */
     struct pcm_config dts_pcm_config;
     bool is_dtscd;
+
+    /* when audio format changed from pcm to hbr, skip audio input format teardown */
+    bool skip_input_teardown_flag;
+    /* Prevents audio packet from being changed during teardown */
+    hdmiin_audio_packet_t aml_audio_packet_type;
 };
 
 void create_tvin_buffer(struct aml_audio_patch *patch);

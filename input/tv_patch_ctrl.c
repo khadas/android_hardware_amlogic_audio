@@ -598,6 +598,7 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
     int period_size = 0;
     int buf_size = 0;
     bool pic_mode_reconfig_in = false;
+    struct aml_audio_patch* patch = get_dev_patch(aml_dev);
 
     if (!aml_dev || !stream_in) {
         ALOGE("%s line %d aml_dev %p stream_in %p\n", __func__, __LINE__, aml_dev, stream_in);
@@ -636,7 +637,7 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
     }
 
     last_channel_count = stream_in->config.channels;
-    last_audio_packet = stream_in->audio_packet_type;
+    last_audio_packet = patch->aml_audio_packet_type;
 
     hdmiin_audio_packet_t cur_audio_packet = get_hdmiin_audio_packet(&aml_dev->alsa_mixer);
     int current_channel = get_hdmiin_channel(&aml_dev->alsa_mixer);
@@ -647,6 +648,15 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
     }
     is_audio_packet_changed = (((cur_audio_packet == AUDIO_PACKET_AUDS) || (cur_audio_packet == AUDIO_PACKET_HBR)) &&
                                (last_audio_packet != cur_audio_packet));
+
+    if ((cur_audio_packet == AUDIO_PACKET_HBR) || is_audio_packet_changed)
+        patch->skip_input_teardown_flag = true;
+    else
+        patch->skip_input_teardown_flag = false;
+
+    if (cur_audio_packet == AUDIO_PACKET_AUDS && patch && audio_is_linear_pcm(patch->aformat))
+        stream_in->hal_format = get_primary_out_format(aml_dev);
+
     //reconfig input stream and buffer when HBR and AUDS audio switching or channel num changed
     if ((is_channel_changed) || is_audio_packet_changed) {
         int period_size = 0;
@@ -666,6 +676,7 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
             //if (check_chip_name("t3", 2, &aml_dev->alsa_mixer)) {
             //    channel = 2;    // T3's HDMIRX IP does not support 8CH in design.
             //}
+            stream_in->hal_format = AUDIO_FORMAT_PCM_16_BIT;
         } else if (cur_audio_packet == AUDIO_PACKET_AUDS) {
             bSpdifin_PAO = false;
             period_size = DEFAULT_CAPTURE_PERIOD_SIZE;
@@ -688,6 +699,7 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
             ALOGE("[%s:%d] start input stream failed! ret:%#x", __func__, __LINE__, s32Ret);
         }
         stream_in->audio_packet_type = cur_audio_packet;
+        patch->aml_audio_packet_type = cur_audio_packet;
         return 0;
     } else {
         return -1;

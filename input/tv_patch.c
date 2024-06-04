@@ -247,6 +247,10 @@ void *audio_patch_input_threadloop(void *data)
         int period_mul = 1;//convert_audio_format_2_period_mul(patch->aformat);
         int read_threshold = 0;
 
+        if (patch->skip_input_teardown_flag) {
+            patch->input_teardown_over = true;
+        }
+
         if (patch->format_change && !patch->input_teardown_over) {
             struct audio_stream_in *new_stream = NULL;
             ret = teardown_input_format_change(patch, (struct audio_stream_in *)in, &new_stream);
@@ -787,6 +791,8 @@ int create_tv_patch(struct aml_audio_device *aml_dev,
     patch->out_chanmask = AUDIO_CHANNEL_OUT_STEREO;
     patch->in_format = primaryOutFormat;
     patch->out_format = primaryOutFormat;
+    patch->aml_audio_packet_type = AUDIO_PACKET_AUDS;
+    patch->skip_input_teardown_flag = false;
 
     /* when audio patch start, signal is unstable or
      * patch signal is unstable, it need do avsync
