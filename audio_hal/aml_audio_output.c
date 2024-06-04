@@ -366,7 +366,7 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                 memcpy(adev->out_16_buf, buffer, bytes);
                 apply_volume(volume, adev->out_16_buf, sizeof(uint32_t), samples * sizeof(int32_t));
                 in_data_config.format = AUDIO_FORMAT_PCM_32_BIT;
-                a2dp_out_write(adev, &in_data_config, adev->out_16_buf, samples * sizeof(int16_t));
+                a2dp_out_write(adev, &in_data_config, adev->out_16_buf, samples * sizeof(int32_t));
             } else {
                 memcpy_by_audio_format(adev->out_16_buf, AUDIO_FORMAT_PCM_16_BIT, buffer, output_format, samples);
                 apply_volume(volume, adev->out_16_buf, sizeof(uint16_t), samples * sizeof(int16_t));
