@@ -544,6 +544,13 @@ int do_output_device_routing(struct aml_audio_device *adev, audio_devices_t out_
             audio_route_apply_path(mgr->ar, "speaker_off");
         }
         break;
+    case AUDIO_DEVICE_OUT_SPDIF:
+        if (enable) {
+            audio_route_apply_path(mgr->ar, "spdif_on");
+        } else {
+            audio_route_apply_path(mgr->ar, "spdif_off");
+        }
+        break;
     default:
         AM_LOGW("Warning! un-support device:0x%x", out_device);
         ret = -EINVAL;
@@ -579,7 +586,7 @@ int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device
         return -EINVAL;
     }
 
-    struct port_info_map* port_info = get_in_port_info_map(mgr, outport);
+    struct port_info_map* port_info = get_out_port_info_map(mgr, outport);
 
     int extern_arc = 0;
     if (check_chip_name("t5", 3, mgr->mixer_ctrl) || check_chip_name("t5d", 3, mgr->mixer_ctrl)) {
@@ -669,7 +676,7 @@ bool is_output_device_muted(struct aml_audio_device *adev,
         return false;
     }
 
-    port_info = get_in_port_info_map(mgr, outport);
+    port_info = get_out_port_info_map(mgr, outport);
     AM_LOGV("device:%#x port_mute:%d, fade_mute:%d",
         device, port_info->mute, port_info->fade_mute);
 
