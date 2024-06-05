@@ -6075,6 +6075,8 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
 
 exit:
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
+        aml_netflix_volume_correction(aml_out);
+
         if (continuous_mode(adev)) {
             aml_out->timestamp = adev->ms12.timestamp;
             aml_out->lasttimestamp = adev->ms12.timestamp;

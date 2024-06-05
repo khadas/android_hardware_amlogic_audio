@@ -501,4 +501,6 @@ int set_device_control(struct audio_hw_device *dev, struct str_parms *parms);
 audio_channel_mask_t aml_map_ch_to_mask(int ch);
 audio_channel_mask_t aml_map_ca_to_mask(int ca);
 
+void aml_netflix_volume_correction(struct aml_stream_out *aml_out);
+
 #endif /* _AML_AUDIO_STREAM_H_ */
