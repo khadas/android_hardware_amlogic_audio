@@ -2796,8 +2796,17 @@ int audio_dtv_patch_output_single_decoder(struct aml_audio_patch *patch,
             patch->in_read_frame_size = ac4_info.frame_size;
         }
         ret = out_write_new(stream_out, cur_package->data, cur_package->size);
-    } else {
+    }
+
+    else if (patch->aformat == AUDIO_FORMAT_E_AC3 || patch->aformat == AUDIO_FORMAT_AC3) {
+        int main_head_offset = 0;
+        int main_frame_size = dcv_decoder_get_framesize((unsigned char*)cur_package->data,
+                                      cur_package->size, &main_head_offset);
+        if (main_frame_size > 0)
+            patch->in_read_frame_size = main_frame_size;
         ret = out_write_new(stream_out, cur_package->data, cur_package->size);
+    } else {
+           ret = out_write_new(stream_out, cur_package->data, cur_package->size);
     }
 
     if (cur_package->data)
@@ -3184,7 +3193,7 @@ static int dtv_uio_read(unsigned char *buffer, int buffer_size, bool exit) {
     if (rlen) {
          return 0;
     } else {
-         ALOGW("dtv_uio_read len %d buffer_size %d",rlen, buffer_size);
+         ALOGV("dtv_uio_read len %d buffer_size %d",rlen, buffer_size);
          return -1;
     }
 
@@ -3240,6 +3249,13 @@ void *audio_dtv_patch_input_threadloop(void *data)
                     ALOGE("main_buffer malloc failed");
                     goto exit;
                 }
+            }
+
+            if (dtv_audio_instances->uio_fd <= 0) {
+                //sometimes,input threadloop will be created before receiving the cmd_open, and the format is the 16-bit-pcm or 32-bit-pcm
+                //Therefore,If UIO not ready,it need not read data.
+                usleep(5000);
+                continue;
             }
 
             int nNextReadSize = 0;
