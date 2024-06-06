@@ -721,6 +721,9 @@ int stream_check_reconfig_param(struct audio_stream_out *stream)
         else
             alsa_out_reconfig_params(stream);
         reconfig_dev_pic_mode_out(adev, false);
+
+        if (adev->dolby_lib_type == eDolbyMS12Lib)
+            dolby_ms12_main_flush(stream);
     }
     return 0;
 }
