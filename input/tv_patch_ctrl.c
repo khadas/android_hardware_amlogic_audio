@@ -211,6 +211,7 @@ void aml_check_pic_mode(struct aml_audio_patch *patch)
             tv_obj->is_gamemode = false;
             /* do avsync when the game mode is switched to the standard mode */
             patch->need_do_avsync = true;
+            aml_dev->mute_start = true;
         }
     }
 }
@@ -610,10 +611,10 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
 
         if (is_game_mode(aml_dev)) {
             period_size = LOW_LATENCY_CAPTURE_PERIOD_SIZE;
-            buf_size = 2 * 4 * LOW_LATENCY_PLAYBACK_PERIOD_SIZE;
+            buf_size = 2 * audio_stream_in_frame_size(&stream_in->stream) * LOW_LATENCY_PLAYBACK_PERIOD_SIZE;
         } else {
             period_size = DEFAULT_CAPTURE_PERIOD_SIZE;
-            buf_size = 4 * 2 * 2 * play_buffer_size * PATCH_PERIOD_COUNT;
+            buf_size = audio_stream_in_frame_size(&stream_in->stream) * 2 * 2 * play_buffer_size * PATCH_PERIOD_COUNT;
         }
         ALOGD("%s(), game pic mode %d, period size %d",
                 __func__, is_game_mode(aml_dev), period_size);
