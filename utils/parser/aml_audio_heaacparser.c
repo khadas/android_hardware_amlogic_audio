@@ -107,6 +107,7 @@ struct aml_heaac_parser {
     uint32_t status;
     struct audio_bit_parser bit_parser;
     bool format_checked_flag;
+    bool parsed_frame_flag;
 };
 
 int aml_heaac_parser_open(void **pparser_handle)
@@ -130,6 +131,7 @@ int aml_heaac_parser_open(void **pparser_handle)
     parser_handle->status     = PARSER_SYNCING;
     parser_handle->buf_remain = 0;
     parser_handle->format_checked_flag = 0;
+    parser_handle->parsed_frame_flag = 0;
     *pparser_handle = parser_handle;
     ALOGI("%s exit =%p", __func__, parser_handle);
     return 0;
@@ -162,6 +164,7 @@ int aml_heaac_parser_reset(void *parser_handle)
         heaac_parser_handle->status = PARSER_SYNCING;
         heaac_parser_handle->buf_remain = 0;
         heaac_parser_handle->format_checked_flag = 0;
+        heaac_parser_handle->parsed_frame_flag = 0;
     }
     ALOGI("%s  exit", __func__);
     return 0;
@@ -1184,7 +1187,7 @@ int aml_heaac_parser_process(void *parser_handle, const void *in_buffer, int32_t
     bool is_adts = 0;
 
 resync:
-	if (!heaac_parser_handle->format_checked_flag) {
+    if (!heaac_parser_handle->format_checked_flag) {
         ret = aml_heaac_parser_sniff_format((void *)(buffer + buf_offset), numBytes - buf_offset);
         if (ret != -1) {
             if (ret == 0) {
@@ -1333,6 +1336,7 @@ resync:
         if (ret != 0) {
             if (ret == -1) {
                 heaac_parser_handle->format_checked_flag = 0;
+                heaac_parser_handle->parsed_frame_flag = 0;
                 heaac_info->is_loas = 0;
             }
         }
@@ -1341,6 +1345,7 @@ resync:
         ret = parse_heaac_adts_frame_header(&heaac_parser_handle->bit_parser, parser_buf, heaac_parser_handle->buf_remain, heaac_info);
         if (ret != 0) {
             heaac_parser_handle->format_checked_flag = 0;
+            heaac_parser_handle->parsed_frame_flag = 0;
             heaac_parser_handle->buf_remain = 0;
             heaac_parser_handle->status = PARSER_SYNCING;
             heaac_info->is_adts = 0;
@@ -1444,12 +1449,16 @@ resync:
     if (heaac_info->debug_print) {
         ALOGD("%s line %d parser_handle %p *used_size %d return success!\n", __func__, __LINE__, heaac_parser_handle, *used_size);
     }
+    heaac_parser_handle->parsed_frame_flag = 1;
     return 0;
 
 error:
     *output_buf = NULL;
     *out_size   = 0;
     *used_size = numBytes;
+    if (heaac_parser_handle->parsed_frame_flag == 0) {
+        heaac_parser_handle->format_checked_flag = 0;
+    }
     if (heaac_info && heaac_info->debug_print) {
         ALOGD("%s line %d parser_handle %p return error!\n", __func__, __LINE__, heaac_parser_handle);
     }
