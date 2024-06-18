@@ -8235,11 +8235,11 @@ static int adev_release_audio_patch(struct audio_hw_device *dev,
         audioPortType2Str(patch->sinks[0].type), patchSrc2Str(get_dev_patch_src(aml_dev)));
     //1.Release device to device patch
     if (patch->sources[0].type == AUDIO_PORT_TYPE_DEVICE) {
-        /* aml_dev patch is not the release patch */
+        /* aml_dev patch doesn't match the released patch, go to exit */
         audio_devices_t release_src_dev = patch->sources[0].ext.device.type;
         struct aml_audio_patch *aml_patch = get_dev_patch(aml_dev);
-        if (aml_patch && release_src_dev == AUDIO_DEVICE_IN_HDMI) {
-            if (aml_patch->is_dvi_signal) {
+        if (aml_patch) {
+            if (aml_patch->is_dvi_signal && release_src_dev == AUDIO_DEVICE_IN_HDMI) {
                 release_src_dev = AUDIO_DEVICE_IN_LINE;
             }
             if (aml_patch->input_src != release_src_dev) {

@@ -15,7 +15,7 @@
  */
 
 #define LOG_TAG "DPE"
-#define LOG_NDEBUG 0
+//#define LOG_NDEBUG 0
 
 #include <assert.h>
 #include <math.h>

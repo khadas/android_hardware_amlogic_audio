@@ -15,7 +15,7 @@
  */
 
 #define LOG_TAG "audio_hw_process_effect_dpe"
-#define LOG_NDEBUG 0
+//#define LOG_NDEBUG 0
 
 #include <log/log.h>
 #include "DPBase.h"
