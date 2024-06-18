@@ -545,7 +545,11 @@ int dcv_decoder_init_patch(aml_dec_t ** ppaml_dec, aml_dec_config_t * dec_config
     ddp_dec->total_time = 0;
     ddp_dec->bit_rate = 0;
     memset(&(ddp_dec->stream_info), 0x00, sizeof(aml_dec_stream_info_t));
-    dec_pcm_data->buf_size = MAX_DECODER_FRAME_LENGTH;
+    if (ddp_dec->is_pcmout_32bits) {
+        dec_pcm_data->buf_size = MAX_DECODER_FRAME_LENGTH * 2;//32bit output
+    } else {
+        dec_pcm_data->buf_size = MAX_DECODER_FRAME_LENGTH;
+    }
     dec_pcm_data->buf = (unsigned char*) aml_audio_calloc(1, dec_pcm_data->buf_size);
     if (!dec_pcm_data->buf) {
         ALOGE("malloc buffer failed\n");
