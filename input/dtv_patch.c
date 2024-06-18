@@ -4991,7 +4991,6 @@ int enable_dtv_patch_for_tuner_framework(struct audio_config *config, struct aud
     /*1.only when config has valid content id and sync id*/
     if (config->offload_info.content_id != 0 && config->offload_info.sync_id != 0)
     {
-        set_dev_patch_src(adev, SRC_DTV);
         dtv_audio_instances->dtv_scene = DTV_TUNER_FRAMEWORK;
         /*2.create audio dtv patch*/
         ret = patch_mgr_create_patch(adev,
@@ -5000,6 +4999,7 @@ int enable_dtv_patch_for_tuner_framework(struct audio_config *config, struct aud
                                     AUDIO_DEVICE_OUT_SPEAKER,
                                     PATCH_TYPE_DTV);
         if (ret == 0) {
+            set_dev_patch_src(adev, SRC_DTV);
             set_dev_patch_running(adev, true);
             if (get_dev_patch(adev)) {
                 get_dev_patch(adev)->cbs_patch = true;
