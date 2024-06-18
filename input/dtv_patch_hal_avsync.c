@@ -266,7 +266,7 @@ int32_t PtsServ_ioctl(int32_t PServerDevId,
                              int32_t PServerCmd,
                              uint64_t param) {
     int32_t ret = -1;
-    if (PServerDevId <= 0) {
+    if (PServerDevId < 0) {
         ALOGE("PtsServ_ioctl PServerDevId:%d\n", PServerDevId);
         return ret;
     }

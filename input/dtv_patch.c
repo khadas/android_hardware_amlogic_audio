@@ -3900,9 +3900,6 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
             continue;
         }
         pthread_mutex_lock(&patch->mutex);
-
-        struct package *p_package = NULL;
-        p_package = dtv_package_get(list);
         if (!is_dtv_multi_demux(aml_dev) && aml_dev->singleDmxNonTunnelMode && !ptsserver_has_data) {
             if (patch->PServerDev != -1) {
                 PtsServ_ioctl(patch->PServerDev, PTSSERVER_IOC_GET_LIST_SIZE, (unsigned long)&ptsserver_list_size);
@@ -3917,6 +3914,9 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
                 ptsserver_has_data = true;
             }
         }
+
+        struct package *p_package = NULL;
+        p_package = dtv_package_get(list);
         if (!p_package) {
             ts_wait_time(&ts, 100000);
             pthread_cond_timedwait(&patch->cond, &patch->mutex, &ts);
