@@ -3829,28 +3829,40 @@ void ms12_do_dtv_sync(struct audio_stream_out *stream)
 }
 #endif
 
-int dolby_ms12_get_latency(audio_format_t output_format, int pcm_type)
+int dolby_ms12_get_latency(struct dolby_ms12_desc *ms12, audio_format_t output_format)
 {
     int ms12_total_delay_frames = 0;
-    if (output_format == AUDIO_FORMAT_PCM_16_BIT || output_format == AUDIO_FORMAT_PCM_32_BIT) {
-        if (pcm_type == NORMAL_LPCM)
-            dolby_ms12_get_latency_for_stereo_out(&ms12_total_delay_frames);
-        else if (pcm_type == DAP_LPCM)
-            dolby_ms12_get_latency_for_dap_speaker_out(&ms12_total_delay_frames);
+    int ms12_codecbuf_delay = 0;
+    audio_format_t hal_internal_format = ms12->input_config_format;
+
+    if (ms12 == NULL) {
+        return 0;
     }
-    else if (output_format == AUDIO_FORMAT_AC3) {
-        dolby_ms12_get_latency_for_dd_out(&ms12_total_delay_frames);
-    }
-    else if (output_format == AUDIO_FORMAT_E_AC3) {
-        dolby_ms12_get_latency_for_ddp_out(&ms12_total_delay_frames);
-    }
-    else if (output_format == AUDIO_FORMAT_MAT) {
-        dolby_ms12_get_latency_for_mat_out(&ms12_total_delay_frames);
-    }
-    else {
-        dolby_ms12_get_latency_for_stereo_out(&ms12_total_delay_frames);
+    //get Main codecbuf buffer level
+    dolby_ms12_get_latency_for_stereo_out(&ms12_codecbuf_delay);
+
+    if (output_format == AUDIO_FORMAT_AC3 || output_format == AUDIO_FORMAT_E_AC3) {
+       ms12_total_delay_frames += 1473; //add udc delay
+       ms12_total_delay_frames += 32; //add sys mixer delay
+    } else if (output_format == AUDIO_FORMAT_MAT ||output_format == AUDIO_FORMAT_DOLBY_TRUEHD) {
+       ms12_total_delay_frames += 40; //add thd delay
+       ms12_total_delay_frames += 32; //add sys mixer delay
     }
 
+    ms12_total_delay_frames += ms12_codecbuf_delay; //add codebuf buffer level
+
+    if (output_format == AUDIO_FORMAT_PCM_16_BIT || output_format == AUDIO_FORMAT_PCM_32_BIT) {
+        ms12_total_delay_frames += 256; //add pcmr delay
+        ms12_total_delay_frames += aml_alsa_output_get_delayframe((struct audio_stream_out*)ms12->ms12_main_stream_out->dev->ms12_out); //add alsa delay
+    } else if (output_format == AUDIO_FORMAT_AC3 || output_format == AUDIO_FORMAT_E_AC3) {
+        ms12_total_delay_frames += 256; //add pcmr delay
+        ms12_total_delay_frames += 3072; //add total enc and output delay
+    } else if (output_format == AUDIO_FORMAT_MAT) {
+        ms12_total_delay_frames += 240; //add pcmr delay
+        ms12_total_delay_frames += 2048; //add total enc and output delay
+    }
+
+    ALOGV("%s line %d error: ms12_codecbuf_delay %d, ms12_total_delay_frames %d, input_format 0x%x, output_format 0x%x", __func__, __LINE__, ms12_codecbuf_delay, ms12_total_delay_frames, hal_internal_format, output_format);
     return ms12_total_delay_frames;
 }
 

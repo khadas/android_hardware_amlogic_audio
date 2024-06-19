@@ -441,4 +441,6 @@ int aml_dap_process(
     , size_t bytes
     , size_t *use_size);
 
+int dolby_ms12_get_latency(struct dolby_ms12_desc *ms12, audio_format_t output_format);
+
 #endif //end of _AUDIO_HW_MS12_H_
