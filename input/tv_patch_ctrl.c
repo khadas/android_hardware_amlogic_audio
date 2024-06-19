@@ -315,7 +315,7 @@ bool check_tv_stream_signal(struct audio_stream_in *stream)
             /* The data of ALSA has not been read for a long time in the muted state,
              * resulting in the accumulation of data. So, cache of capture needs to be cleared.
              */
-            if (!(in->device & AUDIO_DEVICE_IN_HDMI_ARC || in->device & AUDIO_DEVICE_IN_SPDIF))
+            if (in->pcm && !(in->device & AUDIO_DEVICE_IN_HDMI_ARC || in->device & AUDIO_DEVICE_IN_SPDIF))
                 pcm_stop(in->pcm);
             in->mute_log_cntr = 0;
             in->mute_flag = false;
