@@ -3727,6 +3727,12 @@ char *aml_strlower(char *str)
     return new;
 }
 
+bool is_float_equal(float a, float b)
+{
+    const float PRECISION = 1e-06;
+    return (fabs(a - b) < PRECISION);
+}
+
 
 #define VM_MAX_FILEPATH_LEN  136
 #define VM_MAX_RANGE_NUM     8

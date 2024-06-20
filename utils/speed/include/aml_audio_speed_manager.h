@@ -43,8 +43,13 @@ typedef struct aml_audio_speed {
     size_t speed_buffer_size; /*the total buffer size*/
     void *speed_buffer;
     void * speed_handle;
-    size_t total_in;
-    size_t total_out;
+    uint64_t total_in;
+    uint64_t total_out;
+
+    uint64_t curr_speed_in;
+    uint64_t curr_speed_out;
+    float last_speed_rate;
+    int last_latency_frames; // base on speed 1.0f
 } aml_audio_speed_t;
 
 
@@ -69,6 +74,11 @@ int aml_audio_speed_process(aml_audio_speed_t * speed_handle, void * in_data, si
 
 int aml_audio_speed_reset(aml_audio_speed_t * aml_audio_speed);
 int aml_audio_speed_process_wrapper(aml_audio_speed_t **speed_handle, void *buffer, size_t len,float speed, int sr, int ch_num);
+
+int aml_audio_speed_get_latency_frames(aml_audio_speed_t *speed_handle);
+int aml_audio_speed_get_avail_frames(aml_audio_speed_t *speed_handle);
+int aml_audio_speed_read(aml_audio_speed_t *speed_handle, void *buf, size_t read_size);
+int aml_audio_speed_flush(aml_audio_speed_t *aml_audio_speed);
 
 #endif
 

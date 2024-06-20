@@ -344,6 +344,7 @@ int adev_close_sys_resource_mgr(struct aml_audio_device *adev);
 int get_loudness_level(void);
 int get_digital_terresteral_tv_standards(void);
 char *aml_strlower(char *str);
+bool is_float_equal(float a, float b);
 
 inline bool is_dts_format(audio_format_t format) {
     switch (format) {

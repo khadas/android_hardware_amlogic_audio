@@ -82,6 +82,18 @@ typedef struct {
     char info[0];
 } port_message;
 
+typedef struct {
+    float curr_speed;
+    float next_speed;
+    bool speed_changed;
+    uint64_t next_speed_position;  // uints:frames; used with input_frame_sum
+    uint64_t input_frame_sum;
+    uint64_t curr_speed_frame;
+    uint64_t output_frames;        // base on speed 1.0f
+    uint64_t output_frame_sum;     // base on speed 1.0f
+} port_speed_info;
+
+
 /*typedef int (*meta_data_cbk_t)(void *cookie,
             uint64_t offset,
             struct hw_avsync_header *header,
@@ -134,6 +146,7 @@ typedef struct INPUT_PORT {
     /* channel mux mixer need these configs*/
     uint32_t mux_channel_table[MAX_IN_PORT_CHANNEL_COUNT];
     uint32_t mux_channels;
+    port_speed_info speed;
 } input_port;
 
 typedef enum {

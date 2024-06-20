@@ -1499,6 +1499,31 @@ static int out_flush_new (struct audio_stream_out *stream)
         }
     }
 
+    if (out->speed_handle) {
+        void *buffer = NULL;
+        size_t read_size = 1024;
+        size_t frame_size = 0;
+        aml_audio_speed_flush(out->speed_handle);
+        buffer = aml_audio_realloc(buffer, read_size);
+        if (buffer == NULL) {
+            AM_LOGE("realloc size =%zu failed", read_size);
+            return -1;
+        }
+        do {
+            frame_size = aml_audio_speed_read(out->speed_handle,buffer, read_size);
+            if (frame_size == 0) {
+                //read off
+                AM_LOGE("read off");
+                break;
+            }
+            else if (frame_size < 0) {
+                //err
+                AM_LOGE("Speed read Err");
+            }
+        } while (1);
+        aml_audio_free(buffer);
+    }
+
     out->pause_status = false;
     AM_LOGI("io %d: out:%p exit", out->io_handle, stream);
     aml_audio_trace_int("out_flush_new", 0);
@@ -3232,6 +3257,8 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->stream.pause = out_pause_new;
     out->stream.resume = out_resume_new;
     out->stream.flush = out_flush_new;
+    out->stream.set_playback_rate_parameters = out_set_playback_rate_parameters;
+    out->stream.get_playback_rate_parameters = out_get_playback_rate_parameters;
     out->out_device = devices;
     out->flags = flags;
     out->volume_l = 1.0;
@@ -3575,6 +3602,11 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         out->speed_handle = NULL;
     }
 
+    if (out->speed_buffer) {
+        aml_audio_free(out->speed_buffer);
+        out->speed_buffer = NULL;
+        out->speed_buffer_size = 0;
+    }
 
     /*the dolby lib is changed, so we need restore it*/
     if (out->restore_dolby_lib_type) {
@@ -7333,7 +7365,7 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
     R_CHECK_RET(ret, "open stream failed");
     aml_out = (struct aml_stream_out *)(*stream_out);
     aml_out->streamType = attr_to_streamType(aml_out->device, aml_out->hal_format, aml_out->flags);
-    aml_out->is_normal_pcm = (aml_out->streamType == STREAM_PCM_NORMAL || aml_out->streamType == STREAM_PCM_DEEP_BUF) ? 1 : 0;  //is_normal_pcm, used by get_stream_write_func TBD
+    aml_out->is_normal_pcm = (aml_out->hal_rate == 48000) && (aml_out->streamType == STREAM_PCM_NORMAL || aml_out->streamType == STREAM_PCM_DEEP_BUF) ? 1 : 0;  //is_normal_pcm, used by get_stream_write_func TBD
     aml_out->out_cfg = *config;
     aml_out->card = adev->card;
     aml_out->hwsync_parsed_frames_sum = 0;

@@ -130,5 +130,9 @@ audio_speed_func_t audio_sonic_speed_func = {
     .speed_open                 = sonic_speed_open,
     .speed_close                = sonic_speed_close,
     .speed_process              = sonic_speed_process,
+    .speed_read                 = sonic_speed_read,
+    .speed_flush                = sonic_speed_flush,
+    .set_speed                  = sonic_set_speed,
+    .speed_avail_frames         = sonic_speed_available_samples,
 };
 

@@ -163,6 +163,31 @@ int aml_hwsync_wrap_force_reset_pcrscr(audio_hwsync_t *p_hwsync, uint64_t pts)
     return 0;
 }
 
+void aml_hwsync_wrap_set_playback_rate(audio_hwsync_t *p_hwsync, float rate)
+{
+    if (!p_hwsync->use_mediasync) {
+        return;
+    }
+    if (p_hwsync->mediasync) {
+        AM_LOGV("p_hwsync->mediasync=%p, set rate=%f\n", p_hwsync->mediasync, rate);
+        mediasync_wrap_setPlaybackRate(p_hwsync->mediasync, rate);
+        return;
+    }
+    return;
+}
+void aml_hwsync_wrap_get_playback_rate(audio_hwsync_t *p_hwsync, float *rate)
+{
+    if (!p_hwsync->use_mediasync) {
+        return;
+    }
+    if (p_hwsync->mediasync) {
+        mediasync_wrap_getPlaybackRate(p_hwsync->mediasync, rate);
+        AM_LOGV("p_hwsync->mediasync=%p, get rate=%f\n", p_hwsync->mediasync, *rate);
+        return;
+    }
+    return;
+}
+
 
 /***************  mediasync interfaces.   *****************/
 //mediasync interfaces.

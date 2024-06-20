@@ -466,6 +466,15 @@ static void mix_cfg_to_config(struct audio_config *config, const struct audioCfg
     config->format = cfg->format;
 }
 
+static void inport_reset_speed_info(input_port *in_port)
+{
+    port_speed_info *p_speed = &in_port->speed;
+    memset(p_speed, 0, sizeof(*p_speed));
+    p_speed->curr_speed = 1.0f;
+    p_speed->next_speed = 1.0f;
+    p_speed->speed_changed = false;
+}
+
 input_port *new_input_port(
         //aml_mixer_input_port_type_e port_index,
         //audio_format_t format//,
@@ -570,6 +579,7 @@ multi_aaudio_init:
     port->is_hwsync = false;
     port->consumed_bytes = 0;
     port->volume = volume;
+    inport_reset_speed_info(port);
     list_init(&port->msg_list);
     //TODO
     //set_inport_hwsync(port);
@@ -606,6 +616,7 @@ int reset_input_port(input_port *port)
 {
     R_CHECK_POINTER_LEGAL(-EINVAL, port, "");
     inport_reset(port);
+    inport_reset_speed_info(port);
     return ring_buffer_reset(port->r_buf);
 }
 

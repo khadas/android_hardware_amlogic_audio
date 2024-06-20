@@ -71,14 +71,22 @@ const char *submix_state_2_string[SUBMIX_SCHEDULER_MAX] = {
 #define DUMP_AUDIOMIXER_INDUMP          0x0020
 #define DUMP_AUDIOMIXER_OUTDUMP         0x0040
 
-
 #define AML_MIXER_INPUT_BUF_PCM_NS          (48000000LL)
+
+#define MIXER_SPEED_BUFFER_COUNT            (6)
 
 static int get_audiomixer_dump_enable(int dump_type) {
     int value = 0;
     value = get_debug_value(AML_DUMP_AUDIOHAL_SUBMIXING);
     return (value & dump_type);
 }
+
+static inline bool is_speed(struct aml_stream_out *stream)
+{
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    return (fabs(aml_out->speed - 1.0f) > 1e-6) ? true : false;
+}
+
 
 int mixer_set_state(struct amlAudioMixer *audio_mixer, aml_mixer_state state)
 {
@@ -900,8 +908,62 @@ int process_fade_out(void *buf, int bytes, struct fade_out *fout)
     return 0;
 }
 
+
+static void set_inport_next_speed(input_port *in_port, float next_speed, int delay_frames)
+{
+    port_speed_info *p_speed = &in_port->speed;
+    if (is_float_equal(next_speed, p_speed->curr_speed) || is_float_equal(next_speed, p_speed->next_speed)) {
+        return;
+    }
+    p_speed->next_speed = next_speed;
+    p_speed->next_speed_position = p_speed->input_frame_sum + delay_frames;
+    p_speed->speed_changed = true;
+}
+
+static int update_inport_speed_info(input_port *in_port, size_t data_frame_cnt)
+{
+    port_speed_info *p_speed = &in_port->speed;
+    int64_t part1_frames = 0;
+    int64_t part2_frames = 0;
+    uint64_t output_frames = data_frame_cnt;
+    uint64_t no_speed_frames = 0;
+
+    p_speed->input_frame_sum += data_frame_cnt;
+    if (is_float_equal(p_speed->curr_speed, 0) || is_float_equal(p_speed->next_speed, 0)) {
+        AM_LOGI("invalid speed : curr %f, next %f", p_speed->curr_speed, p_speed->next_speed);
+        p_speed->output_frames = data_frame_cnt;
+        return -1;
+    }
+
+    if (p_speed->speed_changed && p_speed->input_frame_sum >= p_speed->next_speed_position) {
+        part1_frames = p_speed->input_frame_sum - p_speed->next_speed_position;
+        part1_frames = part1_frames >= 0 ? part1_frames : 0;
+        part2_frames = data_frame_cnt - part1_frames;
+        part2_frames = part2_frames >= 0 ? part2_frames : 0;
+
+        output_frames = part1_frames * p_speed->next_speed + part2_frames * p_speed->curr_speed;
+        p_speed->curr_speed = p_speed->next_speed;
+        p_speed->curr_speed_frame = part1_frames;
+        p_speed->output_frame_sum = part1_frames * p_speed->next_speed;
+        p_speed->speed_changed = false;
+    } else {
+        if (!is_float_equal(p_speed->curr_speed, 1.0f)) {
+            p_speed->curr_speed_frame += data_frame_cnt;
+            no_speed_frames = p_speed->curr_speed_frame * p_speed->curr_speed;
+            output_frames = no_speed_frames - p_speed->output_frame_sum;
+            p_speed->output_frame_sum += output_frames;
+        }
+    }
+    p_speed->output_frames = output_frames;
+
+    return 0;
+}
+
+
 static int update_inport_avail(input_port *in_port, size_t data_frame_cnt)
 {
+    size_t no_speed_frames = 0;
+
     // first throw away the padding frames
     if (in_port->padding_frames > 0) {
         if (in_port->padding_frames > data_frame_cnt) {
@@ -911,7 +973,10 @@ static int update_inport_avail(input_port *in_port, size_t data_frame_cnt)
         }
         set_inport_pts_valid(in_port, false);
     } else {
-        in_port->mix_consumed_frames += data_frame_cnt;
+        update_inport_speed_info(in_port, data_frame_cnt);
+        no_speed_frames = in_port->speed.output_frames;
+
+        in_port->mix_consumed_frames += no_speed_frames;
         set_inport_pts_valid(in_port, true);
     }
     in_port->data_valid = 1;
@@ -2567,10 +2632,12 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
     int inport_latency_ms = 0, alsa_latency_ms = 0;
     int tuning_latency_ms = 0;
     int video_delay_ms = 0;
+    int speed_latency_ms = 0;
     int total_latency_pts = 0;
     bool is_valid_pts = true;
     bool alsa_running_status = true;
     bool is_dts = is_dts_stream(aml_out);
+    uint64_t cur_real_pts = 0; // just for speed avsync
 
     if (audioBuffer) {
         cur_pts = audioBuffer->apts;
@@ -2585,10 +2652,12 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
     }
     tuning_latency_ms = aml_audio_get_nonms12_tunnel_latency(stream, adev->sink_format)/48;
     video_delay_ms = get_media_video_delay(&adev->alsa_mixer);
-
-    total_latency_pts = (inport_latency_ms + alsa_latency_ms + tuning_latency_ms - video_delay_ms) * 90;
+    if (aml_out->speed_handle) {
+        speed_latency_ms = aml_audio_speed_get_latency_frames(aml_out->speed_handle)/48;
+    }
+    total_latency_pts = (inport_latency_ms + alsa_latency_ms + tuning_latency_ms + speed_latency_ms - video_delay_ms) * 90;
     if (cur_pts >= abs(total_latency_pts)) {
-        apts = cur_pts - total_latency_pts;
+        apts = cur_pts - total_latency_pts * aml_out->speed;
         is_valid_pts = true;
     } else {
         apts = 0;
@@ -2600,8 +2669,9 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
         apts64 = 1 * 90;
     }
     if (debug_enable) {
-        AM_LOGI("total latency:%d ms  inport_latency_ms:%d alsa_latency_ms:%d video delay:%d tuning latency_ms:%d; input apts 0x%" PRIx64 "(%" PRIu64 "ms); adjusted apts64 0x%" PRIx64 "(%" PRIu64 "ms)\n",
-            total_latency_pts / 90, inport_latency_ms, alsa_latency_ms, video_delay_ms, tuning_latency_ms, cur_pts, cur_pts/90, apts64, apts64/90);
+        AM_LOGI("total latency:%d ms  inport_latency_ms:%d alsa_latency_ms:%d video delay:%d speed_latency_ms:%d tuning latency_ms:%d; input apts 0x%"
+            PRIx64 "(%" PRIu64 "ms); adjusted apts64 0x%" PRIx64 "(%" PRIu64 "ms)\n",
+            total_latency_pts / 90, inport_latency_ms, alsa_latency_ms, video_delay_ms, speed_latency_ms, tuning_latency_ms, cur_pts, cur_pts/90, apts64, apts64/90);
     }
 
     aml_audio_hwsync_update_threshold(hw_sync);
@@ -2617,6 +2687,11 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
             aml_out->restore_vmaster = true;
             aml_hwsync_wrap_set_amaster(hw_sync, true);
         }
+    }
+
+    if (aml_out->speed != aml_out->last_speed) {
+        hw_sync->first_apts_flag = false;
+        aml_out->hwsync_force_update_anchor_flag = true;
     }
 
     if (hw_sync->first_apts_flag == false) {
@@ -2643,6 +2718,11 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
         }
 
         aml_hwsync_wrap_get_pts(aml_out->hwsync, &pcr);
+        if (aml_out->streamType == STREAM_PCM_HWSYNC) // PCM_HWSYNC ?
+        {
+            aml_hwsync_wrap_set_playback_rate(aml_out->hwsync, aml_out->speed);
+        }
+
         pcr_pts_gap = ((int)(apts64 - pcr)) / 90;
 
         if (aml_out->streamType == STREAM_PCM_HWSYNC &&
@@ -2654,7 +2734,12 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
             aml_out->is_insert_zero_data = true;
             aml_out->insert_zero_data_ms = pcr_pts_gap;
         } else {
-            aml_hwsync_wrap_reset_pcrscr(aml_out->hwsync, apts64);
+            if (aml_out->hwsync_force_update_anchor_flag) {
+                aml_hwsync_wrap_force_reset_pcrscr(aml_out->hwsync, apts64);
+                aml_out->hwsync_force_update_anchor_flag = false;
+            } else {
+                aml_hwsync_wrap_reset_pcrscr(aml_out->hwsync, apts64);
+            }
             aml_out->is_insert_zero_data = false;
         }
 
@@ -2743,16 +2828,6 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
     struct timespec ts;
     input_port *in_port = NULL;
 
-    if (audioBuffer) {
-        buffer = audioBuffer->pData;
-        bytes = audioBuffer->size;
-        uint64_t apts = audioBuffer->apts;
-
-        //AM_LOGI("pData:%p size:%zu apts:%"PRIu64" ms", buffer, bytes, apts/90);
-        if (out->hw_sync_mode && out->hwsync && out->hwsync->mediasync)
-            aml_do_hwsync_action(stream, abuffer);
-
-    }
     in_port = audio_mixer->in_ports[out->inputPortID];
     R_CHECK_POINTER_LEGAL(-EINVAL, in_port, "port_index:%d", out->inputPortID);
 
@@ -2805,6 +2880,33 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
     return written_total;
 }
 
+static int consume_add_speed_handle(struct aml_stream_out *out, void *input_buffer, int in_size, void *output_buffer, int *out_size)
+{
+    struct aml_audio_device *adev = out->dev;
+    int data_size = in_size;
+
+    if (is_speed(out) || out->speed_handle) {
+        int ret = 0;
+        ret = aml_audio_speed_process_wrapper(&out->speed_handle, (void *)input_buffer, data_size, out->speed,
+                                                MIXER_SAMPLE_RATE_HZ, out->hal_ch);
+        if (ret != 0) {
+            AM_LOGE("aml_audio_speed_process_wrapper failed");
+        } else {
+            if (adev->debug_flag) {
+                AM_LOGI("speed=%f, data_len=%d, speed_size=%zu, channel=%d", out->speed,
+                       data_size, out->speed_handle->speed_size, out->hal_ch);
+            }
+            *out_size = out->speed_handle->speed_size;
+            memcpy(output_buffer, out->speed_handle->speed_buffer, out->speed_handle->speed_size);
+        }
+    } else {
+        *out_size = in_size;
+        memcpy(output_buffer, input_buffer, in_size);
+    }
+    return 0;
+}
+
+
 ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t bytes, void *abuffer)
 {
     aml_audio_buffer_t *audioBuffer = (aml_audio_buffer_t *)abuffer;
@@ -2818,9 +2920,11 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
     int sample_size = 2;
     float volume[8];
     float last_volume[8];
-    input_port *inport = NULL;
+    input_port *inport = get_mixer_stream_inport(out);
     bool start_active = false;
     int sample_rate = out->audioCfg.sample_rate;
+    void * out_buf = (void*)buffer;
+    int out_size = bytes;
 
     volume[0]   = out->volume_l;
     volume[1]   = out->volume_r;
@@ -2875,15 +2979,62 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
         out->last_volume_l = out->volume_l;
         out->last_volume_r = out->volume_r;
     }
-    written = aml_out_write_to_mixer(stream, buffer, bytes, abuffer);
+
+    /*sonic speed handle*/
+    if (is_speed(out) || out->speed_handle) {
+        int in_size = out_size;
+        int temp_out_size = 0;
+        if (out->speed_buffer_size == 0 || out->speed_buffer == NULL) {
+            int speed_count = 0;
+            do {
+                //speed 0.25, should be more than 4 times tmp_buffer_size
+                out->speed_buffer_size = in_size * MIXER_SPEED_BUFFER_COUNT;
+                out->speed_buffer = aml_audio_realloc(out->speed_buffer, out->speed_buffer_size);
+                if (NULL != out->speed_buffer) {
+                    break;
+                }
+                speed_count++;
+                usleep(1*1000);//sleep 1ms
+            } while (speed_count <= 5);
+
+            if (out->speed_buffer == NULL || speed_count > 5) {
+                AM_LOGE("%s speed_count:%d realloc speed_buffer:%p failed, exit", __func__, speed_count, out->speed_buffer);
+                goto exit;
+            } else {
+                AM_LOGI("%s alloc speed_buffer_size:%zu, speed_buffer:%p", __func__, out->speed_buffer_size, out->speed_buffer);
+            }
+        }
+        memset(out->speed_buffer, 0, out->speed_buffer_size);
+        consume_add_speed_handle(out, out_buf, in_size, out->speed_buffer, &temp_out_size);
+
+        out_size = temp_out_size;
+        buffer = out->speed_buffer;
+
+        if (audioBuffer) {
+            audioBuffer->pData = out->speed_buffer;
+            audioBuffer->size = out_size;
+        }
+        if (adev->debug_flag) {
+            AM_LOGI("%s  after speed:%f  in_size:%d  out_size:%d", __func__, out->speed, in_size, temp_out_size);
+        }
+    }
+
+    if (out->last_speed != out->speed) {
+        int delay_frames = mixer_get_inport_latency_frames(audio_mixer, out->inputPortID);
+        set_inport_next_speed(inport, out->speed, delay_frames);
+        out->last_speed = out->speed;
+    }
+
+    // base on speed 1.0f
+    out->frame_write_sum += bytes / frame_size;
+
+    written = aml_out_write_to_mixer(stream, buffer, out_size, abuffer);
     if (written >= 0) {
-        remain = bytes - written;
-        out->frame_write_sum += written / frame_size;
+        remain = out_size - written;
         if (remain > 0) {
             AM_LOGE("INVALID partial written");
         }
 
-        inport = get_mixer_stream_inport(out);
         if (inport) {
             int target_buffer_us = 0;
             int sleep_time_us = 0;
