@@ -651,6 +651,62 @@ static bool is_contain_d2d_patch(struct aml_audio_device *adev, struct audio_pat
     return false;
 }
 
+static void patch_mgr_routing_by_audio_patch(struct aml_audio_device* adev, struct audio_patch *patch) {
+    R_CHECK_POINTER_LEGAL(, patch,)
+    void* temp_devices = NULL;
+    aml_audio_device_create(&temp_devices);
+    for (int i = 0; i < patch->num_sinks; i++) {
+        audio_devices_t sink = patch->sinks[i].ext.device.type;
+        /* we think EARC is ARC device. */
+        if (sink == AUDIO_DEVICE_OUT_HDMI_EARC) {
+            sink = AUDIO_DEVICE_OUT_HDMI_ARC;
+        }
+        aml_audio_device_add(temp_devices, sink);
+    }
+
+    //No need to do routing when start dummy_output -> earpiece
+    if (patch->sinks[0].ext.device.type != AUDIO_DEVICE_OUT_EARPIECE) {
+        aml_audio_output_routing(adev, temp_devices);
+    }
+    aml_audio_device_destroy(&temp_devices);
+}
+
+/* mix(primary output)->dev, mix(usb_device output)->dev
+ * eg: Do not connect usb device after reboot, then close the system sound, don't play any sound,
+ * then connect the usb card, play the normal pcm stream, switch output device to Speaker on UI.
+ */
+void patch_mgr_check_sink_and_routing_by_stream(struct aml_audio_device *adev, struct aml_stream_out *out) {
+    if (is_contain_d2d_patch(adev, NULL)) {
+        return;
+    }
+    struct listnode *node = NULL;
+    struct patch_manager *pm_tmp = adev->patch_manager;
+    struct audio_patch* need_routing_patch = NULL;
+    list_for_each(node, &pm_tmp->patch_list) {
+        struct audio_patch_set* patch_set_tmp = node_to_item(node, struct audio_patch_set, list_node);
+        struct audio_patch* patch_tmp = &patch_set_tmp->audio_patch;
+        if (patch_tmp->sources[0].type == AUDIO_PORT_TYPE_MIX && patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE &&
+            patch_tmp->sources[0].ext.mix.handle == out->io_handle) {
+            if (out->flags == AUDIO_OUTPUT_FLAG_PRIMARY) { // profile: "primary output"
+                need_routing_patch = patch_tmp;
+            } else if ((out->flags & (AUDIO_OUTPUT_FLAG_PRIMARY | AUDIO_OUTPUT_FLAG_DIRECT)) == 0) { // profile: "usb_device output"
+                need_routing_patch = patch_tmp;
+            }
+        }
+    }
+    if (need_routing_patch == NULL) {
+        return;
+    }
+    for (int i = 0; i< need_routing_patch->num_sinks; i++) {
+        if (!aml_audio_device_contains(adev->cur_out_devices,
+            need_routing_patch->sinks[i].ext.device.type)) {
+            AM_LOGI("io:%d, flags:%#x, The output device has changed, so need routing", out->io_handle, out->flags);
+            patch_mgr_routing_by_audio_patch(adev, need_routing_patch);
+            return;
+        }
+    }
+}
+
 /* remove audio patch from dev list */
 static int unregister_audio_patch(struct audio_hw_device *dev __unused,
                                 struct audio_patch_set *patch_set)
@@ -739,22 +795,7 @@ static struct audio_patch_set *register_audio_patch(struct audio_hw_device *dev,
        Routing devices is obtained by dev->dev sinks. */
     if (sinks[0].type == AUDIO_PORT_TYPE_DEVICE &&
         !(sources->type == AUDIO_PORT_TYPE_MIX && is_contain_d2d_patch(aml_dev, NULL))) {
-        void* temp_devices = NULL;
-        aml_audio_device_create(&temp_devices);
-        for (int i = 0; i < num_sinks; i++) {
-            audio_devices_t sink = sinks[i].ext.device.type;
-            /* we think EARC is ARC device. */
-            if (sink == AUDIO_DEVICE_OUT_HDMI_EARC) {
-                sink = AUDIO_DEVICE_OUT_HDMI_ARC;
-            }
-            aml_audio_device_add(temp_devices, sink);
-        }
-
-        //No need to do routing when start dummy_output -> earpiece
-        if (sinks[0].ext.device.type != AUDIO_DEVICE_OUT_EARPIECE) {
-            aml_audio_output_routing(aml_dev, temp_devices);
-        }
-        aml_audio_device_destroy(&temp_devices);
+        patch_mgr_routing_by_audio_patch(aml_dev, patch_new);
     }
     return patch_set_new;
 }
@@ -1017,6 +1058,22 @@ int patch_mgr_release_patch(struct aml_audio_device *aml_dev, aml_audio_patch_ha
         if (patch->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) {
             AM_LOGI("Patch %d: mix(io:%d) -> dev_0[%s(id:%d)]", handle, patch->sources[0].ext.mix.handle,
                 audioDevType2Str(patch->sinks[0].ext.device.type), patch->sinks[0].id);
+            if (!aml_audio_device_contains_all(aml_dev->out_device, aml_dev->cur_out_devices)) {
+                struct listnode *node = NULL;
+                struct patch_manager *pm_tmp = aml_dev->patch_manager;
+                list_for_each(node, &pm_tmp->patch_list) {
+                    struct audio_patch_set* patch_set_tmp = node_to_item(node, struct audio_patch_set, list_node);
+                    struct audio_patch* patch_tmp = &patch_set_tmp->audio_patch;
+                    if (patch_tmp->id != handle && patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) {
+                        AM_LOGI("routing output device now");
+                        /* mix->dev(primary output) is not working, mix->dev(direct...) is working,
+                         * when connected other device, "direct patch" switched to the other device, but "primary patch"
+                         * does not switch to other device. So, It does not routing to spk when "direct patch" stops playing(release patch). */
+                        patch_mgr_routing_by_audio_patch(aml_dev, patch_tmp);
+                        break;
+                    }
+                }
+            }
         } else {
             AM_LOGW("Unsupported patches");
         }

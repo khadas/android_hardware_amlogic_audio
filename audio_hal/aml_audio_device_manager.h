@@ -33,6 +33,7 @@ int32_t aml_audio_device_add(void* pHandle, audio_devices_t device);
 int32_t aml_audio_device_remove(void* pHandle, audio_devices_t device);
 
 bool aml_audio_device_contains(void* pHandle, audio_devices_t device);
+bool aml_audio_device_contains_all(void* pHandle, void* pTargetHandle);
 static inline bool aml_audio_device_contains_out_arc(void* pHandle) {
     return aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_HDMI_ARC) ||
             aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_HDMI_EARC);

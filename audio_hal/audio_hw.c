@@ -6394,6 +6394,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
 
     if (aml_out->standby) {
         AM_LOGI("io %d: out:%p streamType:%s standby to unstandby", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
+        patch_mgr_check_sink_and_routing_by_stream(adev, aml_out);
         aml_audio_data_handle_init(stream);
 
         aml_out->standby = false;

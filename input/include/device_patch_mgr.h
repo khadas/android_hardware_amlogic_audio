@@ -120,4 +120,6 @@ int init_patch_manager(struct aml_audio_device *adev);
 // Function: release all resource hold by patch manger
 void destroy_patch_manager(struct aml_audio_device *adev);
 
+void patch_mgr_check_sink_and_routing_by_stream(struct aml_audio_device *adev, struct aml_stream_out *out);
+
 #endif

@@ -69,6 +69,23 @@ bool aml_audio_device_contains(void* pHandle, audio_devices_t device) {
     return pDevSet->find(device) != pDevSet->end();
 }
 
+bool aml_audio_device_contains_all(void* pHandle, void* pTargetHandle) {
+    R_CHECK_POINTER_LEGAL(false, pHandle,);
+    R_CHECK_POINTER_LEGAL(false, pTargetHandle,);
+    unordered_set<audio_devices_t>* pDevSet1 = static_cast<unordered_set<audio_devices_t>*>(pHandle);
+    unordered_set<audio_devices_t>* pTargetDevSet = static_cast<unordered_set<audio_devices_t>*>(pTargetHandle);
+    if (pTargetDevSet->size() == 0) {
+        AM_LOGW("target devices size is 0, return false");
+        return false;
+    }
+    for (const audio_devices_t& elem : *pTargetDevSet) {
+        if (pDevSet1->count(elem) == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool aml_audio_device_equal(void* pHandle1, void* pHandle2) {
     R_CHECK_POINTER_LEGAL(false, pHandle1,);
     R_CHECK_POINTER_LEGAL(false, pHandle2,);
