@@ -3186,7 +3186,7 @@ static bool need_enable_dual_decoder(struct aml_audio_patch *patch)
     }
 
 }
-static int dtv_uio_read(unsigned char *buffer, int buffer_size, bool exit) {
+static int dtv_uio_read(unsigned char *buffer, int buffer_size, int *exit) {
     int nRet =0, trycount = 0,rlen = 0,nNextReadSize = buffer_size;
     while (nNextReadSize > 0) {
         nRet = uio_read_buffer((unsigned char *)(buffer + rlen), nNextReadSize, exit);
@@ -3291,7 +3291,13 @@ void *audio_dtv_patch_input_threadloop(void *data)
                     nNextReadSize = read_bytes / 2;
                 }
             }
-            nRet = dtv_uio_read((unsigned char *)main_buffer, nNextReadSize, patch->output_thread_exit);
+            /*
+            FIXME:in the SWPL-164051, when dtv exit, Timechck audio crash.
+            If Abuffer no audio data and it could not transmit output_thread_exit to the api waiting_bits,
+            it wll take 5s in the while loop.
+            */
+
+            nRet = dtv_uio_read((unsigned char *)main_buffer, nNextReadSize, &patch->output_thread_exit);
             if (nRet == 0)  {
                 dtv_package->size = nNextReadSize;
                 dtv_package->data = (char *)main_buffer;
@@ -3300,8 +3306,9 @@ void *audio_dtv_patch_input_threadloop(void *data)
                 usleep(5000);
                 continue;
             }
+
             if (aml_dev->debug_flag)
-               ALOGI("demux_info->ad_pid %d demux_info->dual_decoder_support %d", demux_info->ad_pid, demux_info->dual_decoder_support);
+               ALOGI("demux_info->ad_pid %d demux_info->dual_decoder_support %d output_thread_exit %p", demux_info->ad_pid, demux_info->dual_decoder_support,&patch->output_thread_exit);
             if (demux_info->dual_decoder_support && VALID_PID(demux_info->ad_pid)) {
                 int get_count = 0,drop_count = 0;
                 dtv_package->ad_size = 0;
