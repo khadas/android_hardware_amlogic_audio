@@ -400,7 +400,7 @@ void ms12_do_dtv_sync(struct audio_stream_out *stream __unused)
 
 #endif
 
-int dolby_ms12_get_latency(audio_format_t output_format __unused, int pcm_type __unused)
+int dolby_ms12_get_latency(struct dolby_ms12_desc *ms12 __unused, audio_format_t output_format __unused)
 {
     return 0;
 }
