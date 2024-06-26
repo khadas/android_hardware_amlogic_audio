@@ -729,13 +729,14 @@ static int _dtsx_raw_output(dtsx_dec_t *dtsx_dec)
 
     dec_raw_data->data_format = AUDIO_FORMAT_IEC61937;
 
+    // TODO: Check the @nSampleRate from postprocess is correct or not.
+    nChannel = nChannel > 2 ? 8 : 2;
+
     /*we check whether the data is iec61937 or dts raw*/
     dec_raw_data->is_dtscd = _dtsx_syncword_scan(dec_raw_data->buf, &syncword);
     dec_raw_data->data_ch = nChannel;
     dec_raw_data->data_sr = nSampleRate;
     dec_raw_data->data_len = dtsx_dec->a_dtsx_pp_output_size[1];
-
-    // TODO: Check the @nSampleRate and @nChannel from postprocess is correct or not.
 
     if (dec_raw_data->is_dtscd) {
         dec_raw_data->sub_format = AUDIO_FORMAT_DTS;
