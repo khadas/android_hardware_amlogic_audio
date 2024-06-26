@@ -469,7 +469,7 @@ static int dra_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
             }
         }
         ad_dra_op->getinfo(ad_dra_op, &pADAudioInfo);
-        dump_dra_data(ad_dec_pcm_data->buf, ad_dec_pcm_data->data_len, "/data/dra_ad.pcm");
+        dump_dra_data(ad_dec_pcm_data->buf, ad_dec_pcm_data->data_len, "/data/audio/dra_ad.pcm");
         //ALOGV("pADAudioInfo.channels %d pAudioInfo.channels %d", pADAudioInfo.channels, pAudioInfo.channels);
         if (pADAudioInfo.channels == 1 && pAudioInfo.channels == 2) {
             int16_t *samples_data = (int16_t *)ad_dec_pcm_data->buf;
@@ -504,7 +504,7 @@ static int dra_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
         ALOGV("dec_pcm_data->data_len %d ad_dec_pcm_data->data_len %d", dec_pcm_data->data_len , ad_dec_pcm_data->data_len);
     }
     ad_dec_pcm_data->data_len  = 0;
-    dump_dra_data(dec_pcm_data->buf, dec_pcm_data->data_len, "/data/dra_output.pcm");
+    dump_dra_data(dec_pcm_data->buf, dec_pcm_data->data_len, "/data/audio/dra_output.pcm");
 
     ALOGV("--%s, decoder_pcm_len %d buffer len %d used_size_return %d",
           __FUNCTION__, dec_pcm_data->data_len, dec_pcm_data->buf_size, used_size_return);

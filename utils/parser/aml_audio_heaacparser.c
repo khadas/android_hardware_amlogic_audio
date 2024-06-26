@@ -1028,7 +1028,7 @@ static int parse_heaac_loas_frame_header(struct audio_bit_parser * bit_parser, c
  */
 int aml_heaac_parser_sniff_format(void *in_buffer, int32_t numBytes)
 {
-     int loas_sync_word_offset, adts_sync_word_offset, ret = 0;
+     int loas_sync_word_offset = -1, adts_sync_word_offset = -1, ret = 0;
      struct heaac_parser_info loas_heaac_info = {0}, adts_heaac_info = {0};
      struct audio_bit_parser bit_parser = {0};
      if (numBytes < 8) {

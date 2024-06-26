@@ -476,7 +476,7 @@ static int mad_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
         }
         ad_mad_op->getinfo(ad_mad_op,&pADAudioInfo);
         if (ad_dec_pcm_data->data_len) {
-            dump_mad_data(ad_dec_pcm_data->buf, ad_dec_pcm_data->data_len, "/data/mad_ad.pcm");
+            dump_mad_data(ad_dec_pcm_data->buf, ad_dec_pcm_data->data_len, "/data/audio/mad_ad.pcm");
         } else {
             if (ad_in_size == 0 && dec_pcm_data->data_len && mad_dec->ad_need_cache_frames == 0) {
                 mad_dec->ad_need_cache_frames = MAD_AD_NEED_CACHE_FRAME_COUNT;
@@ -534,7 +534,7 @@ static int mad_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
         ALOGV("dec_pcm_data->data_len %d ad_dec_pcm_data->data_len %d",dec_pcm_data->data_len ,ad_dec_pcm_data->data_len);
     }
     ad_dec_pcm_data->data_len  = 0;
-    dump_mad_data(dec_pcm_data->buf, dec_pcm_data->data_len, "/data/mad_output.pcm");
+    dump_mad_data(dec_pcm_data->buf, dec_pcm_data->data_len, "/data/audio/mad_output.pcm");
     ALOGV("used_size_return %d decode len %d buffer len %d ", used_size_return, dec_pcm_data->data_len, dec_pcm_data->buf_size);
     return used_size_return;
 }

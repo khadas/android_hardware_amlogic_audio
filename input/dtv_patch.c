@@ -3138,6 +3138,10 @@ int audio_dtv_patch_output_dual_decoder(struct aml_audio_patch *patch,
              aml_dec->ad_size = p_package->ad_size;
          }
          ret = out_write_new(stream_out, p_package->data, p_package->size);
+         if (get_debug_value(AML_DUMP_AUDIOHAL_DTV)) {
+             aml_dump_audio_bitstreams("/data/audio/audio_main.es",  p_package->data, p_package->size);
+             aml_dump_audio_bitstreams("/data/audio/audio_ad.es", p_package->ad_data, p_package->ad_size);
+         }
     }
 
     if (p_package->data) {
@@ -5537,14 +5541,19 @@ int out_write_dtv_stream_for_tunerframework(struct audio_stream_out *stream, con
                             /*need  clean dmx ad info when main dtv audiopath reset*/
                             dmx_info->ad_pid = -1;
                         }
+                        Close_Dmx_Audio(demux_handle);
 
                         dmx_info->main_pid = main_pid;
-                        dmx_info->demux_id = current_metadata_unit->stream_id >> 16;//demux id
+                        dmx_info->demux_id = (current_metadata_unit->stream_id >> 16)& 0xF;//demux id
                         dmx_info->main_fmt = main_fmt;
                         ALOGI("changed to main_pid %d  main_format %d stream_id %d ",dmx_info->main_pid, dmx_info->main_fmt, current_metadata_unit->stream_id);
-
+                        Open_Dmx_Audio(&demux_handle,dmx_info->demux_id, dmx_info->security_mem_level);
                         Init_Dmx_Main_Audio(demux_handle, dmx_info->main_fmt, dmx_info->main_pid);
                         Start_Dmx_Main_Audio(demux_handle);
+                        if (dmx_info->dual_decoder_support) {
+                           Init_Dmx_AD_Audio(demux_handle, dmx_info->ad_fmt, dmx_info->ad_pid, 1);
+                           Start_Dmx_AD_Audio(demux_handle);
+                        }
 
                         cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_START);
                         dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, cmd);
@@ -5558,7 +5567,7 @@ int out_write_dtv_stream_for_tunerframework(struct audio_stream_out *stream, con
                 if (current_metadata_unit->stream_id != 0 && ad_debug_enable == -1) {
                     if ((current_metadata_unit->stream_id & 0xff) != dmx_info->ad_pid) {
                         ALOGI("stream_id  %d ad_pid %d", current_metadata_unit->stream_id, dmx_info->ad_pid);
-                        int  dmx_id  = current_metadata_unit->stream_id >> 16;//demux id
+                        int  dmx_id  = (current_metadata_unit->stream_id >> 16)& 0xF;//demux id
                         dmx_info->ad_pid = current_metadata_unit->stream_id & 0xFFFF;
                         dmx_info->ad_fmt = dmx_info->main_fmt;
                         val = dmx_info->ad_pid;
