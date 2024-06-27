@@ -596,6 +596,7 @@ struct aml_audio_device {
     /* visible api about soundtrigger */
     struct dsp_ffv_dev *dsp_ffv;
 #endif
+    pthread_mutex_t ms12_init_lock;  /*this mutex is used for adev_ms12_prepare/adev_ms12_cleanup*/
 };
 
 struct meta_data {
