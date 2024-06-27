@@ -462,7 +462,7 @@ static int check_input_parameters(uint32_t sample_rate, audio_format_t format, i
     }
 
     devices &= ~AUDIO_DEVICE_BIT_IN;
-    if (devices & AUDIO_DEVICE_IN_ALL_USB)
+    if ((devices & AUDIO_DEVICE_IN_ALL_USB) || (devices & AUDIO_DEVICE_IN_HDMI_ARC))
         return 0;
 
     if (format != AUDIO_FORMAT_PCM_16_BIT && format != AUDIO_FORMAT_PCM_32_BIT) {
@@ -5598,6 +5598,11 @@ void adev_close_input_stream(struct audio_hw_device *dev,
 #ifdef LOWPOWER_DSP_FFV
     dsp_ffv_stream_deinit(in);
 #endif
+
+    if (in->resample_handle) {
+        aml_audio_resample_close(in->resample_handle);
+        in->resample_handle = NULL;
+    }
 
     pthread_mutex_destroy(&in->pre_lock);
     pthread_mutex_destroy(&in->lock);

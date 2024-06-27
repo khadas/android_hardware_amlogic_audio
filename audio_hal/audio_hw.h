@@ -902,6 +902,7 @@ struct aml_stream_in {
     int hdmi_in_samplerate;
     bool is_tv_src_stream;
     int read_mul_factor;
+    aml_audio_resample_t *resample_handle;
 #ifdef LOWPOWER_DSP_FFV
     /* about ffv mic stream */
     struct dsp_ffv_in *dsp_ffv_in_t;
