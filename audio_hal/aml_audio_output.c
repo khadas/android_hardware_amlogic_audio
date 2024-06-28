@@ -369,9 +369,7 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
             float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
             if (is_TV(adev)) {
                 if (is_include_a2dp_out_port(adev->cur_out_devices)) {
-                    if (!(adev->bt_avrcp_supported && adev->sink_gain[OUTPORT_A2DP] > FLOAT_ZERO)) {
-                        volume *= adev->sink_gain[OUTPORT_A2DP];
-                    }
+                    volume *= adev->sink_gain[OUTPORT_A2DP];
                 } else if (is_include_usb_out_port(adev->cur_out_devices)){
                     volume *= adev->sink_gain[OUTPORT_USB_HEADSET];
                 }
@@ -429,9 +427,7 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
             float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
             if (is_TV(adev)) {
                 if (is_include_a2dp_out_port(adev->cur_out_devices)) {
-                    if (!(adev->bt_avrcp_supported && adev->sink_gain[OUTPORT_A2DP] > FLOAT_ZERO)) {
-                        volume *= adev->sink_gain[OUTPORT_A2DP];
-                    }
+                    volume *= adev->sink_gain[OUTPORT_A2DP];
                 } else if (is_include_usb_out_port(adev->cur_out_devices)){
                     volume *= adev->sink_gain[OUTPORT_USB_HEADSET];
                 }

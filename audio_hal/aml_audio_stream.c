@@ -1539,11 +1539,8 @@ int set_device_control(struct audio_hw_device *dev, struct str_parms *parms)
     }
     ret = str_parms_get_int(parms, "set_bt_vol", &val);
     if (ret >= 0) {
-        if (adev->bt_avrcp_supported)
-            adev->sink_gain[OUTPORT_A2DP] = 1.0;
-        else
-            adev->sink_gain[OUTPORT_A2DP] = DbToAmpl(val / 100.0);
-        ALOGI("bt_avrcp_supported:%d,set set_bt_vol = %f", adev->bt_avrcp_supported, adev->sink_gain[OUTPORT_A2DP]);
+        adev->sink_gain[OUTPORT_A2DP] = DbToAmpl(val / 100.0);
+        ALOGI("set set_bt_vol = %f", adev->sink_gain[OUTPORT_A2DP]);
         adev->a2dp_vol = adev->sink_gain[OUTPORT_A2DP];
         goto exit;
     }

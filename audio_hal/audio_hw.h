@@ -348,7 +348,6 @@ struct aml_audio_device {
     int a2dp_updated;
     void * a2dp_hal;
     pthread_mutex_t a2dp_lock;
-    bool bt_avrcp_supported;
     int digital_audio_mode_updated;
     struct aml_native_postprocess native_postprocess;
 

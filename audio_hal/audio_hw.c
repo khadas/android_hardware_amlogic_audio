@@ -3993,7 +3993,6 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                 }
             } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP) {
                 adev->out_device &= (~device);
-                adev->bt_avrcp_supported = false;
                 a2dp_out_close(adev);
             } else if (device &  AUDIO_DEVICE_OUT_ALL_USB ||
                        device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE||
@@ -4110,17 +4109,6 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     if (ret >= 0) {
         if (strcmp (value, AUDIO_PARAMETER_VALUE_OFF) == 0) {
             close_btSCO_device(adev);
-        }
-        goto exit;
-    }
-
-    ret = str_parms_get_int(parms, "hal_param_bt_avrcp_supported", &val);
-    if (ret >= 0) {
-        adev->bt_avrcp_supported = (val != 0);
-        /* Some Bt speakers(eg: JBL Go3...) send whether to support AVRCP later than the creation of audio_patch.
-         * We need to force the volume to the maximum when setting avrcp support. */
-        if (adev->bt_avrcp_supported) {
-            adev->sink_gain[OUTPORT_A2DP] = 1.0;
         }
         goto exit;
     }
@@ -8812,8 +8800,7 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
     if (devs_nums > 0) {
         android_dev_convert_to_hal_dev(out_device, (int *)&outport);
         aml_dev->sink_gain[outport] = DbToAmpl(config->gain.values[0] / 100.0);
-        if (outport == OUTPORT_ANLG_DOCK_HEADSET || outport == OUTPORT_HDMI_ARC ||
-            (outport == OUTPORT_A2DP && aml_dev->bt_avrcp_supported && aml_dev->sink_gain[outport] > FLOAT_ZERO)) {
+        if (outport == OUTPORT_ANLG_DOCK_HEADSET || outport == OUTPORT_HDMI_ARC) {
             aml_dev->sink_gain[outport] = 1.0;
         }
         AM_LOGI("set sink_gain[%s]: %f, cur_out_devices:%#x", outputPort2Str(outport),
