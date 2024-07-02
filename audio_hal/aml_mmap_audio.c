@@ -409,6 +409,7 @@ static void *outMmapThread(void *pArg) {
             pstThread->bStopPlay = true;
             memset(&stCurrCfg, 0, sizeof(stCurrCfg));
             pthread_mutex_lock(&pstThread->mutex);
+            /* coverity[dead_wait] */
             pthread_cond_timedwait(&pstThread->cond, &pstThread->mutex, &tv);
             pthread_mutex_unlock(&pstThread->mutex);
         }
@@ -1004,11 +1005,16 @@ int mmap_audio_stop_client(void *pstMananger, int client_id)
         return -1;
     }
     pstMmapClient = pstMmapMananger->pstClientList[client_id];
-    if (pstMmapClient == NULL || pstMmapClient->status != MMAP_START_DONE) {
-        AM_LOGW("not start done or mmap not init");
+    if (pstMmapClient == NULL) {
+        AM_LOGW("no mmap client");
         return -ENODATA;
     }
     pthread_mutex_lock(&pstMmapClient->statusMutex);
+    if (pstMmapClient->status != MMAP_START_DONE) {
+        AM_LOGW("not start done mmap status is %d !",pstMmapClient->status);
+        pthread_mutex_unlock(&pstMmapClient->statusMutex);
+        return -ENODATA;
+    }
     pstMmapClient->status = MMAP_STOP;
     pthread_mutex_unlock(&pstMmapClient->statusMutex);
     AM_LOGI("stream %p, client id %d, stop",  pstMmapClient->stStream, client_id);
@@ -1025,11 +1031,16 @@ int mmap_audio_stop_client_complete(void *pstMananger, int client_id)
         return -1;
     }
     pstMmapClient = pstMmapMananger->pstClientList[client_id];
-    if (pstMmapClient == NULL || pstMmapClient->status != MMAP_STOP) {
-        AM_LOGW("not in stop status");
+    if (pstMmapClient == NULL) {
+        AM_LOGW("no mmap client");
         return -ENODATA;
     }
     pthread_mutex_lock(&pstMmapClient->statusMutex);
+    if (pstMmapClient->status != MMAP_STOP) {
+        AM_LOGW("not in stop status mmap status is %d !",pstMmapClient->status);
+        pthread_mutex_unlock(&pstMmapClient->statusMutex);
+        return -ENODATA;
+    }
     pstMmapClient->status = MMAP_STOP_DONE;
     pthread_mutex_unlock(&pstMmapClient->statusMutex);
     AM_LOGI("stream %p, client id %d, stop_done",  pstMmapClient->stStream, client_id);
@@ -1158,9 +1169,8 @@ static int mmap_audio_process_client_data(aml_mmap_audio_client_st *pstMmapClien
     // NTS AUDIO-AGGRPLAYDELAY
     // All ui audio data should be played and stop-start latency still be short.
     if (pstMmapClient->status == MMAP_STOP) {
-        int64_t interval_ns = pstParam->time_nanoseconds - pstParam->s64BufferEmptyNs;
-
         pthread_mutex_lock(&pstMmapClient->statusMutex);
+        int64_t interval_ns = pstParam->time_nanoseconds - pstParam->s64BufferEmptyNs;
         if (pstMmapClient->status == MMAP_STOP && interval_ns >= 0) {
             pstMmapClient->status = MMAP_STOP_DONE;
             memset(pstParam->pu8MmapAddr, 0, pstParam->u32BufferSize);

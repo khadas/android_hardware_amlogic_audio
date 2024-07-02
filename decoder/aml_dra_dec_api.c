@@ -324,6 +324,9 @@ static int dra_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
     } else if (aml_dec->output_format == FMT_32BIT) {
         output_format = AUDIO_FORMAT_PCM_32_BIT;
         input_format = AUDIO_FORMAT_PCM_32_BIT;
+    }else{
+        ALOGE("%s aml_dec->output_format not match FMT_16BIT or FMT_32BIT", __func__);
+        return -1;
     }
 
     int used_size = 0;

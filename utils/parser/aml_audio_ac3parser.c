@@ -29,6 +29,7 @@
 
 #include "aml_audio_ac3parser.h"
 #include "aml_malloc_debug.h"
+#include "audio_data_process.h"
 
 #define DOLBY_DDPP_MAXSIZE          (32768)
 #define DOLBY_DDP_HEADER_SIZE       (12)
@@ -512,7 +513,7 @@ int aml_ac3_parser_process(void *parser_handle, const void *in_buffer, int32_t n
         }
         aml_parser_handle->buf_remain = data_valid;
 
-        need_size = DOLBY_DDP_HEADER_SIZE - data_valid;
+        need_size = CLIPINT((int64_t)DOLBY_DDP_HEADER_SIZE - (int64_t)data_valid);
         /*get some bytes to make sure it is at least 12 bytes*/
         if (need_size > 0) {
             /*check if input has enough data*/

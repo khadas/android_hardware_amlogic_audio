@@ -174,6 +174,7 @@ static void *aml_debug_Thread(void *pArg)
         struct timespec ts;
         ts_wait_monotonic_time(&ts, 1000 * 1000);
         pthread_mutex_lock(&p_handle->mutex);
+        /* coverity[dead_wait] */
         pthread_cond_timedwait(&p_handle->cond, &p_handle->mutex, &ts);
         pthread_mutex_unlock(&p_handle->mutex);
     }
@@ -236,9 +237,11 @@ int aml_dump_audio_bitstreams(const char *path, const void *buf, size_t bytes)
         return -1;
     } else {//handle path string, add pid and tid to FilePath name.
         strncpy(FilePathStr, path, ENUM_TYPE_STR_MAX_LEN);
+        FilePathStr[ENUM_TYPE_STR_MAX_LEN-1] = '\0';
         token = strtok_r(FilePathStr, ".", &savePtr);
         if (token && savePtr) {
             strncpy(suffixName, savePtr, ENUM_TYPE_STR_MAX_LEN);
+            suffixName[ENUM_TYPE_STR_MAX_LEN-1] = '\0';
             snprintf(FilePathStr, ENUM_TYPE_STR_MAX_LEN, "%s_pid-%d_tid-%d.%s", token, getpid(), gettid(), suffixName);
         } else {
             snprintf(FilePathStr, ENUM_TYPE_STR_MAX_LEN, "%s_pid-%d_tid-%d", path, getpid(), gettid());

@@ -259,8 +259,14 @@ int parser_load_from_file(struct parser *pParser, const char *filename)
         if (pParser->mpFirstLine == NULL) {
             pParser->mpFirstLine = pLINE;
         } else {
-            if (pCurLINE)
+            if (pCurLINE) {
                 pCurLINE->pNext = pLINE;
+            } else {
+                ALOGE("%s: unknown error: pCurLINE is NULL \n", __func__);
+                aml_audio_free(pLINE);
+                pLINE = NULL;
+                break;
+            }
         }
         pCurLINE = pLINE;
 

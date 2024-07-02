@@ -821,15 +821,15 @@ static int output_port_start(output_port *port)
 static int output_port_standby(output_port *port)
 {
     AM_LOGI("pcm_handle:%p",  port->pcm_handle);
+    pthread_mutex_lock(&port->lock);
     struct pcm *pcm = port->pcm_handle;
     if (pcm) {
-        pthread_mutex_lock(&port->lock);
         pcm_close(pcm);
         pcm = NULL;
         port->pcm_handle = NULL;
         port->port_status = STOPPED;
-        pthread_mutex_unlock(&port->lock);
     }
+    pthread_mutex_unlock(&port->lock);
 #if defined (USB_KARAOKE) || defined (LINEIN_KARAOKE)
     if (port->loopback_handle) {
         pcm_close(port->loopback_handle);
@@ -853,14 +853,15 @@ int outport_stop_pcm(output_port *port)
 static int output_port_close_alsa(output_port *port)
 {
     AM_LOGI("pcm_handle:%p",  port->pcm_handle);
+
+    pthread_mutex_lock(&port->lock);
     struct pcm *pcm = port->pcm_handle;
     if (pcm) {
-        pthread_mutex_lock(&port->lock);
         pcm_close(pcm);
         port->pcm_handle = NULL;
         port->port_status = STOPPED;
-        pthread_mutex_unlock(&port->lock);
     }
+    pthread_mutex_unlock(&port->lock);
     return 0;
 }
 

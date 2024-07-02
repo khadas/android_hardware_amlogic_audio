@@ -22,6 +22,7 @@
 #include <aml_malloc_debug.h>
 #include <system/audio-base.h>
 #include "aml_audio_spdifdec.h"
+#include "audio_data_process.h"
 
 #define IEC61937_HEADER_PA_LITTLE  0xF872
 #define IEC61937_HEADER_PB_LITTLE  0x4E1F
@@ -421,7 +422,7 @@ static int aml_spdif_decoder_find_syncword(void *phandle
             }
             /*make sure the remain buf has period bytes*/
             memcpy(*spdifdec_buf + spdif_dec_handle->buf_remain, buffer + *buf_offset , need_size);
-            spdif_dec_handle->buf_remain += need_size;
+            spdif_dec_handle->buf_remain =  CLIPINT((int64_t)spdif_dec_handle->buf_remain + (int64_t)need_size);
             *buf_offset += need_size;
             *buf_left = n_bytes_inbuf - *buf_offset;
         }

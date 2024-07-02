@@ -1310,8 +1310,7 @@ static int parse_vx_param_by_table(vxContext *pContext,
     int match_count = 0;
     VX_Cmd_Param *matchVXCmds[MAX_VX_PARAM_COUNT] = {NULL};
 #endif
-
-    if (!pContext || !label || !pIniParser || !table || !table_size || (mode > VX_INNER_MODE_MAX)) {
+    if (!pContext || !label || !pIniParser || !table || !table_size || (mode >= VX_INNER_MODE_MAX)) {
         ALOGE("%s() Invalid parameters, return BAD_VAL", __func__);
         return -BAD_VALUE;
     }
@@ -1327,6 +1326,7 @@ static int parse_vx_param_by_table(vxContext *pContext,
             continue;
         }
 
+        /* coverity[buffer_size_warning] */
         STORE_CMD_PARAM_FOR_MODE(temp, ini_value, mode);
 
         add_prepared_param_to_vx_data(&pContext->gvxdata, temp);
@@ -2156,6 +2156,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         const char *pValueStr = (const char *)pValue;
         char valueBuf[VX_MAX_PARAM_VALUE_STR_LEN] = {0};
         strncpy(valueBuf, pValueStr, VX_MAX_PARAM_VALUE_STR_LEN);
+        valueBuf[VX_MAX_PARAM_VALUE_STR_LEN-1] = '\0';
         VX_Cmd_Param *vxCmdParam = param_index_to_vx_cmd(paramIndex);
 
         if (vxCmdParam != NULL) {

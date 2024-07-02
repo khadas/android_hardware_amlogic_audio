@@ -686,9 +686,9 @@ static int _dtsx_pcm_output(dtsx_dec_t *dtsx_dec)
         if (get_buffer_write_space(&dtsx_dec->spdif_ring_buffer) < dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP]) {
             ALOGE("spdif ringbuffer has not enough, drop %d bytes, reset size to %d",
                 get_buffer_read_space(&dtsx_dec->spdif_ring_buffer),
-                dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] + get_buffer_read_space(&dtsx_dec->spdif_ring_buffer));
+                CLIP32((int64_t)dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] + (int64_t)get_buffer_read_space(&dtsx_dec->spdif_ring_buffer)));
             ring_buffer_reset_size(&dtsx_dec->spdif_ring_buffer,
-                    dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] + get_buffer_read_space(&dtsx_dec->spdif_ring_buffer));
+                     CLIP32((int64_t)dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] + (int64_t)get_buffer_read_space(&dtsx_dec->spdif_ring_buffer)));
         }
         ring_buffer_write(&dtsx_dec->spdif_ring_buffer,
                         dtsx_dec->a_dtsx_pp_output[DTSX_OUTPUT_HP],

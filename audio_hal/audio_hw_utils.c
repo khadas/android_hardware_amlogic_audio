@@ -1446,7 +1446,7 @@ int aml_audio_get_dolby_drc_mode(int *drc_mode, int *drc_cut, int *drc_boost)
 {
     char cEndpoint[PROPERTY_VALUE_MAX] = {'\0'};
     int ret = 0;
-    unsigned ac3_drc_control = (DDPI_UDC_COMP_LINE<<DRC_MODE_BIT)|(100<<DRC_HIGH_CUT_BIT)|(100<<DRC_LOW_BST_BIT);
+    int ac3_drc_control = (DDPI_UDC_COMP_LINE<<DRC_MODE_BIT)|(100<<DRC_HIGH_CUT_BIT)|(100<<DRC_LOW_BST_BIT);
     ac3_drc_control = get_sysfs_int("/sys/class/audiodsp/ac3_drc_control");
 
     if (!drc_mode || !drc_cut || !drc_boost)
@@ -1469,7 +1469,7 @@ int aml_audio_get_dolby_dap_drc_mode(int *drc_mode, int *drc_cut, int *drc_boost
 {
     char cEndpoint[PROPERTY_VALUE_MAX] = {'\0'};
     int ret = 0;
-    unsigned dap_drc_control = (DDPI_UDC_COMP_LINE<<DRC_MODE_BIT)|(100<<DRC_HIGH_CUT_BIT)|(100<<DRC_LOW_BST_BIT);
+    int dap_drc_control = (DDPI_UDC_COMP_LINE<<DRC_MODE_BIT)|(100<<DRC_HIGH_CUT_BIT)|(100<<DRC_LOW_BST_BIT);
     dap_drc_control = get_sysfs_int("/sys/class/audiodsp/ac3_drc_control");
 
     if (!drc_mode || !drc_cut || !drc_boost)
@@ -1517,6 +1517,7 @@ void aml_audio_stream_migrate_to_apu(struct aml_stream_out *aml_out)
 {
     int status = 0;
     cpu_set_t cpuSet;
+    CPU_ZERO(&cpuSet);
     struct aml_audio_device *adev = aml_out->dev;
     struct aml_stream_out *ms12_out = (struct aml_stream_out *)adev->ms12_out;
     struct audio_board_config *bd_config = &adev->board_config;
@@ -1908,7 +1909,7 @@ int aml_audio_delay_timestamp(struct timespec *timestamp, int delay_time_us) {
     return 0;
 }
 
-int halformat_convert_to_spdif(audio_format_t format, int ch_mask) {
+int halformat_convert_to_spdif(audio_format_t format, uint32_t ch_mask) {
     int aml_spdif_format = AML_STEREO_PCM;
     switch ((uint32_t)format) {
         case AUDIO_FORMAT_PCM_16_BIT:
@@ -1953,7 +1954,7 @@ int halformat_convert_to_spdif(audio_format_t format, int ch_mask) {
     return aml_spdif_format;
 }
 
-int halformat_convert_to_arcformat(audio_format_t format, int ch_mask) {
+int halformat_convert_to_arcformat(audio_format_t format, uint32_t ch_mask) {
     int aml_spdif_format = AML_AUDIO_CODING_TYPE_STEREO_LPCM;
     switch ((uint32_t)format) {
         case AUDIO_FORMAT_PCM_16_BIT:

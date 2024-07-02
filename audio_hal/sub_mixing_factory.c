@@ -185,6 +185,7 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
         ts_wait_time_us(&ts, 5000);
         AM_LOGV("-wait....");
         pthread_mutex_lock(&out->cond_lock);
+        /* coverity[dead_wait] */
         pthread_cond_timedwait(&out->cond, &out->cond_lock, &ts);
         AM_LOGV("--wait wakeup");
         pthread_mutex_unlock(&out->cond_lock);

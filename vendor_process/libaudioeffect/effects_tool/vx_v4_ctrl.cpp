@@ -1112,7 +1112,8 @@ int init_virtualx_test_env(int argc, char **argv)
     char paramIndexBuf[128] = {0};
 
     sscanf(argv[1], "%d", &effectIndex);
-    strncpy(paramIndexBuf, argv[2], 128);
+    strncpy(paramIndexBuf, argv[2], 127);
+    paramIndexBuf[127] = '\0';
 
     if (argc == 5) {
         if (sscanf(paramIndexBuf, "%d", &paramIndex) != 1) {
@@ -1196,7 +1197,8 @@ int set_param_from_cmd_line(sp<AudioEffect>& gAudioEffect, int argc __unused, ch
     setVxCmdParamInstance(NULL);
 
     sscanf(argv[1], "%d", &effectIndex);
-    strncpy(paramIndexBuf, argv[2], 128);
+    strncpy(paramIndexBuf, argv[2], 127);
+    paramIndexBuf[127] = '\0';
 
     if (strstr(paramIndexBuf, "--") != NULL)
     {

@@ -420,7 +420,7 @@ int ring_buffer_reset_size(struct ring_buffer *rbuffer, int buffer_size)
     ALOGI("reset buffer size from %d to %d\n", rbuffer->size, buffer_size);
 
     pthread_mutex_lock(&rbuffer->lock);
-
+    /* coverity[thread1_overwrites_value_in_field] */
     rbuffer->size = buffer_size;
     memset(rbuffer->start_addr, 0, buffer_size);
     rbuffer->rd = rbuffer->start_addr;

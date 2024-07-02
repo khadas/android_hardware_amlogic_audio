@@ -342,6 +342,9 @@ static int mad_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
     } else if (aml_dec->output_format == FMT_32BIT) {
         output_format = AUDIO_FORMAT_PCM_32_BIT;
         input_format = AUDIO_FORMAT_PCM_32_BIT;
+    }else{
+        ALOGE("%s aml_dec->output_format not match FMT_16BIT or FMT_32BIT", __func__);
+        return -1;
     }
     ALOGV("remain_size %d bytes %d ad_decoder_supported %d ad_mixing_enable %d advol_level %d mixer_level %d",
         mad_dec->remain_size ,bytes, mad_dec->ad_decoder_supported, mad_dec->ad_mixing_enable, mad_dec->advol_level,mad_dec->mixer_level );

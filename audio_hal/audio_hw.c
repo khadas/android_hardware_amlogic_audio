@@ -6268,9 +6268,10 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, const void *buf
     }
 
     case_cnt = popcount (adev->usecase_masks);
+    pthread_mutex_lock (&adev->lock);
     if (adev->mix_init_flag == false) {
         ALOGI ("%s mix init, mask %#x",__func__,adev->usecase_masks);
-        pthread_mutex_lock (&adev->lock);
+
         /* recovery from standby case */
         if (aml_out->stream_status == STREAM_STANDBY) {
             ALOGI("%s() recovery from standby, dev masks %#x, usecase[%s]",
@@ -6289,8 +6290,9 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, const void *buf
         if (!adev->hw_mixer.start_buf) {
             aml_hw_mixer_init(&adev->hw_mixer);
         }
-        pthread_mutex_unlock(&adev->lock);
+
     }
+    pthread_mutex_unlock(&adev->lock);
     if (case_cnt > MAX_INPUT_STREAM_CNT) {
         ALOGE ("%s use mask %x,we do not support two direct stream output at the same time.TO CHECK CODE FLOW!!!!!!",__func__,adev->usecase_masks);
         return return_bytes;

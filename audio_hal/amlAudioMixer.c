@@ -1445,7 +1445,7 @@ void mixer_enable_multich_output(struct amlAudioMixer *audio_mixer, bool enable)
         return;
     }
     AM_LOGI("mc_out_enable %d", enable);
-
+    /* coverity[thread1_overwrites_value_in_field] */
     pthread_mutex_lock(&audio_mixer->outport_locks[port_index]);
     audio_mixer->mc_out_enable = enable;
     mc_out_port = audio_mixer->out_ports[port_index];

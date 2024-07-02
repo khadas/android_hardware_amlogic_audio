@@ -23,6 +23,7 @@
 #include "aml_audio_heaacparser.h"
 #include "aml_audio_bitsparser.h"
 #include "aml_malloc_debug.h"
+#include "audio_data_process.h"
 #ifdef ANDROID_PLATFORM_SDK_VERSION
 #include <system/audio-base.h>
 #else
@@ -1039,7 +1040,7 @@ int aml_heaac_parser_sniff_format(void *in_buffer, int32_t numBytes)
      int buffer_offset = 0;
      while (!loas_heaac_info.is_loas) {
         ret = seek_heaac_loas_sync_word((char*)in_buffer + buffer_offset, numBytes - buffer_offset);
-        if (ret != -1) {
+        if (ret != -1 && ret < numBytes - buffer_offset) {
             buffer_offset += ret;
             loas_sync_word_offset = buffer_offset;
             if (numBytes - buffer_offset >= 8) {
@@ -1293,7 +1294,7 @@ resync:
             }
             /*make sure the remain buf has HEAAC_HEADER_SIZE bytes*/
             memcpy(parser_buf + heaac_parser_handle->buf_remain, buffer + buf_offset , need_size);
-            heaac_parser_handle->buf_remain += need_size;
+            heaac_parser_handle->buf_remain = CLIPINT((int64_t)heaac_parser_handle->buf_remain + (int64_t)need_size);
             buf_offset += need_size;
             buf_left = numBytes - buf_offset;
         }

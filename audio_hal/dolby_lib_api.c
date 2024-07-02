@@ -187,6 +187,7 @@ int write_so_to_dev(void)
         return -1;
     }
     do {
+        /* coverity[overflow_sink] */
         ret = read(source_file, (char *)buffer + total_read, fsize - total_read);
         if (ret <= 0)
             break;

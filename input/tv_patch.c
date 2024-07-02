@@ -539,7 +539,7 @@ void *audio_patch_input_threadloop(void *data)
             patch->input_teardown_over = false;
         }
     }
-
+    /* converity[deref_after_free] */
     adev_close_input_stream(patch->dev, &in->stream);
     if (patch->in_buf) {
         aml_audio_free(patch->in_buf);
@@ -802,16 +802,16 @@ void *audio_patch_output_threadloop(void *data)
         //may be, output_threadloop firstly detect format change
         //then directly clear it without teardown process
         //here, we should confirm it
+        pthread_mutex_lock(&patch->mutex);
         if (patch->format_change) {
-            pthread_mutex_lock(&patch->mutex);
             if (patch->input_teardown_over && patch->output_teardown_over) {
                 patch->format_change = false;
                 AM_LOGI("---clear format change flag!");
             }
-            pthread_mutex_unlock(&patch->mutex);
         } else {
             patch->output_teardown_over = false;
         }
+        pthread_mutex_unlock(&patch->mutex);
     }
     pthread_mutex_lock(&aml_dev->lock);
     do_output_standby_l((struct audio_stream *)out);

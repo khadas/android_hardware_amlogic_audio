@@ -988,17 +988,17 @@ ssize_t hw_write (struct audio_stream_out *stream
             /* the ms12 generate pcm out is not changed, we assume it is the same one
              * don't update the position
              */
+            pthread_mutex_lock(&adev->ms12.main_apts_update_lock);
             if (total_frame != adev->ms12.last_ms12_pcm_out_position) {
                 struct timespec ts;
-                pthread_mutex_lock(&adev->ms12.main_apts_update_lock);
                 clock_gettime(CLOCK_MONOTONIC, &ts);
                 adev->ms12.timestamp.tv_sec = ts.tv_sec;
                 adev->ms12.timestamp.tv_nsec = ts.tv_nsec;
                 adev->ms12.last_frames_position = aml_out->last_frames_position;
                 adev->ms12.last_ms12_pcm_out_position = total_frame;
                 adev->ms12.ms12_position_update = true;
-                pthread_mutex_unlock(&adev->ms12.main_apts_update_lock);
             }
+            pthread_mutex_unlock(&adev->ms12.main_apts_update_lock);
         }
         /* check sys audio position */
         sys_total_cost = dolby_ms12_get_consumed_sys_audio();

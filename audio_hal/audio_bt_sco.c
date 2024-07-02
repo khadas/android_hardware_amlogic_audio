@@ -54,9 +54,10 @@ int open_btSCO_device(struct aml_audio_device *adev, size_t frames)
     size_t resample_in_frames = 0;
     size_t output_frames = 0;
     int ret = 0;
-
+    pthread_mutex_lock(&bt->lock);
     if (bt->active) {
         AM_LOGW("Already has been opened.");
+        pthread_mutex_unlock(&bt->lock);
         return 0;
     }
 
@@ -69,7 +70,6 @@ int open_btSCO_device(struct aml_audio_device *adev, size_t frames)
         bt->cfg.rate = VX_WB_SAMPLING_RATE;
     ALOGD("%s(), BT SCO sampling rate(%d)", __func__, bt->cfg.rate);
 
-    pthread_mutex_lock(&bt->lock);
     pcm = pcm_open(card, port, PCM_OUT, &bt->cfg);
     if (!pcm_is_ready(pcm)) {
         ALOGE("%s() cannot open pcm_out: %s, card %d, device %d",

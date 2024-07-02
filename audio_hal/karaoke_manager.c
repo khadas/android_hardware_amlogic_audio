@@ -253,8 +253,8 @@ static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
 
     return 0;
 err:
-    pthread_mutex_unlock(&kara->lock);
     kara->karaoke_start = false;
+    pthread_mutex_unlock(&kara->lock);
     return ret;
 }
 
@@ -491,6 +491,7 @@ void put_echo_reference(struct kara_manager *kara,
         remove_echo_reference(kara, reference);
         aml_release_echo_reference(reference);
         pthread_mutex_lock(&kara->lock);
+        /* coverity[thread1_overwrites_value_in_field] */
         kara->echo_reference = NULL;
         pthread_mutex_unlock(&kara->lock);
     }

@@ -42,7 +42,7 @@
 #include "aml_ringbuffer.h"
 #include "aml_async_write.h"
 #include "aml_audio_spdifdec.h"
-
+#include "audio_data_process.h"
 #ifdef AML_ASYNC_WRITE_COMPRESS_ENABLE
 #include "zlib.h"
 #endif
@@ -601,7 +601,7 @@ static void _aml_async_dump_data(const void *buffer, int bytes, struct buffer_it
             increase_size = ALIGN((bytes - avail_bytes), BUFFER_DEFAULT_SIZE);
         }
 
-        int new_buffer_size = buffer_size + increase_size;
+        int new_buffer_size = CLIPINT((int64_t)buffer_size + (int64_t)increase_size);
         if (new_buffer_size > BUFFER_MAX_SIZE) {
             new_buffer_size = BUFFER_MAX_SIZE;
         }

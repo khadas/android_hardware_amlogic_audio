@@ -280,10 +280,10 @@ int aml_alsa_output_open(struct audio_stream_out *stream) {
         pcm = pcm_open(card, device_index, PCM_OUT, config);
         if (!pcm || !pcm_is_ready(pcm)) {
             if (pcm) {
+                ALOGE("%s, pcm %p open [ready %d] failed", __func__, pcm, pcm_is_ready(pcm));
                 pcm_close(pcm);
                 usleep(20000);
             }
-            ALOGE("%s, pcm %p open [ready %d] failed", __func__, pcm, pcm_is_ready(pcm));
             return -ENOENT;
         }
     }
@@ -864,7 +864,7 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
             nodata_count = 0;
             read_bytes += ret;
             ALOGV("pcm_handle:%p, ret:%d read_bytes:%zu, bytes:%zu ",
-                pcm_handle, ret, read_bytes, bytes);
+            pcm_handle, ret, read_bytes, bytes);
         } else if (ret != -EAGAIN) {
             ALOGD("%s:%d, pcm_read fail, ret:%#x, error info:%s",
                 __func__, __LINE__, ret, strerror(errno));
@@ -873,6 +873,7 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
         } else {
             /* For some input device, the input stream sample rate and channel can't response the real data size,
                so add a multiply factor */
+            /* coverity[overflow_sink] */
             usleep((bytes - read_bytes) * 1000 / audio_stream_in_frame_size(stream) /
                 (in->config.rate / 1000) / in->tv_param.read_mul_factor);
 
