@@ -418,28 +418,39 @@ void aml_decoder_calc_coefficient(unsigned char ad_fade,float * mix_coefficient,
             *ad_coefficient = ad_mixing_coefficient;
 }
 
-void  aml_decoder_16bit_to_32bit(audio_format_t output_format,aml_dec_t *aml_dec, dec_data_info_t * dec_pcm_data) {
+void  aml_decoder_memcpy_by_audio_format(audio_format_t output_format, dec_data_info_t * dec_pcm_data) {
+
+    if (dec_pcm_data->data_len <= 0) {
+        ALOGE("invalid data size %d", dec_pcm_data->data_len);
+        return;
+    }
     if (output_format == AUDIO_FORMAT_PCM_16_BIT) {
         //do nothing
     } else if (output_format == AUDIO_FORMAT_PCM_32_BIT) {
-         uint32_t src_frame_size = audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT) * dec_pcm_data->data_ch;
-          uint32_t frame_count = dec_pcm_data->data_len / src_frame_size;
-          aml_audio_check_and_realloc(&aml_dec->sample_convert_buf, &aml_dec->convert_buf_size, dec_pcm_data->data_ch);
-          if (dec_pcm_data->data_len > aml_dec->convert_buf_size) {
-              ALOGI("%s: !!realloc in buf size from %zu to %d", __func__, aml_dec->convert_buf_size, dec_pcm_data->data_len);
-              aml_dec->sample_convert_buf = aml_audio_realloc(aml_dec->sample_convert_buf, dec_pcm_data->data_len);
-              if (!aml_dec->sample_convert_buf) {
-                 ALOGI("sample_convert_buf realloc failed");
-                 return;
+          int samples = dec_pcm_data->data_len / audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT);
+          int data_size = samples * audio_bytes_per_sample(output_format);
+          if (dec_pcm_data->buf_size < data_size) {
+              dec_pcm_data->buf =  aml_audio_realloc(dec_pcm_data->buf, data_size);
+              if (!dec_pcm_data->buf) {
+                  ALOGE("dec_pcm_data->buf malloc failed size %d", data_size);
+                  return;
               }
-              aml_dec->convert_buf_size = dec_pcm_data->data_len;
-              memset(aml_dec->sample_convert_buf, 0, aml_dec->convert_buf_size);
           }
-          memcpy(aml_dec->sample_convert_buf, dec_pcm_data->buf, dec_pcm_data->data_len);
+          //system/media/audio_utils/primitives.c
+          /*
+          void memcpy_to_i32_from_i16(int32_t *dst, const int16_t *src, size_t count)
+         {
+             dst += count;
+             src += count;
+             for (; count > 0; --count) {
+                 *--dst = (int32_t)*--src << 16;
+             }
+          }
+          */
           memcpy_by_audio_format(dec_pcm_data->buf, output_format,
-             (const void *)aml_dec->sample_convert_buf, AUDIO_FORMAT_PCM_16_BIT,
-             frame_count * dec_pcm_data->data_ch);
-          dec_pcm_data->data_len = frame_count * audio_bytes_per_sample(output_format) * dec_pcm_data->data_ch;
+             (const void *)dec_pcm_data->buf, AUDIO_FORMAT_PCM_16_BIT,
+             samples);
+          dec_pcm_data->data_len = data_size;
     }
 }
 

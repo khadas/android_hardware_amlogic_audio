@@ -398,7 +398,7 @@ static int dra_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
     }
     dra_op->getinfo(dra_op, &pAudioInfo);
     dec_pcm_data->data_format  = output_format;
-    aml_decoder_16bit_to_32bit(output_format, aml_dec, dec_pcm_data);
+    aml_decoder_memcpy_by_audio_format(output_format, dec_pcm_data);
     if (pAudioInfo.channels == 1 && dec_pcm_data->data_len) {
         int16_t *samples_data = (int16_t *)dec_pcm_data->buf;
         int i = 0, samples_num, samples;

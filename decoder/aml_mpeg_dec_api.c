@@ -417,7 +417,8 @@ static int mad_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
     dec_pcm_data->data_sr  = pAudioInfo.samplerate;
     dec_pcm_data->data_ch  = pAudioInfo.channels;
     dec_pcm_data->data_format  = output_format;
-    aml_decoder_16bit_to_32bit(output_format, aml_dec, dec_pcm_data);
+    dump_mad_data(dec_pcm_data->buf, dec_pcm_data->data_len, "/data/audio/mad_main.pcm");
+    aml_decoder_memcpy_by_audio_format(output_format, dec_pcm_data);
 
     if (mad_dec->ad_decoder_supported ) {
         used_size = 0;
@@ -506,7 +507,7 @@ static int mad_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
             ad_dec_pcm_data->data_len  = ad_dec_pcm_data->data_len * 2;
         }
 
-        aml_decoder_16bit_to_32bit(output_format, aml_dec, ad_dec_pcm_data);
+        aml_decoder_memcpy_by_audio_format(output_format, ad_dec_pcm_data);
         if (mad_dec->ad_mixing_enable && ad_dec_pcm_data->data_len) {
             int frames_written = 0;
             float mixing_coefficient = 1.0f;

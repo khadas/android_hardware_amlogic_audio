@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-#define LOG_TAG "audio_hw_decoder_dcv"
+#define LOG_TAG "audio_hw_decoder_aac"
 //#define LOG_NDEBUG 0
 
 #include <dlfcn.h>
@@ -458,7 +458,7 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
     dec_pcm_data->data_sr  = pAudioInfo.samplerate;
     dec_pcm_data->data_ch  = pAudioInfo.channels;
     dec_pcm_data->data_format  = output_format;
-    aml_decoder_16bit_to_32bit(output_format, aml_dec, dec_pcm_data);
+    aml_decoder_memcpy_by_audio_format(output_format, dec_pcm_data);
 
     if (aac_dec->ad_decoder_supported) {
         used_size = 0;
@@ -577,7 +577,6 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
             }
             ad_dec_pcm_data->data_ch = 2;
         }
-        aml_decoder_16bit_to_32bit(output_format, aml_dec, ad_dec_pcm_data);
 
         if (aac_dec->ad_mixing_enable && dec_pcm_data->data_len) {
             int frames_written = 0;
@@ -592,22 +591,21 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
                      apply_volume(mixing_coefficient, dec_pcm_data->buf, audio_bytes_per_sample(output_format), dec_pcm_data->data_len);
                 }
                 if (ad_dec_pcm_data->data_len && ad_dec_pcm_data->data_offset == 0) {
-                    apply_volume_pan(aac_dec->ad_pan, ad_dec_pcm_data->buf, audio_bytes_per_sample(output_format), ad_dec_pcm_data->data_len);
+                    apply_volume_pan(aac_dec->ad_pan, ad_dec_pcm_data->buf, audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT), ad_dec_pcm_data->data_len);
                 }
             }
             if (ad_dec_pcm_data->data_len && ad_dec_pcm_data->data_len >= dec_pcm_data->data_len) {
                 if (ad_dec_pcm_data->data_offset == 0) {
-                    apply_volume(ad_mixing_coefficient, ad_dec_pcm_data->buf, audio_bytes_per_sample(output_format), ad_dec_pcm_data->data_len);
+                    apply_volume(ad_mixing_coefficient, ad_dec_pcm_data->buf, audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT), ad_dec_pcm_data->data_len);
                 }
 
                 frames_written = do_mixing_2ch(dec_pcm_data->buf, ad_dec_pcm_data->buf ,
-                    dec_pcm_data->data_len / frame_size, input_format, output_format);
+                    dec_pcm_data->data_len / frame_size, AUDIO_FORMAT_PCM_16_BIT, output_format);
 
                 ALOGV("frames_written %d dec_pcm_data->data_len %d",frames_written, dec_pcm_data->data_len);
                 dec_pcm_data->data_len = frames_written * frame_size;
-
-                if (dec_pcm_data->data_len < ad_dec_pcm_data->data_len) {
-                    int data_offset = dec_pcm_data->data_len;
+                int data_offset = frames_written * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT) * ad_dec_pcm_data->data_ch;
+                if (data_offset < ad_dec_pcm_data->data_len) {
                     ad_dec_pcm_data->data_offset += data_offset;
                     ad_dec_pcm_data->data_len -= data_offset;
                     if (ad_dec_pcm_data->data_len) {

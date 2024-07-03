@@ -295,7 +295,6 @@ int aml_decoder_process(aml_dec_t *aml_dec, unsigned char*buffer, int bytes, int
 int aml_decoder_set_config(aml_dec_t *aml_dec, aml_dec_config_type_t config_type, aml_dec_config_t * dec_config);
 void aml_decoder_calc_coefficient(unsigned char ad_fade,float * mix_coefficient,float * ad_coefficient);
 void get_audio_decoder_info (aml_dec_info_t dec_info, aml_dec_t *aml_dec);
-void aml_decoder_16bit_to_32bit(audio_format_t output_format,aml_dec_t *aml_dec, dec_data_info_t * dec_pcm_data);
-
+void aml_decoder_memcpy_by_audio_format(audio_format_t output_format, dec_data_info_t * dec_pcm_data);
 
 #endif
