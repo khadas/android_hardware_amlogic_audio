@@ -313,6 +313,8 @@ void  clean_dtv_demux_info(aml_demux_audiopara_t *demux_info) {
     demux_info->media_first_lang  = -1;
     demux_info->media_second_lang  = -1;
     demux_info->ad_package_status  = -1;
+    demux_info->ad_fade = 0;
+    demux_info->ad_pan = 0;
 }
 
 static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val) {
@@ -3570,6 +3572,7 @@ void *audio_dtv_patch_input_threadloop(void *data)
                                     dtv_package->ad_data = (char *)mAdEsData->data;
                                     dtv_package->adpan  = mAdEsData->adpan;
                                     dtv_package->adfade = mAdEsData->adfade;
+                                    dtv_package->ad_pts = mAdEsData->pts;
                                     aml_audio_free(mAdEsData);
                                     mAdEsData = NULL;
                                 }
@@ -3937,6 +3940,7 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
         }
 
         struct package *p_package = NULL;
+        int package_size = 0;
         p_package = dtv_package_get(list);
         if (!p_package) {
             ts_wait_time(&ts, 100000);
@@ -3946,6 +3950,18 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
             continue;
         } else {
             patch->cur_package = p_package;
+            //after free package, package size maybe is 0, therefore, apts will jump.
+            package_size = p_package->size;
+            // If have ad data, use the fade-pan value of package and save in the struct demux_info
+            // if no ad data, use the fade-pan value which is saved in the struct demux_info.
+            // if use the default value(0), DB will jump frequently and audio output not smooth
+            if (p_package->ad_data) {
+                demux_info->ad_fade = patch->cur_package->adfade;
+                demux_info->ad_pan = patch->cur_package->adpan;
+            } else {
+                patch->cur_package->adfade = demux_info->ad_fade;
+                patch->cur_package->adpan = demux_info->ad_pan;
+            }
             if (!patch->dtv_first_apts_flag) {
               if (p_package->pts_dts_flag != 0 || patch->skip_amadec_flag) {
                   patch->dtv_first_apts_flag = 1;
@@ -4036,7 +4052,9 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
         }
 
         if (need_enable_dual_decoder(patch)) {
-            ALOGV("AD pid %d fade %d  pan %d mixing_level %d advol %d", demux_info->ad_pid,  demux_info->ad_fade, demux_info->ad_pan,demux_info->mixing_level, demux_info->advol_level);
+            if (aml_dev->debug_flag) {
+                ALOGD("AD pid %d fade %d  pan %d mixing_level %d advol %d package_pts %"PRIx64" package_ad_pts %"PRIx64"", demux_info->ad_pid,  demux_info->ad_fade, demux_info->ad_pan,demux_info->mixing_level, demux_info->advol_level,patch->cur_package->pts,patch->cur_package->ad_pts);
+            }
             audio_dtv_patch_output_dual_decoder(patch, stream_out);
             if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
                 struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
@@ -4053,7 +4071,7 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
             audio_dtv_patch_output_single_decoder(patch, stream_out);
         }
 
-        patch->parser_offset += p_package->size;
+        patch->parser_offset += package_size;
         aml_dec_t *aml_dec = aml_out->aml_dec;
 
         if (demux_info->dual_decoder_support != aml_out->dec_config.ad_decoder_supported ) {
