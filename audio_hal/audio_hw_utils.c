@@ -1510,6 +1510,63 @@ void aml_audio_set_cpu23_affinity()
     }
 }
 
+
+// audio writer thread migrate to apu, to reduce other cpu loading
+// currently only apply on netflix apk
+void aml_audio_stream_migrate_to_apu(struct aml_stream_out *aml_out)
+{
+    int status = 0;
+    cpu_set_t cpuSet;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct aml_stream_out *ms12_out = (struct aml_stream_out *)adev->ms12_out;
+    struct audio_board_config *bd_config = &adev->board_config;
+
+    // don't apply on system/deep buffer audio (it will cause sleep time inaccurate,
+    // thus mediavol test fail)
+    if (!adev->is_netflix || aml_out->is_normal_pcm || eDolbyMS12Lib != adev->dolby_lib_type) {
+        return;
+    }
+    if (bd_config->cpux_affinity_support <= 0) {
+        AM_LOGV("without apu, cpux_affinity_support %d", bd_config->cpux_affinity_support);
+        return;
+    }
+    if (adev->apu_migrate_stream_count > 0) {
+        // avoid apu loading too heavy.
+        AM_LOGI("only support one stream migrate on apu");
+        return;
+    }
+
+    CPU_SET(bd_config->cpux_affinity_support, &cpuSet);
+    status = sched_setaffinity(0, sizeof(cpu_set_t), &cpuSet);
+    if (status) {
+        AM_LOGW("failed to set cpu affinity");
+        return;
+    }
+
+    status = aml_set_thread_sched_priority("writer", pthread_self(), AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 2);
+    if (status != 0) {
+        AM_LOGE("aml_set_thread_sched_priority fail");
+        return;
+    }
+
+    aml_out->migrated_on_apu = true;
+    adev->apu_migrate_stream_count++;
+    AM_LOGI("cpu_%d successfully", bd_config->cpux_affinity_support);
+}
+
+void aml_audio_stream_delete_migrate_flag(struct aml_stream_out *aml_out)
+{
+    struct aml_audio_device *adev = aml_out->dev;
+
+    if (aml_out->migrated_on_apu) {
+        if (adev->apu_migrate_stream_count > 0) {
+            adev->apu_migrate_stream_count--;
+        }
+        aml_out->migrated_on_apu = false;
+    }
+    aml_out->b_migrate_check = false;
+}
+
 void * aml_audio_get_muteframe(audio_format_t output_format, int * frame_size, int bAtmos) {
     if (output_format == AUDIO_FORMAT_AC3) {
         *frame_size = sizeof(muted_frame_dd);

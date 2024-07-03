@@ -3473,6 +3473,8 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->needs_compensation_timeus = 0;
     out->restore_vmaster = false;
     out->is_callback_pending = false;
+    out->b_migrate_check = false;
+    out->migrated_on_apu = false;
 
     clock_gettime(CLOCK_MONOTONIC, &out->last_info_timestamp);
     clock_gettime(CLOCK_MONOTONIC, &out->last_avsync_timestamp);
@@ -3771,6 +3773,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     }
 
     AM_LOGI("io %d: out:%p exit ------", out->io_handle, out);
+    aml_audio_stream_delete_migrate_flag(out);
 
     wait_cnt = 20;
     while (wait_cnt > 0) {
@@ -6056,6 +6059,10 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, const void *buf
                 close_ms12_output_main_stream((struct audio_stream_out *)ms12->ms12_main_stream_out);
             }
             pthread_mutex_unlock(&ms12->ms12_main_stream_out->lock);
+        }
+        if (!aml_out->b_migrate_check) {
+            aml_audio_stream_migrate_to_apu(aml_out);
+            aml_out->b_migrate_check = true;
         }
     }
 

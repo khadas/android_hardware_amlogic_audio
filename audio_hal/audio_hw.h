@@ -590,6 +590,7 @@ struct aml_audio_device {
     int a2dp_out_follow_bus_id;   /* for automotive bus output */
 #endif
     bool ms12_dynamic_sleep;
+    int apu_migrate_stream_count; /* number of output stream migrated on audio-cpu */
 
 #ifdef LOWPOWER_DSP_FFV
     /* visible api about soundtrigger */
@@ -828,6 +829,8 @@ struct aml_stream_out {
     bool is_ddp_offload_use_split;
     bool is_preempt_deep_buffer_stream;
     bool enable_soundbar_mode;
+    bool b_migrate_check;
+    bool migrated_on_apu;
 };
 
 #ifdef LOWPOWER_DSP_FFV
