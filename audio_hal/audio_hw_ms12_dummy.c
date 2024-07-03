@@ -74,17 +74,17 @@ audio_format_t ms12_get_audio_hal_format(audio_format_t hal_format __unused)
 }
 
 
-void set_ms12_ad_mixing_enable(struct dolby_ms12_desc *ms12 __unused, int ad_mixing_enable __unused)
+void set_ms12_ad_mixing_enable(struct audio_stream_out *stream __unused, int ad_mixing_enable __unused)
 {
     return;
 }
 
-void set_ms12_ad_mixing_level(struct dolby_ms12_desc *ms12 __unused, int mixing_level __unused)
+void set_ms12_ad_mixing_level(struct audio_stream_out *stream __unused, int mixing_level __unused)
 {
     return;
 }
 
-void set_ms12_ad_vol(struct dolby_ms12_desc *ms12 __unused, int ad_vol __unused)
+void set_ms12_ad_vol(struct audio_stream_out *stream __unused, int ad_vol __unused)
 {
     return;
 }
@@ -114,11 +114,40 @@ void set_ms12_main_volume(struct dolby_ms12_desc *ms12 __unused, float volume __
 }
 
 
-void set_ms12_ac4_presentation_group_index(struct dolby_ms12_desc *ms12 __unused, int index __unused)
+void set_ms12_ac4_presentation_group_index(struct audio_stream_out *stream __unused, int index __unused)
 {
     return;
 }
 
+void set_ms12_ac4_1st_preferred_language_code(struct audio_stream_out *stream __unused, char *lang_iso639_code __unused)
+{
+    return;
+}
+
+void set_ms12_ac4_2nd_preferred_language_code(struct audio_stream_out *stream __unused, char *lang_iso639_code __unused)
+{
+    return;
+}
+
+void set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language(struct audio_stream_out *stream __unused, int prefer_selection_type __unused)
+{
+    return;
+}
+
+void set_ms12_ac4_short_prog_identifier(struct audio_stream_out *stream __unused, int short_program_identifier __unused)
+{
+    return;
+}
+
+void set_ms12_ac4_preferred_associated_type(struct audio_stream_out *stream __unused, int associated_type __unused)
+{
+    return;
+}
+
+void set_ms12_ac4_dialogue_enhancement(struct audio_stream_out *stream __unused, int ac4_de __unused)
+{
+    return;
+}
 
 void set_ms12_drc_boost_value_for_2ch_downmixed_output(struct dolby_ms12_desc *ms12 __unused, int boost __unused)
 {
@@ -160,7 +189,7 @@ void set_ms12_drc_mode_for_multichannel_and_dap_output(struct dolby_ms12_desc *m
 }
 
 void set_ms12_fade_pan
-    (struct dolby_ms12_desc *ms12 __unused
+    (struct audio_stream_out *stream __unused
     , int fade_byte __unused
     , int gain_byte_center __unused
     , int gain_byte_front __unused
@@ -197,7 +226,7 @@ void set_ms12_main_audio_mute(struct dolby_ms12_desc *ms12 __unused, bool b_mute
     return;
 }
 
-void set_dolby_ms12_drc_parameters(audio_format_t input_format __unused, int output_config_mask __unused, struct dolby_ms12_desc *ms12 __unused)
+void set_dolby_ms12_drc_parameters(audio_format_t input_format __unused, int output_config_mask __unused)
 {
     return;
 }

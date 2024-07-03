@@ -507,7 +507,7 @@ static int dtv_get_ms12_port_latency(struct audio_stream_out *stream, enum OUT_P
         case OUTPORT_HDMI_ARC:
         {
             if (output_format == AUDIO_FORMAT_AC3) {
-                if (aml_dev->ms12.is_bypass_ms12) {
+                if (aml_out->ms12_dec_handle->is_bypass_ms12) {
                     latency_ms = DTV_AVSYNC_MS12_HDMI_ARC_OUT_PT_DD_LATENCY;
                     prop_name = DTV_AVSYNC_MS12_HDMI_ARC_OUT_PT_DD_LATENCY_PROPERTY;
                 } else {
@@ -516,7 +516,7 @@ static int dtv_get_ms12_port_latency(struct audio_stream_out *stream, enum OUT_P
                 }
             }
             else if (output_format == AUDIO_FORMAT_E_AC3) {
-                if (aml_dev->ms12.is_bypass_ms12) {
+                if (aml_out->ms12_dec_handle->is_bypass_ms12) {
                     latency_ms = DTV_AVSYNC_MS12_HDMI_ARC_OUT_PT_DDP_LATENCY;
                     prop_name = DTV_AVSYNC_MS12_HDMI_ARC_OUT_PT_DDP_LATENCY_PROPERTY;
                 } else {

@@ -4200,3 +4200,4 @@ audio_format_t aml_audio_format_from_pcm_format(enum pcm_format format)
         return AUDIO_FORMAT_DEFAULT;
     }
 }
+

@@ -173,7 +173,6 @@ struct dolby_ms12_desc {
     pthread_mutex_t runtime_lock;
     pthread_t dolby_ms12_threadID;
     bool dolby_ms12_thread_exit;
-    bool is_continuous_paused;
     int device;//alsa_device_t
     struct timespec timestamp;
     uint64_t last_frames_position;
@@ -192,7 +191,6 @@ struct dolby_ms12_desc {
     // here to calculate average frame size;
     int avgDdpFramesize;
     // the input signal atmos info
-    int is_dolby_atmos;
     int input_total_ms;
     int bitstream_cnt;
     void * system_virtual_buf_handle;
@@ -231,7 +229,6 @@ struct dolby_ms12_desc {
     int b;
     int c;
     int nbytes_of_dmx_output_pcm_frame;
-    void * ac3_parser_handle;
     int ms12_digital_audio_format;
     audio_format_t optical_format;
     audio_format_t sink_format;
@@ -257,15 +254,6 @@ struct dolby_ms12_desc {
     int need_resync; /*handle from pause to resume sync*/
     bool dual_bitstream_support;
     struct bitstream_out_desc bitstream_out[BITSTREAM_OUTPUT_CNT];
-    void * spdif_dec_handle;
-    bool dual_decoder_support;
-    uint64_t main_input_start_offset_ns;
-    uint64_t main_input_ns;
-    uint64_t main_input_bytes_offset;
-    uint64_t main_output_ns;
-    uint32_t main_input_rate;  /*it is used to calculate the buffer duration*/
-    uint32_t main_buffer_min_level;
-    uint32_t main_buffer_max_level;
     int dap_bypass_enable;
     float dap_bypassgain;
     /*
@@ -276,7 +264,6 @@ struct dolby_ms12_desc {
     pthread_cond_t cond;
     bool CommThread_ExitFlag;
     struct listnode mesg_list;
-    struct aml_stream_out *ms12_main_stream_out;
     struct aml_stream_out *ms12_app_stream_out; /*Reserve for extension*/
     uint64_t dap_pcm_frames;
     uint64_t stereo_pcm_frames;
@@ -299,6 +286,7 @@ struct dolby_ms12_desc {
     void *mat_enc_handle;
     char *mat_enc_out_buffer;
     int mat_enc_out_bytes;
+    uint64_t main_input_bytes_offset;
     uint64_t dtv_decoder_offset_base;  /*save the dtv input offset, which is related with PTS*/
     /* MAT Encoder inside ms12, end */
     /* For DAP multi output except the stereo output */
@@ -310,8 +298,6 @@ struct dolby_ms12_desc {
     uint32_t ms12_timer_id;
     bool sys_data_write2alsa_status;
     void * scaletempo;
-    void * info_spdif_dec_handle;
-    void * info_ac3_parser_handle;
     int mat_stream_profile;
     bool enable_mixer_max_size;
     bool b_encoder_reset;
@@ -425,16 +411,28 @@ int aml_ms12_lib_preload(char *dolby_ms12_path);
 
 int aml_ms12_lib_release();
 
-int aml_ms12_main_decoder_open(struct dolby_ms12_desc *ms12_desc
-                    , audio_format_t config_format
-                    , audio_channel_mask_t config_channel_mask
-                    , int config_sample_rate);
+int aml_ms12_main_decoder_open(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *handle, AML_MS12_CodecInfo_t * codec_info);
 
+int aml_ms12_main_decoder_close(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle);
 
-int aml_ms12_main_decoder_close(struct dolby_ms12_desc *ms12_desc);
+int aml_ms12_main_decoder_write(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle, void *buffer, int size, void *pcm_info);
 
-int aml_ms12_main_decoder_process(struct dolby_ms12_desc *ms12_desc);
+int aml_ms12_decoder_pause(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle);
+
+int aml_ms12_decoder_resume(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle);
+
+int aml_ms12_decoder_flush(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle);
+
+int aml_ms12_main_decoder_process(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle);
 
 int aml_ms12_main_encoder_reconfig(struct dolby_ms12_desc *ms12_desc, int output_config);
+
+int aml_ms12_decoder_setparameter(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle, int parameter_type, void *parameter, int size);
+
+int aml_ms12_decoder_getparameter(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle, int parameter_type, void *parameter, int size);
+
+int aml_ms12_decoder_register_callback(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle, int callback_type, void *callback, void *priv_data);
+
+int aml_ms12_decoder_unregister_callback(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle, int callback_type);
 
 #endif //end of __AML_AUDIO_MS12_H__

@@ -488,6 +488,7 @@ struct aml_audio_device {
     /*atsc has video in program*/
     bool is_has_video;
     struct aml_stream_out *ms12_out;
+    struct aml_stream_out *focus_ms12_stream;
     int spdif_fmt_hw;
     int system_app_mixing_status;
     int audio_type;
@@ -614,6 +615,8 @@ struct aml_audio_device {
     /* if no data write, donot open pcm device and write,
        otherwise bootvideo can't open pcm device and play failed.*/
     bool first_data;
+    bool ms12_dynamic_sleep;
+    int apu_migrate_stream_count; /* number of output stream migrated on audio-cpu */
 
 #ifdef ENABLE_AUTOMOTIVE_AUDIO_FUNCTION
     struct bus_submix_core *bus_mixer_core;
@@ -621,8 +624,6 @@ struct aml_audio_device {
     int bus_stream_count;
     int a2dp_out_follow_bus_id;   /* for automotive bus output */
 #endif
-    bool ms12_dynamic_sleep;
-    int apu_migrate_stream_count; /* number of output stream migrated on audio-cpu */
 
 #ifdef LOWPOWER_DSP_FFV
     /* visible api about soundtrigger */

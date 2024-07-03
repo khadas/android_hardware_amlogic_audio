@@ -455,7 +455,8 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
             ALOGI("advol_level set to %d\n", demux_info->advol_level);
             if ((eDolbyMS12Lib == adev->dolby_lib_type_last && ms12->dolby_ms12_enable) &&
                 (path_id == dtv_audio_instances->demux_index_working)) {
-                set_ms12_ad_vol(ms12, demux_info->advol_level);
+                //set_ms12_ad_vol(ms12, demux_info->advol_level);
+
             }
             break;
         case AUDIO_DTV_PATCH_CMD_SET_AD_MIX_LEVEL:
@@ -471,7 +472,8 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
             if (eDolbyMS12Lib == adev->dolby_lib_type_last &&
                 (path_id == dtv_audio_instances->demux_index_working)) {
                 dolby_ms12_set_user_control_value_for_mixing_main_and_associated_audio(demux_info->mixing_level);
-                set_ms12_ad_mixing_level(ms12, demux_info->mixing_level);
+                //set_ms12_ad_mixing_level(ms12, demux_info->mixing_level);
+
             }
 #endif
             if (non_dolby_format(demux_info->ad_fmt)) {
@@ -484,7 +486,8 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
             ALOGI("media_presentation_id %d",demux_info->media_presentation_id);
             if (eDolbyMS12Lib == adev->dolby_lib_type_last && (demux_info->main_fmt == ACODEC_FMT_AC4 \
                 || (int)path_id == dtv_audio_instances->demux_index_working)) {
-                set_ms12_ac4_presentation_group_index(ms12, demux_info->media_presentation_id);
+
+                //set_ms12_ac4_presentation_group_index(ms12, demux_info->media_presentation_id);
             }
             break;
         case AUDIO_DTV_PATCH_CMD_SET_MEDIA_FIRST_LANG:
@@ -494,7 +497,7 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
             ALOGI("media_first_lang %s",first_lang);
             if (eDolbyMS12Lib == adev->dolby_lib_type_last) {
                 pthread_mutex_lock(&ms12->lock);
-                set_ms12_ac4_1st_preferred_language_code(ms12, first_lang);
+                //set_ms12_ac4_1st_preferred_language_code(ms12, first_lang);
                 pthread_mutex_unlock(&ms12->lock);
             }
             break;
@@ -506,7 +509,7 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
             ALOGI("media_second_lang %s",second_lang);
             if (eDolbyMS12Lib == adev->dolby_lib_type_last) {
                 pthread_mutex_lock(&ms12->lock);
-                set_ms12_ac4_2nd_preferred_language_code(ms12, second_lang);
+                //set_ms12_ac4_2nd_preferred_language_code(ms12, second_lang);
                 pthread_mutex_unlock(&ms12->lock);
             }
             break;
@@ -1671,7 +1674,8 @@ int audio_dtv_patch_output_dolby(struct aml_audio_patch *patch,
                 get_sink_format(stream_out);
             }
         }
-#ifndef AUDIO_HAL_DISABLE_MS12
+//#ifndef AUDIO_HAL_DISABLE_MS12
+#if 0
         if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
             consume_size = dolby_ms12_get_main_bytes_consumed(stream_out);
             consume_size  = consume_size > ms12_threshold_size ? consume_size - ms12_threshold_size : 0;
@@ -1688,7 +1692,8 @@ int audio_dtv_patch_output_dolby(struct aml_audio_patch *patch,
             patch->dtv_replay_flag = false;
         }
         ret = out_write_new(stream_out, patch->out_buf, ret);
-#ifndef AUDIO_HAL_DISABLE_MS12
+//#ifndef AUDIO_HAL_DISABLE_MS12
+#if 0
         if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
             uint64_t size = dolby_ms12_get_main_bytes_consumed(stream_out);
             size  = size > ms12_threshold_size ? size - ms12_threshold_size : 0;
@@ -2080,7 +2085,8 @@ int audio_dtv_patch_output_dolby_dual_decoder(struct aml_audio_patch *patch,
             aml_out->hal_format = aml_out->hal_internal_format = patch->aformat;
             get_sink_format(stream_out);
         }
-#ifndef AUDIO_HAL_DISABLE_MS12
+//#ifndef AUDIO_HAL_DISABLE_MS12
+#if 0
         if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
             remain_size = dolby_ms12_get_main_buffer_avail(NULL);
             dolby_ms12_get_pcm_output_size(&all_pcm_len1, &all_zero_len);
@@ -2139,7 +2145,8 @@ int audio_dtv_patch_output_dolby_dual_decoder(struct aml_audio_patch *patch,
         }
 
         if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
-#ifndef AUDIO_HAL_DISABLE_MS12
+//#ifndef AUDIO_HAL_DISABLE_MS12
+#if 0
             int size = dolby_ms12_get_main_buffer_avail(NULL);
             dolby_ms12_get_pcm_output_size(&all_pcm_len2, &all_zero_len);
             patch->decoder_offset += remain_size + main_size - size;
@@ -3864,11 +3871,8 @@ void aml_audio_flush_dtv_output(struct aml_stream_out *aml_out) {
             }
         }
 #ifndef AUDIO_HAL_DISABLE_MS12
-        if (aml_dev->ms12.dual_decoder_support) {
-            dolby_ms12_flush_input_buffer();
-        } else {
-            dolby_ms12_flush_main_input_buffer();
-        }
+        dolby_ms12_main_flush((struct audio_stream_out *)aml_out);
+
 #endif
         patch->decoder_offset = 0;
         patch->dtv_pcm_wrote =0;
@@ -4156,7 +4160,7 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
             if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
                 struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
                 set_ms12_fade_pan
-                (ms12
+                (stream_out
                 , demux_info->ad_fade /* fade byte*/
                 , 0 /*gain_byte_center*/
                 , 0 /*gain_byte_front */
@@ -5491,7 +5495,7 @@ int out_set_audio_description_mix_level(struct audio_stream_out *stream, const f
             if (eDolbyMS12Lib == adev->dolby_lib_type_last &&
                 (path_id == dtv_audio_instances->demux_index_working)) {
                 dolby_ms12_set_user_control_value_for_mixing_main_and_associated_audio(dmx_info->mixing_level);
-                set_ms12_ad_mixing_level(ms12, dmx_info->mixing_level);
+                set_ms12_ad_mixing_level(stream, dmx_info->mixing_level);
                 /*coverity[double_unlock]*/
             }
 #endif

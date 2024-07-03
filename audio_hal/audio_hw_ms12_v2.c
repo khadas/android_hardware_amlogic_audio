@@ -58,6 +58,7 @@
 #include "audio_hw_resource_mgr.h"
 #include "aml_stream_manager.h"
 #include "audio_ms12_continuous_standby.h"
+#include "audio_hwsync_wrap.h"
 
 
 #ifdef ENABLE_DVB_PATCH
@@ -290,6 +291,7 @@ static int nbytes_of_dolby_ms12_downmix_output_pcm_frame();
 void ms12_do_dtv_sync(struct audio_stream_out *stream);
 static void *dolby_ms12_threadloop(void *data);
 static int correct_the_duration_by_align_the_mat_frame_header(char *data, size_t len);
+static void update_ms12_focus_info(struct audio_stream_out *stream);
 
 static int get_ms12_dump_enable(int dump_type) {
     int value = 0;
@@ -503,55 +505,85 @@ audio_format_t ms12_get_audio_hal_format(audio_format_t hal_format)
     }
 }
 
-static void update_ms12_atmos_info(struct dolby_ms12_desc *ms12) {
+static void update_ms12_atmos_info(struct audio_stream_out *stream) {
     int is_atmos = 0;
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
+#if 0
 
     is_atmos = (dolby_ms12_get_input_atmos_info() == 1);
-    /*atmos change from 1 to 0, we need a threshold cnt*/
-    if (ms12->is_dolby_atmos && !is_atmos) {
-        ms12->atmos_info_change_cnt++;
-        if (ms12->atmos_info_change_cnt > MS12_ATMOS_TRANSITION_THRESHOLD) {
-            ms12->is_dolby_atmos = 0;
-        } else {
-            ms12->is_dolby_atmos = 1;
-        }
-    } else {
-        ms12->atmos_info_change_cnt = 0;
-        ms12->is_dolby_atmos = is_atmos;
-    }
-    ALOGV("atmos =%d new =%d cnt=%d",ms12->is_dolby_atmos, is_atmos, ms12->atmos_info_change_cnt);
+    aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_ATMOS_PRESENT, &is_atmos, sizeof(is_atmos));
+    ms12_dec->is_dolby_atmos = is_atmos;
+
+    ALOGV("atmos =%d",ms12_dec->is_dolby_atmos);
+#endif
     return;
 }
 
-void set_ms12_ad_mixing_enable(struct dolby_ms12_desc *ms12, int ad_mixing_enable)
-{
-    char parm[12] = "";
-    sprintf(parm, "%s %d", "-xa", ad_mixing_enable);
-    if (strlen(parm) > 0)
-        aml_ms12_update_runtime_params(ms12, parm);
+static void update_ms12_focus_info(struct audio_stream_out *stream) {
+    int is_atmos = 0;
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
+
+    ms12->focus_audioformat = ms12_dec->codec_info.u32AudioFormat;
+    ms12->focus_is_bypass_ms12 = ms12_dec->is_bypass_ms12;
+    ms12->focus_is_dolby_atmos = ms12_dec->is_dolby_atmos;
+    ms12->focus_is_paused = ms12_dec->is_paused;
+
+    return;
 }
 
-void set_ms12_ad_mixing_level(struct dolby_ms12_desc *ms12, int mixing_level)
-{
-    char parm[12] = "";
-    sprintf(parm, "%s %d", "-xu", mixing_level);
-    if (strlen(parm) > 0)
-        aml_ms12_update_runtime_params(ms12, parm);
+void set_ms12_ad_mixing_enable(struct audio_stream_out *stream, int ad_mixing_enable)
+{// -xa
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_XA, &ad_mixing_enable, sizeof(ad_mixing_enable));
+    }
+    ALOGI("stream:%p ms12_dec_handle:%p set ad mixing_enable to %d. ret %d",
+             stream, aml_out->ms12_dec_handle, ad_mixing_enable, ret);
 }
 
-void set_ms12_ad_vol(struct dolby_ms12_desc *ms12, int ad_vol)
-{
-    char parm[32] = "";
+void set_ms12_ad_mixing_level(struct audio_stream_out *stream, int mixing_level)
+{// -xu
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_XU, &mixing_level, sizeof(mixing_level));
+    }
+    ALOGI("stream:%p ms12_dec_handle:%p set ad mixing_level to %d. ret %d",
+             stream, aml_out->ms12_dec_handle, mixing_level, ret);
+}
+
+void set_ms12_ad_vol(struct audio_stream_out *stream, int ad_vol)
+{// -main2_mixgain
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
     /*ad_vol is 0~100*/
     float gain = (float)ad_vol / 100;
     int gain_db = (int)(128 * AmplToDb(gain));
+    int vol_param[3];
     /*target gain at end of ramp in 1/128 dB (range: -12288..0)*/
     gain_db = gain_db > 0 ? 0 : gain_db;
     gain_db = gain_db < -12288 ? -12288 : gain_db;
-    sprintf(parm, "%s %d,%d,%d", "-main2_mixgain", gain_db , 10, 0);
-    ALOGI("%s %s", __func__, parm);
-    if (strlen(parm) > 0)
-        aml_ms12_update_runtime_params(ms12, parm);
+    vol_param[0] = gain_db;//target gain at end of ramp in dB (range: -12288..0)
+    vol_param[1] = 10;     //duration of ramp in milliseconds (range: 0..60000)
+    vol_param[2] = 0;      //shape of the ramp (0: linear, 1: in cube, 2: out cube)
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_MAIN2_MIXGAIN, vol_param, sizeof(vol_param));
+    }
+    ALOGI("stream:%p ms12_dec_handle:%p set AD gain %ddB,%dms,shape:%d. ret %d",
+             stream, aml_out->ms12_dec_handle, vol_param[0] , vol_param[1], vol_param[2], ret);
 }
 
 
@@ -622,12 +654,95 @@ int set_ms12_fadein_max_detect_time_ms(int time_ms)
     return dolby_ms12_set_fadein_max_detect_time_ms(time_ms);
 }
 
-void set_ms12_ac4_presentation_group_index(struct dolby_ms12_desc *ms12, int index)
-{
-    char parm[64] = "";
-    sprintf(parm, "%s %d", "-ac4_pres_group_idx", index);
-    if ((strlen(parm)) > 0 && ms12)
-        aml_ms12_update_runtime_params(ms12, parm);
+void set_ms12_ac4_presentation_group_index(struct audio_stream_out *stream, int index)
+{// -ac4_pres_group_idx
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_AC4_PRES_GROUP_IDX, &index, sizeof(index));
+    }
+    ALOGI("stream:%p ms12_dec_handle:%p set group index to %d. ret %d",
+             stream, aml_out->ms12_dec_handle, index, ret);
+}
+
+void set_ms12_ac4_1st_preferred_language_code(struct audio_stream_out *stream, char *lang_iso639_code)
+{// -lang
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_AC4_LANG, lang_iso639_code, sizeof(char) * 4);
+    }
+    ALOGI("%s line %d %c%c%C\n", __func__, __LINE__, lang_iso639_code[0], lang_iso639_code[1], lang_iso639_code[2]);
+    ALOGI("stream:%p ms12_dec_handle:%p. ret %d", stream, aml_out->ms12_dec_handle, ret);
+}
+
+void set_ms12_ac4_2nd_preferred_language_code(struct audio_stream_out *stream, char *lang_iso639_code)
+{// -lang2
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_AC4_LANG2, lang_iso639_code, sizeof(char) * 4);
+    }
+    ALOGI("%s line %d %c%c%C\n", __func__, __LINE__, lang_iso639_code[0], lang_iso639_code[1], lang_iso639_code[2]);
+    ALOGI("stream:%p ms12_dec_handle:%p. ret %d", stream, aml_out->ms12_dec_handle, ret);
+}
+
+void set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language(struct audio_stream_out *stream, int prefer_selection_type)
+{// -pat
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_PAT, &prefer_selection_type, sizeof(prefer_selection_type));
+    }
+    ALOGI("stream:%p ms12_dec_handle:%p set pat to %d. ret %d",
+             stream, aml_out->ms12_dec_handle, prefer_selection_type, ret);
+}
+
+void set_ms12_ac4_short_prog_identifier(struct audio_stream_out *stream, int short_program_identifier)
+{// -ac4_short_prog_id
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_AC4_SHORT_PROG_ID, &short_program_identifier, sizeof(short_program_identifier));
+    }
+    ALOGI("stream:%p ms12_dec_handle:%p set short_prog_id to %d. ret %d",
+             stream, aml_out->ms12_dec_handle, short_program_identifier, ret);
+}
+
+void set_ms12_ac4_preferred_associated_type(struct audio_stream_out *stream, int associated_type)
+{// -at
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_AT, &associated_type, sizeof(associated_type));
+    }
+    ALOGI("stream:%p ms12_dec_handle:%p set associated_type to %d. ret %d",
+             stream, aml_out->ms12_dec_handle, associated_type, ret);
+}
+
+void set_ms12_ac4_dialogue_enhancement(struct audio_stream_out *stream, int ac4_de)
+{// -ac4_de
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_AC4_DE, &ac4_de, sizeof(ac4_de));
+    }
+    ALOGI("stream:%p ms12_dec_handle:%p set ac4_de to %d. ret %d",
+             stream, aml_out->ms12_dec_handle, ac4_de, ret);
 }
 
 static inline alsa_device_t usecase_device_adapter_with_ms12(alsa_device_t usecase_device, audio_format_t output_format)
@@ -658,25 +773,31 @@ void set_ms12_dap_postgain(struct dolby_ms12_desc *ms12, int postgain)
 }
 
 void set_ms12_fade_pan
-    (struct dolby_ms12_desc *ms12
+    (struct audio_stream_out *stream
     , int fade_byte
     , int gain_byte_center
     , int gain_byte_front
     , int gain_byte_surround
     , int pan_byte
     )
-{
-    char parm[64] = "";
-    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
+{// -ad_fade_pan
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int fade_pan_parm[5];
 
     if (adev->debug_flag)
         ALOGI("%s fade_byte %d gain_byte_center %d gain_byte_front %d gain_byte_surround %d pan_byte %d",
         __func__, fade_byte, gain_byte_center, gain_byte_front, gain_byte_surround, pan_byte);
 
-    sprintf(parm, "%s %d,%d,%d,%d,%d", "-ad_fade_pan",
-        fade_byte, gain_byte_center, gain_byte_front, gain_byte_surround, pan_byte);
-    if ((strlen(parm)) > 0 && ms12)
-        aml_ms12_update_runtime_params(ms12, parm);
+    fade_pan_parm[0] = fade_byte;
+    fade_pan_parm[1] = gain_byte_center;
+    fade_pan_parm[2] = gain_byte_front;
+    fade_pan_parm[3] = gain_byte_surround;
+    fade_pan_parm[4] = pan_byte;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_AD_FADE_PAN, fade_pan_parm, sizeof(fade_pan_parm));
+    }
 }
 
 
@@ -919,13 +1040,16 @@ static void set_dolby_ms12_downmix_mode(struct aml_audio_device *adev)
 }
 
 
-void set_dolby_ms12_main_speed(struct dolby_ms12_desc *ms12, double speed) {
+void set_dolby_ms12_main_speed(struct audio_stream_out *stream, double speed) {
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
+
     if (fabs(speed) < 1e-6) {
         ALOGE("%s invalid speed =%f", __func__, speed);
         return;
     }
-    if (ms12) {
-        ms12->tempo_speed = speed;
+    if (ms12_dec) {
+        ms12_dec->tempo_speed = speed;
     }
 }
 
@@ -1017,45 +1141,7 @@ int get_the_dolby_ms12_prepared(
         dolby_ms12_set_tv_tuning_flag(ms12->tv_tuning_flag);
         output_config |= MS12_OUTPUT_MASK_SPEAKER;
     }
-#ifdef ENABLE_DVB_PATCH
-    aml_demux_audiopara_t *demux_info = NULL;
-    if (is_dev_patch_valid(adev) && is_dev_patch_exist(adev)) {
-        demux_info = (aml_demux_audiopara_t *)get_dev_patch(adev)->demux_info;
-    }
-    if (input_format == AUDIO_FORMAT_AC3 ||
-        input_format == AUDIO_FORMAT_E_AC3 ||
-        input_format == AUDIO_FORMAT_AC4 ||
-        input_format == AUDIO_FORMAT_AAC ||
-        input_format == AUDIO_FORMAT_AAC_LATM) {
-        if (is_dev_patch_valid(adev) && is_dev_patch_exist(adev) && demux_info) {
-            ms12->dual_decoder_support = demux_info->dual_decoder_support;
-            associate_audio_mixing_enable = demux_info->associate_audio_mixing_enable;
-            mixing_level = demux_info->mixing_level;
-            ad_vol = demux_info->advol_level;
-            media_presentation_id = demux_info->media_presentation_id;
-            dtv_decoder_offset_base = get_dev_patch(adev)->decoder_offset;
-       } else {
-            ms12->dual_decoder_support = 0;
-            associate_audio_mixing_enable = 0;
-       }
-    } else {
-        ms12->dual_decoder_support = 0;
-        associate_audio_mixing_enable = 0;
-    }
 
-    ALOGI("+%s() dual_decoder_support %d optical =0x%x sink =0x%x sink max channel =%d\n",
-        __FUNCTION__, ms12->dual_decoder_support, ms12->optical_format, ms12->sink_format, sink_max_channels);
-
-#endif
-
-    /*set the associate audio format*/
-    if (ms12->dual_decoder_support == true) {
-        set_audio_associate_format(input_format);
-        ALOGI("%s set_audio_associate_format %#x", __FUNCTION__, input_format);
-    }
-
-    dolby_ms12_set_associated_audio_mixing(associate_audio_mixing_enable);
-    dolby_ms12_set_user_control_value_for_mixing_main_and_associated_audio(mixing_level);
     /*set the continuous output flag*/
     set_dolby_ms12_continuous_mode((bool)adev->continuous_audio_mode);
     dolby_ms12_set_atmos_lock_flag(adev->atoms_lock_flag);
@@ -1175,15 +1261,12 @@ int get_the_dolby_ms12_prepared(
         //n bytes of downmix output pcm frame, 16bits_per_sample / stereo, it value is 4bytes.
         ms12->nbytes_of_dmx_output_pcm_frame = nbytes_of_dolby_ms12_downmix_output_pcm_frame();
         ms12->ms12_digital_audio_format = adev->digital_audio_mode;
-        //ms12->optical_format = adev->optical_format;
-        ms12->main_input_fmt = input_format;
         /*IEC61937 DDP format, the real samplerate need device by 4*/
         if (aml_out->hal_format == AUDIO_FORMAT_IEC61937) {
             if ((aml_out->hal_internal_format & AUDIO_FORMAT_E_AC3) == AUDIO_FORMAT_E_AC3) {
                 input_sample_rate /= 4;
             }
         }
-        ms12->main_input_sr = input_sample_rate;
     }
     ms12->sys_audio_base_pos = adev->sys_audio_frame_written;
     ms12->deep_buf_audio_base_pos = adev->deep_buf_audio_frame_written;
@@ -1196,9 +1279,6 @@ int get_the_dolby_ms12_prepared(
     ms12->dap_pcm_frames     = 0;
     ms12->stereo_pcm_frames  = 0;
     ms12->master_pcm_frames  = 0;
-    ms12->ms12_main_input_size = 0;
-    ms12->main_input_ns      = 0;
-    ms12->main_output_ns     = 0;
     ms12->do_easing = false;
     ms12->is_muted = false;
     ms12->b_legacy_ddpout    = dolby_ms12_get_ddp_5_1_out();
@@ -1225,11 +1305,6 @@ int get_the_dolby_ms12_prepared(
     }
 
     /*coverity[missing_lock]*/
-    aml_ac3_parser_open(&ms12->ac3_parser_handle);
-    aml_ac3_parser_open(&ms12->info_ac3_parser_handle);
-    aml_spdif_decoder_open(&ms12->spdif_dec_handle);
-    aml_spdif_decoder_open(&ms12->info_spdif_dec_handle);
-    aml_ms12_bypass_open(&ms12->ms12_bypass_handle);
     ret = ring_buffer_init(&ms12->spdif_ring_buffer, ms12->dolby_ms12_out_max_size);
     if (ret != 0) {
         ALOGW("[%s:%d] init is error", __func__, __LINE__);
@@ -1246,35 +1321,6 @@ int get_the_dolby_ms12_prepared(
      *          8: for mat encoder debug output
      */
     ms12->mat_enc_debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_MATENC);
-    if (aml_out->output_speed != 1.0) {
-        set_dolby_ms12_main_speed(&adev->ms12, (double)aml_out->output_speed);
-        ALOGI("%s(), aml_out->output_speed %f", __FUNCTION__,aml_out->output_speed);
-    }
-
-    //update the runtime parameters after ms12 initialization is completed.
-    if (input_format == AUDIO_FORMAT_AC4) {
-        set_ms12_ac4_presentation_group_index(ms12, media_presentation_id);
-        ALOGI("%s line %d\n",__func__, __LINE__);
-#ifdef ENABLE_DVB_PATCH
-        if (is_dev_patch_valid(adev) && is_dev_patch_exist(adev) && demux_info) {
-            char first_lang[4] = {0};
-            dtv_convert_language_to_string(demux_info->media_first_lang,first_lang);
-            set_ms12_ac4_1st_preferred_language_code(ms12, first_lang);
-            char second_lang[4] = {0};
-            dtv_convert_language_to_string(demux_info->media_second_lang,second_lang);
-            set_ms12_ac4_2nd_preferred_language_code(ms12, second_lang);
-
-            int prefer_selection_type = (is_dev_patch_valid(adev) && get_dev_patch(adev)->is_dtv_src) ? PERFER_SELECTION_BY_LANGUAGE : PERFER_SELECTION_BY_AD_TYPE;
-            ALOGI("%s line %d 1st %c %c %c 2nd %c %c %c pat %d\n",__func__, __LINE__, first_lang[0], first_lang[1], first_lang[2], second_lang[0], second_lang[1], second_lang[2], prefer_selection_type);
-            set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language(ms12, prefer_selection_type);
-        }
-#endif
-    }
-
-    if (ms12->dolby_ms12_enable && (ms12->dual_decoder_support == true)) {
-        set_ms12_ad_vol(ms12, ad_vol);
-        ALOGI("%s ad vol=%d", __FUNCTION__, ad_vol);
-    }
 
     /*if arc is connected, we need disable dap*/
     if (ms12->dolby_ms12_enable && adev->cur_out_devices == OUTPORT_HDMI_ARC && is_HDMI_connected(adev)) {
@@ -1447,6 +1493,7 @@ int dolby_ms12_main_process(
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = NULL;
     int ms12_output_size = 0;
     int dolby_ms12_input_bytes = 0;
     void *output_buffer = NULL;
@@ -1502,7 +1549,11 @@ int dolby_ms12_main_process(
         return 0;
     }
 
-    pthread_mutex_lock(&ms12->main_lock);
+    //double check ms12 dec handle
+    dolby_ms12_create_dec_handle(stream);
+    ms12_dec = aml_out->ms12_dec_handle;
+
+    pthread_mutex_lock(&ms12_dec->main_lock);
     if (ms12->dolby_ms12_enable && !aml_out->is_ms12_main_decoder) {
         dolby_ms12_main_open(stream);
     }
@@ -1522,32 +1573,8 @@ int dolby_ms12_main_process(
             }
         }
 
-        if (adev->continuous_audio_mode == 1) {
-            uint64_t buf_max_threshold = MS12_MAIN_INPUT_BUF_NS_UPTHRESHOLD;
-            /*why we add 1ms
-             *because the main_input_ns is not accurate enough, it lost the decimal part
-             *so we add 1ms to compensate
-             */
-            uint64_t main_buffer_duration_ns = (ms12->main_input_ns + NANO_SECOND_PER_MILLISECOND - ms12->main_output_ns);
-            if ((main_buffer_duration_ns != 0) && main_buffer_duration_ns / NANO_SECOND_PER_MILLISECOND < ms12->main_buffer_min_level) {
-                ms12->main_buffer_min_level = main_buffer_duration_ns / NANO_SECOND_PER_MILLISECOND;
-            }
-            if (main_buffer_duration_ns /NANO_SECOND_PER_MILLISECOND > ms12->main_buffer_max_level) {
-                ms12->main_buffer_max_level = main_buffer_duration_ns / NANO_SECOND_PER_MILLISECOND;
-            }
-            ALOGV("main input_ns =%" PRId64 " output_ns=%" PRId64 " diff_us=%" PRId64 " min =%d max=%d",
-                ms12->main_input_ns, ms12->main_output_ns, main_buffer_duration_ns/1000,
-                ms12->main_buffer_min_level, ms12->main_buffer_max_level);
-
-            if (main_buffer_duration_ns >= buf_max_threshold) {
-                //ALOGI("main_buffer_duration_ns =%lld", main_buffer_duration_ns);
-                //audio_virtual_buf_reset(ms12->main_virtual_buf_handle);
-                //audio_virtual_buf_process(ms12->main_virtual_buf_handle, MS12_MAIN_INPUT_BUF_NS_UPTHRESHOLD);
-            }
-        }
-
         /* Passthrough Mode, only get the MAIN data */
-        if ((ms12->dual_decoder_support == true) && is_ad_data_available(adev->digital_audio_mode) && (is_dd_format || is_ddp_format)) {
+        if (ms12_dec->codec_info.s32AdInput && is_ad_data_available(adev->digital_audio_mode) && (is_dd_format || is_ddp_format)) {
             dual_input_ret = scan_dolby_main_associate_frame(input_buffer
                              , input_bytes
                              , &dual_decoder_used_bytes
@@ -1561,7 +1588,7 @@ int dolby_ms12_main_process(
                 goto  exit;
             }
         }
-        else if ((ms12->dual_decoder_support == true) && is_heaac_format) {
+        else if (ms12_dec->codec_info.s32AdInput && is_heaac_format) {
             uint32_t *p32_buf = (uint32_t *)input_buffer;
             uint8_t *p_buf = (uint8_t *)input_buffer;
             int buf_offset = 0;
@@ -1610,9 +1637,11 @@ int dolby_ms12_main_process(
             struct ac3_parser_info ac3_info = { 0 };
             void * inbuf = NULL;
             int32_t buf_size = 0;
-
+            int temp_used_size = 0;
+            void * temp_main_frame_buffer = NULL;
+            int temp_main_frame_size = 0;
             audio_format_t output_format = AUDIO_FORMAT_PCM_16_BIT;
-            aml_spdif_decoder_process(ms12->spdif_dec_handle, input_buffer , input_bytes, &spdif_dec_used_size, &main_frame_buffer, &main_frame_size);
+            aml_spdif_decoder_process(ms12_dec->spdif_dec_handle, input_buffer , input_bytes, &spdif_dec_used_size, &main_frame_buffer, &main_frame_size);
             if (main_frame_size && main_frame_buffer) {
                 endian16_convert(main_frame_buffer, main_frame_size);
             }
@@ -1621,12 +1650,12 @@ int dolby_ms12_main_process(
                 *use_size = spdif_dec_used_size;
                 goto exit;
             }
-            output_format = aml_spdif_decoder_getformat(ms12->spdif_dec_handle);
+            output_format = aml_spdif_decoder_getformat(ms12_dec->spdif_dec_handle);
             if (output_format == AUDIO_FORMAT_E_AC3
                 || output_format == AUDIO_FORMAT_AC3) {
                 inbuf = main_frame_buffer;
                 buf_size = main_frame_size;
-                aml_ac3_parser_process(ms12->ac3_parser_handle, inbuf, buf_size, &ddp_1st_used_size, &ddp_1st_main_frame_buffer, &ddp_1st_main_frame_size, &ac3_info);
+                aml_ac3_parser_process(ms12_dec->ac3_parser_handle, inbuf, buf_size, &temp_used_size, &temp_main_frame_buffer, &temp_main_frame_size, &ac3_info);
                 if (ac3_info.sample_rate != 0) {
                     sample_rate = ac3_info.sample_rate;
                 }
@@ -1645,18 +1674,18 @@ int dolby_ms12_main_process(
                     frame_info.samplerate      = ac3_info.sample_rate;
                     frame_info.dependency_frame = ac3_info.frame_dependent;
                     frame_info.numblks         = ac3_info.numblks;
-                    aml_ms12_bypass_checkin_data(ms12->ms12_bypass_handle, main_frame_buffer, main_frame_size, &frame_info);
+                    aml_ms12_bypass_checkin_data(ms12_dec->ms12_bypass_handle, main_frame_buffer, main_frame_size, &frame_info);
                 }
             }
 
-            if (ms12->input_config_format == AUDIO_FORMAT_MAT) {
+            if (ms12_dec->codec_info.u32AudioFormat == AUDIO_FORMAT_MAT) {
                 int mat_stream_profile = get_stream_profile_from_dolby_mat_frame((const char *)main_frame_buffer, main_frame_size);
                 if (IS_AVAILABLE_MAT_STREAM_PROFILE(mat_stream_profile)) {
                     dolby_ms12_set_mat_stream_profile(mat_stream_profile);
-                    if (ms12->mat_stream_profile == 0) {
-                        ms12->mat_stream_profile = mat_stream_profile;
+                    if (ms12_dec->mat_stream_profile == 0) {
+                        ms12_dec->mat_stream_profile = mat_stream_profile;
                     } else {
-                        bool original_is_mat_pcm = ((OBJECT_PCM_WITHIN_MAT_PROFILE == ms12->mat_stream_profile) || (CHANNEL_BASED_PCM_WITHIN_MAT_PROFILE == ms12->mat_stream_profile));
+                        bool original_is_mat_pcm = ((OBJECT_PCM_WITHIN_MAT_PROFILE == ms12_dec->mat_stream_profile) || (CHANNEL_BASED_PCM_WITHIN_MAT_PROFILE == ms12_dec->mat_stream_profile));
                         bool current_is_mat_pcm = ((OBJECT_PCM_WITHIN_MAT_PROFILE == mat_stream_profile) || (CHANNEL_BASED_PCM_WITHIN_MAT_PROFILE == mat_stream_profile));
                         if (current_is_mat_pcm != original_is_mat_pcm) {
                             ALOGI("mat format change from %d to %d", original_is_mat_pcm, current_is_mat_pcm);
@@ -1680,7 +1709,7 @@ int dolby_ms12_main_process(
                         __func__, __LINE__, aml_out->ddp_frame_size);
                 }
                 {
-                    aml_ac3_parser_process(ms12->ac3_parser_handle, input_buffer, bytes, &parser_used_size, &main_frame_buffer, &main_frame_size, &ac3_info);
+                    aml_ac3_parser_process(ms12_dec->ac3_parser_handle, input_buffer, bytes, &parser_used_size, &main_frame_buffer, &main_frame_size, &ac3_info);
                     aml_out->ddp_frame_size = main_frame_size;
                     if (adev && is_same_patch_src(adev,SRC_DTV) && is_dev_patch_running(adev))
                         patch->in_read_frame_size = main_frame_size;
@@ -1706,7 +1735,7 @@ int dolby_ms12_main_process(
                     frame_info.samplerate      = ac3_info.sample_rate;
                     frame_info.dependency_frame = ac3_info.frame_dependent;
                     frame_info.numblks         = ac3_info.numblks;
-                    aml_ms12_bypass_checkin_data(ms12->ms12_bypass_handle, main_frame_buffer, main_frame_size, &frame_info);
+                    aml_ms12_bypass_checkin_data(ms12_dec->ms12_bypass_handle, main_frame_buffer, main_frame_size, &frame_info);
                 }
 
            } else if (ms12_hal_format == AUDIO_FORMAT_AC4) {
@@ -1725,7 +1754,7 @@ int dolby_ms12_main_process(
         }
 
         /* Passthrough Mode, only get the MAIN data as the single input */
-        if ((ms12->dual_decoder_support == true) &&
+        if ((ms12_dec->codec_info.s32AdInput) &&
             ((is_ad_data_available(adev->digital_audio_mode) && (is_dd_format || is_ddp_format)) || is_heaac_format)) {
             /*if there is associate frame, send it to dolby ms12.*/
             char tmp_array[4096] = {0};
@@ -1744,7 +1773,7 @@ int dolby_ms12_main_process(
                 memcpy(&tmp_array[0], associate_frame_buffer, associate_frame_size);
                  associate_frame_size = main_frame_size;
             }
-
+#if 0
             dolby_ms12_input_associate(ms12->dolby_ms12_ptr
                                        , (const void *)associate_frame_buffer
                                        , (size_t)associate_frame_size
@@ -1752,6 +1781,7 @@ int dolby_ms12_main_process(
                                        , audio_channel_count_from_out_mask(ms12->config_channel_mask)
                                        , ms12->config_sample_rate
                                       );
+#endif
             if (adev->debug_flag >= 2)
                 ALOGI("%s line %d associate_frame_size %d",
                     __func__, __LINE__, associate_frame_size);
@@ -1764,7 +1794,7 @@ int dolby_ms12_main_process(
 MAIN_INPUT:
         if (main_frame_buffer && (main_frame_size > 0)) {
             /*input main frame*/
-            int main_format = ms12->input_config_format;
+            int main_format = ms12_dec->codec_info.u32AudioFormat;
             int main_channel_num = aml_out->hal_ch;
             int main_sample_rate = 48000;
 
@@ -1776,7 +1806,7 @@ MAIN_INPUT:
                 int main_avail = 0;
                 int wait_retry = 0;
                 do {
-                    main_avail = dolby_ms12_get_main_buffer_avail(&max_size);
+                    main_avail = aml_ms12_decoder_getparameter(ms12, ms12_dec, MS12_CODEC_PARAMETER_MAIN_BUFFER_AVAIL, &max_size, sizeof(int));
                     /* after flush, max_size value will be set to 0 and after write first data,
                      * it will be initialized
                      */
@@ -1786,9 +1816,9 @@ MAIN_INPUT:
                     if ((max_size - main_avail) >= main_frame_size) {
                         break;
                     }
-                    pthread_mutex_unlock(&ms12->main_lock);
+                    pthread_mutex_unlock(&ms12_dec->main_lock);
                     aml_audio_sleep(5*1000);
-                    pthread_mutex_lock(&ms12->main_lock);
+                    pthread_mutex_lock(&ms12_dec->main_lock);
                     wait_retry++;
                     /*it cost 3s*/
                     if (wait_retry >= MS12_MAIN_WRITE_RETIMES) {
@@ -1802,73 +1832,17 @@ MAIN_INPUT:
 
                 } while (aml_out->stream_status != STREAM_STANDBY);
             }
+            ms12_pcminfo_t ms12_pcminfo;
+            ms12_pcminfo.channel_num = main_channel_num;
+            ms12_pcminfo.sample_rate = main_sample_rate;
+            ms12_pcminfo.sample_bytes = 2;
 
-            /*
-            the audio output not is a constant level in data_rate_DRswpddp-ARC case
-            is related to test signal and can observe in IIDK reference code.
-            Regarding your audio latency result, it looks not exceed the criteria too much
-            but I’m not in a position to evaluate the SDK test result is acceptable or not.
-
-            I also want to update how to prevent MS12 queue a frame during transition for your reference.
-            There are two approaches and both should work.
-
-            Method 1: Adding a DDP/DD framer and only send a complete frame into MS12 a time.
-            In this case, when receiving 2 DDP frames (2*2560),
-            one frame would be queue in DDP buffer because UDC decoder assumed to receive a single DDP in force time-sliced mode.
-            If there is a framer to detect frame size is 2560bytes, and send 2560bytes to MS12 a time,
-            it could prevent UDC to buffer a frame in internal buffer.
-
-            //Method 2: Modifying ddpi_udc_addbytes() to parse a complete frame and exit, not to consume all available data.
-            This needs to modify above function in UDC CIDK and a condition in IIDK to make it work.
-            It also needs further testing to check if there is any side effects.
-            */
-            //ddp datarate stream:DR_swp_96k_1280k_200_ddp.ec3
-            if ((is_iec61937_format(stream))
-                && (AUDIO_FORMAT_E_AC3 == aml_spdif_decoder_getformat(ms12->spdif_dec_handle))
-                && (main_frame_size > ddp_1st_main_frame_size)
-                && (ddp_1st_numblks))
-            {
-                dolby_ms12_input_bytes = dolby_ms12_input_main(
-                                                    ms12->dolby_ms12_ptr
-                                                    , ddp_1st_main_frame_buffer
-                                                    , ddp_1st_main_frame_size
-                                                    , main_format
-                                                    , main_channel_num
-                                                    , main_sample_rate);
-                //let the cpu scheduling
-                aml_ms12_main_decoder_process(ms12);
-                char * iec_remaining_frame_buffer = (char *)main_frame_buffer + ddp_1st_main_frame_size;
-                dolby_ms12_input_bytes = dolby_ms12_input_main(
-                                                    ms12->dolby_ms12_ptr
-                                                    , (void *)iec_remaining_frame_buffer
-                                                    , (main_frame_size - ddp_1st_main_frame_size)
-                                                    , main_format
-                                                    , main_channel_num
-                                                    , main_sample_rate);
-            }
-            else {
-            dolby_ms12_input_bytes = dolby_ms12_input_main(
-                                                ms12->dolby_ms12_ptr
+            dolby_ms12_input_bytes = aml_ms12_main_decoder_write(
+                                                ms12
+                                                , ms12_dec
                                                 , main_frame_buffer
                                                 , main_frame_size
-                                                , main_format
-                                                , main_channel_num
-                                                , main_sample_rate);
-            }
-
-            if ((adev->debug_flag >= 2) && is_iec61937_format(stream) && ((main_format == AUDIO_FORMAT_AC3) || (main_format == AUDIO_FORMAT_E_AC3))) {
-                ms12->measure_last_frame_us = ms12->measure_new_frame_us;
-                struct timespec measure_ts;
-                clock_gettime(CLOCK_MONOTONIC, &measure_ts);
-                ms12->measure_new_frame_us = measure_ts.tv_sec * 1000000LL + measure_ts.tv_nsec / 1000LL;
-                uint64_t delta_frame_appear = ms12->measure_new_frame_us - ms12->measure_last_frame_us;
-                aml_audio_trace_int("iec_parser_time", (int)(delta_frame_appear / 1000LL));
-                ALOGI("%s line %d new IEC61937 frame parser done, diff is %"PRId64"\n", __func__, __LINE__, delta_frame_appear);
-                aml_audio_trace_int("iec_parser_time", 0);
-                if ((delta_frame_appear / 1000LL) > 32) {
-                    ALOGI("%s line %d new IEC61937 frame parser done, diff is too large as %"PRId64"\n", __func__, __LINE__, delta_frame_appear);
-                }
-            }
+                                                , &ms12_pcminfo);
 
             if (adev->debug_flag >= 2)
                 ALOGI("%s line %d main_frame_size %d ret dolby_ms12 input_bytes %d",
@@ -1881,69 +1855,19 @@ MAIN_INPUT:
                 //dolby_ms12_scheduler_run(ms12->dolby_ms12_ptr);
                 aml_audio_trace_int("ms12_scheduler_run", 0);
             }
-
-            int ms12_codecbuf_delay1 = 0;
-            int ms12_codecbuf_delay2 = 0;
-            dolby_ms12_get_latency_for_stereo_out(&ms12_codecbuf_delay1);//here
-            aml_ms12_main_decoder_process(ms12);
-            dolby_ms12_get_latency_for_stereo_out(&ms12_codecbuf_delay2);//here
-            if (adev->debug_flag >= 2)
-                ALOGI("%s line %d ms12_codecbuf_delay START %d ms12_codecbuf_delay END %d", __func__, __LINE__, ms12_codecbuf_delay1, ms12_codecbuf_delay2);
-            ms12->ms12_main_consume_bytes = dolby_ms12_get_decoder_n_bytes_consumed(ms12->dolby_ms12_ptr, main_format, MAIN_INPUT_STREAM);
+            aml_ms12_main_decoder_process(ms12, ms12_dec);
+            aml_ms12_decoder_getparameter(ms12, ms12_dec, MS12_CODEC_PARAMETER_MAIN_CONSUMED, &ms12_dec->ms12_main_consume_bytes, sizeof(uint64_t));
+            if (adev->debug_flag >= 2) {
+                ALOGD("ms12_main_consume_bytes %" PRId64 ", dolby_ms12_input_bytes %d", ms12_dec->ms12_main_consume_bytes, dolby_ms12_input_bytes);
+            }
             if (dolby_ms12_input_bytes > 0) {
                 /* Passthrough Mode, only get the MAIN data as the single input */
-                if ((ms12->dual_decoder_support == true) && is_ad_data_available(adev->digital_audio_mode)) {
+                if ((ms12_dec->codec_info.s32AdInput) && is_ad_data_available(adev->digital_audio_mode)) {
                     *use_size = dual_decoder_used_bytes;
                 } else {
                     if (adev->debug_flag >= 2) {
-                        ALOGI("%s() continuous %d input ms12 bytes %d input bytes %zu sr %d main size %d parser size %d\n\n",
-                              __FUNCTION__, adev->continuous_audio_mode, dolby_ms12_input_bytes, input_bytes, ms12->config_sample_rate, main_frame_size, single_decoder_used_bytes);
-                    }
-                    if (adev->continuous_audio_mode == 1) {
-
-                        if (adev->debug_flag) {
-                            ALOGI("%s line %d ret dolby_ms12 input_bytes %d",
-                                    __func__, __LINE__, dolby_ms12_input_bytes);
-                        }
-
-                        //FIXME, if ddp input, the size suppose as CONTINUOUS_OUTPUT_FRAME_SIZE
-                        //if pcm input, suppose 2ch/16bits/48kHz
-                        //FIXME, that MAT/TrueHD input is TODO!!!
-                        uint64_t input_ns = 0;
-                        if ((ms12_hal_format == AUDIO_FORMAT_AC3) || \
-                            (ms12_hal_format == AUDIO_FORMAT_E_AC3)) {
-                            int sample_nums = aml_out->ddp_frame_nblks * SAMPLE_NUMS_IN_ONE_BLOCK;
-                            int frame_duration = DDP_FRAME_DURATION(sample_nums*1000, DDP_OUTPUT_SAMPLE_RATE);
-                            input_ns = (uint64_t)sample_nums * NANO_SECOND_PER_SECOND / sample_rate;
-                            ALOGV("sample_nums=%d input_ns=%" PRId64 "", sample_nums, input_ns);
-                            if (dependent_frame) {
-                                input_ns = 0;
-                            }
-                            ms12->main_input_rate = sample_rate;
-                        } else if(ms12_hal_format == AUDIO_FORMAT_IEC61937) {
-                            input_ns = (uint64_t)1536 * 1000000000LL / sample_rate;
-                            ms12->main_input_rate = sample_rate;
-                        } else if (ms12_hal_format == AUDIO_FORMAT_AC4) {
-                            if (ac4_info.frame_rate) {
-                                input_ns = (uint64_t)NANO_SECOND_PER_SECOND * 1000 / ac4_info.frame_rate;
-                            } else {
-                                input_ns = 0;
-                            }
-                            ms12->main_input_rate = ac4_info.sample_rate;
-                            ALOGV("input ns =%" PRId64 " frame rate=%d frame size=%d", input_ns, ac4_info.frame_rate, ac4_info.frame_size);
-                        } else {
-                            /*
-                            for LPCM audio,we support it is 2 ch 48K audio.
-                            */
-                            if (main_channel_num == 0) {
-                                main_channel_num = 2;
-                            }
-                            input_ns = (uint64_t)dolby_ms12_input_bytes * NANO_SECOND_PER_SECOND / (2 * main_channel_num) / ms12->config_sample_rate;
-                            ms12->main_input_rate = ms12->config_sample_rate;
-                        }
-                        ms12->main_input_ns += input_ns;
-                        aml_out->main_input_ns += input_ns;
-                        //audio_virtual_buf_process(aml_out->virtual_buf_handle, input_ns);
+                        ALOGI("%s() continuous %d input ms12 bytes %d input bytes %zu  main size %d parser size %d\n\n",
+                              __FUNCTION__, adev->continuous_audio_mode, dolby_ms12_input_bytes, input_bytes, main_frame_size, single_decoder_used_bytes);
                     }
 
                     if (is_iec61937_format(stream)) {
@@ -1965,24 +1889,29 @@ MAIN_INPUT:
             }
         } else {
             /* Passthrough Mode, only get the MAIN data as the single input */
-            if ((ms12->dual_decoder_support == true) && is_ad_data_available(adev->digital_audio_mode)) {
+            if ((ms12_dec->codec_info.s32AdInput) && is_ad_data_available(adev->digital_audio_mode)) {
                 *use_size = dual_decoder_used_bytes;
             } else {
                 *use_size = input_bytes;
             }
         }
-        ms12->is_bypass_ms12 = is_ms12_passthrough(stream);
-        ms12->is_dolby_atmos = (dolby_ms12_get_input_atmos_info() == 1);
+
+        ms12_dec->is_bypass_ms12 = is_ms12_passthrough(stream);
+        aml_ms12_decoder_getparameter(ms12, ms12_dec, MS12_CODEC_PARAMETER_ATMOS_PRESENT, &(ms12_dec->is_dolby_atmos), sizeof(int));
+        aml_ms12_decoder_getparameter(ms12, ms12_dec, MS12_CODEC_PARAMETER_REQUEST_FOCUS, &(ms12_dec->is_focus), sizeof(int));
+        if (ms12_dec->is_focus) {
+            update_ms12_focus_info(stream);
+        }
 exit:
         if (get_ms12_dump_enable(DUMP_MS12_INPUT_MAIN)) {
             dump_ms12_output_data((void*)buffer, *use_size, MS12_INPUT_SYS_MAIN_FILE);
         }
-        ms12->ms12_main_input_size += *use_size;
+        ms12_dec->ms12_main_input_size += *use_size;
         ret = 0;
     } else {
         ret = -1;
     }
-    pthread_mutex_unlock(&ms12->main_lock);
+    pthread_mutex_unlock(&ms12_dec->main_lock);
     return ret;
 }
 
@@ -2287,7 +2216,6 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
     adev = ms12_to_adev(ms12);
     adev->ms12_to_be_cleanup = true;
     pthread_mutex_lock(&ms12->lock);
-    pthread_mutex_lock(&ms12->main_lock);
 
     if (!ms12->dolby_ms12_init_flags || (ms12->dolby_ms12_enable == false)) {
         ALOGI("ms12 is not init, don't need cleanup");
@@ -2330,7 +2258,6 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
     set_audio_system_format(AUDIO_FORMAT_INVALID);
     set_audio_app_format(AUDIO_FORMAT_INVALID);
     set_audio_main_format(AUDIO_FORMAT_INVALID);
-    dolby_ms12_flush_main_input_buffer();
     dolby_ms12_config_params_set_system_flag(false);
     dolby_ms12_config_params_set_app_flag(false);
     dolby_ms12_set_enforce_timeslice(false);
@@ -2338,35 +2265,18 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
     aml_ms12_cleanup(ms12);
     ms12->output_config = 0;
     ms12->dolby_ms12_enable = false;
-    ms12->is_dolby_atmos = false;
     ms12->input_total_ms = 0;
     ms12->bitstream_cnt = 0;
     ms12->nbytes_of_dmx_output_pcm_frame = 4; //2ch * 16bit, set a default one
-    ms12->is_bypass_ms12 = false;
     ms12->last_frames_position = 0;
-    ms12->main_input_ns = 0;
-    ms12->main_output_ns = 0;
-    ms12->main_input_rate = DDP_OUTPUT_SAMPLE_RATE;
-    ms12->main_buffer_min_level = 0xFFFFFFFF;
-    ms12->main_buffer_max_level = 0;
     ms12->dolby_ms12_init_flags = false;
     ms12->dtv_decoder_offset_base = 0;
     ms12->mat_stream_profile = 0;
     audio_continuous_standby_close(&ms12->continuous_standby_handle);
 
     audio_virtual_buf_close(&ms12->system_virtual_buf_handle);
-    aml_ac3_parser_close(ms12->ac3_parser_handle);
-    ms12->ac3_parser_handle = NULL;
-    aml_spdif_decoder_close(ms12->spdif_dec_handle);
-    ms12->spdif_dec_handle = NULL;
-
-    aml_ac3_parser_close(ms12->info_ac3_parser_handle);
-    ms12->info_ac3_parser_handle = NULL;
-    aml_spdif_decoder_close(ms12->info_spdif_dec_handle);
-    ms12->info_spdif_dec_handle = NULL;
 
     ring_buffer_release(&ms12->spdif_ring_buffer);
-    aml_ms12_bypass_close(ms12->ms12_bypass_handle);
     if (ms12->mat_enc_out_buffer) {
         aml_audio_free(ms12->mat_enc_out_buffer);
         ms12->mat_enc_out_buffer = NULL;
@@ -2375,7 +2285,6 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
         dolby_ms12_mat_encoder_cleanup(ms12->mat_enc_handle);
         ms12->mat_enc_handle = NULL;
     }
-    ms12->ms12_bypass_handle = NULL;
     ms12->ms12_scheduler_state = MS12_SCHEDULER_NONE;
     ms12->last_scheduler_state = MS12_SCHEDULER_NONE;
     ms12->ms12_resume_state = MS12_RESUME_NONE;
@@ -2384,7 +2293,6 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
         aml_audio_free(ms12->iec61937_ddp_buf);
         ms12->iec61937_ddp_buf = NULL;
     }
-    dolby_ms12_register_scaletempo_callback(NULL, NULL);
     if (ms12->scaletempo) {
         hal_scaletempo_release((struct scale_tempo *)ms12->scaletempo);
         ms12->scaletempo = NULL;
@@ -2403,7 +2311,6 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
     adev->ms12_out = NULL;
 exit:
     ALOGI("--%s(), locked", __FUNCTION__);
-    pthread_mutex_unlock(&ms12->main_lock);
     pthread_mutex_unlock(&ms12->lock);
     adev->ms12_to_be_cleanup = false;
     ALOGI("-%s()", __FUNCTION__);
@@ -2491,9 +2398,9 @@ static ssize_t aml_ms12_spdif_output_new (struct audio_stream_out *stream,
             ALOGE("open spdif out failed\n");
             return ret;
         }
-        bitstream_desc->is_bypass_ms12 = ms12->is_bypass_ms12;
+        //bitstream_desc->is_bypass_ms12 = ms12->is_bypass_ms12;
         /*for bypass case, we drop some data at the beginning to make sure it is stable*/
-        ALOGI("is ms12 bypass =%d", ms12->is_bypass_ms12);
+        //ALOGI("is ms12 bypass =%d", ms12->is_bypass_ms12);
         if (bitstream_desc->is_bypass_ms12) {
             bitstream_desc->need_drop_frame = MS12_BYPASS_DROP_CNT;
         }
@@ -2575,7 +2482,7 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
             //case 1: the aml_out->hal_internal_format is AUDIO_FORMAT_AC3 and the actual format is AUDIO_FORMAT_E_AC3,
             //case 2: the aml_out->hal_internal_format is AUDIO_FORMAT_E_AC3 and the actual format is AUDIO_FORMAT_AC3,
             //so we need to judge the format whether or not there are accurate depending on the ac3_info.nIsEc3.
-            if (ac3_info.nIsEc3 == 1 && aml_out->hal_internal_format == AUDIO_FORMAT_AC3  && (ms12->dual_decoder_support == false)) {
+            if (ac3_info.nIsEc3 == 1 && aml_out->hal_internal_format == AUDIO_FORMAT_AC3  && (aml_out->ms12_dec_handle->codec_info.s32AdInput == false)) {
                 ALOGV("output_format=0x%x hal_format=0x%#x internal=0x%x nIsEc3 = %d",output_format, aml_out->hal_format, aml_out->hal_internal_format,ac3_info.nIsEc3);
                 aml_out->hal_internal_format = AUDIO_FORMAT_E_AC3;
                 output_format = AUDIO_FORMAT_E_AC3;
@@ -2588,8 +2495,8 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
 
     }
 
-    ms12->is_bypass_ms12 = is_ms12_passthrough(stream);
-    if (ms12->is_bypass_ms12
+    aml_out->ms12_dec_handle->is_bypass_ms12 = is_ms12_passthrough(stream);
+    if (aml_out->ms12_dec_handle->is_bypass_ms12
         && is_dolby) {
         if (bytes != 0 && buffer != NULL) {
             bool no_bitstream_ready = ((bitstream_out->spdifout_handle != NULL) && (bitstream_out->is_bypass_ms12 == 0));
@@ -2651,7 +2558,7 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
                 spdif_config.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
                 spdif_config.data_ch = 2;
                 bitstream_out->sample_rate = spdif_config.rate;
-                bitstream_out->is_bypass_ms12 = ms12->is_bypass_ms12;
+                bitstream_out->is_bypass_ms12 = aml_out->ms12_dec_handle->is_bypass_ms12;
                 ret = aml_audio_spdifout_open(&bitstream_out->spdifout_handle, &spdif_config);
                 if (ret != 0) {
                     pthread_mutex_unlock(&adev->bitstream_lock);
@@ -2768,8 +2675,8 @@ int dolby_truehd_bypass_process(struct audio_stream_out *stream, void *buffer, s
     audio_format_t hal_internal_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
 
 
-    ms12->is_bypass_ms12 = is_ms12_passthrough(stream);
-    if (ms12->is_bypass_ms12
+    aml_out->ms12_dec_handle->is_bypass_ms12 = is_ms12_passthrough(stream);
+    if (aml_out->ms12_dec_handle->is_bypass_ms12
         && is_dolby_truehd) {
         /*
          * First of all, initialize the MAT Encoder with the b_lfract_precision(1)/b_chmod_locking(0)/b_iec_header(1).
@@ -2840,7 +2747,7 @@ int dolby_truehd_bypass_process(struct audio_stream_out *stream, void *buffer, s
                     pthread_mutex_unlock(&adev->bitstream_lock);
                     return ret;
                 }
-                bitstream_out->is_bypass_ms12 = ms12->is_bypass_ms12;
+                bitstream_out->is_bypass_ms12 = aml_out->ms12_dec_handle->is_bypass_ms12;
             }
             pthread_mutex_unlock(&adev->bitstream_lock);
         }
@@ -2941,6 +2848,7 @@ int mat_bypass_process(struct audio_stream_out *stream, void *buffer, size_t byt
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     struct bitstream_out_desc *bitstream_out = &ms12->bitstream_out[BITSTREAM_OUTPUT_A];
     bool is_mat = (aml_out->hal_internal_format == AUDIO_FORMAT_MAT);
     audio_format_t output_format = AUDIO_FORMAT_IEC61937; //suppose MAT encoder always output IEC61937 format.
@@ -2952,8 +2860,8 @@ int mat_bypass_process(struct audio_stream_out *stream, void *buffer, size_t byt
         return -1;
     }
 
-    ms12->is_bypass_ms12 = is_ms12_passthrough(stream);
-    if (ms12->is_bypass_ms12
+    ms12_dec->is_bypass_ms12 = is_ms12_passthrough(stream);
+    if (ms12_dec->is_bypass_ms12
         && is_mat) {
 
         if (bytes != 0 && buffer != NULL) {
@@ -2988,7 +2896,7 @@ int mat_bypass_process(struct audio_stream_out *stream, void *buffer, size_t byt
                     ALOGE("%s open spdif out failed\n", __func__);
                     return ret;
                 }
-                bitstream_out->is_bypass_ms12 = ms12->is_bypass_ms12;
+                bitstream_out->is_bypass_ms12 = ms12_dec->is_bypass_ms12;
             }
         }
 
@@ -3058,39 +2966,31 @@ int ms12_passthrough_output(struct aml_stream_out *aml_out) {
     audio_format_t hal_internal_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
     uint64_t ms12_dec_out_nframes = dolby_ms12_get_continuous_nframes_pcm_output(adev->ms12.dolby_ms12_ptr, MAIN_INPUT_STREAM);
     struct bitstream_out_desc *bitstream_out = &ms12->bitstream_out[BITSTREAM_OUTPUT_A];
+#if 0
+    struct aml_stream_out *focus_stream_out = adev->focus_ms12_stream;
 
     if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS && ms12_dec_out_nframes != 0 &&
         (hal_internal_format == AUDIO_FORMAT_E_AC3 || hal_internal_format == AUDIO_FORMAT_AC3)) {
-        uint64_t consume_offset = ms12->ms12_main_consume_bytes;
-        aml_ms12_bypass_checkout_data(ms12->ms12_bypass_handle, &output_buf, &out_size, consume_offset, &frame_info);
+        uint64_t consume_offset = aml_out->ms12_dec_handle->ms12_main_consume_bytes;
+        aml_ms12_bypass_checkout_data(aml_out->ms12_dec_handle->ms12_bypass_handle, &output_buf, &out_size, consume_offset, &frame_info);
     }
 
-    /*
-     *               bitstream_a    bitstream_b
-     * ddp cap       ddp            dd
-     * dd only cap   null           dd
-     * for dd only output case, there is no ddp output on bitstream_a, need check bitstream_b
-     */
-    if (bitstream_out->spdifout_handle == NULL && hal_internal_format == AUDIO_FORMAT_AC3) {
-        bitstream_out = &ms12->bitstream_out[BITSTREAM_OUTPUT_B];
-    }
 
-    if ((adev->digital_audio_mode != AML_DIGITAL_AUDIO_MODE_BYPASS)) {
-        ms12->is_bypass_ms12 = false;
+    if (focus_stream_out && (adev->digital_audio_mode != AML_DIGITAL_AUDIO_MODE_BYPASS)) {
+        focus_stream_out->ms12_dec_handle->is_bypass_ms12 = false;
     }
-
-    if (ms12->is_bypass_ms12 != bitstream_out->is_bypass_ms12 &&
+    if (focus_stream_out && focus_stream_out->ms12_dec_handle->is_bypass_ms12 != bitstream_out->is_bypass_ms12 &&
         bitstream_out->spdifout_handle != NULL) {
-        ALOGI("change to bypass mode from =%d to %d", bitstream_out->is_bypass_ms12, ms12->is_bypass_ms12);
+        ALOGI("change to bypass mode from =%d to %d", bitstream_out->is_bypass_ms12, focus_stream_out->ms12_dec_handle->is_bypass_ms12);
         ms12_close_all_spdifout(ms12);
     }
 
 
-    if (ms12->is_bypass_ms12) {
+    if (focus_stream_out->ms12_dec_handle->is_bypass_ms12) {
         ALOGV("bypass ms12 size=%d", out_size);
         output_format = hal_internal_format;
         /*nts have one test case, when passthrough and pause, we should close spdif output*/
-        if (ms12->is_continuous_paused) {
+        if (focus_stream_out && focus_stream_out->ms12_dec_handle->is_paused) {
             ms12_close_all_spdifout(ms12);
             out_size = 0;
         }
@@ -3102,7 +3002,7 @@ int ms12_passthrough_output(struct aml_stream_out *aml_out) {
         passthrough_delay_ms = aml_audio_spdifout_get_delay(bitstream_out->spdifout_handle);
         ALOGV("passthrough_delay_ms =%d", passthrough_delay_ms);
     }
-
+#endif
     return ret;
 }
 
@@ -3124,13 +3024,6 @@ static int ms12_output_master(void *buffer, void *priv_data, size_t size, audio_
         ms12->optical_format= adev->optical_format;
         ms12_close_all_spdifout(ms12);
         ms12->b_encoder_reset = false;
-    }
-
-    if (adev->continuous_audio_mode) {
-        uint32_t sample_rate = ms12->main_input_rate ? ms12->main_input_rate : DDP_OUTPUT_SAMPLE_RATE;
-        uint64_t ms12_dec_out_nframes = dolby_ms12_get_continuous_nframes_pcm_output(adev->ms12.dolby_ms12_ptr, MAIN_INPUT_STREAM);
-        ms12->main_output_ns = ms12_dec_out_nframes * NANO_SECOND_PER_SECOND / sample_rate;
-        ALOGV("format = 0x%x ms12_dec_out_nframes=%" PRId64 "", aml_out->hal_internal_format, ms12_dec_out_nframes);
     }
 
     //TODO support 24/32 bit sample  */
@@ -3230,6 +3123,7 @@ int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_i
     void *output_buffer = buffer;
     size_t output_buffer_bytes = 0;
     audio_format_t output_format = ms12_info->data_type;
+    struct aml_stream_out *focus_stream_out = adev->focus_ms12_stream;
     int ret = 0;
     int i;
 
@@ -3283,9 +3177,9 @@ int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_i
         //AC4 should use the 1.0 volume and control the volume through the PCM output.
         //In the STB, PCM output will be always without DAP device processing.
         //will not call the dap_pcm_output().
-        if  (ms12->ms12_main_stream_out && (adev->ms12.main_input_fmt == AUDIO_FORMAT_AC4)) {
-            if (is_AC4_stream_with_pcm_sink_on_stb(ms12->ms12_main_stream_out)) {
-                apply_volume(get_ac4_stream_volume(ms12->ms12_main_stream_out), buffer, sizeof(uint16_t), size);
+        if  (focus_stream_out && (adev->ms12.focus_audioformat == AUDIO_FORMAT_AC4)) {
+            if (is_AC4_stream_with_pcm_sink_on_stb(focus_stream_out)) {
+                apply_volume(get_ac4_stream_volume(focus_stream_out), buffer, sizeof(uint16_t), size);
             }
         }
         aml_audio_trace_int("stereo_output", size);
@@ -3324,7 +3218,7 @@ int bitstream_output(void *buffer, void *priv_data, size_t size)
     /*
      * when eac3 should bypass ms12 and output the eac3, ignore the MS12 eac3 output.
      */
-    if (ms12->is_bypass_ms12) {
+    if (adev->ms12.focus_is_bypass_ms12) {
         return 0;
     }
 
@@ -3402,24 +3296,24 @@ int spdif_bitstream_output(void *buffer, void *priv_data, size_t size)
 
     /*if it is in bypass mode, spdif output info need update after dolby_ms12_main_open*/
     if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS &&
-        (ms12->main_input_fmt == AUDIO_FORMAT_INVALID ||
-         ms12->main_input_fmt == AUDIO_FORMAT_AC3)) {
+        (ms12->focus_audioformat == AUDIO_FORMAT_INVALID ||
+         ms12->focus_audioformat == AUDIO_FORMAT_AC3)) {
         return 0;
     }
     /*
      * when ac3 should bypass ms12 and output the AC3, ignore the MS12 ac3 output.
      */
-    if (ms12->is_bypass_ms12) {
+    if (ms12->focus_is_bypass_ms12) {
         /*non dual bitstream case, we only have one spdif*/
         if (!ms12->dual_bitstream_support) {
             return 0;
         }
         /*input is ac3, we can bypass it*/
-        if (ms12->main_input_fmt == AUDIO_FORMAT_AC3) {
+        if (ms12->focus_audioformat == AUDIO_FORMAT_AC3) {
             return 0;
         }
         /*when main stream is paused, we also doesn't need output spdif*/
-        if (ms12->is_continuous_paused) {
+        if (ms12->focus_is_paused) {
             return 0;
         }
     }
@@ -3489,7 +3383,7 @@ int mat_bitstream_output(void *buffer, void *priv_data, size_t size)
     /*
      * when truehd should bypass ms12 and output the MAT, ignore the MS12 MAT output.
      */
-    if (ms12->is_bypass_ms12) {
+    if (ms12->focus_is_bypass_ms12) {
         return 0;
     }
 
@@ -3664,7 +3558,7 @@ int mc_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_
         }
     }
 
-    if ((adev->optical_format != AUDIO_FORMAT_PCM_16_BIT) || (adev->sink_max_channels < 6) || ms12->is_bypass_ms12
+    if ((adev->optical_format != AUDIO_FORMAT_PCM_16_BIT) || (adev->sink_max_channels < 6) || ms12->focus_is_bypass_ms12
         || (ch_mask == AUDIO_CHANNEL_OUT_STEREO)) {
         if (bitstream_out->spdifout_handle) {
             ALOGI("%s close mc spdif handle =%p", __func__, bitstream_out->spdifout_handle);
@@ -3739,11 +3633,12 @@ static int ms12_debug_out_stereo_pcm_synced_frame_pts
     return ret;
 }
 
-static Aml_MS12_SyncPolicy_t truehd_sync_callback(void *priv_data, unsigned long long u64DecOutFrame, Aml_MS12_Delay_t stDelay) {
+static Aml_MS12_SyncPolicy_t update_ms12_position(void *priv_data, unsigned long long u64DecOutFrame, Aml_MS12_Delay_t stDelay) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
     struct audio_stream_out *stream_out = (struct audio_stream_out *)aml_out;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc  *main_dec_handle = aml_out->ms12_dec_handle;
     Aml_MS12_SyncPolicy_t audio_sync_policy = {MS12_SYNC_AUDIO_NORMAL_OUTPUT, 0, 0};
     struct timespec ts;
     uint64_t current_frames_positions = 0;
@@ -3759,7 +3654,7 @@ static Aml_MS12_SyncPolicy_t truehd_sync_callback(void *priv_data, unsigned long
     int delay_pts_diff = 0;
 
     /*currently for truhe bypass, we drop the pcm data, otherwise it will causes conflict issue*/
-    if (ms12->is_bypass_ms12) {
+    if (main_dec_handle->is_bypass_ms12) {
         /*MAT one frame is 20ms*/
         audio_sync_policy.s32TagFrame = 960;
         audio_sync_policy.s32CurFrame = 0;
@@ -3780,34 +3675,34 @@ static Aml_MS12_SyncPolicy_t truehd_sync_callback(void *priv_data, unsigned long
 
     /*according to the delay and decoded frame to calculate frame position*/
     if (u64DecOutFrame > stDelay.u32DelayFrame) {
-        current_frames_positions = (uint64_t)(u64DecOutFrame - stDelay.u32DelayFrame);
-        adev->ms12.ms12_position_update = true;
+        current_frames_positions = u64DecOutFrame - stDelay.u32DelayFrame;
+        main_dec_handle->ms12_position_update = true;
     } else {
         current_frames_positions = 0;
-        adev->ms12.ms12_position_update = false;
+        main_dec_handle->ms12_position_update = false;
     }
 
     /*check whether there is any jitter between position and timestamp*/
-    frame_diff_us =  ((int64_t)current_frames_positions - (int64_t)adev->ms12.last_frames_position) * MICRO_SECOND_PER_MILLISECOND / 48;
-    system_time_us = calc_time_interval_us(&adev->ms12.timestamp, &ts);
+    frame_diff_us =  ((int64_t)current_frames_positions - (int64_t)main_dec_handle->last_frames_position) * MICRO_SECOND_PER_MILLISECOND / 48;
+    system_time_us = calc_time_interval_us(&main_dec_handle->timestamp, &ts);
     jitter_diff_us = frame_diff_us - system_time_us;
     if  (adev->debug_flag) {
-        ALOGI("%s ms12 jitter out cur pos: %"PRIu64", last pos info: %"PRIu64", sec = %ld, nanosec = %ld\n",__func__, current_frames_positions, adev->ms12.last_frames_position,
-            adev->ms12.timestamp.tv_sec, adev->ms12.timestamp.tv_nsec);
-        ALOGI("%s jitter  system time diff %"PRIu64" ms, position diff %"PRId64" ms, jitter %"PRId64" ms \n",
-            __func__,(int64_t)(system_time_us / MICRO_SECOND_PER_MILLISECOND), (int64_t)(frame_diff_us / MICRO_SECOND_PER_MILLISECOND), (int64_t)(jitter_diff_us / MICRO_SECOND_PER_MILLISECOND));
+        ALOGI("%s ms12 jitter out cur pos: %"PRIu64", last pos info: %"PRIu64", sec = %ld, nanosec = %ld\n",__func__, current_frames_positions, main_dec_handle->last_frames_position,
+            main_dec_handle->timestamp.tv_sec, main_dec_handle->timestamp.tv_nsec);
+        ALOGI("%s jitter  system time diff %"PRId64" ms, position diff %"PRId64" ms, jitter %"PRId64" ms \n",
+            __func__,system_time_us / (int64_t)MICRO_SECOND_PER_MILLISECOND,frame_diff_us / (int64_t)MICRO_SECOND_PER_MILLISECOND,jitter_diff_us / (int64_t)MICRO_SECOND_PER_MILLISECOND);
     }
 
     /*if bypass mode, increase the jitter threshold, because we drop the pcm data and pos is not accurate*/
-    if (ms12->is_bypass_ms12) {
+    if (main_dec_handle->is_bypass_ms12) {
         jitter_threshold_us = 50 * MICRO_SECOND_PER_MILLISECOND;
     }
-
     if (llabs(jitter_diff_us) > jitter_threshold_us) {
-        ALOGI("%s ms12 jitter out cur pos: %"PRIu64", last pos info: %"PRIu64", sec = %ld, nanosec = %ld\n",__func__, current_frames_positions, adev->ms12.last_frames_position,
-                       adev->ms12.timestamp.tv_sec, adev->ms12.timestamp.tv_nsec);
-        ALOGI("%s jitter  system time diff %"PRIu64" ms, position diff %"PRId64" ms, jitter %"PRId64" ms \n",
-                       __func__,(int64_t)(system_time_us / MICRO_SECOND_PER_MILLISECOND), (int64_t)(frame_diff_us / MICRO_SECOND_PER_MILLISECOND), (int64_t)(jitter_diff_us / MICRO_SECOND_PER_MILLISECOND));
+
+        ALOGI("%s ms12 jitter out cur pos: %"PRIu64", last pos info: %"PRIu64", sec = %ld, nanosec = %ld\n",__func__, current_frames_positions, main_dec_handle->last_frames_position,
+                       main_dec_handle->timestamp.tv_sec, main_dec_handle->timestamp.tv_nsec);
+        ALOGI("%s jitter  system time diff %"PRId64" ms, position diff %"PRId64" ms, jitter %"PRId64" ms \n",
+                       __func__,system_time_us / (int64_t)MICRO_SECOND_PER_MILLISECOND,frame_diff_us / (int64_t)MICRO_SECOND_PER_MILLISECOND,jitter_diff_us / (int64_t)MICRO_SECOND_PER_MILLISECOND);
     }
     /*currently the position is not accurate, we need compensate it*/
     if (llabs(jitter_diff_us) <= jitter_threshold_us && current_frames_positions > CONVERT_US_TO_48K_FRAME_NUM(llabs(jitter_diff_us))) {
@@ -3817,11 +3712,12 @@ static Aml_MS12_SyncPolicy_t truehd_sync_callback(void *priv_data, unsigned long
             current_frames_positions += CONVERT_US_TO_48K_FRAME_NUM(llabs(jitter_diff_us));
         }
     }
-    pthread_mutex_lock(&adev->ms12.main_apts_update_lock);
-    adev->ms12.last_frames_position = current_frames_positions;
-    adev->ms12.timestamp.tv_sec = ts.tv_sec;
-    adev->ms12.timestamp.tv_nsec = ts.tv_nsec;
-    pthread_mutex_unlock(&adev->ms12.main_apts_update_lock);
+
+    //pthread_mutex_lock(&adev->ms12.main_apts_update_lock);
+    main_dec_handle->last_frames_position = current_frames_positions;
+    main_dec_handle->timestamp.tv_sec = ts.tv_sec;
+    main_dec_handle->timestamp.tv_nsec = ts.tv_nsec;
+    //pthread_mutex_unlock(&adev->ms12.main_apts_update_lock);
 
     return audio_sync_policy;
 }
@@ -3831,6 +3727,7 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
     struct audio_stream_out *stream_out = (struct audio_stream_out *)aml_out;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc  *main_dec_handle = aml_out->ms12_dec_handle;
 
     uint64_t apts = 0;
     uint64_t new_apts = 0;
@@ -3850,13 +3747,9 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
     uint64_t ms12_main_position = 0;
     uint64_t main_current_frame = 0;
 
-
-    /*when it is dolby truehd and bypass mode, we don't need send pcm output*/
-    if (aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD) {
-        audio_sync_policy = truehd_sync_callback(priv_data, u64DecOutFrame, stDelay);
-        if (ms12->is_bypass_ms12)
-            disable_adjust = true;
-    }
+    audio_sync_policy = update_ms12_position(priv_data, u64DecOutFrame, stDelay);
+    if (main_dec_handle->is_bypass_ms12)
+        disable_adjust = true;
 
     if (!aml_out->hw_sync_mode) {
         return audio_sync_policy;
@@ -3866,8 +3759,8 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
 
     clock_gettime(CLOCK_MONOTONIC, &ts);
     pthread_mutex_lock(&adev->ms12.main_apts_update_lock);
-    ms12_main_ts = adev->ms12.timestamp;
-    ms12_main_position = adev->ms12.last_frames_position;
+    ms12_main_ts = main_dec_handle->timestamp;
+    ms12_main_position = main_dec_handle->last_frames_position;
     pthread_mutex_unlock(&adev->ms12.main_apts_update_lock);
 
 
@@ -3876,7 +3769,7 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
     main_current_frame = ms12_main_position + system_time_diff_ms * 48;
 
     /*ms12 main output is not ready*/
-    if (ms12_main_position == 0 || ms12->ms12_position_update == false) {
+    if (ms12_main_position == 0 || main_dec_handle->ms12_position_update == false) {
         ALOGI("%s ms12 position is not ready ms12_main_position=%" PRId64 " update =%d", __func__, ms12_main_position, ms12->ms12_position_update);
         return audio_sync_policy;
     }
@@ -3907,7 +3800,8 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
         }
     }
 
-    decoded_frame = dolby_ms12_get_decoder_nframes_pcm_output(ms12->dolby_ms12_ptr, audio_format, MAIN_INPUT_STREAM);
+    aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_MAIN_PCMOUT_FRAME, &decoded_frame, sizeof(uint64_t));
+
     if (aml_out->hal_rate != 48000 && aml_out->hal_rate !=0 && !audio_is_linear_pcm(aml_out->hal_internal_format)) {
         decoded_frame = decoded_frame * 48000 / aml_out->hal_rate;
     }
@@ -3944,7 +3838,7 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
         uint64_t target_time = aml_audio_get_systime() + adjust_ms * 1000 + stDelay.u32DelayFrame / 48 * 1000;
         uint64_t current_time = 0;
         uint64_t time_left = 0;
-        ms12->main_input_insert_zero = true;
+        main_dec_handle->main_input_insert_zero = true;
         ALOGI("%s begin wait %d ms delay=%d", __func__, adjust_ms, stDelay.u32DelayFrame / 48);
         do {
             current_time = aml_audio_get_systime();
@@ -3985,6 +3879,7 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
     struct audio_stream_out *stream_out = (struct audio_stream_out *)aml_out;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     struct aml_audio_patch *patch = get_dev_patch(adev);
     aml_dtvsync_t *aml_dtvsync = NULL;
     struct dtvsync_audio_policy *async_policy = NULL;
@@ -4000,7 +3895,8 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
     bool skip_update_pts = false;
     int sync_enable = property_get_int32("vendor.media.dtvsync.enable", 1);
     bool do_sync_flag = is_same_patch_src(adev, SRC_DTV) && patch && patch->skip_amadec_flag && sync_enable;
-    decoded_frame = dolby_ms12_get_decoder_nframes_pcm_output(ms12->dolby_ms12_ptr, audio_format, MAIN_INPUT_STREAM);
+    aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_MAIN_PCMOUT_FRAME, &decoded_frame, sizeof(uint64_t));
+
     int debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_HW_SYNC);
 
     if (do_sync_flag) {
@@ -4010,7 +3906,7 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
         }
 
         /*when it is bypass mode, only need to update the sync policy and not update cur_outapts pts*/
-        if (ms12->is_bypass_ms12) {
+        if (ms12_dec->is_bypass_ms12) {
             skip_update_pts = true;
         }
 
@@ -4256,7 +4152,7 @@ int dolby_ms12_get_latency(struct dolby_ms12_desc *ms12, audio_format_t output_f
     int ms12_codecbuf_delay = 0;
     audio_format_t hal_internal_format;
 
-    if (ms12 == NULL || ms12->ms12_main_stream_out == NULL) {
+    if (ms12 == NULL) {
         return 0;
     }
 
@@ -4276,7 +4172,7 @@ int dolby_ms12_get_latency(struct dolby_ms12_desc *ms12, audio_format_t output_f
 
     if (output_format == AUDIO_FORMAT_PCM_16_BIT || output_format == AUDIO_FORMAT_PCM_32_BIT) {
         ms12_total_delay_frames += 256; //add pcmr delay
-        ms12_total_delay_frames += aml_alsa_output_get_delayframe((struct audio_stream_out*)ms12->ms12_main_stream_out->dev->ms12_out); //add alsa delay
+        //ms12_total_delay_frames += aml_alsa_output_get_delayframe((struct audio_stream_out*)ms12->ms12_main_stream_out->dev->ms12_out); //add alsa delay
     } else if (output_format == AUDIO_FORMAT_AC3 || output_format == AUDIO_FORMAT_E_AC3) {
         ms12_total_delay_frames += 256; //add pcmr delay
         ms12_total_delay_frames += 3072; //add total enc and output delay
@@ -4445,11 +4341,11 @@ int ms12_tempo_callback(void *priv_data, void *info) {
     int ret = 0;
     struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
     struct aml_audio_device *adev = aml_out->dev;
-    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     Aml_MS12_TempoInfo_t *pstTempoInfo = (Aml_MS12_TempoInfo_t *)info;
 
-    if (fabs(ms12->tempo_speed - 1.0f) > 1e-6 && (pstTempoInfo->s32InSampleSize == 2 || pstTempoInfo->s32InSampleSize == 4)) {
-        ALOGV("%s InBufferSize=%d, InSampleSize=%u, tempo_speed=%f Channel=%d\n", __FUNCTION__, pstTempoInfo->u32InBufferSize, pstTempoInfo->s32InSampleSize, ms12->tempo_speed, pstTempoInfo->s32Channel);
+    if (fabs(ms12_dec->tempo_speed - 1.0f) > 1e-6 && (pstTempoInfo->s32InSampleSize == 2 || pstTempoInfo->s32InSampleSize == 4)) {
+        ALOGV("%s InBufferSize=%d, InSampleSize=%u, tempo_speed=%f Channel=%d\n", __FUNCTION__, pstTempoInfo->u32InBufferSize, pstTempoInfo->s32InSampleSize, ms12_dec->tempo_speed, pstTempoInfo->s32Channel);
         if (pstTempoInfo->s32InSampleSize == 4) {
             short *dst;
             int *src;
@@ -4463,7 +4359,7 @@ int ms12_tempo_callback(void *priv_data, void *info) {
         }
 
         ret = aml_audio_speed_process_wrapper(&aml_out->speed_handle, pstTempoInfo->pu8InBuffer,
-                                pstTempoInfo->u32InBufferSize, ms12->tempo_speed,
+                                pstTempoInfo->u32InBufferSize, ms12_dec->tempo_speed,
                                 pstTempoInfo->s32SampleRate, pstTempoInfo->s32Channel);
         if (ret != 0) {
             ALOGE("aml_audio_speed_process_wrapper failed");
@@ -4482,7 +4378,7 @@ int ms12_tempo_callback(void *priv_data, void *info) {
         pstTempoInfo->pu8OutBuffer = pstTempoInfo->pu8InBuffer;
         pstTempoInfo->u32OutBufferSize = pstTempoInfo->u32InBufferSize;
     }
-    pstTempoInfo->f32TempoSpeed = ms12->tempo_speed;
+    pstTempoInfo->f32TempoSpeed = ms12_dec->tempo_speed;
     return ret;
 }
 
@@ -4498,8 +4394,6 @@ int ms12_process_callback(void *priv_data, void *info) {
     Aml_MS12_ProcessInfo_t *pstProcessInfo = (Aml_MS12_ProcessInfo_t *)info;
 
     ALOGV("FrameType %d, InBuffer %p, InBufferSize %d", pstProcessInfo->s32InFrameType, pstProcessInfo->pu8InBuffer, pstProcessInfo->u32InBufferSize);
-    ms12_decoder_volume_process(aml_out, pstProcessInfo);
-
     pstProcessInfo->s32OutFrameType = pstProcessInfo->s32InFrameType;
     pstProcessInfo->pu8OutBuffer = pstProcessInfo->pu8InBuffer;
     pstProcessInfo->u32OutBufferSize = pstProcessInfo->u32InBufferSize;
@@ -4667,8 +4561,7 @@ static int nbytes_of_dolby_ms12_downmix_output_pcm_frame()
     return pcm_out_channels*bytes_per_sample;
 }
 
-static void patch_set_ms12_start_threshold(struct aml_audio_device *adev, audio_format_t fmt)
-{
+static void patch_set_ms12_start_threshold(struct aml_audio_device *adev, audio_format_t fmt) {
     struct aml_audio_patch *patch = get_dev_patch(adev);
     audio_devices_t src = patch->input_src;
     bool set_start_threshold = false;
@@ -4702,14 +4595,41 @@ static void patch_set_ms12_start_threshold(struct aml_audio_device *adev, audio_
     return;
 }
 
+void dolby_ms12_create_dec_handle(struct audio_stream_out *stream) {
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct dolby_ms12_dec_desc *dec_handle = NULL;
+    if (aml_out->ms12_dec_handle == NULL) {
+        dec_handle = (struct dolby_ms12_dec_desc *) calloc(1, sizeof(struct dolby_ms12_dec_desc));
+        if (dec_handle == NULL) {
+            ALOGE("%s malloc failed\n", __FUNCTION__);
+            return;
+        }
+        aml_out->ms12_dec_handle = dec_handle;
+    }
+}
+
+void dolby_ms12_release_dec_handle(struct audio_stream_out *stream) {
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    if (aml_out->ms12_dec_handle) {
+        free(aml_out->ms12_dec_handle);
+        aml_out->ms12_dec_handle = NULL;
+    }
+}
 
 int dolby_ms12_main_open(struct audio_stream_out *stream) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     int ret = 0, associate_audio_mixing_enable = 0 , media_presentation_id = -1, mixing_level = 0,ad_vol = 100;
     struct aml_audio_patch *patch = get_dev_patch(adev);
     unsigned int sample_rate = aml_out->hal_rate;
+    AML_MS12_CodecInfo_t codec_info;
+
+    memset(&codec_info, 0, sizeof(AML_MS12_CodecInfo_t));
+
+    ms12_dec = aml_out->ms12_dec_handle;
+
 #ifdef ENABLE_DVB_PATCH
     aml_demux_audiopara_t * demux_info = NULL;
     if (patch) {
@@ -4730,24 +4650,20 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
             hal_internal_format = AUDIO_FORMAT_PCM_16_BIT;
     }
     get_sink_format (stream);
-
     {
         /*SWPL-173341: if the deef buffer is active, this main stream can preempt it*/
         //checking preempt loggic was moved to stream manager code.
         aml_out->is_preempt_system_audio_usage_media_stream = aml_is_preempt_deep_buffer_stream(aml_out);
     }
 
-
-    ms12->ms12_main_stream_out = aml_out;
-    ms12->main_input_fmt = hal_internal_format;
-    ms12->main_input_insert_zero = 0;
     aml_out->is_ms12_main_decoder = true;
-    ms12->is_bypass_ms12 = is_ms12_passthrough(stream);
-    ms12->ms12_main_consume_bytes = 0;
-    ms12->main_input_bytes_offset = 0;
     aml_out->last_dec_out_pcm_frame = 0;
     aml_out->last_dec_out_frame = 0;
-    if (adev->continuous_audio_mode && (aml_out->virtual_buf_handle == NULL)) {
+
+    ms12_dec->is_bypass_ms12 = is_ms12_passthrough(stream);
+
+    codec_info.u32AudioFormat = hal_internal_format;
+    if (aml_out->virtual_buf_handle == NULL) {
         uint64_t buf_ns_begin  = MS12_MAIN_INPUT_BUF_NONEPCM_NS;
         uint64_t buf_ns_target = MS12_MAIN_INPUT_BUF_NONEPCM_NS;
         if (audio_is_linear_pcm(aml_out->hal_internal_format)) {
@@ -4761,7 +4677,6 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
             , 0
             , MS12_MAIN_BUF_INCREASE_TIME_MS);
     }
-    set_audio_main_format(hal_internal_format);
 
     if (hal_internal_format == AUDIO_FORMAT_PCM_16_BIT ||
         hal_internal_format == AUDIO_FORMAT_PCM_32_BIT) {
@@ -4775,80 +4690,85 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         hal_internal_format == AUDIO_FORMAT_AAC ||
         hal_internal_format == AUDIO_FORMAT_AAC_LATM) {
         if (patch && demux_info) {
-            ms12->dual_decoder_support = demux_info->dual_decoder_support;
+            codec_info.s32AdInput = 1;
             associate_audio_mixing_enable = demux_info->associate_audio_mixing_enable;
             mixing_level = demux_info->mixing_level;
             ad_vol = demux_info->advol_level;
             media_presentation_id = demux_info->media_presentation_id;
             /*for ac4, there is only one input case*/
             if (hal_internal_format == AUDIO_FORMAT_AC4) {
-                ms12->dual_decoder_support = 0;
+                codec_info.s32AdInput = 0;
             }
        } else {
-            ms12->dual_decoder_support = 0;
+            codec_info.s32AdInput = 0;
             associate_audio_mixing_enable = 0;
        }
     } else {
-        ms12->dual_decoder_support = 0;
+        codec_info.s32AdInput = 0;
         associate_audio_mixing_enable = 0;
     }
 
-    ALOGI("+%s() dual_decoder_support %d optical =0x%x sink =0x%x\n",
-        __FUNCTION__, ms12->dual_decoder_support, ms12->optical_format, ms12->sink_format);
+    ALOGI("+%s() ad enable %d optical =0x%x sink =0x%x\n",
+        __FUNCTION__, codec_info.s32AdInput, ms12->optical_format, ms12->sink_format);
 
-    /*set the associate audio format*/
-    if (ms12->dual_decoder_support == true) {
-        set_audio_associate_format(hal_internal_format);
-        ALOGI("%s set_audio_associate_format %#x", __FUNCTION__, hal_internal_format);
-    }
 #endif
-    dolby_ms12_set_associated_audio_mixing(associate_audio_mixing_enable);
-    dolby_ms12_set_user_control_value_for_mixing_main_and_associated_audio(mixing_level);
-
-    /*set the continuous output flag*/
-    set_dolby_ms12_continuous_mode(false);
-    dolby_ms12_set_atmos_lock_flag(adev->atoms_lock_flag);
+    set_ms12_ad_mixing_enable(stream, associate_audio_mixing_enable);
+    set_ms12_ad_mixing_level(stream, mixing_level);
 
     if (hal_internal_format == AUDIO_FORMAT_AC4) {
-        set_ms12_ac4_presentation_group_index(ms12, media_presentation_id);
+        set_ms12_ac4_presentation_group_index(stream, media_presentation_id);
     }
 
     if (patch) {
         patch_set_ms12_start_threshold(adev, hal_internal_format);
+    }
+    if (patch && patch->input_src == AUDIO_DEVICE_IN_HDMI) {
+        if ((hal_internal_format == AUDIO_FORMAT_AC3) || (hal_internal_format == AUDIO_FORMAT_E_AC3)) {
+            codec_info.s32EnforceTimeslice = 1;
+            ALOGI("hdmi in ddp/dd case, use enforce timeslice");
+        }
     }
 
     if (hal_internal_format == AUDIO_FORMAT_AAC || hal_internal_format == AUDIO_FORMAT_AAC_LATM) {
         dolby_ms12_set_heaac_default_dialnorm_value(adev->loudness_level);
     }
 
-    aml_ms12_main_decoder_open(ms12, hal_internal_format, aml_out->hal_channel_mask, sample_rate);
     ms12->dap_pcm_frames = 0;
     ms12->stereo_pcm_frames = 0;
     ms12->measure_last_frame_us = 0;
     ms12->measure_new_frame_us = 0;
+    codec_info.s32HeaacAribMode = 0;
+    codec_info.s32RestrictedAd = 0;
+
+    aml_ms12_main_decoder_open(ms12, aml_out->ms12_dec_handle, &codec_info);
+    aml_out->ms12_dec_handle->ms12_main_consume_bytes = 0;
 
 #ifdef ENABLE_DVB_PATCH
     if (do_sync_flag) {
-        dolby_ms12_register_ms12sync_callback(ms12->dolby_ms12_ptr, ms12_dtv_sync_callback, (void *)stream);
+        aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_SYNC, ms12_dtv_sync_callback, (void *)stream);
         aml_out->b_install_sync_callback = true;
         ALOGI("%s set dtv sync callback %p", __func__, stream);
     } else
 #endif
     if (is_same_patch_src(adev, SRC_HDMIIN) && patch) {
-        dolby_ms12_register_ms12sync_callback(ms12->dolby_ms12_ptr, ms12_hdmi_sync_callback, (void *)stream);
-    } else if (aml_out->hw_sync_mode || (aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD)) {
-        dolby_ms12_register_ms12sync_callback(ms12->dolby_ms12_ptr, ms12_sync_callback, (void *)stream);
+        aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_SYNC, ms12_hdmi_sync_callback, (void *)stream);
+    } else {
+        aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_SYNC, ms12_sync_callback, (void *)stream);
         aml_out->b_install_sync_callback = true;
     }
 
 
+    if (hal_internal_format == AUDIO_FORMAT_AAC || hal_internal_format == AUDIO_FORMAT_AAC_LATM) {
+        //dolby_ms12_set_heaac_default_dialnorm_value(adev->loudness_level);
+    }
+
 #ifdef ENABLE_DVB_PATCH
 
     if (is_same_patch_src(adev, SRC_DTV) && patch) {
-        set_dolby_ms12_main_speed(&adev->ms12, 1.0f);
-        dolby_ms12_register_ms12tempo_callback(ms12->dolby_ms12_ptr, ms12_tempo_callback, (void *)stream);
+        set_dolby_ms12_main_speed(stream, 1.0f);
+        aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_TEMPO, ms12_tempo_callback, (void *)stream);
         if (aml_out->output_speed != 1.0) {
-            set_dolby_ms12_main_speed(&adev->ms12, (double)aml_out->output_speed);
+            set_dolby_ms12_main_speed(stream, (double)aml_out->output_speed);
             ALOGI("%s(), aml_out->output_speed %f", __FUNCTION__,aml_out->output_speed);
         }
     } else
@@ -4857,6 +4777,8 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     aml_volume_shaper_set_delay_frames(&aml_out->volume_shaper, 64 * 48);
     aml_volume_shaper_enable_debug(&aml_out->volume_shaper, adev->debug_flag);
 
+    aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_PROCESS, ms12_process_callback, (void *)stream);
+
     /* In Netflix test case, the volume should add into the list. */
     /* In DTV case, at start, will set the 0.0 to mute, after about 100~200ms, the volume will set to normal value.*/
     /* so, the DTV case, the volume list should add 0.0 as the first one. */
@@ -4864,10 +4786,17 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         dtv_set_ms12_volume_on_non_TV_device(aml_out);
     }
 
+    aml_ac3_parser_open(&ms12_dec->ac3_parser_handle);
+    aml_ac3_parser_open(&ms12_dec->info_ac3_parser_handle);
+    aml_spdif_decoder_open(&ms12_dec->spdif_dec_handle);
+    aml_spdif_decoder_open(&ms12_dec->info_spdif_dec_handle);
+    aml_ms12_bypass_open(&ms12_dec->ms12_bypass_handle);
+
+    adev->focus_ms12_stream = aml_out;
 
     if (is_iec61937_format(stream)) {
-        if (ms12->spdif_dec_handle) {
-            aml_spdif_decoder_reset(ms12->spdif_dec_handle);
+        if (ms12_dec->spdif_dec_handle) {
+            aml_spdif_decoder_reset(ms12_dec->spdif_dec_handle);
         }
     }
 
@@ -4888,69 +4817,50 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
+
+    pthread_mutex_lock(&ms12_dec->main_lock);
 
     aml_out->is_ms12_main_decoder = false;
-
-#if 0 //this code is for old version ms12
-    /** for low probability timing case, open1-->***-->open2->close1->****-->close2
-    *** like above case, the ms12_main_stream_out is set null when close1 output_stream,
-    *** it lead to ms12 flush/pause/resume message can't send to ms12 thread in open2 output_stream.
-    *** so add ms12_main_stream_out address pointed check to protect this case.
-    **/
-    if ((unsigned char *)aml_out == (unsigned char*)ms12->ms12_main_stream_out) {
-        ms12->ms12_main_stream_out = NULL;
-        ms12->is_bypass_ms12 = false;
-        ms12->main_input_insert_zero = 0;
-        adev->ms12.main_input_fmt = AUDIO_FORMAT_INVALID;
-        adev->ms12.main_input_start_offset_ns = 0;
-        adev->ms12.last_frames_position = 0;
-
-        /*when main stream is closed, we must set the pause to false*/
-        dolby_ms12_set_pause_flag(false);
-        adev->ms12.is_continuous_paused = false;
-
-        /*the main stream is closed, we should update the sink format now*/
-        if (adev->active_outputs[STREAM_PCM_NORMAL]) {
-            get_sink_format(&adev->active_outputs[STREAM_PCM_NORMAL]->stream);
-        }
-    } else {
-        ALOGD("%s  aml_out is not equal with ms12_main_stream_out, ms12 resource not release.", __func__);
-    }
-#endif
-    pthread_mutex_lock(&ms12->main_lock);
 
     if (aml_out->virtual_buf_handle) {
         audio_virtual_buf_close(&aml_out->virtual_buf_handle);
     }
 
     if (aml_out->b_install_sync_callback) {
-        dolby_ms12_register_ms12sync_callback(ms12->dolby_ms12_ptr, NULL, NULL);
+        aml_ms12_decoder_unregister_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_SYNC);
         ALOGI("%s set sync callback NULL", __func__);
     }
 
-    dolby_ms12_register_scaletempo_callback(NULL, NULL);
+    aml_ms12_decoder_unregister_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_TEMPO);
     if (aml_out->speed_handle) {
         aml_audio_speed_close(aml_out->speed_handle);
         aml_out->speed_handle = NULL;
     }
 
-    /*if the main/ad is closed, we should reset it to pcm*/
-    if (ms12->dual_decoder_support == true) {
-        set_audio_associate_format(AUDIO_FORMAT_PCM_16_BIT);
-    }
-    dolby_ms12_set_enforce_timeslice(false);
+    aml_ac3_parser_close(ms12_dec->ac3_parser_handle);
+    ms12_dec->ac3_parser_handle = NULL;
+    aml_spdif_decoder_close(ms12_dec->spdif_dec_handle);
+    ms12_dec->spdif_dec_handle = NULL;
 
-    aml_ms12_main_decoder_close(ms12);
-    set_ms12_main_volume(ms12, 1.0f);
+    aml_ac3_parser_close(ms12_dec->info_ac3_parser_handle);
+    ms12_dec->info_ac3_parser_handle = NULL;
+    aml_spdif_decoder_close(ms12_dec->info_spdif_dec_handle);
+    ms12_dec->info_spdif_dec_handle = NULL;
+
+    aml_ms12_bypass_close(ms12_dec->ms12_bypass_handle);
+    ms12_dec->ms12_bypass_handle = NULL;
+    ms12_dec->is_bypass_ms12 = false;
+
+    aml_ms12_main_decoder_close(ms12, aml_out->ms12_dec_handle);
     //set_ms12_main_audio_mute(ms12, false, 0);
+    ms12_dec->mat_stream_profile = 0;
+    ms12_dec->is_bypass_ms12 = false;
 
-    set_ms12_set_main_start_threshold(ms12, 0);
-    adev->ms12.main_input_fmt = AUDIO_FORMAT_INVALID;
-    ms12->ms12_main_stream_out = NULL;
-    ms12->mat_stream_profile = 0;
-    ms12->ms12_main_consume_bytes = 0;
+    if (adev->focus_ms12_stream == aml_out) {
+        adev->focus_ms12_stream = NULL;
+    }
 
-    ms12->is_bypass_ms12 = false;
     /*the main stream is closed, we should update the sink format now*/
     if (adev->active_outputs[STREAM_PCM_NORMAL] && (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS) && !get_dev_patch(adev)) {
         get_sink_format(&adev->active_outputs[STREAM_PCM_NORMAL]->stream);
@@ -4963,8 +4873,82 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
             , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format when stream is end.
             );
     }
-    pthread_mutex_unlock(&ms12->main_lock);
 
+    pthread_mutex_unlock(&ms12_dec->main_lock);
+
+    return 0;
+}
+
+int dolby_ms12_main_pause(struct audio_stream_out *stream)
+{
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
+    int ms12_runtime_update_ret = 0;
+
+    pthread_mutex_lock(&ms12_dec->main_lock);
+    ms12_runtime_update_ret = aml_ms12_decoder_pause(ms12, aml_out->ms12_dec_handle);
+    ms12_dec->is_paused = true;
+
+    ALOGV("%s  ms12_runtime_update_ret:%d", __func__, ms12_runtime_update_ret);
+
+    //1.audio easing duration is 32ms,
+    //2.one loop for schedule_run cost about 32ms(contains the hardware costing),
+    //3.if [pause, flush] too short, means it need more time to do audio easing
+    //so, the delay time for 32ms(pause is completed after audio easing is done) is enough.
+    aml_audio_sleep(32000);
+    ALOGI("%s  sleep 32ms finished", __func__);
+
+    if (aml_out->hw_sync_mode && aml_out->tsync_status != TSYNC_STATUS_PAUSED && aml_out->hwsync) {
+        ALOGI("%s end of frame =%d", __func__, aml_out->hwsync->end_of_hwsync_frame);
+        /*if we are end of frame now, we don't need to pause pcr*/
+        if (!aml_out->hwsync->end_of_hwsync_frame) {
+            aml_hwsync_wrap_set_pause(aml_out->hwsync);
+            aml_out->tsync_status = TSYNC_STATUS_PAUSED;
+        }
+
+        aml_out->hwsync->first_apts_flag = false;
+        aml_out->hwsync->wait_video_done = false;
+        // prepare for the next wait_video_drop function
+        if (aml_out->restore_vmaster) {
+            aml_out->restore_vmaster = false;
+            aml_hwsync_wrap_set_amaster(aml_out->hwsync, false);
+        }
+
+
+        ALOGD("%s tsync pause finished", __func__);
+    }
+    pthread_mutex_unlock(&ms12_dec->main_lock);
+
+    return 0;
+}
+
+int dolby_ms12_main_resume(struct audio_stream_out *stream)
+{
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
+    int ms12_runtime_update_ret = 0;
+
+    /*fly audio of NTS appear freeze ~1.5s fail, as send the resume
+    **message to ms12 in flush/close_stream interface when exit stream.
+    **here do tsync resume, this lead to video pcr not pause.
+    **so add ms12_resume_state to distinguish resume/flush/close resume message.
+    **In addition, just only do tsync resume from resume interface message.
+    */
+    /*coverity[missing_lock]*/
+    if (aml_out->hw_sync_mode
+        && (ms12->ms12_resume_state == MS12_RESUME_FROM_RESUME)) {
+        aml_hwsync_wrap_set_resume(aml_out->hwsync);
+        aml_out->tsync_status = TSYNC_STATUS_RUNNING;
+        ALOGV("%s(), tsync resume finished", __func__);
+    }
+    dolby_ms12_set_pause_flag(false);
+    ms12_runtime_update_ret = aml_ms12_decoder_resume(ms12, aml_out->ms12_dec_handle);
+    ms12_dec->is_paused = false;
+    ALOGI("%s  ms12_runtime_update_ret:%d", __func__, ms12_runtime_update_ret);
     return 0;
 }
 
@@ -4972,43 +4956,26 @@ int dolby_ms12_main_flush(struct audio_stream_out *stream) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
-    ms12->main_input_ns = 0;
-    ms12->main_output_ns = 0;
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
+    aml_out->main_input_ns = 0;
     /*coverity[missing_lock]*/
-    ms12->main_input_rate = DDP_OUTPUT_SAMPLE_RATE;
-    ms12->main_buffer_min_level = 0xFFFFFFFF;
-    ms12->main_buffer_max_level = 0;
-    ms12->last_frames_position = 0;
-    ms12->ms12_main_consume_bytes = 0;
+    aml_out->ms12_dec_handle->ms12_main_consume_bytes = 0;
 
-    pthread_mutex_lock(&ms12->main_lock);
+    pthread_mutex_lock(&ms12_dec->main_lock);
 
-    if (!is_ms12_continuous_mode(adev)) {
-        ms12->ms12_main_input_size = 0;
-        ms12->master_pcm_frames = 0;
-    }
-
-    ms12->last_ms12_pcm_out_position = 0;
-    adev->ms12.ms12_position_update = false;
-    adev->ms12.main_input_start_offset_ns = 0;
-    adev->ms12.main_input_bytes_offset = 0;
     aml_out->main_input_ns = 0;
 
-    if (aml_out->hal_internal_format == AUDIO_FORMAT_AC4) {
-        ms12->master_pcm_frames = 0;
+    aml_ms12_decoder_flush(ms12, ms12_dec);
+
+    if (ms12_dec->spdif_dec_handle) {
+        aml_spdif_decoder_reset(ms12_dec->spdif_dec_handle);
     }
 
-    dolby_ms12_flush_main_input_buffer();
-
-    if (ms12->spdif_dec_handle) {
-        aml_spdif_decoder_reset(ms12->spdif_dec_handle);
+    if (ms12_dec->ac3_parser_handle) {
+        aml_ac3_parser_reset(ms12_dec->ac3_parser_handle);
     }
-
-    if (ms12->ac3_parser_handle) {
-        aml_ac3_parser_reset(ms12->ac3_parser_handle);
-    }
-    if (ms12->ms12_bypass_handle) {
-        aml_ms12_bypass_reset(ms12->ms12_bypass_handle);
+    if (ms12_dec->ms12_bypass_handle) {
+        aml_ms12_bypass_reset(ms12_dec->ms12_bypass_handle);
     }
 
     if (aml_out->speed_handle) {
@@ -5016,7 +4983,7 @@ int dolby_ms12_main_flush(struct audio_stream_out *stream) {
         aml_out->speed_handle = NULL;
     }
 
-    pthread_mutex_unlock(&ms12->main_lock);
+    pthread_mutex_unlock(&ms12_dec->main_lock);
     ALOGI("%s exit", __func__);
     return 0;
 }
@@ -5286,19 +5253,6 @@ bool get_ms12_dap_virtual_bass_enable(void) {
     return dolby_ms12_get_dap2_virtual_bass_enable();
 }
 
-int dolby_ms12_hwsync_init(void) {
-    return dolby_ms12_hwsync_init_internal();
-}
-
-int dolby_ms12_hwsync_release(void) {
-    return dolby_ms12_hwsync_release_internal();
-}
-
-int dolby_ms12_hwsync_checkin_pts(int offset, int apts) {
-
-    return dolby_ms12_hwsync_checkin_pts_internal(offset, apts);
-}
-
 int dolby_ms12_output_insert_oneframe(struct audio_stream_out *stream) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
@@ -5363,14 +5317,13 @@ uint64_t dolby_ms12_get_main_bytes_consumed(struct audio_stream_out *stream) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
-    audio_format_t hal_internal_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
-    uint64_t main_bytes_offset = ms12->main_input_bytes_offset;
-    uint64_t main_bytes_consumed = dolby_ms12_get_decoder_n_bytes_consumed(ms12->dolby_ms12_ptr, hal_internal_format, MAIN_INPUT_STREAM);
+    uint64_t main_bytes_consumed = 0;
+    aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_MAIN_CONSUMED, &main_bytes_consumed, sizeof(uint64_t));
     if (adev->debug_flag > 1) {
-        ALOGI("%s main bytes offset =%" PRId64 " consumed =%" PRId64 " total =%" PRId64 "",
-            __func__, main_bytes_offset, main_bytes_consumed, (main_bytes_offset + main_bytes_consumed));
+        ALOGI("%s consumed =%" PRId64,
+            __func__, main_bytes_consumed);
     }
-    return (main_bytes_offset + main_bytes_consumed);
+    return main_bytes_consumed;
 }
 
 uint64_t dolby_ms12_get_main_pcm_generated(struct audio_stream_out *stream) {
@@ -5460,31 +5413,6 @@ bool is_rebuild_the_ms12_pipeline(    audio_format_t main_input_fmt, audio_forma
 
 bool is_need_reset_ms12_continuous(struct audio_stream_out *stream) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
-    struct aml_audio_device *adev = aml_out->dev;
-    unsigned int hal_rate = aml_out->hal_rate;
-    audio_format_t hal_internal_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
-    /*check the UI setting and source/sink format */
-    if (is_bypass_dolbyms12(stream)) {
-        return false;
-    }
-
-    if (!adev->continuous_audio_mode || !adev->ms12.dolby_ms12_enable) {
-        return false;
-    }
-
-    /*IEC61937 DDP format, the real samplerate need device by 4*/
-    if (aml_out->hal_format == AUDIO_FORMAT_IEC61937) {
-        if ((hal_internal_format & AUDIO_FORMAT_E_AC3) == AUDIO_FORMAT_E_AC3) {
-            hal_rate /= 4;
-        }
-    }
-
-    if (is_dolby_ms12_support_compression_format(hal_internal_format) && \
-         (is_rebuild_the_ms12_pipeline(adev->ms12.main_input_fmt,hal_internal_format) || \
-          hal_rate != adev->ms12.main_input_sr)) {
-        return true;
-    }
-
     return false;
 }
 
@@ -5526,7 +5454,8 @@ int dolby_ms12_main_pipeline_latency_frames(struct audio_stream_out *stream) {
     }
 
     /*the decoded pcm frame - mixer consumed frame, it is the delay*/
-    decoded_frame = dolby_ms12_get_decoder_nframes_pcm_output(ms12->dolby_ms12_ptr, audio_format, MAIN_INPUT_STREAM);
+    aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_MAIN_PCMOUT_FRAME, &decoded_frame, sizeof(uint64_t));
+
     /*pcm data is resampled before ms12*/
     if (aml_out->hal_rate != 48000 && aml_out->hal_rate != 0 && hal_internal_format != AUDIO_FORMAT_PCM_16_BIT && hal_internal_format != AUDIO_FORMAT_PCM_32_BIT) {
         decoded_frame = decoded_frame * 48000 / aml_out->hal_rate;
@@ -5548,6 +5477,7 @@ static int ms12_update_decoded_info_process(struct audio_stream_out *stream, voi
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     struct aml_audio_patch *patch = get_dev_patch(adev);
     int32_t temp_spdif_dec_used_size = 0;
     void *main_frames_buffer = input_buffer;
@@ -5568,15 +5498,15 @@ static int ms12_update_decoded_info_process(struct audio_stream_out *stream, voi
         if (aml_out->hal_format == AUDIO_FORMAT_IEC61937) {
             void * inbuf = NULL;
             int32_t buf_size = 0;
-            aml_spdif_decoder_process(ms12->info_spdif_dec_handle, input_buffer, input_bytes, &temp_spdif_dec_used_size, &main_frames_buffer, &main_frames_size);
+            aml_spdif_decoder_process(ms12_dec->info_spdif_dec_handle, input_buffer, input_bytes, &temp_spdif_dec_used_size, &main_frames_buffer, &main_frames_size);
             if (main_frames_size == 0) {
                 return -1;
             }
             inbuf = main_frames_buffer;
             buf_size = main_frames_size;
-            aml_ac3_parser_process(ms12->info_ac3_parser_handle, inbuf, buf_size, &temp_used_size, &temp_main_frame_buffer, &temp_main_frame_size, &ac3_info);
+            aml_ac3_parser_process(ms12_dec->info_ac3_parser_handle, inbuf, buf_size, &temp_used_size, &temp_main_frame_buffer, &temp_main_frame_size, &ac3_info);
         } else {
-            aml_ac3_parser_process(ms12->info_ac3_parser_handle, input_buffer, input_bytes, &temp_used_size, &temp_main_frame_buffer, &temp_main_frame_size, &ac3_info);
+            aml_ac3_parser_process(ms12_dec->info_ac3_parser_handle, input_buffer, input_bytes, &temp_used_size, &temp_main_frame_buffer, &temp_main_frame_size, &ac3_info);
         }
 
         if (temp_main_frame_size != 0) {
@@ -5624,8 +5554,11 @@ int dolby_ms12_main_resume_prepare(struct audio_stream_out *stream)
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+#if 0
+    //uint64_t ms12_dec_out_nframes = dolby_ms12_get_decoder_nframes_pcm_output(adev->ms12.dolby_ms12_ptr, aml_out->hal_internal_format, MAIN_INPUT_STREAM);
+    uint64_t ms12_dec_out_nframes = 0;
+    aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_MAIN_PCMOUT_FRAME, &ms12_dec_out_nframes, sizeof(uint64_t));
 
-    uint64_t ms12_dec_out_nframes = dolby_ms12_get_decoder_nframes_pcm_output(adev->ms12.dolby_ms12_ptr, aml_out->hal_internal_format, MAIN_INPUT_STREAM);
     ms12->main_output_ns = ms12_dec_out_nframes * 1000000LL / 48;
     /*why we add 1ms
      *because the main_input_ns is not accurate enough, it lost the decimal part
@@ -5645,7 +5578,7 @@ int dolby_ms12_main_resume_prepare(struct audio_stream_out *stream)
         audio_virtual_buf_reset(aml_out->virtual_buf_handle);
         audio_virtual_buf_process(aml_out->virtual_buf_handle, MS12_MAIN_INPUT_BUF_NONEPCM_NS);
     }
-
+#endif
     return 0;
 }
 
@@ -5753,8 +5686,6 @@ int aml_dap_open(
         //n bytes of downmix output pcm frame, 16bits_per_sample / stereo, it value is 4 bytes.
         ms12->nbytes_of_dmx_output_pcm_frame = nbytes_of_dolby_ms12_downmix_output_pcm_frame();
         ms12->ms12_digital_audio_format = adev->digital_audio_mode;
-        ms12->main_input_fmt = input_format;
-        ms12->main_input_sr = input_sample_rate;
     }
     ms12->sys_audio_base_pos = adev->sys_audio_frame_written;
     ms12->deep_buf_audio_base_pos = adev->deep_buf_audio_frame_written;
@@ -5763,7 +5694,6 @@ int aml_dap_open(
     ms12->stereo_pcm_frames = 0;
     ms12->master_pcm_frames = 0;
     ms12->ms12_main_input_size = 0;
-    ms12->main_input_ns = 0;
     ms12->do_easing = false;
     ms12->is_muted = false;
     ms12->b_legacy_ddpout = dolby_ms12_get_ddp_5_1_out();
@@ -5810,7 +5740,6 @@ int aml_dap_close(struct dolby_ms12_desc *ms12)
     }
     adev = ms12_to_adev(ms12);
     pthread_mutex_lock(&ms12->lock);
-    pthread_mutex_lock(&ms12->main_lock);
 
     if (!ms12->dap_only_enable) {
         ALOGI("dap is not init, don't need cleanup");
@@ -5843,17 +5772,10 @@ int aml_dap_close(struct dolby_ms12_desc *ms12)
     aml_ms12_cleanup(ms12);
     ms12->output_config = 0;
     ms12->dolby_ms12_enable = false;
-    ms12->is_dolby_atmos = false;
     ms12->input_total_ms = 0;
     ms12->bitstream_cnt = 0;
     ms12->nbytes_of_dmx_output_pcm_frame = 4; //2ch * 16bit, set a default one
-    ms12->is_bypass_ms12 = false;
     ms12->last_frames_position = 0;
-    ms12->main_input_ns = 0;
-    ms12->main_output_ns = 0;
-    ms12->main_input_rate = DDP_OUTPUT_SAMPLE_RATE;
-    ms12->main_buffer_min_level = 0xFFFFFFFF;
-    ms12->main_buffer_max_level = 0;
     ms12->dolby_ms12_init_flags = false;
     ms12->dtv_decoder_offset_base = 0;
     ms12->dap_only_enable = false;
@@ -5866,7 +5788,6 @@ int aml_dap_close(struct dolby_ms12_desc *ms12)
 
 exit:
     ALOGI("--%s(), locked", __FUNCTION__);
-    pthread_mutex_unlock(&ms12->main_lock);
     pthread_mutex_unlock(&ms12->lock);
     ALOGI("-%s()", __FUNCTION__);
     return 0;
@@ -5908,7 +5829,7 @@ int aml_dap_process(
               __FUNCTION__, adev->continuous_audio_mode, n_consumed_bytes, input_bytes);
     }
 
-    pthread_mutex_lock(&ms12->main_lock);
+    pthread_mutex_lock(&ms12->lock);
 
     if (ms12->dap_only_enable) {
         //ms12 input main
@@ -5946,7 +5867,6 @@ int aml_dap_process(
         } else {
             *use_size = input_bytes;
         }
-        ms12->is_bypass_ms12 = is_ms12_passthrough(stream);
 exit:
         if (get_ms12_dump_enable(DUMP_MS12_INPUT_MAIN)) {
             dump_ms12_output_data((void*)buffer, *use_size, MS12_INPUT_SYS_MAIN_FILE);
@@ -5956,7 +5876,7 @@ exit:
     } else {
         ret = -1;
     }
-    pthread_mutex_unlock(&ms12->main_lock);
+    pthread_mutex_unlock(&ms12->lock);
     return ret;
 }
 

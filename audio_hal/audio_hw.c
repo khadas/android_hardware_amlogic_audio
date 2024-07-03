@@ -904,12 +904,12 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
         if (ret >= 0) {
             struct dolby_ms12_desc *ms12 = &(adev->ms12);
             ALOGI("presentation_id %d ", presentation_id);
-            set_ms12_ac4_presentation_group_index(ms12, presentation_id);
+            set_ms12_ac4_presentation_group_index((struct audio_stream_out *)stream, presentation_id);
             int program_id = -1;
             ret = str_parms_get_int (parms, AUDIO_PARAMETER_STREAM_PROGRAM_ID, &program_id);
             if (ret >= 0) {
                  ALOGI("program_id %d ", program_id);
-                 set_ms12_ac4_short_prog_identifier(ms12, program_id);
+                 set_ms12_ac4_short_prog_identifier((struct audio_stream_out *)stream, program_id);
             }
             goto exit;
         }
@@ -1169,9 +1169,9 @@ static int out_pause_new (struct audio_stream_out *stream)
     bool is_standby = aml_out->standby;
     int ret = 0;
 
-    AM_LOGI("io: %d: out:%p pause:%d dolby_type:%d continuous:%d hw_sync:%d ms12_enable:%d ms12_conti_paused:%d", aml_out->io_handle,
+    AM_LOGI("io: %d: out:%p pause:%d dolby_type:%d continuous:%d hw_sync:%d ms12_enable:%d", aml_out->io_handle,
           stream, aml_out->pause_status, aml_dev->dolby_lib_type, aml_dev->continuous_audio_mode,
-          aml_out->hw_sync_mode, aml_dev->ms12.dolby_ms12_enable, aml_dev->ms12.is_continuous_paused);
+          aml_out->hw_sync_mode, aml_dev->ms12.dolby_ms12_enable);
 
     aml_audio_trace_int("out_pause_new", 1);
     aml_out->pause_time = aml_audio_get_systime() / 1000; //us --> ms
@@ -1208,7 +1208,7 @@ static int out_pause_new (struct audio_stream_out *stream)
     if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
         pthread_mutex_lock(&ms12->lock);
         if ((aml_dev->ms12.dolby_ms12_enable == true) && (aml_out->input_bytes_size != 0) &&
-            ((aml_dev->ms12.is_continuous_paused == false) || (aml_out->pause_status == false))) {
+            (aml_out->pause_status == false)) {
             dolby_ms12_main_pause(stream);
         } else {
             ALOGI("%s do nothing\n", __func__);
@@ -1296,7 +1296,7 @@ static int out_resume_new (struct audio_stream_out *stream)
         goto exit;
     }
     if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
-        if (aml_dev->ms12.is_continuous_paused || aml_out->pause_status) {
+        if (aml_out->pause_status) {
             if (aml_dev->ms12.dolby_ms12_enable == true) {
                 if (audio_is_linear_pcm(aml_out->hal_internal_format)) {
                     /*pcm data case, directly send resume message*/
@@ -1387,6 +1387,9 @@ static int out_flush_new (struct audio_stream_out *stream)
     aml_audio_trace_int("out_flush_new", 1);
     out->write_count = 0;
     out->flush_time = aml_audio_get_systime() / 1000; //us --> ms
+    if (out->ms12_dec_handle) {
+        out->ms12_dec_handle->last_frames_position = 0;
+    }
 
     if (!out->is_tv_src_stream && (out->flags & AUDIO_OUTPUT_FLAG_DIRECT) && is_dev_patch_exist(adev)) {
         ALOGW("%s tv path exists, %p can not execute flush !!!", __func__, out);
@@ -1406,7 +1409,6 @@ static int out_flush_new (struct audio_stream_out *stream)
         }
         if (out->hw_sync_mode) {
             aml_audio_hwsync_init(out->hwsync, out);
-            dolby_ms12_hwsync_init();
             out->last_payload_offset = 0;
             out->last_hwsync_header_pts = 0;
         }
@@ -1421,7 +1423,7 @@ static int out_flush_new (struct audio_stream_out *stream)
              *sequence will be pause->flush->writing data, we need to handle this.
              *It may causes problem for normal pause/flush/resume
              */
-            if ((out->pause_status || adev->ms12.is_continuous_paused) && adev->ms12.dolby_ms12_enable) {
+            if (out->pause_status && adev->ms12.dolby_ms12_enable) {
                 ms12->ms12_resume_state = MS12_RESUME_FROM_FLUSH;
                 dolby_ms12_main_resume(stream);
             }
@@ -3026,9 +3028,6 @@ int output_stream_hwsync_prepare(struct aml_stream_out *out, int hw_sync_id)
         out->frame_write_sum = 0;
         out->last_frames_position = 0;
 
-        if (continuous_mode(adev) && out->hw_sync_mode) {
-            ret_val = dolby_ms12_hwsync_init();
-        }
         pthread_mutex_unlock (&out->lock);
         pthread_mutex_unlock (&adev->lock);
         ALOGI ("[%s]  hwsync done\n", __FUNCTION__);
@@ -3461,7 +3460,6 @@ static void close_ms12_output_main_stream(struct audio_stream_out *stream) {
                 ms12_out->hw_sync_mode = 0;
                 ms12_out->hwsync = NULL;
             }
-            dolby_ms12_hwsync_release();
         }
         dolby_ms12_main_close(stream);
         out->is_ms12_main_decoder = false;
@@ -3500,7 +3498,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     if (out->is_ms12_main_decoder) {
         close_ms12_output_main_stream(stream);
     }
-    out->is_ms12_main_decoder_disable = false;
+    dolby_ms12_release_dec_handle(stream);
 
 #if ENABLE_DVB_PATCH
 #if ANDROID_PLATFORM_SDK_VERSION > 29
@@ -4360,6 +4358,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
+#if 0
 #ifndef AUDIO_HAL_DISABLE_MS12
     ret = str_parms_get_str(parms, "hal_param_dialogue_enhancement", value, sizeof(value));
     //this param used to the Dialogue Enhancement of non dap (ac4_de), only valid for ac4 bistream.
@@ -4391,6 +4390,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         pthread_mutex_unlock(&adev->lock);
         goto exit;
     }
+#endif
 
     ret = str_parms_get_str(parms, "hal_param_dmx_mode", value, sizeof(value));
     if (ret >= 0) {
@@ -4630,7 +4630,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     if (ret >= 0) {
         float speed = 0;
         sscanf(value,"%f", &speed);
-        set_dolby_ms12_main_speed(&adev->ms12, (double)speed);
+        //set_dolby_ms12_main_speed(&adev->ms12, (double)speed);
         ALOGI("[%s] set ms12 speed =%f", __func__, speed);
         goto exit;
     }
@@ -6022,6 +6022,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     }
 
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
+#if 0
         if (ms12->ms12_main_stream_out && ms12->ms12_main_stream_out->stream_status != STREAM_STANDBY) {
             pthread_mutex_lock(&ms12->ms12_main_stream_out->lock);
             if (ms12->ms12_main_stream_out != aml_out && ms12->ms12_main_stream_out->is_ms12_main_decoder) {
@@ -6031,6 +6032,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
             }
             pthread_mutex_unlock(&ms12->ms12_main_stream_out->lock);
         }
+#endif
         if (!aml_out->b_migrate_check) {
             aml_audio_stream_migrate_to_apu(aml_out);
             aml_out->b_migrate_check = true;
@@ -6393,7 +6395,7 @@ exit:
             aml_out->timestamp = aml_out->ms12_dec_handle->timestamp;
             aml_out->lasttimestamp = aml_out->ms12_dec_handle->timestamp;
             //clock_gettime(CLOCK_MONOTONIC, &aml_out->timestamp);
-            aml_out->last_frames_position = adev->ms12.last_frames_position;
+            aml_out->last_frames_position = aml_out->ms12_dec_handle->last_frames_position;
             if (adev->debug_flag)
                 ALOGI("%s out:%p aml_out->last_frames_position:%" PRIu64 " \n", __FUNCTION__, aml_out, aml_out->last_frames_position);
         }
@@ -7107,7 +7109,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     if (!aml_out->is_sink_format_prepared) {
         get_sink_format(&aml_out->stream);
         if (is_dolby_truehd && (eDolbyMS12Lib == adev->dolby_lib_type)) {
-            ms12->is_bypass_ms12 = is_ms12_passthrough(stream);
+            aml_out->ms12_dec_handle->is_bypass_ms12 = is_ms12_passthrough(stream);
         }
         if (!is_TV(adev)) {
             if (is_use_spdifb(aml_out)) {
@@ -7520,6 +7522,10 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
         streamType2Str(aml_out->streamType), aml_out->streamTypeIndex);
     aml_strlower(aml_out->nickname);
 
+    if (eDolbyMS12Lib == adev->dolby_lib_type_last) {
+        dolby_ms12_create_dec_handle(*stream_out);
+    }
+
     if (pthread_mutex_init(&aml_out->dec_MutexLock, NULL)) {
         ALOGE("%s pthread_mutex_init(dec_MutexLock) failed", __func__);
         goto AUDIO_EASE_INIT_FAIL;
@@ -7596,6 +7602,7 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
     if (aml_out->streamType == STREAM_RAW_DIRECT && is_dts_format(aml_out->hal_internal_format)) {
         adev->stream_bitrate = -1;
     }
+
     adev_close_output_stream(dev, stream);
 
     //adev->dual_decoder_support = false;
@@ -8257,7 +8264,6 @@ int adev_ms12_prepare(struct audio_hw_device *dev) {
     }
 
     adev->continuous_audio_mode = true;
-    adev->ms12.is_continuous_paused = false;
     ret = get_the_dolby_ms12_prepared(aml_out, aformat, AUDIO_CHANNEL_OUT_STEREO, 48000);
     dolby_ms12_encoder_reconfig(&adev->ms12);
     pthread_mutex_unlock(&adev->ms12_init_lock);
@@ -9115,7 +9121,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
             ALOGE("%s, adev_ms12_prepare fail!\n", __func__);
             goto Err_MS12_MesgThreadCreate;
         }
-        adev->ms12.main_input_fmt = AUDIO_FORMAT_INVALID;
     }
 
     if (pthread_mutex_init(&adev->streamList_MutexLock, NULL)) {

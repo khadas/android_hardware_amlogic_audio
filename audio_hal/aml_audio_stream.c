@@ -1222,9 +1222,9 @@ static int update_audio_hal_info(struct aml_audio_device *adev, audio_format_t f
         if (is_dts_format(format) && is_headphone_x) {
             aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_DTS_HP);
         }
-
+        aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, update_type);
         ALOGD("%s() audio hal format change to %x, atmos flag = %d, is_dolby_atmos = %d, dts_hp_x = %d, update_type = %d is_dolby_atmos_off = %d virtual_bass_enable %d\n",
-            __FUNCTION__, adev->audio_hal_info.format, adev->audio_hal_info.is_dolby_atmos, adev->ms12.is_dolby_atmos,
+            __FUNCTION__, adev->audio_hal_info.format, adev->audio_hal_info.is_dolby_atmos, adev->ms12.focus_is_dolby_atmos,
             is_headphone_x, adev->audio_hal_info.update_type, is_dolby_atmos_off, get_ms12_dap_virtual_bass_enable());
         ALOGD("%s() cur_out_devices %#x, dap_bypass_enable = %d, is_ms12_tuning_dat = %d, dolby_ms12_enable = %d, output_config = %#x\n",
             __FUNCTION__, adev->cur_out_devices, adev->ms12.dap_bypass_enable, adev->is_ms12_tuning_dat, ms12->dolby_ms12_enable, ms12->output_config);
@@ -1261,13 +1261,18 @@ void update_audio_format(struct aml_audio_device *adev, audio_format_t format)
     bool is_dolby_active = dolby_stream_active(adev);
     bool is_dolby_format = is_dolby_ms12_support_compression_format(format);
     bool is_dts_active = dts_stream_active(adev);
+    bool is_dolby_atmos = 0;
+
+    if (adev->ms12.focus_is_dolby_atmos) {
+        is_dolby_atmos = 1;
+    }
     /*
      *for dolby & pcm case or dolby case
      *to update the dolby stream's format
      */
     if (is_dolby_active && is_dolby_format) {
         if (eDolbyMS12Lib == adev->dolby_lib_type) {
-            atmos_flag = adev->ms12.is_dolby_atmos;
+            atmos_flag = is_dolby_atmos;
         }
 
 #ifdef MS12_V24_ENABLE

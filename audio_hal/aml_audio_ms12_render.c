@@ -105,10 +105,7 @@ int aml_audio_ms12_process_wrapper(struct audio_stream_out *stream, const void *
     size_t used_size = 0;
     audio_data_info_t data_info = { 0 };
     int ms12_write_failed = 0;
-    int consume_size = 0,remain_size = 0,ms12_threshold_size = 256;
-    unsigned long long all_pcm_len1 = 0;
-    unsigned long long all_pcm_len2 = 0;
-    unsigned long long all_zero_len = 0;
+    int consume_size = 0,ms12_threshold_size = 256;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     audio_format_t output_format = get_output_format (stream);
     bool is_dolby_truehd = (aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD);
@@ -133,9 +130,6 @@ int aml_audio_ms12_process_wrapper(struct audio_stream_out *stream, const void *
             tv_do_ease_in(stream, buffer, write_bytes);
         }
     }
-
-    remain_size = dolby_ms12_get_main_buffer_avail(NULL);
-    dolby_ms12_get_pcm_output_size(&all_pcm_len1, &all_zero_len);
 
     if (is_bypass_dolbyms12(stream)) {
         if (adev->debug_flag) {
@@ -219,9 +213,6 @@ re_write:
             ALOGE("%s dolby_ms12_main_process failed %d", __func__, ret);
         }
     }
-
-    int size = dolby_ms12_get_main_buffer_avail(NULL);
-    dolby_ms12_get_pcm_output_size(&all_pcm_len2, &all_zero_len);
 
     return return_bytes;
 #else
@@ -363,10 +354,6 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
              }
          }
          aml_audio_hwsync_checkin_apts(aml_out->hwsync, aml_out->hwsync->payload_offset, cur_pts);
-         if ((AML_DIGITAL_AUDIO_MODE_BYPASS != adev->digital_audio_mode) && continuous_mode(adev) &&
-             !audio_is_linear_pcm(aml_out->hal_internal_format) && adev->is_netflix) {
-             dolby_ms12_hwsync_checkin_pts(aml_out->hwsync->payload_offset, cur_pts);
-         }
          aml_out->hwsync->payload_offset += bytes;
     }
 
@@ -410,8 +397,8 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
            /*after ms12 process one frame, set mix level and ad vol level */
             if (demux_info && demux_info->dual_decoder_support) {
                 dolby_ms12_set_user_control_value_for_mixing_main_and_associated_audio(demux_info->mixing_level);
-                set_ms12_ad_mixing_level(ms12, demux_info->mixing_level);
-                set_ms12_ad_vol(ms12, demux_info->advol_level);
+                set_ms12_ad_mixing_level(stream, demux_info->mixing_level);
+                set_ms12_ad_vol(stream, demux_info->advol_level);
             }
         }
 #endif

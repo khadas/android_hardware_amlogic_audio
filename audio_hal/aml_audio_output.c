@@ -841,7 +841,7 @@ ssize_t hw_write (struct audio_stream_out *stream
                     char *raw_buf = NULL;
                     char *temp_buf = NULL;
                     /*atmos lock or input is ddp atmos*/
-                    if (adev->atoms_lock_flag || adev->ms12.is_dolby_atmos) {
+                    if (adev->atoms_lock_flag || adev->ms12.focus_is_dolby_atmos) {
                         bAtmos = 1;
                     }
                     raw_buf = aml_audio_get_muteframe(output_format, &raw_size, bAtmos);
@@ -1037,28 +1037,7 @@ ssize_t hw_write (struct audio_stream_out *stream
     }
 
 #ifndef AUDIO_HAL_DISABLE_MS12
-    if (eDolbyMS12Lib == adev->dolby_lib_type && adev->ms12.dolby_ms12_enable) {
-        if (continuous_mode(adev) && (aml_out->hal_internal_format != AUDIO_FORMAT_DOLBY_TRUEHD)) {
-            if (adev->ms12.is_continuous_paused) {
-                if (total_frame == adev->ms12.last_ms12_pcm_out_position) {
-                    adev->ms12.ms12_position_update = false;
-                }
-            }
-            /* the ms12 generate pcm out is not changed, we assume it is the same one
-             * don't update the position
-             */
-            pthread_mutex_lock(&adev->ms12.main_apts_update_lock);
-            if (total_frame != adev->ms12.last_ms12_pcm_out_position) {
-                struct timespec ts;
-                clock_gettime(CLOCK_MONOTONIC, &ts);
-                adev->ms12.timestamp.tv_sec = ts.tv_sec;
-                adev->ms12.timestamp.tv_nsec = ts.tv_nsec;
-                adev->ms12.last_frames_position = aml_out->last_frames_position;
-                adev->ms12.last_ms12_pcm_out_position = total_frame;
-                adev->ms12.ms12_position_update = true;
-            }
-            pthread_mutex_unlock(&adev->ms12.main_apts_update_lock);
-        }
+    if (eDolbyMS12Lib == adev->dolby_lib_type) {
         /* check sys audio position */
         sys_total_cost = dolby_ms12_get_consumed_sys_audio();
         if (adev->ms12.last_sys_audio_cost_pos != sys_total_cost) {
@@ -1114,15 +1093,6 @@ ssize_t hw_write (struct audio_stream_out *stream
         AM_LOGI("io %d: out:%p pcm handle %p format input:%s output:%s 61937: %d",
               aml_out->io_handle, stream, aml_out->pcm, audioFormat2Str(aml_out->hal_internal_format),
               audioFormat2Str(output_format), is_iec61937_format(stream));
-#ifndef AUDIO_HAL_DISABLE_MS12
-        if (eDolbyMS12Lib == adev->dolby_lib_type) {
-            //ms12 internal buffer avail(main/associate/system)
-            if (adev->ms12.dolby_ms12_enable == true) {
-                ALOGI("%s MS12 buffer avail main %d associate %d system %d\n",
-                      __FUNCTION__, dolby_ms12_get_main_buffer_avail(NULL), dolby_ms12_get_associate_buffer_avail(), dolby_ms12_get_system_buffer_avail(NULL));
-            }
-        }
-#endif
         if ((aml_out->hal_internal_format == AUDIO_FORMAT_AC3) || (aml_out->hal_internal_format == AUDIO_FORMAT_E_AC3)) {
             ALOGI("%s() total_frame %"PRIu64" latency_frames %d last_frames_position %"PRIu64" total write %"PRIu64" total writes frames %"PRIu64" diff latency %"PRIu64" ms\n",
                   __FUNCTION__, total_frame, latency_frames, aml_out->last_frames_position, aml_out->input_bytes_size, write_frames, (write_frames - total_frame) / 48);

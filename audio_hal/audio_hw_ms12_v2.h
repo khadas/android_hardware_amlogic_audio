@@ -243,6 +243,10 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
  */
 int ms12_scaletempo(void *priv_data, void *info);
 
+void dolby_ms12_create_dec_handle(struct audio_stream_out *stream);
+
+void dolby_ms12_release_dec_handle(struct audio_stream_out *stream);
+
 /*
  *@brief dolby ms12 open the main decoder
  */
@@ -257,6 +261,9 @@ int dolby_ms12_main_close(struct audio_stream_out *stream);
  *@brief dolby ms12 flush the main related buffer
  */
 int dolby_ms12_main_flush(struct audio_stream_out *stream);
+
+int dolby_ms12_main_pause(struct audio_stream_out *stream);
+int dolby_ms12_main_resume(struct audio_stream_out *stream);
 
 /*
  *@brief dolby ms12 flush the app related buffer
@@ -281,16 +288,16 @@ int dolby_ms12_bypass_process(struct audio_stream_out *stream, void *buffer, siz
 /*
  *@brief set dolby ms12 ad mixing enable
  */
-void set_ms12_ad_mixing_enable(struct dolby_ms12_desc *ms12, int ad_mixing_enable);
+void set_ms12_ad_mixing_enable(struct audio_stream_out *stream, int ad_mixing_enable);
 
 /*
  *@brief set dolby ms12 mixing level
  */
-void set_ms12_ad_mixing_level(struct dolby_ms12_desc *ms12, int mixing_level);
+void set_ms12_ad_mixing_level(struct audio_stream_out *stream, int mixing_level);
 /*
  *@brief set dolby ms12 ad volume
  */
-void set_ms12_ad_vol(struct dolby_ms12_desc *ms12, int ad_vol);
+void set_ms12_ad_vol(struct audio_stream_out *stream, int ad_vol);
 
 /*
  *@brief set dolby ms12 system mixing enable
@@ -388,7 +395,23 @@ int mat_bitstream_output(void *buffer, void *priv_data, size_t size);
  *@brief set ms12 dap postgain
  */
 void set_ms12_dap_postgain(struct dolby_ms12_desc *ms12, int postgain);
-void set_ms12_ac4_presentation_group_index(struct dolby_ms12_desc *ms12, int index);
+void set_ms12_ac4_presentation_group_index(struct audio_stream_out *stream, int index);
+
+//-lang               * <str> [ac4] 1st Preferred Language code (3 Letter ISO 639)
+void set_ms12_ac4_1st_preferred_language_code(struct audio_stream_out *stream, char *lang_iso639_code);
+//-lang2              * <str> [ac4] 2nd Preferred Language code (3 Letter ISO 639)
+void set_ms12_ac4_2nd_preferred_language_code(struct audio_stream_out *stream, char *lang_iso639_code);
+//-pat                * <int> [ac4] Prefer Presentation Selection by associated type over language.
+//                            0: Prefer selection by language
+//                            1: Prefer selection by associated type (default)
+void set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language(struct audio_stream_out *stream, int prefer_selection_type);
+
+//-ac4_short_prog_id  * <int> [ac4] The short program identifier as an 16 bit unsigned value or -1 for no program ID (default)
+void set_ms12_ac4_short_prog_identifier(struct audio_stream_out *stream, int short_program_identifier);
+
+void set_ms12_ac4_preferred_associated_type(struct audio_stream_out *stream, int associated_type);
+
+void set_ms12_ac4_dialogue_enhancement(struct audio_stream_out *stream, int ac4_de);
 
 /*
  *@brief set ms12 fade and pan parameter
@@ -401,7 +424,7 @@ void set_ms12_ac4_presentation_group_index(struct dolby_ms12_desc *ms12, int ind
  *     int pan_byte
  */
 void set_ms12_fade_pan
-    (struct dolby_ms12_desc *ms12
+    (struct audio_stream_out *stream
     , int fade_byte
     , int gain_byte_center
     , int gain_byte_front
@@ -440,7 +463,7 @@ audio_format_t ms12_get_audio_hal_format(audio_format_t hal_format);
 
 int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12);
 
-void set_dolby_ms12_main_speed(struct dolby_ms12_desc *ms12, double speed);
+void set_dolby_ms12_main_speed(struct audio_stream_out *stream, double speed);
 
 void set_dolby_ms12_continuous_state(struct dolby_ms12_desc *ms12, int status);
 
