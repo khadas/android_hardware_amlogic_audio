@@ -471,7 +471,7 @@
 #define  AVSYNC_MS12_DTV_HDMI_OUT_DDP_LATENCY                (-80)
 #define  AVSYNC_MS12_DTV_HDMI_OUT_MAT_LATENCY                (-40)
 #define  AVSYNC_MS12_DTV_SPEAKER_LATENCY                     (0)
-#define  AVSYNC_MS12_TV_DTV_SPEAKER_LATENCY                  (60)
+#define  AVSYNC_MS12_TV_DTV_SPEAKER_LATENCY                  (30)
 
 #define  AVSYNC_MS12_DTV_HDMI_ARC_OUT_PCM_LATENCY_PROPERTY            "vendor.media.audio.hal.ms12.dtv.arc.pcm"
 #define  AVSYNC_MS12_DTV_HDMI_ARC_OUT_DD_LATENCY_PROPERTY             "vendor.media.audio.hal.ms12.dtv.arc.dd"
