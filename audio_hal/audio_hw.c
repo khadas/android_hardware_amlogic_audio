@@ -5924,6 +5924,7 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
 #ifndef AUDIO_HAL_DISABLE_MS12
         if (!reset_decoder) {
             //Local playback and no dolby input, then non-dolby format lead the ms12_main1_dolby_dummy as true.
+            pthread_mutex_lock(&ms12->lock);
             if (aml_out->is_normal_pcm && adev->ms12.dolby_ms12_enable) {
                 set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
                     adev
@@ -5931,6 +5932,7 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
                     , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format to use the DRC Line mode.
                     );
             }
+            pthread_mutex_unlock(&ms12->lock);
         }
 #endif
 
@@ -6997,12 +6999,14 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, const void *buff
 #ifndef AUDIO_HAL_DISABLE_MS12
         // NTS PCM mode: volume-tunel-nontunel/audio-lat-heaac testcase.
         if ((eDolbyMS12Lib == adev->dolby_lib_type) && !dolby_stream_active(adev)) {
+            pthread_mutex_lock(&ms12->lock);
             ALOGI("%s : without dolby_stream, pcm drc use line mode", __func__);
             set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
                 adev
                 , ms12
                 , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format when stream is end.
                 );
+            pthread_mutex_unlock(&ms12->lock);
         }
 #endif
     }
@@ -7297,12 +7301,14 @@ ssize_t mixer_app_buffer_write(struct audio_stream_out *stream, const void *buff
             set_ms12_app_pcm_acmod_lfe(ms12, aml_out->hal_channel_mask);
             // NTS PCM mode: volume-tunel-nontunel/audio-lat-heaac testcase.
             if (adev->is_netflix && !dolby_stream_active(adev)) {
+                pthread_mutex_lock(&ms12->lock);
                 ALOGI("%s : without dolby_stream, netflix pcm drc use line mode", __func__);
                 set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
                     adev
                     , ms12
                     , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format when stream is end.
                     );
+                pthread_mutex_unlock(&ms12->lock);
             }
         }
 #endif
