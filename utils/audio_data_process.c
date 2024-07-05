@@ -318,6 +318,34 @@ void channel_layout_swap_center_lfe(void * data, int size, int channels) {
     }
 }
 
+/*
+ * convert L R C LFE *** -> L R LFE C **
+ *
+ */
+void channel_layout_swap_center_lfe_32bit(void * data, int size, int channels)
+{
+    int i = 0;
+    int32_t *in_buf = data;
+    int32_t temp = 0;
+    int frames = 0;
+
+    if (data == NULL) {
+        ALOGE("%s(), NULL pointer", __func__);
+        return;
+    }
+    if (channels == 0 || size <= 0) {
+        ALOGE("%s() channels=%d size=%d", __func__, channels, size);
+        return;
+    }
+
+    frames = size / (channels * 2);
+    for (i = 0; i < frames; i++) {
+        temp = in_buf[channels * i + 2];
+        in_buf[channels * i + 2] = in_buf[channels * i + 3];
+        in_buf[channels * i + 3] = temp;
+    }
+}
+
 int init_aml_pcm_mixer(aml_pcm_mixing_st *p_mixer, const struct audioCfg *p_mixer_cfg, int mixed_frames)
 {
     int i = 0;

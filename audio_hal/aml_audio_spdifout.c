@@ -335,6 +335,7 @@ static int spdifout_support_format(audio_format_t audio_format)
     case AUDIO_FORMAT_DOLBY_TRUEHD:
     case AUDIO_FORMAT_IEC61937:
     case AUDIO_FORMAT_PCM_16_BIT:
+    case AUDIO_FORMAT_PCM_32_BIT:
         return true;
     default:
         return false;
@@ -731,7 +732,12 @@ int aml_audio_spdifout_process(void *phandle, void *buffer, size_t byte)
                 }
                 output_buffer = spdifout_phandle->temp_buf;
             }
-            channel_layout_swap_center_lfe(output_buffer, output_buffer_bytes, spdifout_phandle->out_data_ch);
+
+            if (spdifout_phandle->audio_format == AUDIO_FORMAT_PCM_32_BIT) {
+                channel_layout_swap_center_lfe_32bit(output_buffer, output_buffer_bytes, spdifout_phandle->out_data_ch);
+            } else {
+                channel_layout_swap_center_lfe(output_buffer, output_buffer_bytes, spdifout_phandle->out_data_ch);
+            }
         }
 
         ret = aml_alsa_output_write_new(alsa_handle, output_buffer, output_buffer_bytes);
