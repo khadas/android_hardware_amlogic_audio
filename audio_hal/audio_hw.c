@@ -277,6 +277,8 @@ static int adev_get_microphones(const struct audio_hw_device* dev,
                                 size_t* mic_count);
 static void get_mic_characteristics(struct audio_microphone_characteristic_t* mic_data,
                                     size_t* mic_count);
+static void aml_audio_output_routing(struct aml_audio_device *adev, audio_devices_t cur_output_device);
+
 static void * g_aml_primary_adev = NULL;
 
 void *aml_adev_get_handle(void)
@@ -3507,6 +3509,20 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
             get_sink_format((struct audio_stream_out *)out);
             out->aaudio_low_latency = true;
             adev->aaudio_low_latency_updated = true;
+        } else {
+            /* FIX :
+             * run nts test immediately after system boot up(don't operate any UI)
+             * the ARC audio patch is created when playback starting,
+             * it will be too late, causing avr output wav is cutting.
+            */
+            if (adev->is_netflix
+                && eDolbyMS12Lib == adev->dolby_lib_type
+                && is_arc_connected(adev)
+                && (devices & AUDIO_DEVICE_OUT_HDMI_ARC)
+                && !(adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC)) {
+                AM_LOGI("netflix : manualy aml_audio_output_routing to arc");
+                aml_audio_output_routing(adev, AUDIO_DEVICE_OUT_HDMI_ARC);
+            }
         }
     }
 
@@ -3839,9 +3855,7 @@ static int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices
             set_ms12_full_dap_disable(&adev->ms12, enable);
         }
         set_output_device_mute(adev, AUDIO_DEVICE_OUT_HDMI_ARC, !enable, false);
-        if (enable) {
-            update_sink_format_after_hotplug(adev);
-        } else {
+        if (enable == false) {
             struct aml_arc_hdmi_desc * hdmi_descs = get_arc_hdmi_cap(adev);
             hdmi_descs->mat_fmt.MAT_PCM_48kHz_only = false;
             hdmi_descs->pcm_fmt.max_channels = 2;
@@ -3880,6 +3894,12 @@ static int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices
     } else {
         adev->cur_out_devices &= ~device;
     }
+
+    // get_sink_format : depend on adev->cur_out_devices update
+    if (enable && (device == AUDIO_DEVICE_OUT_HDMI_ARC)) {
+        update_sink_format_after_hotplug(adev);
+    }
+
     char s[AUDIO_DEVICE_OUT_STR_LEN];
     AM_LOGI("dev=%p cur_out_device=0x%x/%s",
             adev, adev->cur_out_devices,
