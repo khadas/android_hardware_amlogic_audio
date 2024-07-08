@@ -2111,11 +2111,10 @@ void get_dtv_checkin_pts (struct audio_stream_out *stream, int64_t *in_frame_pts
     if (patch->skip_amadec_flag) {
         if (patch->cur_package) {
             if (!is_dtv_multi_demux(adev) && adev->singleDmxNonTunnelMode) {
-                int ptsMargin;
                 /*look up the checkin list by dynamic margin size that valued by es data framesize */
-                if (patch->in_read_frame_size) {
-                   ptsMargin = patch->in_read_frame_size;
-                   PtsServ_ioctl(patch->PServerDev, PTSSERVER_IOC_SET_OFFSET_MARGIN, (unsigned long)&ptsMargin);
+                if (patch->in_read_frame_size && patch->pts_margin != patch->in_read_frame_size) {
+                   patch->pts_margin = patch->in_read_frame_size;
+                   PtsServ_ioctl(patch->PServerDev, PTSSERVER_IOC_SET_OFFSET_MARGIN, (unsigned long)&patch->pts_margin);
                 }
                 if (aml_out->aml_dec) {
                     checkout_pts.offset = patch->parser_offset;

@@ -246,6 +246,7 @@ struct aml_audio_patch
     void *dtv_package_list;
     struct package *cur_package;
     int audio_pts_dts_flag;
+    int pts_margin;//use for t5d ptsserver lookup
 #endif
     bool skip_amadec_flag;
     int in_read_frame_size;

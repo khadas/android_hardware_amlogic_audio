@@ -4904,6 +4904,7 @@ int create_dtv_patch_l(struct audio_hw_device *dev, audio_devices_t input,
     patch->debug_para.debug_last_demux_pcr = 0;
     patch->debug_para.debug_time_interval = property_get_int32(PROPERTY_DEBUG_TIME_INTERVAL, DEFAULT_TUNING_CLOCK_FACTOR);
     patch->in_read_frame_size = 0;
+    patch->pts_margin = 0;
     /* Use flag to indicate that patch struct is ready.  TBD */
     validate_dev_patch(aml_dev);
 
