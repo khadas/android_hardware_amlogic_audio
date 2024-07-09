@@ -160,6 +160,7 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char*buffer, int byt
 *            [fail]: -1 get output channel fail.
 */
 int dtsx_get_out_ch_internal(dtsx_dec_t *dtsx_dec);
+
 /**
 * @brief Set dtsx decoder output channel(internal use).
 * @param ch_num: The num of channels you want the decoder to output
@@ -170,6 +171,16 @@ int dtsx_get_out_ch_internal(dtsx_dec_t *dtsx_dec);
 *            [fail]: -1 set output channel fail.
 */
 int dtsx_set_out_ch_internal(dtsx_dec_t *dtsx_dec, int ch_num);
+
+/**
+* @brief Get dtsx decoder output channel mask(internal use).
+* @param None
+* @return [success]: 0 decoder not init.
+*         [success]: Output channel mask, see #AmlDtsSpeakerMask.
+*            [fail]: -1 get output channel mask fail.
+*/
+uint32_t dtsx_get_out_chmask_internal(dtsx_dec_t *dtsx_dec);
+
 int aml_dtsx_update_runtime_params(dtsx_dec_t *dtsx_dec, struct str_parms *parms);
 
 extern aml_dec_func_t aml_dtsx_func;

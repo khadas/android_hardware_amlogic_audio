@@ -126,6 +126,7 @@ typedef enum {
 
     VIRTUALX_EFFECT_ENABLE = 93,
     DTS_PARAM_DECODER_TYPE = 95,
+    PARAM_IN_CHANNEL_MASK = 96,
 } Virtualx_params;
 
 #endif

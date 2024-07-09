@@ -713,6 +713,20 @@ int dca_get_out_ch_internal(void)
     }
 }
 
+uint32_t dca_get_out_chmask_internal(void)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *)aml_adev_get_handle();
+
+    if (!adev)
+        return -1;
+
+    if (adev->dts_lib_type == eDTSXLib) {
+        return dtsx_get_out_chmask_internal(&adev->dts_x);
+    } else {
+        return dtshd_get_out_chmask_internal();
+    }
+}
+
 int dca_set_out_ch_internal(int ch_num)
 {
     struct aml_audio_device *adev = (struct aml_audio_device *)aml_adev_get_handle();

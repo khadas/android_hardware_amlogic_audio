@@ -38,6 +38,7 @@
 
 #include "audio_hw.h"
 #include "aml_dtsx_dec_api.h"
+#include "aml_dts_chmask_table.h"
 #include "aml_dump_debug.h"
 
 #define DTSX_LIB_PATH_A     "/odm/lib/libHwAudio_dtsx.so"
@@ -253,6 +254,7 @@ static int (*_aml_dts_postprocess_deinit)(void *pDtsPPInstance);
 static int (*_aml_dts_postprocess_proc)(void *ppDtsPPInstance, const unsigned char *in_buf, unsigned int in_size, unsigned char **, unsigned int *);
 static int (*_aml_dts_metadata_update)(void *pDtsInstance, void *pDtsPPInstance);
 static int (*_aml_dts_postprocess_get_out_info)(void *, int , int *, int *, int *);
+static int (*_aml_dts_postprocess_get_out_info2)(void *, int , int *, int *, int *, unsigned int *);
 static int (*_aml_dts_postprocess_dynamic_parameter_set)(void *pDtsPPInstance, unsigned int init_argc, const char *init_argv[]);
 
 static void *_DtsxDecoderLibHandler = NULL;
@@ -628,14 +630,34 @@ static int _dtsx_pcm_output(dtsx_dec_t *dtsx_dec)
     int nSampleRate = 0;
     int nChannel = 0;
     int nBitWidth = 0;
+    uint32_t nChannelMask = 0;
 
-    int rc = _aml_dts_postprocess_get_out_info(dtsx_dec->p_dtsx_pp_inst, DTSX_OUTPUT_SPK, &nSampleRate, &nChannel, &nBitWidth);
-    if (rc != 0) {
-        ALOGE("[%s:%d] _aml_dts_postprocess_get_out_info fail", __func__, __LINE__);
+    if (_aml_dts_postprocess_get_out_info2) {
+        int rc = _aml_dts_postprocess_get_out_info2(dtsx_dec->p_dtsx_pp_inst, DTSX_OUTPUT_SPK, &nSampleRate, &nChannel, &nBitWidth, &nChannelMask);
+        if (rc != 0) {
+            ALOGE("[%s:%d] _aml_dts_postprocess_get_out_info2 fail", __func__, __LINE__);
+        } else {
+            dtsx_dec->core2_pcm_out_info.sample_rate = nSampleRate;
+            dtsx_dec->core2_pcm_out_info.channel_num = nChannel;
+            dtsx_dec->core2_pcm_out_info.bytes_per_sample = nBitWidth / 8;
+            dtsx_dec->core2_pcm_out_info.channel_mask = nChannelMask;
+        }
     } else {
-        dtsx_dec->core2_pcm_out_info.sample_rate = nSampleRate;
-        dtsx_dec->core2_pcm_out_info.channel_num = nChannel;
-        dtsx_dec->core2_pcm_out_info.bytes_per_sample = nBitWidth / 8;
+        int rc = _aml_dts_postprocess_get_out_info(dtsx_dec->p_dtsx_pp_inst, DTSX_OUTPUT_SPK, &nSampleRate, &nChannel, &nBitWidth);
+        if (rc != 0) {
+            ALOGE("[%s:%d] _aml_dts_postprocess_get_out_info fail", __func__, __LINE__);
+        } else {
+            dtsx_dec->core2_pcm_out_info.sample_rate = nSampleRate;
+            dtsx_dec->core2_pcm_out_info.channel_num = nChannel;
+            dtsx_dec->core2_pcm_out_info.bytes_per_sample = nBitWidth / 8;
+            /* The legacy API cannot obtain the channel mask, so it is judged based on the channel num simply. */
+            if (nChannel == 6)
+                dtsx_dec->core2_pcm_out_info.channel_mask = AML_DTS_CHANNEL_MASK_5_1;
+            else if (nChannel == 8)
+                dtsx_dec->core2_pcm_out_info.channel_mask = AML_DTS_CHANNEL_MASK_7_1;
+            else
+                dtsx_dec->core2_pcm_out_info.channel_mask = AML_DTS_CHANNEL_MASK_2_0;
+        }
     }
 
     /* VX(VirtualX) uses 2CH as input by default.
@@ -784,6 +806,7 @@ static void _unload_dtsx_function_symbol()
     _aml_dts_postprocess_proc = NULL;
     _aml_dts_metadata_update = NULL;
     _aml_dts_postprocess_get_out_info = NULL;
+    _aml_dts_postprocess_get_out_info2 = NULL;
     _aml_dts_postprocess_dynamic_parameter_set = NULL;
     if (_DtsxDecoderLibHandler != NULL) {
         dlclose(_DtsxDecoderLibHandler);
@@ -884,6 +907,13 @@ static int _get_dtsx_function_symbol(void)
         ALOGE("%s,can not find postprocess getinfo function,%s\n", __FUNCTION__, dlerror());
     } else {
         ALOGV("<%s::%d>--[dts_postprocess_getinfo:]", __FUNCTION__, __LINE__);
+    }
+
+    _aml_dts_postprocess_get_out_info2 = (int (*)(void *, int, int *, int *, int *, unsigned int *))dlsym(_DtsxDecoderLibHandler, "dtsx_postprocess_get_out_info2");
+    if (_aml_dts_postprocess_get_out_info2 == NULL) {
+        ALOGE("%s,can not find postprocess getinfo2 function,%s\n", __FUNCTION__, dlerror());
+    } else {
+        ALOGV("<%s::%d>--[dts_postprocess_getinfo2:]", __FUNCTION__, __LINE__);
     }
 
     _aml_dts_postprocess_dynamic_parameter_set = (int (*)(void *, unsigned int, const char **))dlsym(_DtsxDecoderLibHandler, "dtsx_postprocess_dynamic_parameter_set");
@@ -1564,6 +1594,7 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
             adev->dts_x.core2_pcm_out_info.bytes_per_sample = dtsx_dec->core2_pcm_out_info.bytes_per_sample;
             adev->dts_x.core2_pcm_out_info.sample_rate = dtsx_dec->core2_pcm_out_info.sample_rate;
             adev->dts_x.core2_pcm_out_info.channel_num = dtsx_dec->core2_pcm_out_info.channel_num;
+            adev->dts_x.core2_pcm_out_info.channel_mask = dtsx_dec->core2_pcm_out_info.channel_mask;
         }
 
         if (dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_SPK] > 0) {
@@ -1580,12 +1611,17 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
     }
 }
 
+uint32_t dtsx_get_out_chmask_internal(dtsx_dec_t *dtsx_dec)
+{
+    ///< not init yet.
+    if (!_aml_dts_postprocess_get_out_info2 || !dtsx_dec->p_dtsx_pp_inst)
+        return 0;
+
+    return dtsx_dec->core2_pcm_out_info.channel_mask;
+}
+
 int dtsx_get_out_ch_internal(dtsx_dec_t *dtsx_dec)
 {
-    int nSampleRate = 0;
-    int nChannel = 0;
-    int nBitWidth = 0;
-
     ///< not init yet.
     if (!_aml_dts_postprocess_get_out_info || !dtsx_dec->p_dtsx_pp_inst)
         return 0;

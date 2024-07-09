@@ -2884,10 +2884,18 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         (*pContext->gVirtualxapi.seteq_band)(4,(void*)p);
         break;
     case PARAM_CHANNEL_NUM:
+    case PARAM_IN_CHANNEL_MASK:
         if (!pContext->gVXLibHandler) {
             return 0;
         }
-        value = *(int32_t *)pValue;
+        uint32_t chmask = 0;
+        if (param == PARAM_CHANNEL_NUM) {
+            value = *(int32_t *)pValue;
+        } else {
+            chmask = *(uint32_t *)pValue;
+            value = popcount(chmask);
+        }
+
         (*pContext->gVirtualxapi.gettsx_discard)(&tsx_discard);
         (*pContext->gVirtualxapi.getvxlib1_enable)(&vxlib1_enable);
         /* Set input channel of Truvoulme & VXlib and update out to dts decoder */

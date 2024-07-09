@@ -35,6 +35,7 @@ int aml_decoder_config_prepare(struct audio_stream_out *stream, audio_format_t f
 *            [fail]: -1 get output channel fail.
 */
 int dca_get_out_ch_internal(void);
+
 /**
 * @brief Set dca decoder output channel(internal use).
 * @param ch_num: The num of channels you want the decoder to output
@@ -45,6 +46,15 @@ int dca_get_out_ch_internal(void);
 *            [fail]: -1 set output channel fail.
 */
 int dca_set_out_ch_internal(int ch_num);
+
+/**
+* @brief Get dca decoder output channel mask(internal use).
+* @param None
+* @return [success]: 0 decoder not init.
+*         [success]: Output channel mask, see #AmlDtsSpeakerMask.
+*            [fail]: -1 get output channel fail.
+*/
+uint32_t dca_get_out_chmask_internal(void);
 
 #endif
 

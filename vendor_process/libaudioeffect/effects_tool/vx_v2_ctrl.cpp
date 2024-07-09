@@ -1222,6 +1222,10 @@ int Virtualx_effect_func(sp<AudioEffect>& gAudioEffect, int paramIndex)
             gAudioEffect->setParameter(&vxParam->param);
             LOG("set dts channel num is %d\n",vxParam->v);
             return 0;
+        case PARAM_IN_CHANNEL_MASK:
+            gAudioEffect->setParameter(&vxParam->param);
+            LOG("set dts channel mask is 0x%x\n", (uint32_t)vxParam->v);
+            return 0;
         case AUDIO_ALL_PARAM_DUMP:
             gAudioEffect->setParameter(&vxParam->param);
             LOG("get all VX parameters %d\n",vxParam->v);

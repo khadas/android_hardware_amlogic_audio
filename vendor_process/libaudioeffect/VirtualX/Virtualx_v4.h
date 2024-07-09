@@ -242,6 +242,7 @@ typedef enum {
     /*General setting: input/output channel mode*/
     PARAM_CHANNEL_NUM,
     PARAM_OUT_CHANNEL_NUM,
+    PARAM_IN_CHANNEL_MASK,
     PARAM_NAME_TO_PARAM_INDEX,
 
     /* 2.UI and debug interface using param Range: [82, 100] */

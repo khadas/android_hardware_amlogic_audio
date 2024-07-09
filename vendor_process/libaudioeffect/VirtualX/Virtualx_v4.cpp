@@ -39,6 +39,7 @@
 #include "aml_android_hidl_utils.h"
 #include "IniParser.h"
 #include "Virtualx_v4.h"
+#include "aml_dts_chmask_table.h"
 
 using namespace android;
 
@@ -1876,6 +1877,43 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
                 ret = pContext->effect_ch_in;
             }
             ALOGI("Set VX input channel:%d inmode:%d\n", value, inmode);
+            break;
+        }
+        case PARAM_IN_CHANNEL_MASK:
+        {
+            if (!pContext->gVXLibHandler) {
+                ALOGW("%s() gVXLibHandler = NULL", __func__);
+                return 0;
+            }
+            set_done = true;
+            uint32_t chmask = *(uint32_t *)pValue;
+            int inmode = 0;
+            if (chmask == AML_DTS_CHANNEL_MASK_2_0) {
+                inmode = 0;
+            } else if (chmask == AML_DTS_CHANNEL_MASK_5_1) {
+                inmode = 1;
+            } else if (chmask == AML_DTS_CHANNEL_MASK_7_1) {
+                inmode = 2;
+            } else if (chmask == AML_DTS_CHANNEL_MASK_5_1_2) {
+                inmode = 3;
+            } else if (chmask == AML_DTS_CHANNEL_MASK_5_1_4) {
+                inmode = 4;
+            } else if (chmask == AML_DTS_CHANNEL_MASK_7_1_4) {
+                inmode = 5;
+            } else {
+                chmask = AML_DTS_CHANNEL_MASK_2_0;
+                inmode = 0;
+            }
+            ret = (pContext->gVirtualxapi.vx_v4_set_inmode)(pContext->vxInst, inmode);
+            if (ret != 0) {
+                ALOGE("Set VX input channel mask:0x%x failed:%d\n", chmask, ret);
+                pContext->effect_ch_in = 2;
+                ret = pContext->effect_ch_in;
+            } else {
+                pContext->effect_ch_in = popcount(chmask);
+                ret = pContext->effect_ch_in;
+            }
+            ALOGI("Set VX input channel mask:0x%x inmode:%d\n", chmask, inmode);
             break;
         }
         case PARAM_OUT_CHANNEL_NUM:

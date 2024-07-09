@@ -24,6 +24,7 @@
 #include "aml_ai_audio.h"
 #include "aml_audio_nonms12_render.h"
 #include "audio_hw_utils.h"
+#include "aml_dts_chmask_table.h"
 
 
 #ifdef DTS_VX_V4_ENABLE
@@ -104,7 +105,7 @@ struct effect_insert_seq_desc *find_effect_insert_desc_by_name(const char* name)
     return NULL;
 }
 
-static int check_dts_config(struct aml_native_postprocess *native_postprocess) {
+static int check_dts_channel_config(struct aml_native_postprocess *native_postprocess) {
     int cur_channels = dca_get_out_ch_internal();
     if (native_postprocess->vx_force_stereo == 1)
         cur_channels = 2;
@@ -126,6 +127,28 @@ static int check_dts_config(struct aml_native_postprocess *native_postprocess) {
         VirtualX_reset(native_postprocess);
         VirtualX_Channel_reconfig(native_postprocess, cur_channels);
         native_postprocess->effect_in_ch = cur_channels;
+    }
+
+    return 0;
+}
+
+static int check_dts_chmask_config(struct aml_native_postprocess *native_postprocess) {
+    uint32_t cur_chmask = dca_get_out_chmask_internal();
+    if (native_postprocess->vx_force_stereo == 1)
+        cur_chmask = AML_DTS_CHANNEL_MASK_2_0;
+
+    if (cur_chmask == 0)
+        cur_chmask = AML_DTS_CHANNEL_MASK_2_0;
+
+    if (native_postprocess->effect_in_chmask != cur_chmask) {
+        ALOGD("%s, reconfig VX pre_chmask = 0x%x, cur_chmask = 0x%x, vx_force_stereo = %d",
+            __func__, native_postprocess->effect_in_chmask,
+            cur_chmask, native_postprocess->vx_force_stereo);
+
+        VirtualX_reset(native_postprocess);
+        VirtualX_ChannelMask_reconfig(native_postprocess, cur_chmask);
+        native_postprocess->effect_in_chmask = cur_chmask;
+        native_postprocess->effect_in_ch = popcount(cur_chmask);
     }
 
     return 0;
@@ -333,7 +356,7 @@ size_t audio_post_process(struct aml_native_postprocess *native_postprocess, voi
     }
 
     if (native_postprocess->libvx_running) {
-        check_dts_config(native_postprocess);
+        check_dts_chmask_config(native_postprocess);
     }
 
     if (native_postprocess->ai_handle) {
@@ -390,7 +413,7 @@ int audio_VX_post_process(struct aml_native_postprocess *native_postprocess, int
     int out_frames = 0;
 
     if (native_postprocess->libvx_running) {
-        check_dts_config(native_postprocess);
+        check_dts_chmask_config(native_postprocess);
     }
 
     if (native_postprocess->proc_format != format) {
@@ -567,6 +590,26 @@ void VirtualX_Channel_reconfig(struct aml_native_postprocess *native_postprocess
                                     ch_num, EFFECT_CMD_SET_PARAM);
         if (ret != ch_num) {
             ALOGE("Set VX input channel error: channel %d, ret = %d\n", ch_num, ret);
+            /* if VX can't set input mode, force dts decoder stereo output */
+            if (ret == 2) {
+                dca_set_out_ch_internal(2);
+            }
+        }
+    }
+
+    return;
+}
+
+void VirtualX_ChannelMask_reconfig(struct aml_native_postprocess *native_postprocess, uint32_t chmask)
+{
+    int ret = -1;
+
+    if (native_postprocess->libvx_running) {
+        ret = VirtualX_setparameter(native_postprocess,
+                                    PARAM_IN_CHANNEL_MASK,
+                                    chmask, EFFECT_CMD_SET_PARAM);
+        if (ret != popcount(chmask)) {
+            ALOGE("Set VX input channel mask error: chmask 0x%x, ret = %d\n", chmask, ret);
             /* if VX can't set input mode, force dts decoder stereo output */
             if (ret == 2) {
                 dca_set_out_ch_internal(2);

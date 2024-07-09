@@ -568,6 +568,7 @@ enum param_type_t param_index_to_param_type(int userId)
     if (userId == AUDIO_ALL_PARAM_DUMP) {
         return PARAM_TYPE_DEBUG;
     } else if ((userId == PARAM_CHANNEL_NUM) ||
+        (userId == PARAM_IN_CHANNEL_MASK) ||
         (userId == PARAM_OUT_CHANNEL_NUM) ||
         (userId == VIRTUALX_PARAM_ENABLE) ||
         (userId == VIRTUALX_PARAM_SURROUND_MODE) ||
@@ -740,6 +741,7 @@ void init_effect_param_data(Virtualx_param_t *vxParam, int paramIndex, const cha
 
     /* init effect_param_t with integer type value */
     if ((paramIndex == PARAM_CHANNEL_NUM) ||
+        (paramIndex == PARAM_IN_CHANNEL_MASK) ||
         (paramIndex == PARAM_OUT_CHANNEL_NUM) ||
         (paramIndex == VIRTUALX_PARAM_ENABLE) ||
         (paramIndex == VIRTUALX_PARAM_SURROUND_MODE) ||
@@ -1294,6 +1296,7 @@ int Virtualx_effect_func(sp<AudioEffect>& gAudioEffect, int paramIndex)
     }
 
     if ((paramIndex == PARAM_CHANNEL_NUM) ||
+        (paramIndex == PARAM_IN_CHANNEL_MASK) ||
         (paramIndex == PARAM_OUT_CHANNEL_NUM) ||
         (paramIndex == VIRTUALX_PARAM_ENABLE) ||
         (paramIndex == VIRTUALX_PARAM_SURROUND_MODE) ||

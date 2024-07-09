@@ -142,6 +142,15 @@ int dtshd_get_out_ch_internal(void);
 */
 int dtshd_set_out_ch_internal(int ch_num);
 
+/**
+* @brief Get dtshd decoder output channel mask(internal use).
+* @param None
+* @return [success]: 0 decoder not init.
+*         [success]: Output channel mask, see #AmlDtsSpeakerMask.
+*            [fail]: -1 get output channel mask fail.
+*/
+uint32_t dtshd_get_out_chmask_internal(void);
+
 extern aml_dec_func_t aml_dca_func;
 
 #endif

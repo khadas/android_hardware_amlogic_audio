@@ -19,6 +19,7 @@ LOCAL_C_INCLUDES := \
     vendor/amlogic/frameworks/av/libaudioeffect/Utility \
     hardware/amlogic/audio/utils/ini/include \
     hardware/amlogic/audio/utils/include \
+    hardware/amlogic/audio/decoder/include \
     hardware/libhardware/include/hardware \
     hardware/libhardware/include \
     system/media/audio/include \

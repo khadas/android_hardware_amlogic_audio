@@ -38,6 +38,7 @@
 
 #include "audio_hw.h"
 #include "aml_dtshd_dec_api.h"
+#include "aml_dts_chmask_table.h"
 #include "aml_dump_debug.h"
 
 #define DOLBY_DTSHD_LIB_PATH     "/odm/lib/libHwAudio_dtshd.so"
@@ -1029,6 +1030,26 @@ int dtshd_get_out_ch_internal(void)
     int ret = (*dts_decoder_getinfo)(DCA_OUTPUT_INFO, (dca_info_t *)&dca_info);
     if (!ret) {
         return dca_info.output_info.output_ch;
+    } else {
+        return -1;
+    }
+}
+
+uint32_t dtshd_get_out_chmask_internal(void)
+{
+    ///< not init yet.
+    if (!dts_decoder_getinfo)
+        return 0;
+
+    dca_info_t dca_info;
+    memset(&dca_info, 0, sizeof(dca_info));
+    int ret = (*dts_decoder_getinfo)(DCA_OUTPUT_INFO, (dca_info_t *)&dca_info);
+    if (!ret) {
+        if (dca_info.output_info.output_ch == 6) {
+            return AML_DTS_CHANNEL_MASK_5_1;
+        } else {
+            return AML_DTS_CHANNEL_MASK_2_0;
+        }
     } else {
         return -1;
     }

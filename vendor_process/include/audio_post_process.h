@@ -90,6 +90,7 @@ struct aml_native_postprocess {
     bool vx_force_stereo;
     /* channel num of effect input */
     int effect_in_ch;
+    uint32_t effect_in_chmask; /* channel mask of effect input */
     int AML_DTS_index;
     //native private process handle: AI AQ
     void *ai_handle;
@@ -128,6 +129,7 @@ int aml_remove_audio_effect(struct aml_native_postprocess *native_postprocess, e
 void VirtualX_decoder_type_config(struct aml_native_postprocess *native_postprocess, int dts_lib_type);
 void VirtualX_reset(struct aml_native_postprocess *native_postprocess);
 void VirtualX_Channel_reconfig(struct aml_native_postprocess *native_postprocess, int ch_num);
+void VirtualX_ChannelMask_reconfig(struct aml_native_postprocess *native_postprocess, uint32_t chmask);
 int set_aml_dts_effect_param(struct aml_native_postprocess *native_postprocess, char *param);
 int get_aml_dts_effect_param(struct aml_native_postprocess *native_postprocess, char *param, const char *keys);
 

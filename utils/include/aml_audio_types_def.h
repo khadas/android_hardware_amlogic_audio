@@ -27,7 +27,8 @@ struct pcm_info {
     int is_dolby_atmos;
     int lorocmixlev;
     int lorosurmixlev;
-    char padding[200];
+    uint32_t channel_mask;
+    char padding[196];
 };
 
 struct audio_data_info {
