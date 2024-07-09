@@ -5459,6 +5459,7 @@ int out_set_dual_mono_mode(struct audio_stream_out *stream, audio_dual_mono_mode
     set_dtv_sound_mode(adev, convert2_aml_dual_mono_mode(mode));
     if (get_dev_patch(adev)) {
         get_dev_patch(adev)->mode = get_dtv_sound_mode(adev);
+        adev->sound_track_mode = get_dtv_sound_mode(adev);
     }
     return 0;
 }
