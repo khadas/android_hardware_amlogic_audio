@@ -1521,6 +1521,15 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
 
         /*32 convert to 24*/
         if (dtsx_dec->core1_pcm_out_info.bytes_per_sample == 3) {
+            if (core1_pcm_len > dtsx_dec->sample_convert_buf_size) {
+                ALOGI("[%s:%d] realloc sample_convert_buf from (%d) to (%d)", __func__, __LINE__, dtsx_dec->sample_convert_buf_size, core1_pcm_len);
+                dtsx_dec->sample_convert_buf = aml_audio_realloc(dtsx_dec->sample_convert_buf, core1_pcm_len);
+                if (dtsx_dec->sample_convert_buf == NULL) {
+                    ALOGE("[%s:%d] realloc for sample_convert_buf(%u) failed", __func__, __LINE__, core1_pcm_len);
+                    return AML_DEC_RETURN_TYPE_FAIL;
+                }
+                dtsx_dec->sample_convert_buf_size = core1_pcm_len;
+            }
             uint32_t src_frame_size = audio_bytes_per_sample(AUDIO_FORMAT_PCM_32_BIT) * \
                         dtsx_dec->core1_pcm_out_info.channel_num;
             uint32_t frame_count = core1_pcm_len / src_frame_size;
