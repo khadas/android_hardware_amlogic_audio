@@ -3874,11 +3874,13 @@ int dolby_ms12_get_latency(struct dolby_ms12_desc *ms12, audio_format_t output_f
 {
     int ms12_total_delay_frames = 0;
     int ms12_codecbuf_delay = 0;
-    audio_format_t hal_internal_format = ms12->input_config_format;
+    audio_format_t hal_internal_format;
 
-    if (ms12 == NULL) {
+    if (ms12 == NULL || ms12->ms12_main_stream_out == NULL) {
         return 0;
     }
+
+    hal_internal_format = ms12->input_config_format;
     //get Main codecbuf buffer level
     dolby_ms12_get_latency_for_stereo_out(&ms12_codecbuf_delay);
 
