@@ -2830,8 +2830,7 @@ static ssize_t in_read_from_hw(struct audio_stream_in *stream, void* buffer, siz
     size_t in_frames = bytes / audio_stream_in_frame_size(&in->stream);
     struct aml_audio_patch* patch = get_dev_patch(adev);
     size_t cur_in_bytes, cur_in_frames;
-
-    ALOGV("%s(): stream: %p, source: %d, bytes %zu in_frames:%d in->devices %0x", __func__, in, in->source, bytes, in_frames, in->device);
+    ALOGV("%s(): stream: %p, source: %d, bytes %zu in_frames:%zu in->devices %0x", __func__, in, in->source, bytes, in_frames, in->device);
 
     if (bytes == 0)
         return 0;
