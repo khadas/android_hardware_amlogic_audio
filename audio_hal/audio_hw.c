@@ -2176,6 +2176,9 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
         } else {
             //do nothing
         }
+        /*Make sure that the returned frame does not exceed the frame parsed in tunnel mode*/
+        if (*frames > out->hwsync_parsed_frames_sum)
+            *frames = out->hwsync_parsed_frames_sum;
     } else if (!out->is_normal_pcm) {
         *frames += video_delay_frames;
     }
