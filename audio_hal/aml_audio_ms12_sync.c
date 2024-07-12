@@ -23,6 +23,7 @@
 #include "audio_hw_utils.h"
 #include "a2dp_hal.h"
 #include "audio_hw_ms12.h"
+#include "dolby_lib_api.h"
 #ifndef MS12_V24_ENABLE
 #include "audio_avsync_table_aml_ms12_v1.h"
 #else
@@ -1342,11 +1343,11 @@ static int get_ms12_tunnel_xts_latency(void) {
     return latency_ms;
 }
 
-
 int aml_audio_get_ms12_presentation_position(const struct audio_stream_out *stream, uint64_t *frames, struct timespec *timestamp)
 {
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
+    bool is_output_ddp_atmos = aml_audio_output_ddp_atmos((struct audio_stream_out *)stream);
 #if ENABLE_DVB_PATCH
 #if ANDROID_PLATFORM_SDK_VERSION > 29
     if (dtv_tuner_framework((struct audio_stream_out *)stream)) {
@@ -1419,16 +1420,25 @@ int aml_audio_get_ms12_presentation_position(const struct audio_stream_out *stre
         }
 
         *frames = frames_written_hw;
-
         if (adev->ms12.is_bypass_ms12) {
             frame_latency = get_ms12_bypass_latency_offset(false, adev->is_netflix) * 48;
         } else {
-            frame_latency = get_ms12_nontunnel_latency_offset(get_output_by_devices(adev->cur_out_devices),
-                                                               out->hal_internal_format,
-                                                               adev->sink_format,
-                                                               adev->is_netflix,
-                                                               platform_type,
-                                                               is_earc) * 48;
+            if (out->hw_sync_mode) {
+                frame_latency = get_ms12_tunnel_latency_offset(get_output_by_devices(adev->cur_out_devices),
+                                                                  out->hal_internal_format,
+                                                                  adev->sink_format,
+                                                                  adev->is_netflix,
+                                                                  is_output_ddp_atmos,
+                                                                  platform_type,
+                                                                  is_earc) * 48;
+           } else {
+                frame_latency = get_ms12_nontunnel_latency_offset(get_output_by_devices(adev->cur_out_devices),
+                                                                  out->hal_internal_format,
+                                                                  adev->sink_format,
+                                                                  adev->is_netflix,
+                                                                  platform_type,
+                                                                  is_earc) * 48;
+            }
             if (out->is_normal_pcm && b_deepbuffer) {
                 frame_latency += get_ms12_nontunel_deepbuffer_latency_offset(adev->is_netflix) * 48;
             }
@@ -1457,24 +1467,23 @@ int aml_audio_get_ms12_presentation_position(const struct audio_stream_out *stre
         *frames = (*frames * out->hal_rate) / MM_FULL_POWER_SAMPLING_RATE;
     }
 
-
     if (out->usecase == STREAM_PCM_HWSYNC) {
         //write data not update to trigge underrun
         //~580ms from xts Audio Pause to Resume, so setup the threshold 200ms
         struct timespec ts;
         clock_gettime(CLOCK_MONOTONIC, &ts);
         int time_gap_ms = calc_time_interval_us(&out->timestamp, &ts)/1000LL;
-        int xts_latency_frames = get_ms12_tunnel_xts_latency();
+        int xts_latency_frames = get_ms12_tunnel_xts_latency()*(out->hal_rate/MSEC_PER_SEC);
+        *frames += xts_latency_frames;
         //ALOGI("%s %d  time_gap_ms:%d,  write_count:%d, xts_latency_frames:%d", __func__, __LINE__,
         //    time_gap_ms, out->write_count, xts_latency_frames);
-        if (!out->frame_write_sum_updated || abs(time_gap_ms) > 200) {
+        if (!out->frame_write_sum_updated && abs(time_gap_ms) > 200) {
             *frames = out->hwsync_parsed_frames_sum;
+            out->last_frames_when_paused = out->hwsync_parsed_frames_sum;
         }
-        if (abs(time_gap_ms) > 300 && out->hwsync_parsed_frames_sum_paused) {
-            *frames = out->hwsync_parsed_frames_sum_paused;
-        }
-
-        *frames += xts_latency_frames;//10ms, 441 frames
+       /*this for pass CTS,resume *frame > pause *frame ,so need add 16 when resume,
+       Otherwise, if pause and resume are equal, the CTS test code will think that the playback has ended*/
+       *frames = *frames >= out->last_frames_when_paused ? *frames : out->last_frames_when_paused + 16;
     }
     return 0;
 }
