@@ -4364,7 +4364,8 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
             ALOGI("hdmi in ddp/dd case, use enforce timeslice");
         }
 
-        if (hal_internal_format == AUDIO_FORMAT_E_AC3 ||
+        if (hal_internal_format == AUDIO_FORMAT_AC3 ||
+            hal_internal_format == AUDIO_FORMAT_E_AC3 ||
             hal_internal_format == AUDIO_FORMAT_E_AC3_JOC ||
             hal_internal_format == AUDIO_FORMAT_MAT) {
             int start_threshold = 1536;
