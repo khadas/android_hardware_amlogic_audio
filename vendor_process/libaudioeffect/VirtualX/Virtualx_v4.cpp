@@ -45,6 +45,7 @@ using namespace android;
 
 //#define DEBUG_VX
 //#define DEBUG_VX_INI
+//#define PARSER_INI_BY_EQUAL_SYMBOL
 
 extern "C" {
 
@@ -59,8 +60,9 @@ extern "C" {
 #define VIRTUALX_FRAME_SIZE             ( 256 )
 #define VX_CUP_LOAD_ARM9E               100  /* Expressed in 0.1 MIPS*/
 #define VX_MEM_USAGE                    50   /*Expressed in kB*/
-#define MAX_VX_PARAM_COUNT              ( 300 )
-
+#define MAX_VX_PARAM_COUNT              ( 350 )
+#define MAX_AEQ_VX_PARAM_COUNT          ( 100 )
+#define MAX_AEQ_BAND_NUM                ( 5   )
 #define AM_ARRAY_SIZE(_a)    (sizeof(_a)/sizeof((_a)[0]))
 
 #if defined(__LP64__)
@@ -70,6 +72,8 @@ extern "C" {
 #endif
 
 #define V4_CERT_INI_PATH "/vendor/etc/audio_config"
+
+static pthread_mutex_t virtualx_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 // effect_handle_t interface implementation for virtualx effect
 extern const struct effect_interface_s VirtualxInterface;
@@ -107,6 +111,11 @@ typedef enum vx_internal_user_mode {
     VX_INNER_MODE_MAX,
 } VirtualX_InnerMode_t;
 
+typedef enum vx_sub_module_level_mode{
+    LEVEL_MODE_LOW = 0,
+    LEVEL_MODE_MID = 1,
+    LEVEL_MODE_HIGH = 2,
+} level_mode_t;
 
 typedef struct Virtualx_V4_high_api_s {
     int (*vx_v4_init)(void **ppInstance, void *pInitData, int argc, char **argv);
@@ -116,9 +125,9 @@ typedef struct Virtualx_V4_high_api_s {
     int (*vx_v4_set_param)(void* pInstance, int argc, char **argv);
     int (*vx_v4_set_inmode)(void* pInstance, int inmode);
     int (*vx_v4_set_outmode)(void* pInstance, int outmode);
+    int (*vx_v4_get_param)(void* pInstance, uint32_t paramType,int *pvalue);
     /*Sub module APIs*/
 } VirtualxV4HighApi;
-
 
 typedef struct cmd_param_str {
     int mode;
@@ -131,6 +140,18 @@ typedef struct cmd_param_str {
     int count;
 } VX_Cmd_Param;
 
+typedef struct aeq_cmd_param_str {
+    int mode;
+    int userId;
+    int key;
+    const char *param; //key name defined by VX V4 lib
+    char *value;
+    char value_store[VX_INNER_MODE_MAX][MAX_AEQ_BAND_NUM][MAX_PARAM_VALUE_LEN];
+    int band[VX_INNER_MODE_MAX];
+    //already stored value count
+    int count;
+} AEQ_VX_Cmd_Param;
+
 typedef struct vxdata_s {
     int enable;
 
@@ -142,6 +163,9 @@ typedef struct vxdata_s {
 
     VX_Cmd_Param *vxConfigCmds[MAX_VX_PARAM_COUNT];
     int vxParamCount;
+
+    AEQ_VX_Cmd_Param *aeqVxConfigCmds[50];
+    int aeqParamCount;
 
     /* Member Variables for VirtualX V4 Certification Testing */
     //which module ini is loaded
@@ -184,12 +208,31 @@ enum vx_param_mode_t {
 #define CMD_NAME_USERID_INIT(_param, _key, _userId)    {.param = _param, .key = _key, .userId = _userId}
 #define STORE_CMD_PARAM_FOR_MODE(_cmd, _value, _mode) \
    do {\
-        _cmd->mode = PARAM_DEFAULT_MODE;\
+        _cmd->mode = VX_INNER_MODE_0;\
         char *_dest = _cmd->value_store[_mode];\
         strncpy(_dest, _value, MAX_PARAM_VALUE_LEN);\
-        _cmd->value = _cmd->value_store[_cmd->mode];\
+        _cmd->value = _cmd->value_store[VX_INNER_MODE_0];\
         _cmd->count++;\
     } while(0);\
+
+#define AEQ_CMD_NAME_USERID_INIT(_param, _key, _userId)    {.param = _param, .key = _key, .userId = _userId}
+#define STORE_AEQ_CMD_PARAM_FOR_MODE(_cmd, _value, _mode) \
+   do {\
+        _cmd->mode = VX_INNER_MODE_0;\
+        int band = _cmd->band[_mode];\
+        char *_dest = _cmd->value_store[_mode][band];\
+        strncpy(_dest, _value, MAX_PARAM_VALUE_LEN);\
+        _cmd->value = _cmd->value_store[_mode][band];\
+        _cmd->count++;\
+        _cmd->band[_mode] = _cmd->band[_mode] + 1;\
+        /*ALOGI("param: %s, mode: %d, mode_band: %d", _cmd->param, mode, _cmd->band[_cmd->mode]);*/;\
+    } while(0);\
+
+#define SWITCH_AEQ_CMD_PARAM_WITH_MODE(_cmd, _mode) \
+   do {\
+        _cmd->mode = _mode;\
+    } while(0);\
+
 
 #define SWITCH_CMD_PARAM_WITH_MODE(_cmd, _mode) \
    do {\
@@ -232,7 +275,6 @@ enum vx_param_mode_t {
         tmp;\
     })
 
-
 static const char *gVxParamStart = "NULL";
 static const char *gVxParamList[MAX_VX_PARAM_COUNT * 2];
 static int gReadyParamCount = 0;
@@ -241,7 +283,7 @@ void clear_cache_param_list()
 {
     //clear param cache list
     gReadyParamCount = 0;
-    for (int i =0; i < MAX_VX_PARAM_COUNT * 2; i++) {
+    for (int i = 0; i < MAX_VX_PARAM_COUNT * 2; i++) {
         gVxParamList[i] = NULL;
     }
     //set param start string:"NULL"
@@ -278,8 +320,41 @@ char ** make_cmd_list_from_cstr(const char** params, int pcount, const char **va
     return (char**)gVxParamList;
 }
 
+static const char *gVxAEQParamStart = "NULL";
+static const char *gVxAEQParamList[MAX_AEQ_VX_PARAM_COUNT * 2];
+static int gReadyAEQParamCount = 0;
+
+void clear_AEQ_cache_param_list()
+{
+    //clear param cache list
+    gReadyAEQParamCount = 0;
+    for (int i =0; i < MAX_AEQ_VX_PARAM_COUNT * 2; i++) {
+        gVxAEQParamList[i] = NULL;
+    }
+    //set param start string:"NULL"
+    gVxAEQParamList[gReadyAEQParamCount++] = gVxAEQParamStart;
+}
+
+char ** make_AEQ_cmd_list_from_cstr(const char** params, int pcount, const char **values, int vcount)
+{
+    int count = 0;
+    if (!params || !values || !pcount || !vcount || (pcount!= vcount)) {
+        ALOGE("%s Invalid params:%p pcount:%d values:%p vcount:%d", __func__,
+                params, pcount, values, vcount);
+        return NULL;
+    }
+
+    clear_AEQ_cache_param_list();
+
+    for (int i = 0; i < pcount; i++) {
+        gVxAEQParamList[gReadyAEQParamCount++] = (const char*)params[count];
+        gVxAEQParamList[gReadyAEQParamCount++] = (const char*)values[count++];
+    }
+    return (char**)gVxAEQParamList;
+}
+
 /*
-  function: make VX parameters from VX_Cmd_Param list, the VX using parameters like:
+  function: make AEQ VX parameters from VX_Cmd_Param list, the VX using parameters like:
     argv = "NULL", "--param-1", "val_1", "--param-2", "val_2", ..., "--param-n", "val-n"
     argc = n
   input:
@@ -289,6 +364,34 @@ char ** make_cmd_list_from_cstr(const char** params, int pcount, const char **va
   return:
     c-string pointer list like argv
 */
+char **make_AEQ_cmd_list_from_VX_CMDs(AEQ_VX_Cmd_Param **table, int table_size, int *argc, int mode, int band_max)
+{
+    if (!table || !table_size || !argc) {
+        ALOGE("%s Invalid table:%p table_size:%d argc:%p", __func__,
+                table, table_size, argc);
+        return NULL;
+    }
+
+    clear_AEQ_cache_param_list();
+
+    for (int band = 1; band < band_max; band++) {
+        for (int i = 0; i < table_size; i++) {
+            AEQ_VX_Cmd_Param *temp = table[i];
+            if (!temp) {
+                ALOGW("table[i=%d] is NULL\n", i);
+            }
+
+            //ALOGI("mode: %d, band: %d, param: %s, value:%s", mode,  temp->band[mode], temp->param);
+            if (temp->band[mode] >= band) {
+                gVxAEQParamList[gReadyAEQParamCount++] = (const char*)temp->param;
+                gVxAEQParamList[gReadyAEQParamCount++] = (const char*)temp->value_store[mode][band - 1];
+            }
+        }
+    }
+    *argc = gReadyAEQParamCount;
+    return (char**)gVxAEQParamList;
+}
+
 char **make_cmd_list_from_VX_CMDs(VX_Cmd_Param **table, int table_size, int *argc)
 {
     if (!table || !table_size || !argc) {
@@ -309,6 +412,7 @@ char **make_cmd_list_from_VX_CMDs(VX_Cmd_Param **table, int table_size, int *arg
     *argc = gReadyParamCount;
     return (char**)gVxParamList;
 }
+
 
 VX_Cmd_Param * get_vx_cmd_from_key(VX_Cmd_Param *vxCmds, int count, int key)
 {
@@ -356,9 +460,9 @@ void VX_Params_Print_mode(const char *ini_name, VX_Cmd_Param **table, int table_
     ALOGI("[VX_Params_Print_mode ini: %s End]", ini_name);
 }
 
-void vx_config_str_print(int argc, char **argv)
+void vx_config_str_print(int argc, char **argv, const char *tag)
 {
-    ALOGI("%s",__func__);
+    ALOGI("%s() -- %s",__func__, tag);
     if (argc <= 0) {
         return;
     }
@@ -396,6 +500,8 @@ enum virtualx_general_id {
     VIRTUALX_reference_level,
     VIRTUALX_discard,
     VIRTUALX_multirate_processing_type,
+    VIRTUALX_multirate_enable,
+    VIRTUALX_multirate_filter_mode,
 };
 
 static VX_Cmd_Param virtualx_general_params[] = {
@@ -407,6 +513,8 @@ static VX_Cmd_Param virtualx_general_params[] = {
     CMD_NAME_USERID_INIT("--virtualx-reference-level",           VIRTUALX_reference_level,            PARAM_VX_REFERENCE_LEVEL_I32),
     CMD_NAME_USERID_INIT("--virtualx-discard",                   VIRTUALX_discard,                    PARAM_VX_PROCESS_DISCARD_I32),
     CMD_NAME_USERID_INIT("--virtualx-multirate-processing-type", VIRTUALX_multirate_processing_type,  PARAM_VX_PROCESS_MULTIRATE_PROC_TYPE_I32),
+    CMD_NAME_USERID_INIT("--multirate-enable",                   VIRTUALX_multirate_enable,           PARAM_VX_PROCESS_MULTIRATE_ENABLE),
+    CMD_NAME_USERID_INIT("--multirate-filter-mode",              VIRTUALX_multirate_filter_mode,      PARAM_VX_PROCESS_FILTER_MODE),
 };
 
 /*** VirtualX True surroundX control parameters ***/
@@ -496,6 +604,7 @@ enum virtual_TBHDX_id {
     tbhdx_rear_input_gain,
     tbhdx_rear_bypass_gain,
     tbhdx_center_en,
+    tbhdx_center_spksize,
     tbhdx_center_dynms,
     tbhdx_center_hp_en,
     tbhdx_center_hp_order,
@@ -555,6 +664,7 @@ static VX_Cmd_Param virtualx_TBHDX_params[] = {
     CMD_NAME_USERID_INIT("--tbhdx-rear-input-gain",         tbhdx_rear_input_gain,      PARAM_TBHDX_REAR_INPUT_GAIN),
     CMD_NAME_USERID_INIT("--tbhdx-rear-bypass-gain",        tbhdx_rear_bypass_gain,     PARAM_TBHDX_REAR_BYPASS_GAIN),
     CMD_NAME_USERID_INIT("--tbhdx-center-en",               tbhdx_center_en,            PARAM_TBHDX_CENTER_ENABLE),
+    CMD_NAME_USERID_INIT("--tbhdx-center-spksize",          tbhdx_center_spksize,       PARAM_TBHDX_CENTER_SPKSIZE),
     CMD_NAME_USERID_INIT("--tbhdx-center-dynms",            tbhdx_center_dynms,         PARAM_TBHDX_CENTER_DYNMS),
     CMD_NAME_USERID_INIT("--tbhdx-center-hp-en",            tbhdx_center_hp_en,         PARAM_TBHDX_CENTER_HP_EN),
     CMD_NAME_USERID_INIT("--tbhdx-center-hp-order",         tbhdx_center_hp_order,      PARAM_TBHDX_CENTER_HP_ORDER),
@@ -649,6 +759,8 @@ enum virtualx_MBHL_id{
     mbhl_comp_high_ratio,
     mbhl_comp_high_thresh,
     mbhl_comp_high_makeup,
+    mbhl_app_lowcross,
+    mbhl_app_midcross,
 };
 
 VX_Cmd_Param virtualx_MBHL_params[] = {
@@ -689,6 +801,8 @@ VX_Cmd_Param virtualx_MBHL_params[] = {
     CMD_NAME_USERID_INIT("--mbhl-comp-high-ratio",      mbhl_comp_high_ratio,       PARAM_MBHL_COMP_HIGH_RATIO_I32),
     CMD_NAME_USERID_INIT("--mbhl-comp-high-thresh",     mbhl_comp_high_thresh,      PARAM_MBHL_COMP_HIGH_THRESH_I32),
     CMD_NAME_USERID_INIT("--mbhl-comp-high-makeup",     mbhl_comp_high_makeup,      PARAM_MBHL_COMP_HIGH_MAKEUP_I32),
+    CMD_NAME_USERID_INIT("--mbhl-app-lowcross",         mbhl_app_lowcross,          PARAM_MBHL_APP_LOWCROSS),
+    CMD_NAME_USERID_INIT("--mbhl-app-midcross",         mbhl_app_midcross,          PARAM_MBHL_APP_MIDCROSS),
 };
 
 /*** AEQ control parameters ***/
@@ -722,6 +836,23 @@ static VX_Cmd_Param virtualx_AEQ_params[] = {
     CMD_NAME_USERID_INIT("--aeq-app-band-gain",     aeq_app_band_gain,      PARAM_AEQ_BAND_Gain),
     CMD_NAME_USERID_INIT("--aeq-app-band-q",        aeq_app_band_q,         PARAM_AEQ_BAND_Q),
     CMD_NAME_USERID_INIT("--aeq-app-band-type",     aeq_app_band_type,      PARAM_AEQ_BAND_type),
+};
+
+AEQ_VX_Cmd_Param virtualx_AEQ_multi_band_params[] = {
+    AEQ_CMD_NAME_USERID_INIT("--aeq-enable",            aeq_enable,             PARAM_AEQ_ENABLE_I32),
+    AEQ_CMD_NAME_USERID_INIT("--aeq-ch-ctrl-mask",      aeq_ch_ctrl_mask,       PARAM_AEQ_CH_CTRL_MASK),
+    AEQ_CMD_NAME_USERID_INIT("--aeq-input-gain",        aeq_input_gain,         PARAM_AEQ_INPUT_GAIN_I16),
+    AEQ_CMD_NAME_USERID_INIT("--aeq-output-gain",       aeq_output_gain,        PARAM_AEQ_OUTPUT_GAIN_I16),
+    AEQ_CMD_NAME_USERID_INIT("--aeq-bypass-gain",       aeq_bypass_gain,        PARAM_AEQ_BYPASS_GAIN_I16),
+    AEQ_CMD_NAME_USERID_INIT("--aeq-discard",           aeq_discard,            PARAM_AEQ_PROCESS_DISCARD_I32),
+    //Band parameters
+    AEQ_CMD_NAME_USERID_INIT("--aeq-app-ch-link-mask",  aeq_app_ch_link_mask,   PARAM_AEQ_CH_LINK_MASK_I32),
+    AEQ_CMD_NAME_USERID_INIT("--aeq-app-band-num",      aeq_app_band_num,       PARAM_AEQ_BAND_Num),
+    AEQ_CMD_NAME_USERID_INIT("--aeq-app-band-en",       aeq_app_band_en,        PARAM_AEQ_BAND_En),
+    AEQ_CMD_NAME_USERID_INIT("--aeq-app-band-freq",     aeq_app_band_freq,      PARAM_AEQ_BAND_Fre),
+    AEQ_CMD_NAME_USERID_INIT("--aeq-app-band-gain",     aeq_app_band_gain,      PARAM_AEQ_BAND_Gain),
+    AEQ_CMD_NAME_USERID_INIT("--aeq-app-band-q",        aeq_app_band_q,         PARAM_AEQ_BAND_Q),
+    AEQ_CMD_NAME_USERID_INIT("--aeq-app-band-type",     aeq_app_band_type,      PARAM_AEQ_BAND_type),
 };
 
 /*** AEQ control parameters ***/
@@ -999,6 +1130,22 @@ static inline void clear_VX_Cmd_Params_group(VX_Cmd_Param *params, int count)
     }
 }
 
+static inline void clear_AEQ_VX_Cmd_Params_group(AEQ_VX_Cmd_Param *params, int count)
+{
+    for (int i = 0; i < count; i++) {
+        AEQ_VX_Cmd_Param *temp = &params[i];
+        temp->mode = PARAM_DEFAULT_MODE;
+        temp->count = 0;
+        temp->value = NULL;
+        for (int band = 0; band < MAX_AEQ_BAND_NUM; band++) {
+            for (int j = 0; j < VX_INNER_MODE_MAX; j++) {
+                temp->band[j] = 0;
+                temp->value_store[j][band][0] = 0;
+            }
+        }
+    }
+}
+
 void clear_all_VX_Cmd_Params()
 {
     clear_VX_Cmd_Params_group(virtualx_force_params, AM_ARRAY_SIZE(virtualx_force_params));
@@ -1011,6 +1158,7 @@ void clear_all_VX_Cmd_Params()
     clear_VX_Cmd_Params_group(virtualx_AEQ_params, AM_ARRAY_SIZE(virtualx_AEQ_params));
     clear_VX_Cmd_Params_group(virtualx_GEQ_params, AM_ARRAY_SIZE(virtualx_GEQ_params));
     clear_VX_Cmd_Params_group(virtualx_ildetect_params, AM_ARRAY_SIZE(virtualx_ildetect_params));
+    clear_AEQ_VX_Cmd_Params_group(virtualx_AEQ_multi_band_params, AM_ARRAY_SIZE(virtualx_AEQ_multi_band_params));
     ALOGI("%s() done", __func__);
 }
 
@@ -1223,6 +1371,27 @@ void add_prepared_param_to_vx_data(vxdata *data, VX_Cmd_Param *cmdParam)
     }
 }
 
+void add_prepared_AEQ_param_to_vx_data(vxdata *data, AEQ_VX_Cmd_Param *cmdParam)
+{
+    if (!data || !cmdParam) {
+        ALOGE("%s() Invalid data:%p cmdParam:%p",__func__, data, cmdParam);
+        return;
+    }
+
+    bool found = false;
+    for (int i = 0; i < data->aeqParamCount; i++) {
+        const AEQ_VX_Cmd_Param *temp = data->aeqVxConfigCmds[i];
+        if (temp == cmdParam) {
+            found = true;
+            break;
+        }
+    }
+
+    if (!found) {
+        data->aeqVxConfigCmds[data->aeqParamCount++] = cmdParam;
+    }
+}
+
 static int set_vx_param_by_cmd_ptrs(vxContext *pContext, VX_Cmd_Param **cmd_table, int count)
 {
     char **param_argv = NULL;
@@ -1230,6 +1399,7 @@ static int set_vx_param_by_cmd_ptrs(vxContext *pContext, VX_Cmd_Param **cmd_tabl
     int ret = -EINVAL;
 
     param_argv = make_cmd_list_from_VX_CMDs(cmd_table, count, &param_argc);
+
     if (param_argv && param_argc) {
         ret = (pContext->gVirtualxapi.vx_v4_set_param)(pContext->vxInst, param_argc, param_argv);
     }
@@ -1239,6 +1409,35 @@ static int set_vx_param_by_cmd_ptrs(vxContext *pContext, VX_Cmd_Param **cmd_tabl
         ALOGD("set_vx_params() argv[%d] = %s", i, param_argv[i]);
     }
     return ret;
+}
+
+static int restore_aeq_settings_for_mode(vxContext *pContext, int mode)
+{
+    vxdata *data = &pContext->gvxdata;
+    char **param_argv = NULL;
+    int param_argc = 0;
+    int ret = 0;
+
+    param_argv = make_AEQ_cmd_list_from_VX_CMDs(data->aeqVxConfigCmds, data->aeqParamCount, &param_argc, mode, MAX_AEQ_BAND_NUM);
+
+    if (param_argv && param_argc) {
+        ret = (pContext->gVirtualxapi.vx_v4_set_param)(pContext->vxInst, param_argc, param_argv);
+    }
+
+#ifdef DEBUG_VX_INI
+    vx_config_str_print(param_argc, param_argv, "AEQ_Settings");
+#endif
+    return ret;
+}
+
+const char *get_vx_cmd_value_for_param(int paramIndex, int mode)
+{
+    VX_Cmd_Param *vxCmd = param_index_to_vx_cmd(paramIndex);
+    if (!vxCmd) {
+        return NULL;
+    }
+
+    return vxCmd->value_store[mode];
 }
 
 int do_vx_setting_for_mode(vxContext *pContext, int mode)
@@ -1289,12 +1488,17 @@ int do_vx_setting_for_mode(vxContext *pContext, int mode)
     }
 
     ret = set_vx_param_by_cmd_ptrs(pContext, vxChangeCmds, vxChangeNum);
+
+    restore_aeq_settings_for_mode(pContext, mode);
+
     pData->mode = (VirtualX_InnerMode_t) mode;
     ALOGW("-%s() mode:%d old_mode:%d ParamCount:%d", __func__, mode, old_mode, vxChangeNum);
     return ret;
 }
 
 
+#ifdef PARSER_INI_BY_EQUAL_SYMBOL
+/**************************** Parser INIs by '=' Delimiter *********************************/
 /*
     function: parse parameter's value from INI by prefix: label
     label: VX sub module name which defined in INI file
@@ -1467,6 +1671,351 @@ error:
     return result;
 }
 
+#else
+
+/**************************** Parser INIs without Delimiter *********************************/
+// KeyValuePair parser APIs
+typedef struct key_value_pair {
+    char *key;
+    char *value;
+    bool dirty;
+} KeyValuePair;
+
+KeyValuePair *newKeyValuePairForCString(const char *str, int *count)
+{
+    char* input = strdup(str);
+    int pairCount = 0;
+    int capacity = 10;
+    KeyValuePair* pairs = (KeyValuePair*) malloc(capacity * sizeof(KeyValuePair));
+    const char* pos = input;
+
+    while (*pos) {
+        if (*pos == '-' && *(pos + 1) == '-') {
+            const char* key_start = pos;
+            pos += 2;
+
+            // find the next '--' or string ending
+            while (*pos && (*pos != '-' || *(pos + 1) != '-')) {
+                pos++;
+            }
+
+            // find value_end and value_start
+            const char *value_end = pos;
+            while (!isalpha(*pos)) {
+                pos--;
+            }
+            const char* value_start = pos + 1;
+            if (value_start == value_end) { //if the value end is 0x~F - 0x~A
+                while ((isdigit(*pos) || *pos == 'x' || *pos == '.' || (*pos >= 'a' && *pos <= 'f') || (*pos >= 'A' && *pos <= 'F'))) {
+                    pos--;
+                }
+            }
+            value_start = pos + 1;
+
+            int value_len = value_end - value_start;
+            int key_len = value_start - key_start;
+
+            char* key = (char*) malloc(key_len + 1);
+            strncpy(key, key_start, key_len);
+            key[key_len] = '\0';
+
+            char* value = (char*) malloc(value_len + 1);
+            strncpy(value, value_start, value_len);
+            value[value_len] = '\0';
+
+            //if pairs is full then malloc more memory
+            if (pairCount >= capacity) {
+                capacity *= 2;
+                pairs = (KeyValuePair*) realloc(pairs, capacity * sizeof(KeyValuePair));
+            }
+
+            // store keyvalue pair
+            pairs[pairCount].key = key;
+            pairs[pairCount].value = value;
+            pairs[pairCount].dirty = 0;
+            pairCount++;
+            pos = value_end;
+        }
+    }
+
+    free(input);
+    *count = pairCount;
+    return pairs;
+}
+
+void freeKeyValuePairs(KeyValuePair* pairs, int count)
+{
+    for (int i = 0; i < count; i++) {
+        free(pairs[i].key);
+        pairs[i].key = NULL;
+        free(pairs[i].value);
+        pairs[i].value = NULL;
+    }
+    free(pairs);
+}
+
+char *getPairValueForkey(KeyValuePair* pairs, int count, const char *key)
+{
+    for (int i = 0; i < count; i++) {
+        //ALOGI("i =%d pairs_key:%s,  temp_key:%s", i, pairs[i].key, key);
+        if (pairs[i].dirty) {
+            continue;
+        }
+        if (strcmp(pairs[i].key, key) == 0) {
+            pairs[i].dirty = true;
+            return pairs[i].value;
+        }
+    }
+    return NULL;
+}
+
+void dumpKeyValuePairs(KeyValuePair* pairs, int count, bool dirty_flag)
+{
+    ALOGW("Dump KeyValuePairs count: %d, dirty: %d", count, dirty_flag);
+    int num = 0;
+    for (int i = 0; i < count; i++) {
+#ifdef DEBUG_VX_INI
+        if (true) {
+#else
+        if (pairs[i].dirty == dirty_flag) {
+#endif
+            num++;
+            ALOGI("Num: %d, Key: %s, Value: %s\n", num, pairs[i].key, pairs[i].value);
+        }
+    }
+}
+//End: KeyValuePair parser
+
+static int parse_AEQ_param_by_label_title(vxContext *pContext,
+                                  IniParser* pIniParser,
+                                  const char *label,
+                                  const char *title,
+                                  AEQ_VX_Cmd_Param *table,
+                                  int table_size,
+                                  int mode)
+{
+    const char* title_line =  pIniParser->GetString(label, title, "");
+    if (title_line == NULL) {
+        ALOGW("%s() Can't find title:%s", __func__, title);
+        return -1;
+    }
+
+    int pair_count = 0;
+    KeyValuePair *pairs = newKeyValuePairForCString(title_line, &pair_count);
+    if ((pairs == NULL) || (pair_count == 0)) {
+        ALOGW("%s() Can't find KeyValuePari, count:%d", __func__, pair_count);
+        return -1;
+    }
+
+    int match_count = 0;
+    for (int i = 0; i < pair_count; i++) {
+        KeyValuePair *pair = &pairs[i];
+        for (int j = 0; j < table_size; j++) {
+            AEQ_VX_Cmd_Param *temp = &table[j];
+            if (strcmp(pair->key, temp->param) == 0) {
+                STORE_AEQ_CMD_PARAM_FOR_MODE(temp, pair->value, mode);
+                add_prepared_AEQ_param_to_vx_data(&pContext->gvxdata, temp);
+                match_count++;
+            }
+        }
+    }
+
+    if (match_count != pair_count) {
+        ALOGW("%s() Warning! match_count: %d, pair_count: %d, mode: %d", __func__, match_count, pair_count, mode);
+        dumpKeyValuePairs(pairs, pair_count, false);
+    }
+
+    freeKeyValuePairs(pairs, pair_count);
+    return 0;
+}
+
+static int parse_vx_param_by_label_title(vxContext *pContext,
+                                        IniParser* pIniParser,
+                                        const char *label,
+                                        const char *title,
+                                        VX_Cmd_Param *table,
+                                        int table_size,
+                                        int mode)
+{
+    if (!pContext || !label || !pIniParser || !table || !table_size || (mode > VX_INNER_MODE_MAX)) {
+        ALOGE("%s() Invalid parameters, return BAD_VAL", __func__);
+        return -BAD_VALUE;
+    }
+
+    const char* title_line =  pIniParser->GetString(label, title, "");
+    if (title_line == NULL) {
+        ALOGW("%s() Can't find title:%s", __func__, title);
+        return -1;
+    }
+
+    int pair_count = 0;
+    KeyValuePair *pairs = newKeyValuePairForCString(title_line, &pair_count);
+    if ((pairs == NULL) || (pair_count == 0)) {
+        ALOGW("%s() Can't find KeyValuePari, count:%d", __func__, pair_count);
+        return -1;
+    }
+
+    int match_count = 0;
+    for (int i = 0; i < table_size; i++) {
+        VX_Cmd_Param *temp = &table[i];
+        char *ini_value = getPairValueForkey(pairs, pair_count, temp->param);
+        if (!ini_value || (strlen(ini_value) >= MAX_PARAM_VALUE_LEN)) {
+#ifdef DEBUG_VX_LABEL
+            ALOGW("%s() Invalid value %s = %s ", __func__, temp->param, ini_value);
+#endif
+            continue;
+        }
+
+        //store key
+        STORE_CMD_PARAM_FOR_MODE(temp, ini_value, mode);
+
+        add_prepared_param_to_vx_data(&pContext->gvxdata, temp);
+
+        match_count++;
+#ifdef DEBUG_VX_LABEL
+        //only add sub module already initial cmds
+        matchVXCmds[match_count++] = temp;
+#endif
+    }
+
+    freeKeyValuePairs(pairs, pair_count);
+    return 0;
+}
+
+int load_vx_ini_by_label_title(vxContext *pContext, int mode, const char *path, const char *name)
+{
+    char ini_path_name[128] = {0};
+    int result = 0;
+    vxdata *pData = &pContext->gvxdata;
+
+    snprintf(ini_path_name, 128, "%s/%s", path, name);
+
+    IniParser* pIniParser = new IniParser();
+    if (!pIniParser) {
+        ALOGE("%s() pIniParser is NULL!", __func__);
+        return -1;
+    }
+    if (pIniParser->parse((const char *)ini_path_name) < 0) {
+        ALOGE("%s() [%s] load Fail!", __FUNCTION__, name);
+        delete pIniParser;
+        return -1;
+    }
+
+    //virtualx general parse
+    result = parse_vx_param_by_label_title(pContext, pIniParser, "VX_CLI_PARAM",
+                                            "VxCliParameterString",
+                                            virtualx_general_params,
+                                            AM_ARRAY_SIZE(virtualx_general_params),
+                                            mode);
+    if (result < 0) {
+        ALOGE("%s parse [VX_CLI_PARAM] fail!", __func__);
+        goto error;
+    }
+
+    //virtualx TSX general parse
+    result = parse_vx_param_by_label_title(pContext, pIniParser, "VX_CLI_PARAM",
+                                            "VxCliParameterString",
+                                            virtualx_truSurroundX_params,
+                                            AM_ARRAY_SIZE(virtualx_truSurroundX_params),
+                                            mode);
+    if (result < 0) {
+        ALOGE("%s parse [VX_TSX_CLI_PARAM] fail!", __func__);
+        goto error;
+    }
+
+    //virtualx DC parse
+    result = parse_vx_param_by_label_title(pContext, pIniParser, "VX_CLI_PARAM",
+                                            "VxCliParameterString",
+                                            virtualx_truSurroundX_DC_params,
+                                            AM_ARRAY_SIZE(virtualx_truSurroundX_DC_params),
+                                            mode);
+    if (result < 0) {
+        ALOGE("%s parse [VX_DC_CLI_PARAM] fail!", __func__);
+        goto error;
+    }
+
+    //tbhd parse
+    result = parse_vx_param_by_label_title(pContext, pIniParser, "TBHD_CLI_PARAM",
+                                            "TbhdCliParameterString",
+                                            virtualx_TBHDX_params,
+                                            AM_ARRAY_SIZE(virtualx_TBHDX_params),
+                                            mode);
+    if (result < 0) {
+        ALOGE("%s parse [TBHD_CLI_PARAM] fail!", __func__);
+        goto error;
+    }
+
+    //mbhl parse
+    result = parse_vx_param_by_label_title(pContext, pIniParser, "MBHL_CLI_PARAM",
+                                            "MbhlCliParameterString",
+                                            virtualx_MBHL_params,
+                                            AM_ARRAY_SIZE(virtualx_MBHL_params),
+                                            mode);
+    if (result < 0) {
+        ALOGE("%s [parse MBHL_CLI_PARAM] fail!", __func__);
+        goto error;
+    }
+
+    //loundness parse
+    result = parse_vx_param_by_label_title(pContext, pIniParser, "TVHD_CLI_PARAM",
+                                            "TvhdCliParameterString",
+                                            virtualx_loundness_params,
+                                            AM_ARRAY_SIZE(virtualx_loundness_params),
+                                            mode);
+    if (result < 0) {
+        ALOGE("%s [parse TVHD_CLI_PARAM] fail!", __func__);
+        goto error;
+    }
+
+    //GEQ parse
+    result = parse_vx_param_by_label_title(pContext, pIniParser, "GEQ_CLI_PARAM",
+                                            "GeqCliParameterString",
+                                            virtualx_GEQ_params,
+                                            AM_ARRAY_SIZE(virtualx_GEQ_params),
+                                            mode);
+    if (result < 0) {
+        ALOGE("%s [parse GEQ_CLI_PARAM] fail!", __func__);
+        goto error;
+    }
+
+    //ILDETECT parse
+    result = parse_vx_param_by_label_title(pContext, pIniParser, "ILD_CLI_PARAM",
+                                            "IldCliParameterString",
+                                            virtualx_ildetect_params,
+                                            AM_ARRAY_SIZE(virtualx_ildetect_params),
+                                            mode);
+    if (result < 0) {
+        ALOGE("%s [parse ILD_CLI_PARAM] fail!", __func__);
+        goto error;
+    }
+
+    //AEQ parse
+    result = parse_AEQ_param_by_label_title(pContext, pIniParser, "AEQ_CLI_PARAM",
+                                            "AeqCliParameterString",
+                                            virtualx_AEQ_multi_band_params,
+                                            AM_ARRAY_SIZE(virtualx_AEQ_multi_band_params),
+                                            mode);
+    if (result < 0) {
+        ALOGE("%s [parse AEQ_CLI_PARAM] fail!", __func__);
+        goto error;
+    }
+
+#ifdef DEBUG_VX_INI
+    //VX_Params_Print_mode(name, pData->vxConfigCmds, pData->vxParamCount, mode);
+#endif
+
+error:
+    if (result == 0) {
+        pData->ini_mode[pData->ini_count] = mode;
+        pData->ini_count++;
+    }
+    ALOGD("%s() [%s] load %s, mode:%d, ParamCount:%d", __func__, name, (!result ? "Successful" : "Failed"), mode, pData->vxParamCount);
+    delete pIniParser;
+    pIniParser = NULL;
+    return result;
+}
+
+#endif
 
 static const char *Test_module_ini[] = {
     "DtsVx_Test_VirtualX.ini",
@@ -1595,7 +2144,11 @@ static int Virtualx_load_ini_file(vxContext *pContext)
         endlabel = strrchr(ini_name, '/');
         ini_name[endlabel - ini_name] = 0;
         for (int i = 0; i < vx_ini_count; i++) {
+#ifdef PARSER_INI_BY_EQUAL_SYMBOL
             result = load_vx_ini(pContext, i, ini_name, vx_ini_list[i]);
+#else
+            result = load_vx_ini_by_label_title(pContext, i, ini_name, vx_ini_list[i]);
+#endif
             if (result < 0) {
                 break;
             } else {
@@ -1603,7 +2156,11 @@ static int Virtualx_load_ini_file(vxContext *pContext)
             }
         }
     } else {
+#ifdef PARSER_INI_BY_EQUAL_SYMBOL
         result = load_vx_ini(pContext, 0, V4_CERT_INI_PATH, vx_ini_list[0]);
+#else
+        result = load_vx_ini_by_label_title(pContext, 0, V4_CERT_INI_PATH, vx_ini_list[0]);
+#endif
         vx_ini_num = (result < 0 ? vx_ini_num : vx_ini_num + 1);
     }
 
@@ -1665,6 +2222,12 @@ static int Virtualx_load_lib(vxContext *pContext)
         goto Virtualx_load_lib_error;
     }
 
+    pContext->gVirtualxapi.vx_v4_get_param = (int (*)(void *, uint32_t, int*)) dlsym(pContext->gVXLibHandler, "VX_V4_get_param");
+    if (!pContext->gVirtualxapi.vx_v4_get_param) {
+        ALOGE("%s: find func vx_v4_get_param() failed\n", __func__);
+        goto Virtualx_load_lib_error;
+    }
+
     ALOGI("%s: successful", __func__);
     return 0;
 
@@ -1691,6 +2254,7 @@ static int Virtualx_init(vxContext *pContext)
     vxdata *data = &pContext->gvxdata;
     int rc = 0;
 
+    pthread_mutex_lock(&virtualx_mutex);
     pContext->config.inputCfg.accessMode = EFFECT_BUFFER_ACCESS_READ;
     pContext->config.inputCfg.channels = AUDIO_CHANNEL_OUT_STEREO;
     pContext->config.inputCfg.format = AUDIO_FORMAT_PCM_32_BIT;
@@ -1721,6 +2285,7 @@ static int Virtualx_init(vxContext *pContext)
             int param_argc = 0;
             VX_Cmd_Param *defaultVxCMDs[MAX_VX_PARAM_COUNT] = {0};
             int default_count =0;
+
             //select valid parameters from vxConfigCmds
             for (int i = 0; i < data->vxParamCount; i++) {
                 VX_Cmd_Param *tempVxCmd = data->vxConfigCmds[i];
@@ -1728,13 +2293,19 @@ static int Virtualx_init(vxContext *pContext)
                     defaultVxCMDs[default_count++] = tempVxCmd;
                 }
             }
-
+            //add INI setting to gVxParamList
             param_argv = make_cmd_list_from_VX_CMDs(defaultVxCMDs, default_count, &param_argc);
+#ifdef DEBUG_VX_INI
+            vx_config_str_print(param_argc, param_argv, "Global_Settings");
+#endif
+            //Because the number of parameters defined in the INI exceeds 300.
+            //So we can't add AEQ setting to gVxParamList
+            //param_argv = make_AEQ_cmd_list_from_VX_CMDs(data->aeqVxConfigCmds, data->aeqParamCount, &param_argc, 0, MAX_AEQ_BAND_NUM);
             rc = (pContext->gVirtualxapi.vx_v4_init)(&pContext->vxInst, NULL, param_argc, param_argv);
 
-#ifdef DEBUG_VX
-            vx_config_str_print(param_argc, param_argv);
-#endif
+            //set AEQ parameters from INI
+            restore_aeq_settings_for_mode(pContext, VX_INNER_MODE_0);
+
             data->mode = VX_INNER_MODE_0;
             ALOGI("%s() config libvx with INI, vxParamCount:%d argc:%d\n",__func__, data->vxParamCount, param_argc);
         } else {
@@ -1744,14 +2315,15 @@ static int Virtualx_init(vxContext *pContext)
             int count = get_default_global_CMDs(defaultVxCMDs);
             param_argv = make_cmd_list_from_VX_CMDs(defaultVxCMDs, count, &param_argc);
             rc = (pContext->gVirtualxapi.vx_v4_init)(&pContext->vxInst, NULL, param_argc, param_argv);
-#ifdef DEBUG_VX
-            vx_config_str_print(param_argc, param_argv);
+#ifdef DEBUG_VX_INI
+            vx_config_str_print(param_argc, param_argv, "Hard_Settings");
 #endif
             ALOGI("%s() config VX with default, argc:%d\n", __func__, param_argc);
         }
 
         if (rc != 0) {
             ALOGE("%s() config VX failed:%d", __func__, rc);
+            pthread_mutex_unlock(&virtualx_mutex);
             return rc;
         }
     }
@@ -1773,6 +2345,8 @@ static int Virtualx_init(vxContext *pContext)
     }
 
     ALOGD("%s() mode:%d successful", __FUNCTION__, data->mode);
+
+    pthread_mutex_unlock(&virtualx_mutex);
     return 0;
 }
 
@@ -1841,6 +2415,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
     //setting param in switch case
     bool set_done = false;
 
+    pthread_mutex_lock(&virtualx_mutex);
     ALOGD("+%s() paramIndex = %u", __FUNCTION__, paramIndex);
 
     switch (paramIndex) {
@@ -1848,6 +2423,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
+                pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
             set_done = true;
@@ -1876,13 +2452,14 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
                 pContext->effect_ch_in = value;
                 ret = pContext->effect_ch_in;
             }
-            ALOGI("Set VX input channel:%d inmode:%d\n", value, inmode);
+            ALOGI("Set VX input channel:%d", value);
             break;
         }
         case PARAM_IN_CHANNEL_MASK:
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
+                pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
             set_done = true;
@@ -1920,6 +2497,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
+                pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
             set_done = true;
@@ -1957,6 +2535,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
+                pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
             set_done = true;
@@ -1999,6 +2578,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
+                pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
             set_done = true;
@@ -2019,6 +2599,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
+                pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
             set_done = true;
@@ -2047,6 +2628,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
+                pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
             set_done = true;
@@ -2067,6 +2649,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
+                pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
             set_done = true;
@@ -2083,6 +2666,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
+                pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
             set_done = true;
@@ -2113,6 +2697,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
             value = *(int32_t *)pValue;
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() line:%d gVXLibHandler = NULL", __func__, __LINE__);
+                pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
 
@@ -2126,6 +2711,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
+                pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
             set_done = true;
@@ -2136,6 +2722,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
 
     if (set_done) {
         ALOGE("-%s() ParamIndex:%d ret:%d", __func__, paramIndex, ret);
+        pthread_mutex_unlock(&virtualx_mutex);
         return ret;
     }
 
@@ -2152,6 +2739,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         (paramIndex > PARAM_IL_PARAM_START && paramIndex < PARAM_IL_PARAM_MAX)) {
         if (!pContext->gVXLibHandler) {
             ALOGW("%s() gVXLibHandler = NULL", __func__);
+            pthread_mutex_unlock(&virtualx_mutex);
             return 0;
         }
         const char *pValueStr = (const char *)pValue;
@@ -2170,10 +2758,12 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
             ret = -EINVAL;
         }
 
+        pthread_mutex_unlock(&virtualx_mutex);
         return ret;
     }
 
     ALOGE("-%s() Warning! Unsupport ParamIndex:%d", __func__, paramIndex);
+    pthread_mutex_unlock(&virtualx_mutex);
     return ret;
 }
 
@@ -2182,6 +2772,10 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
     uint32_t param = *(uint32_t *)pParam;
     int32_t value = 0;
     vxdata *data = &pContext->gvxdata;
+    const char *valueStr = NULL;
+    char *endptr;
+    float fValue = 0.0;
+    int ret = 0;
 
     if (*pValueSize < sizeof(uint32_t)) {
         *pValueSize = 0;
@@ -2191,21 +2785,88 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
         return 0;
     }
 
+    pthread_mutex_lock(&virtualx_mutex);
+
     switch (param) {
     case VIRTUALX_PARAM_ENABLE:
         value = data->enable;
         *(uint32_t *) pValue = value;
         ALOGD("%s: Get Enable status -> %d", __FUNCTION__, value);
-    break;
+        break;
     case VIRTUALX_CERT_INI_TYPE_NUM:
         value = data->ini_type_num;
         *(uint32_t *) pValue = value;
         ALOGD("%s: Get INI Type Num: %d", __FUNCTION__, value);
         break;
+    case VIRTUALX_PARAM_DIALOGCLARITY_MODE:
+        if (!pContext->gVXLibHandler) {
+            ret = 0;
+            break;
+        }
+        valueStr = get_vx_cmd_value_for_param(PARAM_VX_DC_CONTROL_I32, data->mode);
+        if (!valueStr) {
+            ALOGW("%s() Warning! Not find VxCmd for param:%d", __func__, PARAM_VX_DC_CONTROL_I32);
+            ret = -EINVAL;
+            break;
+        }
+        fValue = strtof(valueStr, &endptr);
+        if (fValue < 0.001 && fValue > -0.001) {
+            value = LEVEL_MODE_LOW;
+        } else if (fValue < 1.001 && fValue > 0.999) {
+            value = LEVEL_MODE_HIGH;
+        } else {
+            value = LEVEL_MODE_MID;
+        }
+        *(uint32_t *) pValue = value;
+        ALOGD("%s: Get dialogclarity mode:%d", __func__, value);
+        break;
+    case VIRTUALX_PARAM_SURROUND_MODE:
+        if (!pContext->gVXLibHandler) {
+            ret = 0;
+            break;
+        }
+        valueStr = get_vx_cmd_value_for_param(PARAM_TSX_ENABLE_I32, data->mode);
+        if (!valueStr) {
+            ALOGW("%s() Warning! Not find VxCmd for param:%d", __func__, PARAM_TSX_ENABLE_I32);
+            ret = -EINVAL;
+            break;
+        }
+        value = atoi(valueStr);
+        if (value) {
+            value = 1;
+        } else {
+            value = 0;
+        }
+        *(uint32_t *) pValue = value;
+        ALOGD("%s: Get surround mode:%d", __func__, value);
+        break;
+    case AUDIO_PARAM_TYPE_TRU_VOLUME:
+        if (!pContext->gVXLibHandler) {
+            ret = 0;
+            break;
+        }
+        valueStr = get_vx_cmd_value_for_param(PARAM_LOUDNESS_CONTROL_ENABLE_I32, data->mode);
+        if (!valueStr) {
+            ALOGW("%s() Warning! Not find VxCmd for param:%d", __func__, PARAM_LOUDNESS_CONTROL_ENABLE_I32);
+            ret = -EINVAL;
+            break;
+        }
+        value = atoi(valueStr);
+        if (value) {
+            value = 1;
+        } else {
+            value = 0;
+        }
+        *(uint32_t *) pValue = value;
+        ALOGD("%s: Get True volume:%d", __func__, value);
+        break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
-        return -EINVAL;
+        ret = -EINVAL;
+        break;;
     }
+
+    pthread_mutex_unlock(&virtualx_mutex);
     return 0;
 }
 
@@ -2355,8 +3016,10 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
     }
 #endif
 
+    pthread_mutex_lock(&virtualx_mutex);
     if (!data->enable || !pContext->gVXLibHandler) {
         if (inBuffer->raw == outBuffer->raw) {
+            pthread_mutex_unlock(&virtualx_mutex);
             return 0;
         }
 
@@ -2364,6 +3027,7 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
             *out++ = *in++;
             *out++ = *in++;
         }
+        pthread_mutex_unlock(&virtualx_mutex);
         return 0;
     }
 
@@ -2449,6 +3113,7 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
     }
 
     outBuffer->frameCount = vx_frameCount;
+    pthread_mutex_unlock(&virtualx_mutex);
     return 0;
 }
 
@@ -2514,6 +3179,8 @@ int VirtualxLib_Release(effect_handle_t handle)
     vxContext * pContext = (vxContext *)handle;
     if (pContext == NULL)
         return -EINVAL;
+
+    pthread_mutex_lock(&virtualx_mutex);
     Virtualx_release(pContext);
     unload_Virtualx_lib(pContext);
     pContext->state = VIRTUALX_STATE_UNINITIALIZED;
@@ -2523,6 +3190,7 @@ int VirtualxLib_Release(effect_handle_t handle)
     setParameters(String8("VX_SET_DTS_Mode=2"));
     delete pContext;
     ALOGD("VirtualxLib_Release");
+    pthread_mutex_unlock(&virtualx_mutex);
     return 0;
 }
 

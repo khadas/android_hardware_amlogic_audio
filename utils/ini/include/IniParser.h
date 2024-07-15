@@ -21,7 +21,7 @@
 #define __INI_PARSER_H__
 
 #define CC_MAX_INI_FILE_NAME_LEN    (512)
-#define CC_MAX_INI_FILE_LINE_LEN    (2048)
+#define CC_MAX_INI_FILE_LINE_LEN    (2048*2)
 
 #define CC_MAX_INI_LINE_NAME_LEN    (128)
 

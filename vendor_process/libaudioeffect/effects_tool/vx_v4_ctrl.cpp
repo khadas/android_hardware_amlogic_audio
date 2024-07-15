@@ -90,6 +90,8 @@ enum virtualx_general_id {
     VIRTUALX_reference_level,
     VIRTUALX_discard,
     VIRTUALX_multirate_processing_type,
+    VIRTUALX_multirate_enable,
+    VIRTUALX_multirate_filter_mode,
 };
 
 static VX_Cmd_Param virtualx_general_params[] = {
@@ -101,6 +103,8 @@ static VX_Cmd_Param virtualx_general_params[] = {
     CMD_NAME_USERID_INIT("--virtualx-reference-level", VIRTUALX_reference_level, PARAM_VX_REFERENCE_LEVEL_I32),
     CMD_NAME_USERID_INIT("--virtualx-discard", VIRTUALX_discard, PARAM_VX_PROCESS_DISCARD_I32),
     CMD_NAME_USERID_INIT("--virtualx-multirate-processing-type", VIRTUALX_multirate_processing_type, PARAM_VX_PROCESS_MULTIRATE_PROC_TYPE_I32),
+    CMD_NAME_USERID_INIT("--multirate-enable",                   VIRTUALX_multirate_enable,           PARAM_VX_PROCESS_MULTIRATE_ENABLE),
+    CMD_NAME_USERID_INIT("--multirate-filter-mode",              VIRTUALX_multirate_filter_mode,      PARAM_VX_PROCESS_FILTER_MODE),
 };
 
 /*** VirtualX True surroundX control parameters ***/
@@ -345,6 +349,8 @@ enum virtualx_MBHL_id{
     mbhl_comp_high_ratio,
     mbhl_comp_high_thresh,
     mbhl_comp_high_makeup,
+    mbhl_app_lowcross,
+    mbhl_app_midcross,
 };
 
 VX_Cmd_Param virtualx_MBHL_params[] = {
@@ -385,6 +391,8 @@ VX_Cmd_Param virtualx_MBHL_params[] = {
     CMD_NAME_USERID_INIT("--mbhl-comp-high-ratio",  mbhl_comp_high_ratio, PARAM_MBHL_COMP_HIGH_RATIO_I32),
     CMD_NAME_USERID_INIT("--mbhl-comp-high-thresh",  mbhl_comp_high_thresh, PARAM_MBHL_COMP_HIGH_THRESH_I32),
     CMD_NAME_USERID_INIT("--mbhl-comp-high-makeup",  mbhl_comp_high_makeup, PARAM_MBHL_COMP_HIGH_MAKEUP_I32),
+    CMD_NAME_USERID_INIT("--mbhl-app-lowcross",         mbhl_app_lowcross,          PARAM_MBHL_APP_LOWCROSS),
+    CMD_NAME_USERID_INIT("--mbhl-app-midcross",         mbhl_app_midcross,          PARAM_MBHL_APP_MIDCROSS),
 };
 
 /*** AEQ control parameters ***/
