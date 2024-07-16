@@ -267,14 +267,18 @@ int Virtualsurround_release(VirtualsurroundContext *pContext) {
     if (pContext == NULL) {
         return -EINVAL;
     }
-    LVCS_Handle_t *hCSInstance = (LVCS_Handle_t *)(pContext->hCSInstance);
+    LVCS_Handle_t *hCSInstance = (LVCS_Handle_t *)(&pContext->hCSInstance);
 
     pthread_mutex_lock(&audio_vir_mutex);
     if (pContext->pScratch) {
         free(pContext->pScratch);
         pContext->pScratch = NULL;
     }
-    LVCS_DeInit(hCSInstance);
+
+    if (pContext->hCSInstance) {
+        LVCS_DeInit(hCSInstance);
+        pContext->hCSInstance = NULL;
+    }
     pthread_mutex_unlock(&audio_vir_mutex);
 
     return 0;
