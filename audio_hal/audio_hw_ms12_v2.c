@@ -4588,6 +4588,7 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
     if (ms12->dual_decoder_support == true) {
         set_audio_associate_format(AUDIO_FORMAT_PCM_16_BIT);
     }
+    dolby_ms12_set_enforce_timeslice(false);
 
     aml_ms12_main_decoder_close(ms12);
     set_ms12_main_audio_mute(ms12, false, 0);
