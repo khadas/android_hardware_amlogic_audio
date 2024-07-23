@@ -28,6 +28,9 @@
 #define AVSYNC_ALSA_OUT_MAX_LATENCY_ARC (50)
 #define AVSYNC_RINGBUFFER_MIN_LATENCY (20)
 #define AVSYNC_TIMEOUT_CNT (300) /* 300*10ms */
+/* When the data flow is stable, dynamic scheduling from asla to */
+/* ringbuffer to output, ringbuffer consumes 21ms of data */
+#define DELAY_DIFF (-21)
 
 #define MAT_MULTIPLIER 16
 #define MS12_DECODER_LATENCY 32
