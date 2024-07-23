@@ -3838,11 +3838,7 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
         }
         if (aml_dtvsync) {
             async_policy = &(aml_dtvsync->apolicy);
-            if (u64DecOutFrame == 0) {
-                aml_dtvsync->lookup_offset = consume_payload;
-            }
-            /*apts checkin from offset 0, so lookup need also from offset 0*/
-            ret = aml_audio_hwsync_lookup_apts(aml_out->hwsync, consume_payload - aml_dtvsync->lookup_offset, &apts);
+            ret = aml_audio_hwsync_lookup_apts(aml_out->hwsync, consume_payload, &apts);
             if (ret == 0 && aml_dtvsync->last_lookup_apts != apts) {
                 if (get_debug_value(AML_DEBUG_AUDIOHAL_AUT)) {
                     AM_LOGI("[AUT_PRINT] pts lookup success.");
