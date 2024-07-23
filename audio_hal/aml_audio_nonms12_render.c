@@ -675,7 +675,7 @@ bool aml_decoder_output_compatible(struct audio_stream_out *stream, audio_format
 
     if ((aml_out->aml_dec->format == AUDIO_FORMAT_AC3)
         || (aml_out->aml_dec->format == AUDIO_FORMAT_E_AC3)) {
-        aml_dcv_config_t* dcv_config = (aml_dcv_config_t *)(&aml_out->dec_config);
+        aml_dcv_config_t* dcv_config = &aml_out->dec_config.dcv_config;
         if (((optical_format == AUDIO_FORMAT_PCM_16_BIT) && (dcv_config->digital_raw > AML_DEC_CONTROL_DECODING))
             || ((optical_format == AUDIO_FORMAT_E_AC3) && (dcv_config->digital_raw != AML_DEC_CONTROL_RAW))
             || (optical_format == AUDIO_FORMAT_AC3 && dcv_config->decoding_mode != DDP_DECODE_MODE_SINGLE)) {
@@ -683,13 +683,14 @@ bool aml_decoder_output_compatible(struct audio_stream_out *stream, audio_format
         }
     } else if (is_dts_format(aml_out->aml_dec->format)) {
         if (adev->dts_lib_type == eDTSXLib) {
-            aml_dtsx_config_t* dtsx_config = (aml_dtsx_config_t *)(&aml_out->dec_config);
-            // Still need to discuss.
-            if ((optical_format == AUDIO_FORMAT_PCM_16_BIT) && (dtsx_config->digital_raw > AML_DEC_CONTROL_DECODING)) {
-                is_compatible = false;
-            }
+            /* DTSX currently only supports one IEC61937 raw outputs.
+             * According to the edid, @audio_format_t in Android audio only defines the difference between AUDIO_FORMAT_DTS
+             * and AUDIO_FORMAT_DTS_HD, while DTS-HD EDID vsdb has four situations(0x0/0x1/0x3/0x7 see input\include\hdmirx_utils.h).
+             * To simplify the process, the decoder is reinitialized every time.
+             * */
+            return false;
         } else {
-            aml_dca_config_t* dca_config = (aml_dca_config_t *)(&aml_out->dec_config);
+            aml_dca_config_t* dca_config =  &aml_out->dec_config.dca_config;
             if ((optical_format == AUDIO_FORMAT_PCM_16_BIT) && (dca_config->digital_raw > AML_DEC_CONTROL_DECODING)) {
                 is_compatible = false;
             }
