@@ -659,6 +659,11 @@ void set_ms12_fade_pan
     )
 {
     char parm[64] = "";
+    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
+
+    if (adev->debug_flag)
+        ALOGI("%s fade_byte %d gain_byte_center %d gain_byte_front %d gain_byte_surround %d pan_byte %d",
+        __func__, fade_byte, gain_byte_center, gain_byte_front, gain_byte_surround, pan_byte);
 
     sprintf(parm, "%s %d,%d,%d,%d,%d", "-ad_fade_pan",
         fade_byte, gain_byte_center, gain_byte_front, gain_byte_surround, pan_byte);

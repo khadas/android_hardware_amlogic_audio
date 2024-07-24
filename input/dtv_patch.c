@@ -3958,9 +3958,6 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
             if (p_package->ad_data) {
                 demux_info->ad_fade = patch->cur_package->adfade;
                 demux_info->ad_pan = patch->cur_package->adpan;
-            } else {
-                patch->cur_package->adfade = demux_info->ad_fade;
-                patch->cur_package->adpan = demux_info->ad_pan;
             }
             if (!patch->dtv_first_apts_flag) {
               if (p_package->pts_dts_flag != 0 || patch->skip_amadec_flag) {
@@ -4060,11 +4057,11 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
                 struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
                 set_ms12_fade_pan
                 (ms12
-                , patch->cur_package->adfade /* fade byte*/
+                , demux_info->ad_fade /* fade byte*/
                 , 0 /*gain_byte_center*/
                 , 0 /*gain_byte_front */
                 , 0 /*gain_byte_surround*/
-                , patch->cur_package->adpan /*pan byte*/
+                , demux_info->ad_pan /*pan byte*/
                 );
             }
         } else {
