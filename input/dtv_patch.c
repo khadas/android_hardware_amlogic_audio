@@ -5787,7 +5787,7 @@ int set_dtv_parameters(struct audio_hw_device *dev, struct str_parms *parms)
 
     /* set_dtv_parameters only called by tsplayer,tuner hal audio use audiotrack api */
     if (is_dev_patch_exist(adev) && get_dev_patch(adev)->cbs_patch) {
-         ret = 0;
+         ret = -1;
          goto exit;
     }
 
