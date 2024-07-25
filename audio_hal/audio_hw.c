@@ -3653,15 +3653,16 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
             } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP) {
                 a2dp_out_open(adev);
                 adev->out_device |= device;
-            } else if (device &  AUDIO_DEVICE_OUT_ALL_USB ||
-                       device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE ||
-                       device & AUDIO_DEVICE_OUT_WIRED_HEADSET) {
+            } else if (device & AUDIO_DEVICE_OUT_ALL_USB) {
                 adev->out_device |= device;
                 if (adev->address != NULL) {
                     free(adev->address);
                 }
                 adev->address = str_parms_to_str(parms);
-                AM_LOGI("tag=usb update address=%p/'%s'", adev->address, adev->address);
+                AM_LOGI("connect device:0x%x address=%p/'%s'", device, adev->address, adev->address);
+            } else if (device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE ||
+                       device & AUDIO_DEVICE_OUT_WIRED_HEADSET) {
+                adev->out_device |= device;
             }
         }
     } else {
@@ -3679,11 +3680,9 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
             } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP) {
                 adev->out_device &= (~device);
                 a2dp_out_close(adev);
-            } else if (device &  AUDIO_DEVICE_OUT_ALL_USB ||
-                       device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE||
-                       device & AUDIO_DEVICE_OUT_WIRED_HEADSET) {
+            } else if (device &  AUDIO_DEVICE_OUT_ALL_USB) {
                 adev->out_device &= (~device);
-                AM_LOGI("tag=usb disconnect address=%p", adev->address);
+                AM_LOGI("disconnect device:0x%x address=%p", device, adev->address);
                 free(adev->address);
                 adev->address = NULL;
                 pthread_mutex_lock(&adev->usb_lock);
@@ -3693,6 +3692,9 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                 }
                 pthread_mutex_unlock(&adev->usb_lock);
                 AM_LOGI("tag=usb usb_out_close");
+            } else if (device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE||
+                       device & AUDIO_DEVICE_OUT_WIRED_HEADSET) {
+                adev->out_device &= (~device);
             }
         }
     }
