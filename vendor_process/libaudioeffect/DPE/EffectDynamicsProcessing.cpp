@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-#define LOG_TAG "DPE"
+#define LOG_TAG "audio_hw_process_effect_dpe"
 //#define LOG_NDEBUG 0
 
 #include <assert.h>
@@ -29,12 +29,12 @@
 
 #include <cutils/str_parms.h>
 #include <cutils/properties.h>
+#include <audio_utils/primitives.h>
 
-
-#include <effect_dynamicsprocessing.h>
+#include <EffectDynamicsProcessing.h>
 #include <dsp/DPBase.h>
 #include <dsp/DPFrequency.h>
-
+#include <aml_malloc_debug.h>
 
 //#define VERY_VERY_VERBOSE_LOGGING
 #ifdef VERY_VERY_VERBOSE_LOGGING
@@ -45,17 +45,6 @@
 
 #define DPE_FRAME_SIZE 256
 #define CHANNEL_COUNT 2
-
-#define aml_audio_realloc(x, y) realloc(x, y)
-
-#define AM_LOGE(fmt, ...)  ALOGE("[%s:%d] " fmt, __func__,__LINE__, ##__VA_ARGS__)
-
-#define R_CHECK_RET(ret, fmt, ...)                                                              \
-    if (ret != 0) {                                                                             \
-    AM_LOGE("ret:%d " fmt, ret, ##__VA_ARGS__);                                             \
-    return ret;                                                                             \
-    }
-
 
 // union to hold command values
 using value_t = union {
@@ -74,7 +63,7 @@ const effect_descriptor_t gDPDescriptor = {
         DPE_CUP_LOAD_ARM9E,
         DPE_MEM_USAGE,
         "DPE",
-        "DPE Labs",
+        "The Android Open Source Project",
 };
 
 enum dp_state_e {
@@ -96,8 +85,8 @@ struct DynamicsProcessingContext {
     int32_t left_bytes;
     int32_t left_process_bytes;
     /*dpe process one block 256 frames,framessize (sizeof(int32_t) * 2ch )*/
-    int32_t left_pBuffer[256 * 2 * sizeof(int32_t)];
-    int32_t left_process_pBuffer[256 * 2 * sizeof(int32_t)];
+    int32_t left_pBuffer[DPE_FRAME_SIZE * CHANNEL_COUNT * sizeof(int32_t)];
+    int32_t left_process_pBuffer[DPE_FRAME_SIZE * CHANNEL_COUNT * sizeof(int32_t)];
 };
 
 // The value offset of an effect parameter is computed by rounding up
@@ -376,144 +365,6 @@ int DPLib_GetDescriptor(const effect_uuid_t *uuid,
     return -EINVAL;
 } /* end DPLib_GetDescriptor */
 
-
-int getprop_bool(const char * path)
-{
-    char buf[92];
-    int ret = -1;
-
-    ret = property_get(path, buf, NULL);
-    if (ret > 0) {
-        if (strcasecmp(buf, "true") == 0 || strcmp(buf, "1") == 0)
-            return 1;
-    }
-
-    return 0;
-}
-
-
-float float_from_i16(int16_t ival)
-{
-    /* The scale factor is the reciprocal of the nominal 16 bit integer
-     * half-sided range (32768).
-     *
-     * Since the scale factor is a power of 2, the scaling is exact, and there
-     * is no rounding due to the multiplication - the bit pattern is preserved.
-     */
-    static const float scale = 1. / (float)(1UL << 15);
-
-    return ival * scale;
-}
-
-
-int16_t clamp16_from_float(float f)
-{
-#if 0
-    /* Offset is used to expand the valid range of [-1.0, 1.0) into the 16 lsbs of the
-     * floating point significand. The normal shift is 3<<22, but the -15 offset
-     * is used to multiply by 32768.
-     */
-    static const float offset = (float)(3 << (22 - 15));
-    /* zero = (0x10f << 22) =  0x43c00000 (not directly used) */
-    static const int32_t limneg = (0x10f << 22) /*zero*/ - 32768; /* 0x43bf8000 */
-    static const int32_t limpos = (0x10f << 22) /*zero*/ + 32767; /* 0x43c07fff */
-
-    union {
-        float f;
-        int32_t i;
-    } u;
-
-    u.f = f + offset; /* recenter valid range */
-    /* Now the valid range is represented as integers between [limneg, limpos].
-     * Clamp using the fact that float representation (as an integer) is an ordered set.
-     */
-    if (u.i < limneg)
-        u.i = -32768;
-    else if (u.i > limpos)
-        u.i = 32767;      return u.i; /* Return lower 16 bits, the part of interest in the significand. */
-#else
-    static const float scale = 1 << 15;
-    return roundf(fmaxf(fminf(f * scale, scale - 1.f), -scale));
-#endif
-}
-
-
-void memcpy_to_i16_from_float(int16_t *dst, const float *src, size_t count)
-{
-    for (; count > 0; --count) {
-        *dst++ = clamp16_from_float(*src++);
-    }
-}
-
-void memcpy_to_float_from_i16(float *dst, const int16_t *src, size_t count)
-{
-    dst += count;
-    src += count;
-    for (; count > 0; --count) {
-        *--dst = float_from_i16(*--src);
-    }
-}
-
-static inline int32_t clamp32_from_float(float f)
-{
-    static const float scale = (float)(1UL << 31);
-    static const float limpos = 1.;
-    static const float limneg = -1.;
-
-    if (f <= limneg) {
-        return -0x80000000; /* or 0x80000000 */
-    } else if (f >= limpos) {
-        return 0x7fffffff;
-    }
-    f *= scale;
-    /* integer conversion is through truncation (though int to float is not).
-     * ensure that we round to nearest, ties away from 0.
-     */
-    return f > 0 ? f + 0.5 : f - 0.5;
-}
-
-float float_from_i32(int32_t ival)
-{
-    static const float scale = 1. / (float)(1UL << 31);
-
-    return ival * scale;
-}
-
-void memcpy_to_i32_from_float(int32_t *dst, const float *src, size_t count)
-{
-    for (; count > 0; --count) {
-        *dst++ = clamp32_from_float(*src++);
-    }
-}
-
-void memcpy_to_float_from_i32(float *dst, const int32_t *src, size_t count)
-{
-    for (; count > 0; --count) {
-        *dst++ = float_from_i32(*src++);
-    }
-}
-
-int aml_audio_check_and_realloc(void** pointer, size_t* cur_size, size_t need_size)
-{
-    if (pointer == NULL || cur_size == NULL) {
-        ALOGE("[%s:%d] pointer:%p or cur_size:%p is null", __func__, __LINE__, pointer, cur_size);
-        return -1;
-    }
-
-    if (*cur_size < need_size || *pointer == NULL) {
-        void *p = aml_audio_realloc(*pointer, need_size);
-        if (p == NULL) {
-            ALOGE("[%s:%d] realloc buffer failed size:%zu", __func__, __LINE__, need_size);
-            return -ENOMEM;
-        } else {
-            memset(p, 0, need_size);
-            *pointer = p;
-        }
-        *cur_size = need_size;
-    }
-    return 0;
-}
-
 //
 //--- Effect Control Interface Implementation
 //
@@ -525,8 +376,6 @@ int DP_process(effect_handle_t self, audio_buffer_t *inBuffer,
         ALOGE("DP_process() called with NULL context");
         return -EINVAL;
     }
-
-    //ALOGE("inBuffer->frameCount: %zu", inBuffer->frameCount);
 
     if (inBuffer == NULL || inBuffer->raw == NULL ||
         outBuffer == NULL || outBuffer->raw == NULL ||
@@ -551,17 +400,6 @@ int DP_process(effect_handle_t self, audio_buffer_t *inBuffer,
 
     int32_t channelCount = (int32_t)audio_channel_count_from_out_mask(
         pContext->mConfig.inputCfg.channels);
-
-    /*
-    bool DPE_prop = getprop_bool("vendor.media.dpe.audiohal.outdump");
-    if (DPE_prop) {
-        FILE *dump_fp_in = fopen("/data/audio/audio_dpe_in.pcm", "a+");
-        if (dump_fp_in != NULL) {
-            fwrite(in, 2, inBuffer->frameCount * 2, dump_fp_in);
-            fclose(dump_fp_in);
-        }
-    }
-    */
 
     //if dynamics exist...
     if (pContext->mPDynamics != NULL && pContext->mCurrentVariant == 0) {
@@ -618,16 +456,6 @@ int DP_process(effect_handle_t self, audio_buffer_t *inBuffer,
         }
 
         outBuffer->frameCount = dpe_frameCount;
-
-       /*
-        if (DPE_prop) {
-            FILE *dump_fp_out = fopen("/data/audio/audio_dpe_out.pcm", "a+");
-            if (dump_fp_out != NULL) {
-                fwrite(out, 2, outBuffer->frameCount * 2, dump_fp_out);
-                fclose(dump_fp_out);
-            }
-        }
-        */
 
     } else {
         //do nothing. no effect created yet. warning.
@@ -946,7 +774,7 @@ int DP_getParameter(DynamicsProcessingContext *pContext,
         break;
     }
     case DP_PARAM_ENGINE_ARCHITECTURE: {
-        ALOGVV("engine architecture param size: %d value size %d",paramSize, *pValueSize);
+        ALOGVV("engine architecture param size: %d value size %d", paramSize, *pValueSize);
         if (!DP_checkSizesInt(paramSize, *pValueSize, 1 /*params*/, 9 /*values*/)) {
             ALOGE("%s DP_PARAM_ENGINE_ARCHITECTURE (cmd %d) invalid sizes.", __func__, command);
             status = -EINVAL;
@@ -979,14 +807,14 @@ int DP_getParameter(DynamicsProcessingContext *pContext,
 
         *pValueSize = sizeof(value_t) * 9;
 
-        ALOGVV(" variant %d, preferredFrameDuration: %f, preEqInUse %d, bands %d, mbcInUse %d,"
+        ALOGV(" variant %d, preferredFrameDuration: %f, preEqInUse %d, bands %d, mbcInUse %d,"
                 "mbc bands %d, postEqInUse %d, bands %d, limiterInUse %d",
                 values[0].i, values[1].f, values[2].i, values[3].i, values[4].i, values[5].i,
                 values[6].i, values[7].i, values[8].i);
         break;
     }
     case DP_PARAM_INPUT_GAIN: {
-        ALOGVV("engine get PARAM_INPUT_GAIN param size: %d value size %d",paramSize, *pValueSize);
+        ALOGVV("engine get PARAM_INPUT_GAIN param size: %d value size %d", paramSize, *pValueSize);
         if (!DP_checkSizesInt(paramSize, *pValueSize, 2 /*params*/, 1 /*values*/)) {
             ALOGE("%s get PARAM_INPUT_GAIN invalid sizes.", __func__);
             status = -EINVAL;
@@ -1003,12 +831,12 @@ int DP_getParameter(DynamicsProcessingContext *pContext,
         values[0].f = pChannel->getInputGain();
         *pValueSize = sizeof(value_t) * 1;
 
-        ALOGVV(" channel: %d, input gain %f\n", channel, values[0].f);
+        ALOGV(" channel: %d, input gain %f\n", channel, values[0].f);
         break;
     }
     case DP_PARAM_PRE_EQ:
     case DP_PARAM_POST_EQ: {
-        ALOGVV("engine get PARAM_*_EQ param size: %d value size %d",paramSize, *pValueSize);
+        ALOGVV("engine get PARAM_*_EQ param size: %d value size %d", paramSize, *pValueSize);
         if (!DP_checkSizesInt(paramSize, *pValueSize, 2 /*params*/, 3 /*values*/)) {
             ALOGE("%s get PARAM_*_EQ (cmd %d) invalid sizes.", __func__, command);
             status = -EINVAL;
@@ -1032,14 +860,14 @@ int DP_getParameter(DynamicsProcessingContext *pContext,
         values[2].i = pEq->getBandCount();
         *pValueSize = sizeof(value_t) * 3;
 
-        ALOGVV(" %s channel: %d, inUse::%d, enabled:%d, bandCount:%d\n",
+        ALOGV(" %s channel: %d, inUse::%d, enabled:%d, bandCount:%d\n",
                 (command == DP_PARAM_PRE_EQ ? "preEq" : "postEq"), channel,
                 values[0].i, values[1].i, values[2].i);
         break;
     }
     case DP_PARAM_PRE_EQ_BAND:
     case DP_PARAM_POST_EQ_BAND: {
-        ALOGVV("engine get PARAM_*_EQ_BAND param size: %d value size %d",paramSize, *pValueSize);
+        ALOGVV("engine get PARAM_*_EQ_BAND param size: %d value size %d", paramSize, *pValueSize);
         if (!DP_checkSizesInt(paramSize, *pValueSize, 3 /*params*/, 3 /*values*/)) {
             ALOGE("%s get PARAM_*_EQ_BAND (cmd %d) invalid sizes.", __func__, command);
             status = -EINVAL;
@@ -1067,13 +895,13 @@ int DP_getParameter(DynamicsProcessingContext *pContext,
         values[2].f = pEqBand->getGain();
         *pValueSize = sizeof(value_t) * 3;
 
-        ALOGVV("%s channel: %d, band::%d, enabled:%d, cutoffFrequency:%f, gain%f\n",
+        ALOGV("%s channel: %d, band::%d, enabled:%d, cutoffFrequency:%f, gain%f\n",
                 (command == DP_PARAM_PRE_EQ_BAND ? "preEqBand" : "postEqBand"), channel, band,
                 values[0].i, values[1].f, values[2].f);
         break;
     }
     case DP_PARAM_MBC: {
-        ALOGVV("engine get PDP_PARAM_MBC param size: %d value size %d",paramSize, *pValueSize);
+        ALOGVV("engine get PDP_PARAM_MBC param size: %d value size %d", paramSize, *pValueSize);
         if (!DP_checkSizesInt(paramSize, *pValueSize, 2 /*params*/, 3 /*values*/)) {
             ALOGE("%s get PDP_PARAM_MBC (cmd %d) invalid sizes.", __func__, command);
             status = -EINVAL;
@@ -1100,12 +928,12 @@ int DP_getParameter(DynamicsProcessingContext *pContext,
         values[2].i = pMbc->getBandCount();
         *pValueSize = sizeof(value_t) * 3;
 
-        ALOGVV("DP_PARAM_MBC channel: %d, inUse::%d, enabled:%d, bandCount:%d\n", channel,
+        ALOGV("DP_PARAM_MBC channel: %d, inUse::%d, enabled:%d, bandCount:%d\n", channel,
                 values[0].i, values[1].i, values[2].i);
         break;
     }
     case DP_PARAM_MBC_BAND: {
-        ALOGVV("engine get DP_PARAM_MBC_BAND param size: %d value size %d",paramSize, *pValueSize);
+        ALOGVV("engine get DP_PARAM_MBC_BAND param size: %d value size %d", paramSize, *pValueSize);
         if (!DP_checkSizesInt(paramSize, *pValueSize, 3 /*params*/, 11 /*values*/)) {
             ALOGE("%s get DP_PARAM_MBC_BAND (cmd %d) invalid sizes.", __func__, command);
             status = -EINVAL;
@@ -1149,7 +977,7 @@ int DP_getParameter(DynamicsProcessingContext *pContext,
         values[10].f = pMbcBand->getPostGain();
 
         *pValueSize = sizeof(value_t) * 11;
-        ALOGVV(" mbcBand channel: %d, band::%d, enabled:%d, cutoffFrequency:%f, attackTime:%f,"
+        ALOGV(" mbcBand channel: %d, band::%d, enabled:%d, cutoffFrequency:%f, attackTime:%f,"
                 "releaseTime:%f, ratio:%f, threshold:%f, kneeWidth:%f, noiseGateThreshold:%f,"
                 "expanderRatio:%f, preGain:%f, postGain:%f\n", channel, band, values[0].i,
                 values[1].f, values[2].f, values[3].f, values[4].f, values[5].f, values[6].f,
@@ -1157,7 +985,7 @@ int DP_getParameter(DynamicsProcessingContext *pContext,
         break;
     }
     case DP_PARAM_LIMITER: {
-        ALOGVV("engine get DP_PARAM_LIMITER param size: %d value size %d",paramSize, *pValueSize);
+        ALOGVV("engine get DP_PARAM_LIMITER param size: %d value size %d", paramSize, *pValueSize);
         if (!DP_checkSizesInt(paramSize, *pValueSize, 2 /*params*/, 8 /*values*/)) {
             ALOGE("%s DP_PARAM_LIMITER (cmd %d) invalid sizes.", __func__, command);
             status = -EINVAL;
@@ -1196,7 +1024,7 @@ int DP_getParameter(DynamicsProcessingContext *pContext,
 
         *pValueSize = sizeof(value_t) * 8;
 
-        ALOGVV(" Limiter channel: %d, inUse::%d, enabled:%d, linkgroup:%d attackTime:%f,"
+        ALOGV(" Limiter channel: %d, inUse::%d, enabled:%d, linkgroup:%d attackTime:%f,"
                 "releaseTime:%f, ratio:%f, threshold:%f, postGain:%f\n",
                 channel, values[0].i/*inUse*/, values[1].i/*enabled*/, values[2].i/*linkGroup*/,
                 values[3].f/*attackTime*/, values[4].f/*releaseTime*/,
@@ -1226,7 +1054,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
             "Size/alignment mismatch for float/int32_t/value_t");
     value_t *values = reinterpret_cast<value_t*>(pValue);
 
-    ALOGV("%s start", __func__);
+    ALOGVV("%s start", __func__);
     if (paramSize < sizeof(int32_t)) {
         ALOGE("%s invalid paramSize: %u", __func__, paramSize);
         return -EINVAL;
@@ -1234,7 +1062,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
     const int32_t command = params[0];
     switch (command) {
     case DP_PARAM_ENGINE_ARCHITECTURE: {
-        ALOGV("engine architecture param size: %d value size %d",paramSize, valueSize);
+        ALOGVV("engine architecture param size: %d value size %d", paramSize, valueSize);
         if (!DP_checkSizesInt(paramSize, valueSize, 1 /*params*/, 9 /*values*/)) {
             ALOGE("%s DP_PARAM_ENGINE_ARCHITECTURE (cmd %d) invalid sizes.", __func__, command);
             status = -EINVAL;
@@ -1286,7 +1114,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         break;
     }
     case DP_PARAM_INPUT_GAIN: {
-        ALOGV("engine DP_PARAM_INPUT_GAIN param size: %d value size %d",paramSize, valueSize);
+        ALOGVV("engine DP_PARAM_INPUT_GAIN param size: %d value size %d", paramSize, valueSize);
         if (!DP_checkSizesInt(paramSize, valueSize, 2 /*params*/, 1 /*values*/)) {
             ALOGE("%s DP_PARAM_INPUT_GAIN invalid sizes.", __func__);
             status = -EINVAL;
@@ -1307,7 +1135,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
     }
     case DP_PARAM_PRE_EQ:
     case DP_PARAM_POST_EQ: {
-        ALOGV("engine DP_PARAM_*_EQ param size: %d value size %d",paramSize, valueSize);
+        ALOGVV("engine DP_PARAM_*_EQ param size: %d value size %d", paramSize, valueSize);
         if (!DP_checkSizesInt(paramSize, valueSize, 2 /*params*/, 3 /*values*/)) {
             ALOGE("%s DP_PARAM_*_EQ (cmd %d) invalid sizes.", __func__, command);
             status = -EINVAL;
@@ -1344,7 +1172,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
     }
     case DP_PARAM_PRE_EQ_BAND:
     case DP_PARAM_POST_EQ_BAND: {
-        ALOGV("engine set PARAM_*_EQ_BAND param size: %d value size %d",paramSize, valueSize);
+        ALOGVV("engine set PARAM_*_EQ_BAND param size: %d value size %d", paramSize, valueSize);
         if (!DP_checkSizesInt(paramSize, valueSize, 3 /*params*/, 3 /*values*/)) {
             ALOGE("%s PARAM_*_EQ_BAND (cmd %d) invalid sizes.", __func__, command);
             status = -EINVAL;
@@ -1390,7 +1218,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         break;
     }
     case DP_PARAM_MBC: {
-        ALOGV("engine DP_PARAM_MBC param size: %d value size %d",paramSize, valueSize);
+        ALOGVV("engine DP_PARAM_MBC param size: %d value size %d", paramSize, valueSize);
         if (!DP_checkSizesInt(paramSize, valueSize, 2 /*params*/, 3 /*values*/)) {
             ALOGE("%s DP_PARAM_MBC (cmd %d) invalid sizes.", __func__, command);
             status = -EINVAL;
@@ -1424,7 +1252,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         break;
     }
     case DP_PARAM_MBC_BAND: {
-        ALOGV("engine set DP_PARAM_MBC_BAND param size: %d value size %d ",paramSize, valueSize);
+        ALOGVV("engine set DP_PARAM_MBC_BAND param size: %d value size %d ", paramSize, valueSize);
         if (!DP_checkSizesInt(paramSize, valueSize, 3 /*params*/, 11 /*values*/)) {
             ALOGE("%s DP_PARAM_MBC_BAND: (cmd %d) invalid sizes.", __func__, command);
             status = -EINVAL;
@@ -1480,7 +1308,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         break;
     }
     case DP_PARAM_LIMITER: {
-        ALOGV("engine DP_PARAM_LIMITER param size: %d value size %d",paramSize, valueSize);
+        ALOGVV("engine DP_PARAM_LIMITER param size: %d value size %d", paramSize, valueSize);
         if (!DP_checkSizesInt(paramSize, valueSize, 2 /*params*/, 8 /*values*/)) {
             ALOGE("%s DP_PARAM_LIMITER (cmd %d) invalid sizes.", __func__, command);
             status = -EINVAL;
@@ -1530,7 +1358,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         break;
     }
 
-    ALOGV("%s end param: %d, status: %d", __func__, params[0], status);
+    ALOGVV("%s end param: %d, status: %d", __func__, params[0], status);
     return status;
 } /* end DP_setParameter */
 
@@ -1566,7 +1394,7 @@ audio_effect_library_t AUDIO_EFFECT_LIBRARY_INFO_SYM = {
     .tag = AUDIO_EFFECT_LIBRARY_TAG,
     .version = EFFECT_LIBRARY_API_VERSION_3_1,
     .name = "DPE",
-    .implementor = "DPE Labs",
+    .implementor = "The Android Open Source Project",
     .create_effect = DPLib_Create,
     .create_effect_3_1 = DPLib_Create_3_1,
     .release_effect = DPLib_Release,

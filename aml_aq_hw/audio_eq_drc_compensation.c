@@ -875,6 +875,46 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
         goto exit;
     }
 
+    /* start, add for UI force speaker mute */
+    ret = str_parms_get_int(parms, "cmd_aed_lr_ch_volume_mute", &val);
+    if (ret >= 0) {
+        if (val == 0) {
+            if (adev->eq_data.aml_attr != NULL) {
+                aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_LCH_VOLUME, adev->eq_data.aml_attr->volume.ch1);
+                aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_RCH_VOLUME, adev->eq_data.aml_attr->volume.ch2);
+            } else {
+                ALOGE("aml_attr is NULL, check AMLOGIC_SOC.ini path, use default value");
+                aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_LCH_VOLUME, 207);
+                aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_RCH_VOLUME, 207);
+            }
+        } else {
+            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_LCH_VOLUME, 0);
+            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_RCH_VOLUME, 0);
+        }
+        if (adev->eq_data.aml_attr != NULL) {
+            ALOGI("cmd_aed_lr_ch_volume_mute = %d, ch1 = %d, ch2 = %d", val, adev->eq_data.aml_attr->volume.ch1, adev->eq_data.aml_attr->volume.ch2);
+        }
+        goto exit;
+    }
+
+    ret = str_parms_get_int(parms, "cmd_aed_master_volume_mute", &val);
+    if (ret >= 0) {
+        if (val == 0) {
+            if (adev->eq_data.aml_attr != NULL) {
+                aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_MASTER_VOLUME, adev->eq_data.aml_attr->volume.master);
+            } else {
+                ALOGE("aml_attr is NULL, check AMLOGIC_SOC.ini path, use default value");
+                aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_MASTER_VOLUME, 831);
+            }
+        } else {
+            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_MASTER_VOLUME, 0);
+        }
+        if (adev->eq_data.aml_attr != NULL) {
+            ALOGI("cmd_aed_master_volume_mute = %d, master_volume_value = %d", val, adev->eq_data.aml_attr->volume.master);
+        }
+        goto exit;
+    }
+
 exit:
     return ret;
 }

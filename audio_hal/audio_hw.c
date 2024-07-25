@@ -4671,6 +4671,14 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
 #endif
         ALOGV("temp_buf %s", temp_buf);
         return strdup(temp_buf);
+    } else if (strstr(keys, "cmd_aed_lr_ch_volume_mute")) {
+        int mute_val = (aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_AED_LCH_VOLUME) == 0) ? 1 : 0;
+        sprintf(temp_buf, "cmd_aed_lr_ch_volume_mute=%d", mute_val);
+        return strdup(temp_buf);
+    } else if (strstr(keys, "cmd_aed_master_volume_mute")) {
+        int mute_val = (aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_AED_MASTER_VOLUME) == 0) ? 1 : 0;
+        sprintf(temp_buf, "cmd_aed_master_volume_mute=%d", mute_val);
+        return strdup(temp_buf);
     }
 
     return strdup("");

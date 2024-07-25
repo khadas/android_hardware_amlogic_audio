@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-#define LOG_TAG "audio_hw_process_effect_dpe"
+#define LOG_TAG "DPBase"
 //#define LOG_NDEBUG 0
 
 #include <log/log.h>
@@ -256,8 +256,7 @@ void DPBase::init(uint32_t channelCount, bool preEqInUse, uint32_t preEqBandCoun
 }
 
 DPChannel* DPBase::getChannel(uint32_t channelIndex) {
-    if (!mInitialized || channelIndex >= mChannel.size()) {
-        ALOGV("DPBase::getChannel  channelIndex %u", channelIndex);
+    if (!mInitialized || channelIndex < 0 || channelIndex >= mChannel.size()) {
         return NULL;
     }
     return & mChannel[channelIndex];

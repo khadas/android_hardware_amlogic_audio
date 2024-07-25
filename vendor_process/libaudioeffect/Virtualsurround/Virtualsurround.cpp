@@ -133,7 +133,7 @@ int Virtualsurround_init(VirtualsurroundContext *pContext) {
 
     CS_Params->OperatingMode = LVCS_OFF;
     CS_Params->SpeakerType = LVCS_HEADPHONES;
-    CS_Params->SourceFormat = LVCS_STEREO;
+    CS_Params->SourceFormat = LVCS_MONOINSTEREO;
     CS_Params->CompressorMode = LVM_MODE_ON;
     CS_Params->SampleRate  = LVM_FS_48000;
     CS_Params->NrChannels = LVC_CHANNELS;

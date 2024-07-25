@@ -12,7 +12,8 @@ LOCAL_SHARED_LIBRARIES := \
     libcutils \
     libdl \
     libutils \
-    libamaudioutils
+    libamaudioutils \
+    libaudioutils \
 
 LOCAL_HEADER_LIBRARIES := \
     libeigen \
@@ -21,9 +22,11 @@ LOCAL_HEADER_LIBRARIES := \
 LOCAL_C_INCLUDES := \
     $(LOCAL_PATH) \
     hardware/amlogic/audio/utils/ini/include \
+    hardware/amlogic/audio/utils/include \
     hardware/libhardware/include/hardware \
     hardware/libhardware/include \
-    system/media/audio/include
+    system/media/audio/include \
+    system/media/audio_utils/include \
 
 LOCAL_SRC_FILES += EffectDynamicsProcessing.cpp
 LOCAL_SRC_FILES += dsp/DPBase.cpp

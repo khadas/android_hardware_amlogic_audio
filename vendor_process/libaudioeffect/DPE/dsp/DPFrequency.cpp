@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-#define LOG_TAG "audio_hw_process_effect_dpe"
+#define LOG_TAG "DPFrequency"
 //#define LOG_NDEBUG 0
 
 #include <log/log.h>
@@ -53,8 +53,8 @@ template <> bool compareEquality<float>(float a, float b) {
 //ChannelBuffers helper
 void ChannelBuffer::initBuffers(unsigned int blockSize, unsigned int overlapSize,
         unsigned int halfFftSize, unsigned int samplingRate, DPBase &dpBase) {
-    //ALOGV("ChannelBuffer::initBuffers blockSize %d, overlap %d, halfFft %d",
-    //       blockSize, overlapSize, halfFftSize);
+    ALOGV("ChannelBuffer::initBuffers blockSize %d, overlap %d, halfFft %d",
+            blockSize, overlapSize, halfFftSize);
 
     mSamplingRate = samplingRate;
     mBlockSize = blockSize;
@@ -74,8 +74,8 @@ void ChannelBuffer::initBuffers(unsigned int blockSize, unsigned int overlapSize
     mPreEqBands.resize(dpBase.getPreEqBandCount());
     mMbcBands.resize(dpBase.getMbcBandCount());
     mPostEqBands.resize(dpBase.getPostEqBandCount());
-    //ALOGV("mPreEqBands %zu, mMbcBands %zu, mPostEqBands %zu",mPreEqBands.size(),
-    //      mMbcBands.size(), mPostEqBands.size());
+    ALOGV("mPreEqBands %zu, mMbcBands %zu, mPostEqBands %zu",mPreEqBands.size(),
+            mMbcBands.size(), mPostEqBands.size());
 
     DPChannel *pChannel = dpBase.getChannel(0);
     if (pChannel != nullptr) {
@@ -136,7 +136,7 @@ size_t DPFrequency::getMaxBockSize() {
 
 void DPFrequency::configure(size_t blockSize, size_t overlapSize __unused,
         size_t samplingRate) {
-    //ALOGV("configure");
+    ALOGV("configure");
     mBlockSize = blockSize;
     if (mBlockSize > MAX_BLOCKSIZE) {
         mBlockSize = MAX_BLOCKSIZE;
@@ -378,10 +378,6 @@ size_t DPFrequency::processSamples(const float *in, float *out, size_t samples) 
        float *pOut = out;
 
        mBlockSize = samples / 2;
-
-       //ALOGW("mBlockSize: %zu", mBlockSize);
-       //ALOGW("samples: %zu",samples);
-
        configure(mBlockSize, mOverlapSize, mSamplingRate);
 
        int channelCount = mChannelBuffers.size();
@@ -435,15 +431,12 @@ size_t DPFrequency::processSamples(const float *in, float *out, size_t samples) 
 size_t DPFrequency::processChannelBuffers(CBufferVector &channelBuffers) {
     const int channelCount = channelBuffers.size();
     size_t processedSamples = 0;
-    //size_t processFrames = mBlockSize / 2;
     size_t processFrames = mBlockSize - mOverlapSize;
 
     size_t available = channelBuffers[0].cBInput.availableToRead();
-
     for (int ch = 1; ch < channelCount; ch++) {
         available = std::min(available, channelBuffers[ch].cBInput.availableToRead());
     }
-
 
     while (available >= processFrames) {
         //First pass
