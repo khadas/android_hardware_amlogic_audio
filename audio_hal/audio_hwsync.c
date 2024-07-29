@@ -1020,19 +1020,19 @@ static int aml_get_hwsync_parser_instance(void **pphandle)
     return 0;
 }
 
-static void *aml_hwsync_parser_close(void *phandle)
+static int aml_hwsync_parser_close(void *phandle)
 {
     phandle;
     //aml_audio_hwsync_close();
     //aml_audio_hwsync_create();
-    return NULL;
+    return 0;
 }
 
-static void *aml_hwsync_parser_flush(void *phandle)
+static int aml_hwsync_parser_flush(void *phandle)
 {
     phandle;
     AM_LOGI(" phandle:%p ", phandle);
-    return NULL;
+    return 0;
 }
 
 aml_parser_func_t *get_hwsync_parser_func_handle(void)

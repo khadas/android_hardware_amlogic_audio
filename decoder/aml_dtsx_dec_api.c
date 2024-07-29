@@ -872,14 +872,14 @@ static int _get_dtsx_function_symbol(dtsx_dec_t *p_dtsx_dec)
         ALOGV("<%s::%d>--[dts_postprocess_getinfo:]", __FUNCTION__, __LINE__);
     }
 
-    p_dtsx_dec->dtsxHandle.postprocess_get_out_info2 = (int (*)(void *, int, int *, int *, int *))dlsym(_dtsxLibHandler, "dtsx_postprocess_get_out_info2");
+    p_dtsx_dec->dtsxHandle.postprocess_get_out_info2 = (int (*)(void *, int, int *, int *, int *, unsigned int *))dlsym(_dtsxLibHandler, "dtsx_postprocess_get_out_info2");
     if (p_dtsx_dec->dtsxHandle.postprocess_get_out_info2 == NULL) {
         ALOGE("%s,can not find postprocess getinfo2 function,%s\n", __FUNCTION__, dlerror());
     } else {
         ALOGV("<%s::%d>--[dts_postprocess_getinfo2:]", __FUNCTION__, __LINE__);
     }
 
-    p_dtsx_dec->dtsxHandle.postprocess_dynamic_parameter_set = (int (*)(void *, int, int *, int *, int *, unsigned int *))dlsym(_dtsxLibHandler, "dtsx_postprocess_dynamic_parameter_set");
+    p_dtsx_dec->dtsxHandle.postprocess_dynamic_parameter_set = (int (*)(void *, unsigned int, const char **))dlsym(_dtsxLibHandler, "dtsx_postprocess_dynamic_parameter_set");
     if (p_dtsx_dec->dtsxHandle.postprocess_dynamic_parameter_set == NULL) {
         ALOGE("%s,can not find postprocess dynamic_parameter_set function,%s\n", __FUNCTION__, dlerror());
     } else {

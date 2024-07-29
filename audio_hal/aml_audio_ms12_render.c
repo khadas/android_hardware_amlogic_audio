@@ -304,11 +304,11 @@ static int aml_audio_ms12_process(struct audio_stream_out *stream, const void *w
 
 int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
 {
-#ifndef AUDIO_HAL_DISABLE_MS12
     aml_audio_buffer_t *inBuffer = (aml_audio_buffer_t *)abuffer;
     const void *buffer = inBuffer->pData;
     size_t bytes = inBuffer->size;
 
+#ifndef AUDIO_HAL_DISABLE_MS12
     int ret = -1;
     int dec_used_size = 0;
     int used_size = 0;
