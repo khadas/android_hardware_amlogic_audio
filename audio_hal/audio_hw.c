@@ -3114,6 +3114,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->audiomixer_standby = true;
     out->audio_data_handle_state = AUDIO_DATA_HANDLE_START;
     out->last_timestamp_valid = false;
+    out->is_ms12_main_decoder_disable = false;
 
     clock_gettime(CLOCK_MONOTONIC, &out->last_info_timestamp);
     clock_gettime(CLOCK_MONOTONIC, &out->last_avsync_timestamp);
@@ -3305,6 +3306,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     if (out->is_ms12_main_decoder) {
         close_ms12_output_main_stream(stream);
     }
+    out->is_ms12_main_decoder_disable = false;
 
 #if ENABLE_DVB_PATCH
 #if ANDROID_PLATFORM_SDK_VERSION > 29
@@ -6163,7 +6165,9 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
      * atmos_stickiness_usage_media_mat_out-no_cfg-v241-HDMI (6612)
      */
     if (is_deep_buf && !adev->is_netflix && !aml_out->is_tv_src_stream && !is_dev_patch_exist(adev)) {
+        ALOGI("%s() line %d close ms12 main stream", __func__, __LINE__);
         aml_check_close_ms12_output_main_stream(aml_out);
+        aml_out->is_ms12_main_decoder_disable = true;
     }
 
     pthread_mutex_unlock(&adev->lock);

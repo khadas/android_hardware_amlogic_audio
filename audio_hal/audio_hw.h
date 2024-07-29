@@ -844,6 +844,7 @@ struct aml_stream_out {
     void *audio_buffer;
     void *parsedDataBuf;
     char nickname[32];
+    bool is_ms12_main_decoder_disable;
 };
 
 #ifdef LOWPOWER_DSP_FFV
