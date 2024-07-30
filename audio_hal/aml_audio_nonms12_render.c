@@ -716,13 +716,26 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                                 aml_audio_spdif_output(stream, &aml_out->spdifout_handle, raw_in_data);
                         }
                     }
-                } else {
+                }
+                else  if (dec_raw_data->data_format == AUDIO_FORMAT_IEC61937 &&
+                    (dec_raw_data->sub_format == AUDIO_FORMAT_MAT || dec_raw_data->sub_format == AUDIO_FORMAT_DOLBY_TRUEHD)) {
+                    bool support_mat = adev->sink_format == AUDIO_FORMAT_MAT;
+                    bool support_truehd = (adev->sink_format == AUDIO_FORMAT_MAT) || (adev->sink_format == AUDIO_FORMAT_DOLBY_TRUEHD);
+                    /*only output mat/truehd when sink device supporting*/
+                    if (dec_raw_data->sub_format == AUDIO_FORMAT_MAT && support_mat) {
+                        aml_audio_spdif_output(stream, &aml_out->spdifout_handle, dec_raw_data);
+                    } else if ((dec_raw_data->sub_format == AUDIO_FORMAT_DOLBY_TRUEHD) && support_truehd) {
+                        aml_audio_spdif_output(stream, &aml_out->spdifout_handle, dec_raw_data);
+                    }
+                }
+                else {
                     aml_audio_spdif_output(stream, &aml_out->spdifout_handle, dec_raw_data);
                 }
             }
 
             if (useAudioMixer) {
                 audio_mixer_post_sleep(aml_out);
+
             }
 
             /*special case  for dts , dts decoder need to follow aml_dec_api.h */
