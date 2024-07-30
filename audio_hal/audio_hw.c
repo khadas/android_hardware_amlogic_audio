@@ -3586,11 +3586,15 @@ static void aml_audio_output_routing(struct aml_audio_device *adev, audio_device
         return;
     }
     while ((device = 1 << i) != AUDIO_DEVICE_BIT_DEFAULT) {
-        if ((need_unmute_devices & device) != 0) {
-            aml_audio_outport_enable(adev, device, true);
-        }
         if ((need_mute_devices & device) != 0) {
             aml_audio_outport_enable(adev, device, false);
+        }
+        i++;
+    }
+    i = 0;
+    while ((device = 1 << i) != AUDIO_DEVICE_BIT_DEFAULT) {
+        if ((need_unmute_devices & device) != 0) {
+            aml_audio_outport_enable(adev, device, true);
         }
         i++;
     }
@@ -3654,6 +3658,7 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
             if ((device & AUDIO_DEVICE_OUT_HDMI_ARC) || (device & AUDIO_DEVICE_OUT_HDMI)) {
                 if (device & AUDIO_DEVICE_OUT_HDMI_ARC) {
                     aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_HDMI_ARC_AUDIO_ENABLE, true);
+                    set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPEAKER, true, false);
                 }
                 set_output_device_avail(adev, device, true);
                 clear_arc_cached_edid(adev);
