@@ -6740,8 +6740,8 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     }
     pthread_mutex_unlock(&adev->lock);
 
+    pthread_mutex_lock (&adev->lock);
     if (adev->mix_init_flag == false) {
-        pthread_mutex_lock (&adev->lock);
         if (aml_out->streamType == STREAM_PCM_HWSYNC || aml_out->streamType == STREAM_RAW_HWSYNC) {
             aml_audio_hwsync_init(aml_out->hwsync, aml_out);
         }
@@ -6750,8 +6750,8 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         if (!adev->hw_mixer.start_buf) {
             aml_hw_mixer_init(&adev->hw_mixer);
         }
-        pthread_mutex_unlock(&adev->lock);
     }
+    pthread_mutex_unlock(&adev->lock);
     /*move it from open function, because when hdmi hot plug, audio service will
      * call many times open/close to query the hdmi capability, this will affect the
      * sink format

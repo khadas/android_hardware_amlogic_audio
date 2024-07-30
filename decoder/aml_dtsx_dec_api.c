@@ -662,7 +662,7 @@ static int _dtsx_pcm_output(dtsx_dec_t *dtsx_dec)
     }
 
     if (dtsx_dec->device_type == TV && dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] > 0) {
-        if (get_buffer_write_space(&dtsx_dec->spdif_ring_buffer) < dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP]) {
+        if (get_buffer_write_space(&dtsx_dec->spdif_ring_buffer) < dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] && get_buffer_read_space(&dtsx_dec->spdif_ring_buffer) > 0) {
             ALOGE("spdif ringbuffer has not enough, drop %d bytes, reset size to %d",
                 get_buffer_read_space(&dtsx_dec->spdif_ring_buffer),
                 CLIP32((int64_t)dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] + (int64_t)get_buffer_read_space(&dtsx_dec->spdif_ring_buffer)));

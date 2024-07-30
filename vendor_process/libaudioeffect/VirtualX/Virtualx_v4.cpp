@@ -1968,6 +1968,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
                 const char *pValueStr = (const char *)pValue;
                 char valueBuf[VX_MAX_PARAM_VALUE_STR_LEN] = {0};
                 strncpy(valueBuf, pValueStr, VX_MAX_PARAM_VALUE_STR_LEN);
+                valueBuf[VX_MAX_PARAM_VALUE_STR_LEN-1] = '\0';
                 value = atoi(valueBuf);
             }
 
