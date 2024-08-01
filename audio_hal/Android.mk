@@ -239,9 +239,12 @@ endif
 ifeq ($(strip $(TARGET_WITH_TV_AUDIO_MODE)),true)
 LOCAL_CFLAGS += -DTV_AUDIO_OUTPUT
 else
-#LOCAL_CFLAGS += -DUSB_KARAOKE
+$(info "---------ott audio mode, compiler configure 2 channels output by default--------")
+
 endif
     #LOCAL_CFLAGS += -Wall -Wunknown-pragmas
+
+LOCAL_CFLAGS += -DSUPPORT_KARAOKE
 
 #add dolby ms12support
     LOCAL_CFLAGS += -DDOLBY_MS12_ENABLE

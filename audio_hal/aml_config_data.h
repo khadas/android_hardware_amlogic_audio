@@ -20,7 +20,9 @@
 #include <aml_alsa_mixer.h>
 
 #include "aml_config_parser.h"
-
+#ifdef SUPPORT_KARAOKE
+#include "karaoke_manager.h"
+#endif
 /* board specific json configs */
 struct audio_board_config {
     int hdmitx_src; /* HDMITX src select for TDM */
@@ -38,6 +40,10 @@ struct audio_board_config {
     int DTS_output_ch;
     int cpux_affinity_support;
     int audio_process_bitwidth;   /*this control the bidwidth of audio hal processing*/
+#ifdef SUPPORT_KARAOKE
+    struct karaoke_config usb_kara_config; /* usb karaoke config */
+    struct karaoke_config linein_kara_config; /* linein karaoke config */
+#endif
 };
 
 int aml_audio_config_parser();

@@ -458,21 +458,11 @@ int aml_send_ms12_scheduler_state_2_ms12(void)
            pthread_mutex_unlock(&ms12->lock);
            return -1;
     } else {
-#ifdef USB_KARAOKE
-        /*Do not standby when usb karaoke working*/
+#ifdef SUPPORT_KARAOKE
         if (MS12_SCHEDULER_STANDBY == sch_state) {
-            struct kara_manager *karaoke = &adev->usb_audio.karaoke;
-            if (karaoke && karaoke->karaoke_on) {
-                pthread_mutex_unlock(&ms12->lock);
-                return 0;
-            }
-        }
-#endif
-#ifdef LINEIN_KARAOKE
-        /*Do not standby when linein karaoke working*/
-        if (MS12_SCHEDULER_STANDBY == sch_state) {
-            struct kara_manager *linein_kara = &adev->linein_karaoke;
-            if (linein_kara && linein_kara->karaoke_on) {
+            /*Do not standby when usb/linein mic karaoke working*/
+            if (karaoke_get_on(&adev->usb_audio.karaoke)
+                || karaoke_get_on(&adev->linein_karaoke)) {
                 pthread_mutex_unlock(&ms12->lock);
                 return 0;
             }
@@ -506,6 +496,7 @@ int aml_set_ms12_scheduler_state(struct dolby_ms12_desc *ms12)
     bool is_arc_connecting = is_HDMI_connected(adev);/*(adev->active_outport == OUTPORT_HDMI_ARC);*/
     bool is_netflix = adev->is_netflix;
     unsigned int remaining_time = 0;
+    bool is_karaoke_on = false; /* do not standby when karaoke on*/
 
     if (sch_state == MS12_SCHEDULER_STANDBY) {
         /*If there are other streams present, the ms12 status to running*/
@@ -520,7 +511,14 @@ int aml_set_ms12_scheduler_state(struct dolby_ms12_desc *ms12)
        ALOGW("%s  sch_state:%d %s, ms12 scheduler state not changed.", __func__, sch_state, scheduler_state_2_string[sch_state]);
        return 0;
     }
-    if (!is_arc_connecting && !is_netflix) {
+
+#ifdef SUPPORT_KARAOKE
+        if (karaoke_get_on(&adev->usb_audio.karaoke) ||
+            karaoke_get_on(&adev->linein_karaoke)) {
+            is_karaoke_on = true;
+        }
+#endif
+    if (!is_arc_connecting && !is_netflix && !is_karaoke_on) {
         remaining_time = audio_timer_remaining_time(ms12->ms12_timer_id);
         if (remaining_time > 0) {
             audio_timer_stop(ms12->ms12_timer_id);
