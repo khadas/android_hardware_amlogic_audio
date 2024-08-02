@@ -7943,20 +7943,6 @@ static int adev_close(hw_device_t *device)
 
     aml_close_ai_audio_module(&adev->native_postprocess);
 
-    if (adev->out_16_buf) {
-        aml_audio_free(adev->out_16_buf);
-    }
-    if (adev->out_32_buf) {
-        aml_audio_free(adev->out_32_buf);
-    }
-    if (adev->audioeffect_tmp_buffer) {
-        aml_audio_free(adev->audioeffect_tmp_buffer);
-    }
-
-    if (adev->tmp_buffer_8ch) {
-        aml_audio_free(adev->tmp_buffer_8ch);
-    }
-
     ring_buffer_release(&(adev->spk_tuning_rbuf));
 
     eq_drc_release(&adev->eq_data);
@@ -7994,6 +7980,20 @@ static int adev_close(hw_device_t *device)
     pthread_mutex_destroy(&adev->streamList_MutexLock);
 
     destroy_async_write_thread();
+
+    //Releasing the shared buffer should be after releasing other modules.
+    if (adev->out_16_buf) {
+        aml_audio_free(adev->out_16_buf);
+    }
+    if (adev->out_32_buf) {
+        aml_audio_free(adev->out_32_buf);
+    }
+    if (adev->audioeffect_tmp_buffer) {
+        aml_audio_free(adev->audioeffect_tmp_buffer);
+    }
+    if (adev->tmp_buffer_8ch) {
+        aml_audio_free(adev->tmp_buffer_8ch);
+    }
 
     g_adev = NULL;
 
