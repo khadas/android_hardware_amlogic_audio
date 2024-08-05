@@ -8400,6 +8400,14 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         goto err_adev;
     }
 
+    if (is_STB(adev)) {
+        adev->dts_x.dtsxHandle.config_params.drc_enable[DTSX_OUTPUT_SPK] = 0;
+        adev->dts_x.dtsxHandle.config_params.loudness_enable[DTSX_OUTPUT_SPK] = 0;
+    } else {
+        adev->dts_x.dtsxHandle.config_params.drc_enable[DTSX_OUTPUT_SPK] = 1;
+        adev->dts_x.dtsxHandle.config_params.loudness_enable[DTSX_OUTPUT_SPK] = 1;
+    }
+
     /* init device patch manager */
     if (init_patch_manager(adev) < 0) {
         ALOGE("%s() line:%d error! new patch_manger failed", __func__, __LINE__);

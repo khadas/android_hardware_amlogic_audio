@@ -974,7 +974,7 @@ static int _aml_dtsx_dualcore_init(dtsx_dec_t *p_dtsx_dec)
     // update config param.
     p_config_params->core1_dec_out = 2123;   // 2123(7.1 8 lanes) is hardcode
     p_config_params->core2_spkr_out = 2; // Default 2ch output.
-    //p_config_params->auto_config_out_for_vx = p_dtsx_dec->auto_config_out_for_vx;
+    p_config_params->auto_config_out_for_vx = p_dtsx_dec->auto_config_out_for_vx;
     p_config_params->dec_sink_dev_type = p_dtsx_dec->sink_dev_type;
     p_config_params->pp_sink_dev_type = p_dtsx_dec->sink_dev_type;
     p_config_params->bPassthrough = p_dtsx_dec->passthroug_enable;
@@ -1135,7 +1135,10 @@ int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_config)
     dtsx_dec->stream_type = 0;
     dtsx_dec->is_headphone_x = false;
     dtsx_dec->init_argc = 0;
+    dtsx_dec->auto_config_out_for_vx = adev->dts_x.dtsxHandle.config_params.auto_config_out_for_vx;
     dtsx_dec->sink_support_multich_pcm = dtsx_config->sink_support_multich_pcm;
+    _dtsx_config_params.loudness_enable[DTSX_OUTPUT_SPK] = adev->dts_x.dtsxHandle.config_params.loudness_enable[DTSX_OUTPUT_SPK];
+    _dtsx_config_params.drc_enable[DTSX_OUTPUT_SPK] = adev->dts_x.dtsxHandle.config_params.drc_enable[DTSX_OUTPUT_SPK];
     dtsx_dec->init_argv[0] = aml_audio_malloc(DTSX_PARAM_COUNT_MAX * DTSX_PARAM_STRING_LEN);
     if (dtsx_dec->init_argv[0] == NULL) {
         ALOGE("%s malloc argv memory failed!", __func__);
@@ -1382,6 +1385,8 @@ int dtsx_decoder_release_patch(aml_dec_t *aml_dec)
 
     adev = (struct aml_audio_device *)(aml_dec->dev);
     memset(&adev->dts_x, 0, sizeof(dtsx_dec_t));
+    adev->dts_x.dtsxHandle.config_params.loudness_enable[DTSX_OUTPUT_SPK] = _dtsx_config_params.loudness_enable[DTSX_OUTPUT_SPK];
+    adev->dts_x.dtsxHandle.config_params.drc_enable[DTSX_OUTPUT_SPK] = _dtsx_config_params.drc_enable[DTSX_OUTPUT_SPK];
     aml_dec->frame_cnt = 0;
 
     if (aml_dec->decFunc) {
