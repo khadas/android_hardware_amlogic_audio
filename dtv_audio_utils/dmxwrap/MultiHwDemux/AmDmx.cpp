@@ -453,6 +453,8 @@ void* AM_DMX_Device::dmx_data_thread(void *arg)
                     if (NULL == data) //es read
                     {
                         int read_len = 0;
+
+                        filter->receiving = 1;
                         /* 1 read header */
                         do {
                             sec_len = sizeof(struct dmx_non_sec_es_header) - read_len;
@@ -461,7 +463,6 @@ void* AM_DMX_Device::dmx_data_thread(void *arg)
                                 read_len += sec_len;
                             }
                         } while (dev->enable_thread && !filter->to_be_stopped  && read_len < sizeof(struct dmx_non_sec_es_header));
-
                         /* 2 read data */
                         if (ret != AM_SUCCESS) {
                             ALOGE("dmx read header data err %0x ", ret );
@@ -505,6 +506,7 @@ void* AM_DMX_Device::dmx_data_thread(void *arg)
                                 sec_len = sizeof(struct dmx_non_sec_es_header) + header_es->len;
                             }
                        }
+                       filter->receiving = 0;
                    } else //pes read
                    {
                         ret = AM_DMX_ParsePESPacket(dev,filter,sec_buf,&sec_len,data);
@@ -998,6 +1000,10 @@ AM_ErrorCode_t AM_DMX_Device::AM_DMX_StopFilter(int fhandle)
         filter->to_be_stopped = true;
         if (filter->enable)
         {
+            /*wait sync exit receve data*/
+            while (filter->receiving) {
+                usleep (5000);
+            }
             pthread_mutex_lock(&lock);
             dmx_wait_cb();
             ret = dmx_stop_filter(filter);
