@@ -4616,6 +4616,7 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
     dolby_ms12_set_enforce_timeslice(false);
 
     aml_ms12_main_decoder_close(ms12);
+    set_ms12_main_volume(ms12, 1.0f);
     set_ms12_set_main_start_threshold(ms12, 0);
     adev->ms12.main_input_fmt = AUDIO_FORMAT_INVALID;
     ms12->ms12_main_stream_out = NULL;
