@@ -8,10 +8,43 @@ package {
     default_applicable_licenses: ["hardware_amlogic_license"],
 }
 
+cc_defaults {
+    name: "aidlaudioservice_defaults_aml",
+    vendor: true,
+    shared_libs: [
+        "libalsautilsv2",
+        "libaudio_aidl_conversion_common_ndk",
+        "libaudioaidlcommon",
+        "libaudioutils",
+        "libbase",
+        "libbinder_ndk",
+        "libcutils",
+        "libfmq",
+        "libnbaio_mono",
+        "liblog",
+        "libmedia_helper",
+        "libstagefright_foundation",
+        "libtinyalsav2",
+        "libutils",
+        "libxml2",
+        "libhardware",
+        "android.hardware.common-V2-ndk",
+        "android.hardware.common.fmq-V1-ndk",
+    ],
+    header_libs: [
+        "libaudio_system_headers",
+        "libaudioaidl_headers_aml",
+        "libxsdc-utils",
+    ],
+    cflags: [
+        "-DBACKEND_NDK",
+    ],
+}
+
 cc_library {
     name: "libaudioserviceexampleimplamlogic",
     defaults: [
-        "aidlaudioservice_defaults",
+        "aidlaudioservice_defaults_aml",
         "latest_android_media_audio_common_types_ndk_shared",
         "latest_android_hardware_audio_core_ndk_shared",
         "latest_android_hardware_audio_core_sounddose_ndk_shared",
@@ -90,7 +123,7 @@ cc_binary {
     init_rc: ["android.hardware.audio.service-aidl.amlogic.rc"],
     vintf_fragments: ["android.hardware.audio.service-aidl.xml"],
     defaults: [
-        "aidlaudioservice_defaults",
+        "aidlaudioservice_defaults_aml",
         "latest_android_hardware_audio_core_sounddose_ndk_shared",
         "latest_android_hardware_audio_core_ndk_shared",
         "latest_android_hardware_bluetooth_audio_ndk_shared",
@@ -139,7 +172,7 @@ cc_test {
     ],
     header_libs: [
         "libaudio_system_headers",
-        "libaudioaidl_headers",
+        "libaudioaidl_headers_aml",
         "libxsdc-utils",
     ],
     generated_sources: [
@@ -164,6 +197,38 @@ cc_test {
     test_suites: ["general-tests"],
 }
 
+cc_defaults {
+    name: "aidlaudioeffectservice_defaults_aml",
+    defaults: [
+        "latest_android_media_audio_common_types_ndk_shared",
+        "latest_android_hardware_audio_effect_ndk_shared",
+    ],
+    vendor: true,
+    shared_libs: [
+        "libaudioaidlcommon",
+        "libaudioutils",
+        "libbase",
+        "libbinder_ndk",
+        "libcutils",
+        "libfmq",
+        "liblog",
+        "libutils",
+        "android.hardware.common-V2-ndk",
+        "android.hardware.common.fmq-V1-ndk",
+    ],
+    header_libs: [
+        "libaudioaidl_headers_aml",
+        "libaudio_system_headers",
+        "libsystem_headers",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wthread-safety",
+    ],
+}
+
 filegroup {
     name: "effectCommonFile",
     srcs: [
@@ -178,7 +243,7 @@ cc_binary {
     relative_install_path: "hw",
     init_rc: ["android.hardware.audio.effect.service-aidl.amlogic.rc"],
     vintf_fragments: ["android.hardware.audio.effect.service-aidl.xml"],
-    defaults: ["aidlaudioeffectservice_defaults"],
+    defaults: ["aidlaudioeffectservice_defaults_aml"],
     shared_libs: [
         "libapexsupport",
         "libtinyxml2",
@@ -188,7 +253,13 @@ cc_binary {
         "EffectFactory.cpp",
         "EffectMain.cpp",
     ],
-    
+}
+
+cc_library_headers {
+    name: "libaudioaidl_headers_aml",
+    export_include_dirs: ["include"],
+    vendor_available: true,
+    host_supported: true,
 }
 
 
