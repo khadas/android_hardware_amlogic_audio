@@ -233,11 +233,6 @@ int teardown_input_format_change(struct aml_audio_patch *patch, struct audio_str
         AM_LOGW("old_stream_in is NULL, return!");
         return -1;
     }
-    if (!old_aml_in->tv_param.change_to_HBR_stream && !audio_is_linear_pcm(patch->aformat) && old_aml_in->hal_format == AUDIO_FORMAT_PCM_16_BIT && !is_same_patch_src(aml_dev, SRC_ARCIN)) {
-        *new_stream = old_stream;
-        AM_LOGW("StreamIn already foramt:AUDIO_FORMAT_PCM_16_BIT for RAW patch->foramt:%x", patch->aformat);
-        return 0;
-    }
 
     if (audio_is_linear_pcm(patch->aformat)) {
         stream_config.sample_rate = patch->in_sample_rate;
@@ -252,6 +247,23 @@ int teardown_input_format_change(struct aml_audio_patch *patch, struct audio_str
     }
 
     if (patch->input_src == AUDIO_DEVICE_IN_HDMI) {
+       if (!old_aml_in->tv_param.change_to_HBR_stream && !audio_is_linear_pcm(patch->aformat) && old_aml_in->hal_format == AUDIO_FORMAT_PCM_16_BIT) {
+           /* Case 1: This modification can works in one special case. The channel status still indicate HBR type when stop playback for HBR stream. */
+           /* At this time, it needs to reconfigure ALSA device for HBR stream if the stream change to raw data again. */
+
+           /* Case 2: This modification can works in another special case. The channel status change from HBR type to AUDS when it still plays raw data stream. */
+           /* At this time, it needs to reconfigure ALSA device for AUDS stream again.*/
+           if (!old_aml_in->tv_param.is_HBR_stream && old_aml_in->tv_param.cur_audio_packet_type == AUDIO_PACKET_HBR) {                         /* Case 1 */
+               old_aml_in->tv_param.change_to_HBR_stream = true;
+               AM_LOGI("Audio packet type is still HBR, change to HBR stream");
+           } else if (old_aml_in->tv_param.is_HBR_stream && old_aml_in->tv_param.cur_audio_packet_type == AUDIO_PACKET_AUDS) {                  /* Case 2 */
+               AM_LOGI("Audio packet type change to AUDS now when it also indicates HBR stream.");
+           } else {
+               *new_stream = old_stream;
+               AM_LOGW("StreamIn already foramt:AUDIO_FORMAT_PCM_16_BIT for RAW patch->foramt:%x", patch->aformat);
+               return 0;
+           }
+       }
 
        if (old_aml_in->hal_format == AUDIO_FORMAT_PCM_32_BIT && stream_config.format == AUDIO_FORMAT_PCM_16_BIT &&
                  old_aml_in->tv_param.cur_audio_packet_type == AUDIO_PACKET_HBR) {
