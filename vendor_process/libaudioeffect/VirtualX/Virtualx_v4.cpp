@@ -2581,9 +2581,17 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
                 /* mode 0: auto output depending stream content */
                 /* mode 2: force 2ch output */
                 setParameters(String8("VX_SET_DTS_Mode=0"));
+                //Dual effect control CMD
+                if (paramIndex == VIRTUALX_PARAM_ENABLE) {
+                    setParameters(String8("Effect_enable=VX_ON"));
+                }
             } else {
                 pContext->effect_ch_in = 2;
                 setParameters(String8("VX_SET_DTS_Mode=2"));
+                //Dual effect control CMD
+                if (paramIndex == VIRTUALX_PARAM_ENABLE) {
+                    setParameters(String8("Effect_enable=VX_OFF"));
+                }
             }
 
             ALOGI("Set VirtualX: %s value:%d ret:%d", value ? "Enable" : "Disable", value, ret);

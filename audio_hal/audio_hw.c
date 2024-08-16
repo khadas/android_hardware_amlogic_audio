@@ -4507,11 +4507,6 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         sprintf(temp_buf, "post_gain = %f %f %f", AmplToDb(adev->eq_data.p_gain.speaker), AmplToDb(adev->eq_data.p_gain.spdif_arc),
                 adev->eq_data.p_gain.headphone);
         return strdup(temp_buf);
-    } else if (strstr(keys, "dolby_ms12_enable")) {
-        int ms12_enable = (eDolbyMS12Lib == adev->dolby_lib_type_last);
-        ALOGI("ms12_enable :%d", ms12_enable);
-        sprintf(temp_buf, "dolby_ms12_enable=%d", ms12_enable);
-        return  strdup(temp_buf);
     } else if (strstr(keys, "dolby_decode_enable")) {
         int dolby_decode_enable = (adev->dolby_decode_enable > 0);
         AM_LOGI("dolby_decode_enable :%d", dolby_decode_enable);
@@ -4644,7 +4639,23 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
     } else if (strstr(keys, "cmd_aed_master_volume_mute")) {
         int mute_val = (aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_AED_MASTER_VOLUME) == 0) ? 1 : 0;
         sprintf(temp_buf, "cmd_aed_master_volume_mute=%d", mute_val);
+    } else if (!strcmp(keys, "Dolby_MS12_Audio_Config")) {
+        sprintf(temp_buf, "Dolby_MS12_Audio_Config=%s",
+            (adev->board_config.dolby_ms12_audio_config == 2 ? "Z" :\
+            (adev->board_config.dolby_ms12_audio_config == 1 ? "Y" :\
+            (adev->board_config.dolby_ms12_audio_config == 0 ? "X" :"N"))));
+        ALOGV("%s() temp_buf=%s",__func__, temp_buf);
         return strdup(temp_buf);
+    } else if (!strcmp(keys, "Dts_Virtualx_Audio_Config")) {
+        sprintf(temp_buf, "Dts_Virtualx_Audio_Config=%s",
+            (adev->board_config.dts_virtualx_audio_config == 1 ? "1" : "0"));
+        ALOGV("%s() temp_buf=%s",__func__, temp_buf);
+        return strdup(temp_buf);
+    } else if (strstr(keys, "dts_x_enable")) {
+        int dtsx_enable = (eDTSXLib == adev->dts_lib_type);
+        ALOGI("dtsx_enable :%d", dtsx_enable);
+        sprintf(temp_buf, "dts_x_enable=%d", dtsx_enable);
+        return  strdup(temp_buf);
     }
 
     return strdup("");
@@ -8749,6 +8760,9 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->debug_flag = aml_audio_get_debug_flag();
     adev->count = 1;
     aml_audio_board_config_init(&adev->board_config);
+    if (adev->dolby_lib_type_last != eDolbyMS12Lib) {
+        adev->board_config.dolby_ms12_audio_config = -1;
+    }
 
 #ifdef SUPPORT_KARAOKE
     /* karaoke config init by json and do other init */

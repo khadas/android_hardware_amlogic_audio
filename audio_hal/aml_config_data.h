@@ -45,6 +45,18 @@ struct audio_board_config {
     struct karaoke_config linein_kara_config; /* linein karaoke config */
 #endif
     int low_power;                /*when there is no audio playing, enter standby mode and close alsa device*/
+    /*
+      -1: Not support MS12
+      0: config with X
+      1: config with Y
+      2: config with Z
+    */
+    int dolby_ms12_audio_config;
+    /*
+      0: off virtualx
+      1: on virtualx
+    */
+    int dts_virtualx_audio_config;
 };
 
 int aml_audio_config_parser();
