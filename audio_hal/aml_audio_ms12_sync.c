@@ -1842,7 +1842,7 @@ static int dtv_get_nonms12_output_latency(audio_format_t output_format) {
     return latency_ms;
 }
 
-int dtv_get_nonms12_port_latency(struct audio_stream_out * stream, enum OUT_PORT port, audio_format_t output_format)
+int dtv_get_nonms12_port_latency(struct audio_stream_out * stream, enum OUT_PORT port, audio_format_t output_format, bool is_earc)
 {
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
@@ -1854,17 +1854,33 @@ int dtv_get_nonms12_port_latency(struct audio_stream_out * stream, enum OUT_PORT
     switch (port) {
         case OUTPORT_HDMI_ARC:
         {
-            if (output_format == AUDIO_FORMAT_AC3) {
-                latency_ms = AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_DD_LATENCY;
-                prop_name = AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_DD_LATENCY_PROPERTY;
-            }
-            else if (output_format == AUDIO_FORMAT_E_AC3) {
-                latency_ms = AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_DDP_LATENCY;
-                prop_name = AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_DDP_LATENCY_PROPERTY;
-            }
-            else {
-                latency_ms = AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_PCM_LATENCY;
-                prop_name = AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_PCM_LATENCY_PROPERTY;
+            if (is_earc) {
+                if (output_format == AUDIO_FORMAT_AC3) {
+                    latency_ms = AVSYNC_NONMS12_DTV_HDMI_EARC_OUT_DD_LATENCY;
+                    prop_name = AVSYNC_NONMS12_DTV_HDMI_EARC_OUT_DD_LATENCY_PROPERTY;
+                }
+                else if (output_format == AUDIO_FORMAT_E_AC3) {
+                    latency_ms = AVSYNC_NONMS12_DTV_HDMI_EARC_OUT_DDP_LATENCY;
+                    prop_name = AVSYNC_NONMS12_DTV_HDMI_EARC_OUT_DDP_LATENCY_PROPERTY;
+                }
+                else {
+                    latency_ms = AVSYNC_NONMS12_DTV_HDMI_EARC_OUT_PCM_LATENCY;
+                    prop_name = AVSYNC_NONMS12_DTV_HDMI_EARC_OUT_PCM_LATENCY_PROPERTY;
+                }
+
+            } else {
+                if (output_format == AUDIO_FORMAT_AC3) {
+                    latency_ms = AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_DD_LATENCY;
+                    prop_name = AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_DD_LATENCY_PROPERTY;
+                }
+                else if (output_format == AUDIO_FORMAT_E_AC3) {
+                    latency_ms = AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_DDP_LATENCY;
+                    prop_name = AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_DDP_LATENCY_PROPERTY;
+                }
+                else {
+                    latency_ms = AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_PCM_LATENCY;
+                    prop_name = AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_PCM_LATENCY_PROPERTY;
+                }
             }
             break;
         }
@@ -1918,12 +1934,14 @@ static int dtv_get_nonms12_latency_offset(
     int output_latency_ms = 0;
     int port_latency_ms = 0;
     int is_dv = getprop_bool(MS12_OUTPUT_5_1_DDP); /* suppose that Dolby Vision is under test */
-
+    struct aml_stream_out *out = (struct aml_stream_out *) stream;
+    struct aml_audio_device *adev = out->dev;
+    bool is_earc = is_earc_connected(adev);
     //ALOGD("%s  prot:%d, is_netflix:%d, input_format:0x%x, output_format:0x%x", __func__,
     //            port, is_netflix, input_format, output_format);
     input_latency_ms  = dtv_get_nonms12_input_latency(input_format);
     output_latency_ms = dtv_get_nonms12_output_latency(output_format);
-    port_latency_ms   = dtv_get_nonms12_port_latency(stream, port, output_format);
+    port_latency_ms   = dtv_get_nonms12_port_latency(stream, port, output_format, is_earc);
 
     latency_ms = input_latency_ms + output_latency_ms + port_latency_ms;
     ALOGV("%s total latency %d ms input %d ms output %d ms port %d ms",

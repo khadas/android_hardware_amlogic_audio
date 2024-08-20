@@ -532,6 +532,9 @@
 #define  AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_PCM_LATENCY            (0)
 #define  AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_DD_LATENCY             (-110)
 #define  AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_DDP_LATENCY            (-70)
+#define  AVSYNC_NONMS12_DTV_HDMI_EARC_OUT_PCM_LATENCY           (0)
+#define  AVSYNC_NONMS12_DTV_HDMI_EARC_OUT_DD_LATENCY            (-110)
+#define  AVSYNC_NONMS12_DTV_HDMI_EARC_OUT_DDP_LATENCY           (-50)
 #define  AVSYNC_NONMS12_DTV_HDMI_OUT_PCM_LATENCY                (-60)
 #define  AVSYNC_NONMS12_DTV_HDMI_OUT_DD_LATENCY                 (0)
 #define  AVSYNC_NONMS12_DTV_HDMI_OUT_DDP_LATENCY                (0)
@@ -540,6 +543,9 @@
 #define  AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_PCM_LATENCY_PROPERTY            "vendor.media.audio.hal.nonms12.dtv.arc.pcm"
 #define  AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_DD_LATENCY_PROPERTY             "vendor.media.audio.hal.nonms12.dtv.arc.dd"
 #define  AVSYNC_NONMS12_DTV_HDMI_ARC_OUT_DDP_LATENCY_PROPERTY            "vendor.media.audio.hal.nonms12.dtv.arc.ddp"
+#define  AVSYNC_NONMS12_DTV_HDMI_EARC_OUT_PCM_LATENCY_PROPERTY           "vendor.media.audio.hal.nonms12.dtv.earc.pcm"
+#define  AVSYNC_NONMS12_DTV_HDMI_EARC_OUT_DD_LATENCY_PROPERTY            "vendor.media.audio.hal.nonms12.dtv.earc.dd"
+#define  AVSYNC_NONMS12_DTV_HDMI_EARC_OUT_DDP_LATENCY_PROPERTY           "vendor.media.audio.hal.nonms12.dtv.earc.ddp"
 #define  AVSYNC_NONMS12_DTV_HDMI_OUT_PCM_LATENCY_PROPERTY                "vendor.media.audio.hal.nonms12.dtv.hdmi.pcm"
 #define  AVSYNC_NONMS12_DTV_HDMI_OUT_DD_LATENCY_PROPERTY                 "vendor.media.audio.hal.nonms12.dtv.hdmi.dd"
 #define  AVSYNC_NONMS12_DTV_HDMI_OUT_DDP_LATENCY_PROPERTY                "vendor.media.audio.hal.nonms12.dtv.hdmi.ddp"
