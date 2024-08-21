@@ -2917,6 +2917,7 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
                 out->audiomixer_sleep_time_us = sleep_time_us;
             } else {
                 if (sleep_time_us > 0) {
+                    /*coverity[overflow_sink]*/
                     usleep(sleep_time_us);
                 }
                 out->audiomixer_sleep_start_us = 0;

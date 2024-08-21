@@ -1301,13 +1301,13 @@ DTSX_INIT_FAIL:
             (dtsx_dec->dtsxHandle.postprocess_deinit)(dtsx_dec->p_dtsx_pp_inst);
             dtsx_dec->p_dtsx_pp_inst = NULL;
         }
+        _unload_dtsx_function_symbol(dtsx_dec);
         ring_buffer_release(&dtsx_dec->input_ring_buf);
         ring_buffer_release(&dtsx_dec->spdif_ring_buffer);
         aml_audio_free(dtsx_dec);
         aml_dec = NULL;
         *ppaml_dec = NULL;
     }
-    _unload_dtsx_function_symbol(dtsx_dec);
     ALOGE("%s failed", __func__);
     return -1;
 }
