@@ -723,9 +723,6 @@ ssize_t hw_write (struct audio_stream_out *stream
                 if (ret) {
                     ALOGE("%s() open failed", __func__);
                 }
-#ifdef AUDIO_KARA
-                check_switch_audio_kara(stream);
-#endif
             }
         }
 #ifdef ENABLE_DVB_PATCH
@@ -838,13 +835,6 @@ ssize_t hw_write (struct audio_stream_out *stream
             memset((void *) buffer, 0, bytes);
             ret = aml_alsa_output_write(stream, (void *) buffer, bytes);
         } else {
-#ifdef AUDIO_KARA
-            check_switch_audio_kara(stream);
-            if (aml_out->kara) {
-                // WARNING: buffer is changed, discard 'const' qualifiers
-                ret = audio_kara_mix(aml_out->kara, (void *)buffer, bytes);
-            }
-#endif
             ret = aml_alsa_output_write(stream, (void *) buffer, bytes); // HDMI output HERE
         }
 

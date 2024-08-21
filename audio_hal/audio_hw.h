@@ -534,11 +534,6 @@ struct aml_audio_device {
 
     /* board specific json configs */
     struct audio_board_config board_config;
-
-    unsigned int output_mix_source; // MIX_SRC_LINEIN, USBIN, NIL (default)
-    // customized_usb is valid only when MIX_SRC_LINEIN==USBIN
-    int customized_usb_card; // -1, invalid (default), [0,1,2..] valid
-    int customized_usb_device; // -1, invalid (default), [0,1,2..] valid
     bool is_ui_force_dap_disable; //dapv2.4 debug UI on (dap enable), off (dap disable)
     /* board specific json configs */
     int hdmitx_src; /* HDMITX src select for TDM */
@@ -813,7 +808,6 @@ struct aml_stream_out {
     int64_t jitter_ms;
     int     audio_delay;
     int64_t needs_compensation_timeus;
-    void *kara;
     uint64_t hwsync_parsed_frames_sum_paused;
     uint32_t last_write_start_time_in_ms; // For checking the writing time
     uint32_t last_write_data_in_byte; // For checking the writing time

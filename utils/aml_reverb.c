@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2018 Amlogic Corporation.
+ * Copyright (C) 2024 Amlogic Corporation.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,13 +12,9 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
- *
- * DESCRIPTION:
- *     This program is the factory of PCM data.
- *
  */
 
-#define LOG_TAG "AML_Reverb"
+#define LOG_TAG "audio_hw_utils_reverb"
 //#define LOG_NDEBUG 0
 
 #include <stdlib.h>
@@ -221,8 +217,12 @@ int AML_Reverb_Release(void *reverb_handle)
 
     ALOGI("%s, remove aml reverb\n", __func__);
 
-    aml_audio_free(reverb->AML_Reverb_L.reverbbuf);
-    aml_audio_free(reverb->AML_Reverb_R.reverbbuf);
+    if (reverb->AML_Reverb_L.reverbbuf) {
+        aml_audio_free(reverb->AML_Reverb_L.reverbbuf);
+    }
+    if (reverb->AML_Reverb_R.reverbbuf) {
+        aml_audio_free(reverb->AML_Reverb_R.reverbbuf);
+    }
     aml_audio_free(reverb);
 
     return 0;

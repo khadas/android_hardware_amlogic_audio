@@ -133,14 +133,8 @@
 #endif
 #include <audio_effects/effect_aec.h>
 #include <audio_utils/clock.h>
-
-#include "audio_kara.h"
-
 #include "audio_dummy_streamout.h"
 #include "aml_audio_stream_base.h"
-
-
-#define AUDIO_KARA
 
 //audio content recognize function
 #include "aml_ai_audio.h"
@@ -3401,13 +3395,9 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         aml_audio_spdifout_close(out->spdifout2_handle);
         out->spdifout2_handle = NULL;
     }
-    if (out->kara) {
-        audio_kara_close(out->kara);
-        out->kara = NULL;
-    }
 
 #ifdef SUPPORT_KARAOKE
-        karaoke_close(&adev->linein_karaoke);
+    karaoke_close(&adev->linein_karaoke);
 #endif
 
     if (out->aml_parser) {
@@ -4339,11 +4329,6 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         }
         goto exit;
     }
-
-
-
-
-    set_param_kara(dev, parms);
 
 #ifdef ENABLE_AUTOMOTIVE_AUDIO_FUNCTION
     adev_set_bus_parameters(dev, parms);

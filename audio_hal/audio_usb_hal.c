@@ -577,8 +577,12 @@ int adev_open_usb_input_stream(struct usb_audio_device *hw_dev,
 
 #ifdef SUPPORT_KARAOKE
     /* init karaoke and set profile to karaoke*/
-    if (profile_is_valid(&hw_dev->in_profile))
-        karaoke_init(&hw_dev->karaoke, &hw_dev->in_profile, KARA_INPUT_TYPE_USB_MIC, KARA_OUTPUT_TYPE_SW_MIX);
+    if (profile_is_valid(&hw_dev->in_profile)) {
+        /* input and output type are already defined by karaoke_project_init with json config */
+        kara_input_type_t kara_input_type = karaoke_get_input_type(&hw_dev->karaoke);
+        kara_output_type_t kara_output_type = karaoke_get_output_type(&hw_dev->karaoke);
+        karaoke_init(&hw_dev->karaoke, &hw_dev->in_profile, kara_input_type, kara_output_type);
+    }
 #endif
 
     /* Channels */

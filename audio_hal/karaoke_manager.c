@@ -15,7 +15,7 @@
  */
 #ifdef SUPPORT_KARAOKE
 
-#define LOG_TAG "audio_hal_karaoke_manager"
+#define LOG_TAG "audio_hw_hal_kara_mngr"
 //#define LOG_NDEBUG 0
 
 #include <cutils/log.h>
@@ -234,7 +234,7 @@ static ssize_t mic_data_process(struct kara_manager *kara, size_t in_frames, siz
     if (kara->kara_mic_mute) {
         memset(kara->buf, 0, original_size); // mute mic data
     } else {
-        apply_volume(kara->kara_mic_gain, kara->buf, sample_size_in_bytes, original_size);
+        apply_volume(DbToAmpl(kara->kara_mic_gain), kara->buf, sample_size_in_bytes, original_size);
     }
     if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) || in->debug) {
         if (KARA_INPUT_TYPE_USB_MIC == kara->kara_input_type) {
@@ -485,7 +485,7 @@ static int kara_open_aloop_handle(struct kara_manager *kara, struct audioCfg *cf
                                             pcm_mixout_config.period_count / 2;
         kara->loopback_handle = pcm_open(aloop_card, aloop_device, PCM_OUT, &pcm_mixout_config);
         if (!pcm_is_ready(kara->loopback_handle)) {
-            AM_LOGE("%s: cannot open loopback: %s", pcm_get_error(kara->loopback_handle));
+            AM_LOGE("cannot open loopback: %s", pcm_get_error(kara->loopback_handle));
             pcm_close (kara->loopback_handle);
             kara->loopback_handle = NULL;
         }
@@ -495,7 +495,7 @@ static int kara_open_aloop_handle(struct kara_manager *kara, struct audioCfg *cf
 
 static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
 {
-    AM_LOGI("enter");
+    //AM_LOGI("enter");
     if (!kara || !cfg) {
         AM_LOGE("Input null pointer");
         return -EINVAL;
@@ -549,11 +549,11 @@ static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
         goto err;
     }
 
-    AM_LOGI(" proxy_prepare configs: channels %d format %d rate %d",
+    AM_LOGI("proxy_prepare configs: channels %d format %d rate %d",
             proxy_config.channels, proxy_config.format, proxy_config.rate);
     AM_LOGI("in_configs: channels = %d, format = %d, rate = %d, frame_size = %d",
             in->cfg.channelCnt, in->cfg.format, in->cfg.sampleRate, in->cfg.frame_size);
-    AM_LOGI(" mixout_configs: channels %d, format %d, rate %d, frame_size %d",
+    AM_LOGI("mixout_configs: channels %d, format %d, rate %d, frame_size %d",
             cfg->channelCnt, cfg->format, cfg->sampleRate, cfg->frame_size);
 
     ret = proxy_open(&in->proxy);
@@ -615,7 +615,7 @@ err:
 
 static int kara_open_linein_micphone(struct kara_manager *kara, struct audioCfg *cfg)
 {
-    AM_LOGI("Enter");
+    //AM_LOGI("Enter");
     if (!kara || !cfg) {
         AM_LOGE("Input null pointer");
         return -EINVAL;
@@ -771,9 +771,9 @@ static int kara_close_micphone(struct kara_manager *kara)
         ring_buffer_release(&kara->resample_buffer);
         kara->resample_wait_count = 0;
     }
+
     pthread_mutex_unlock(&kara->lock);
     AM_LOGI("exit");
-
     return 0;
 }
 
@@ -846,7 +846,7 @@ struct echo_reference_itfe *get_echo_reference(struct kara_manager *kara,
 int karaoke_check_mix_output(struct kara_manager *kara, void *buffer, size_t bytes)
 {
     if (!kara || !buffer || 0 == bytes) {
-        AM_LOGE("parameter invalid");
+        //AM_LOGE("parameter invalid");
         return -EINVAL;
     }
     int ret = 0;
@@ -1085,7 +1085,7 @@ bool karaoke_get_mic_record(struct kara_manager *kara)
     if (!kara) {
         return false;
     }
-    AM_LOGI("value = %d", kara->kara_mic_record);
+    //AM_LOGI("value = %d", kara->kara_mic_record);
     return kara->kara_mic_record;
 }
 
@@ -1142,7 +1142,7 @@ int karaoke_set_volume_enable(struct kara_manager *kara, bool value)
     return 0;
 }
 
-/* query karaoke mic volume gain*/
+/* query karaoke mic volume gain with DB*/
 float karaoke_get_mic_gain(struct kara_manager *kara)
 {
     if (!kara) {
@@ -1152,7 +1152,7 @@ float karaoke_get_mic_gain(struct kara_manager *kara)
     return kara->kara_mic_gain;
 }
 
-/* set karaoke mic gain*/
+/* set karaoke mic gain with DB*/
 int karaoke_set_mic_gain(struct kara_manager *kara, float value)
 {
     AM_LOGI("value = %f", value);
@@ -1270,7 +1270,7 @@ int karaoke_get_config_by_record_type(struct kara_manager *kara,
 /* get config from json */
 void karaoke_get_project_config(void *audio_config)
 {
-    AM_LOGI("enter\n");
+    //AM_LOGI("enter\n");
     if (!audio_config) {
         AM_LOGE("audio_config is null \n");
         return;
@@ -1300,7 +1300,7 @@ void karaoke_get_project_config(void *audio_config)
 /* config set to usb&linein karaoke and do other init */
 int karaoke_project_init(void *aml_adev)
 {
-    AM_LOGI("enter");
+    //AM_LOGI("enter");
     if (!aml_adev) {
         AM_LOGE("aml_adev is null \n");
         return -1;
@@ -1321,13 +1321,13 @@ int karaoke_project_init(void *aml_adev)
     if (ret) {
         karaoke_set_volume_enable(&adev->usb_audio.karaoke, true);
     }
-    ret = karaoke_set_mic_gain(&adev->usb_audio.karaoke, DbToAmpl(adev->board_config.usb_kara_config.default_mic_volume_gain));
+    ret = karaoke_set_mic_gain(&adev->usb_audio.karaoke, adev->board_config.usb_kara_config.default_mic_volume_gain);
     if (ret) {
-        karaoke_set_mic_gain(&adev->usb_audio.karaoke, 1.0); // 0db
+        karaoke_set_mic_gain(&adev->usb_audio.karaoke, 0); // 0db
     }
     ret = karaoke_set_reverb_enable(&adev->usb_audio.karaoke, adev->board_config.usb_kara_config.default_reverb_enable);
     if (ret) {
-        karaoke_set_reverb_enable(&adev->usb_audio.karaoke, true);
+        karaoke_set_reverb_enable(&adev->usb_audio.karaoke, false);
     }
     ret = karaoke_set_reverb_mode(&adev->usb_audio.karaoke, adev->board_config.usb_kara_config.default_reverb_mode);
     if (ret) {
@@ -1351,13 +1351,13 @@ int karaoke_project_init(void *aml_adev)
     if (ret) {
         karaoke_set_volume_enable(&adev->linein_karaoke, true);
     }
-    ret = karaoke_set_mic_gain(&adev->linein_karaoke, DbToAmpl(adev->board_config.linein_kara_config.default_mic_volume_gain));
+    ret = karaoke_set_mic_gain(&adev->linein_karaoke, adev->board_config.linein_kara_config.default_mic_volume_gain);
     if (ret) {
-        karaoke_set_mic_gain(&adev->linein_karaoke, 1.0); // 0db
+        karaoke_set_mic_gain(&adev->linein_karaoke, 0); // 0db
     }
     ret = karaoke_set_reverb_enable(&adev->linein_karaoke, adev->board_config.linein_kara_config.default_reverb_enable);
     if (ret) {
-        karaoke_set_reverb_enable(&adev->linein_karaoke, true);
+        karaoke_set_reverb_enable(&adev->linein_karaoke, false);
     }
     ret = karaoke_set_reverb_mode(&adev->linein_karaoke, adev->board_config.linein_kara_config.default_reverb_mode);
     if (ret) {
