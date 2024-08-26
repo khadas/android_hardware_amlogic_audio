@@ -162,6 +162,9 @@ static aml_parser_func_t *_get_dynamic_parser_function(aml_parser_t *pAmlParser,
                 break;
             case AUDIO_FORMAT_DTS:
             case AUDIO_FORMAT_DTS_HD:
+            case AUDIO_FORMAT_DTS_HD_MA:
+            case AUDIO_FORMAT_DTS_UHD:
+            case AUDIO_FORMAT_DTS_UHD_P2:
                 pParserFunc = get_dts_parser_func_handle();
                 break;
             default:
@@ -546,6 +549,7 @@ int aml_parser_init(aml_parser_t **ppAmlParser, parser_config_t *pConfig)
     }
 
     _init_parser_handles(pAmlParser);
+    list_init(&pAmlParser->bufListHead);
 
     AM_LOGI(" config isHwsyncFlag:%d pAmlStream:%p channel_count:%d,mask:0x%x, sampleRate:%d, format:0x%x sub_format:0x%x", pConfig->isHwsyncFlag, pConfig->pAmlStream,
         pConfig->dataFormat.channelCount,pConfig->dataFormat.channelMask, pConfig->dataFormat.sampleRate, pConfig->dataFormat.format, pConfig->dataFormat.subFormat);
@@ -589,8 +593,6 @@ int aml_parser_init(aml_parser_t **ppAmlParser, parser_config_t *pConfig)
             goto err_create_parser;
         }
     }
-
-    list_init(&pAmlParser->bufListHead);
 
     *ppAmlParser = pAmlParser;
     retValue = 0;
