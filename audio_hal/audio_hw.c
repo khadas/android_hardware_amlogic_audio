@@ -1307,6 +1307,7 @@ static int out_flush_new (struct audio_stream_out *stream)
 
     aml_audio_trace_int("out_flush_new", 1);
     out->write_count = 0;
+    out->flush_time = aml_audio_get_systime() / 1000; //us --> ms
 
     if (!out->is_tv_src_stream && (out->flags & AUDIO_OUTPUT_FLAG_DIRECT) && is_dev_patch_exist(adev)) {
         ALOGW("%s tv path exists, %p can not execute flush !!!", __func__, out);
@@ -1398,6 +1399,28 @@ static int out_flush_new (struct audio_stream_out *stream)
 
     if (out->aml_dec) {
         aml_decoder_flush(out->aml_dec);
+    }
+
+    if (out->aml_dec && out->total_write_size) {
+        if (adev->is_netflix && !audio_is_linear_pcm(out->hal_format)) {
+            // NTS PLAY-101-TC20
+            // release decoder : to discard decoder internal buffer
+            aml_decoder_release(out->aml_dec);
+            out->aml_dec = NULL;
+
+            uint64_t curr_time_ms = aml_audio_get_systime() / 1000;
+            if (curr_time_ms > out->pause_time) {
+                int sleep_time_ms = 0;
+                uint64_t diff_time_ms = curr_time_ms - out->pause_time;
+                // Pretend we are consuming the remaining data, then audiotrack switch time will exceed 200ms,
+                // and eleven will detect event "No data received for 200ms, switching to fake source".
+                if (diff_time_ms < 32) {
+                    sleep_time_ms = 32 - diff_time_ms;
+                    AM_LOGI("time_ms %" PRId64 " between pause and flush, sleep %d ms", diff_time_ms, sleep_time_ms);
+                    usleep(sleep_time_ms * 1000);
+                }
+            }
+        }
     }
 
     out->pause_status = false;
@@ -5706,6 +5729,25 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         aml_out->standby = false;
         if (adev->ms12_out) {
             adev->ms12_out->standby = false;
+        }
+
+        if (adev->is_netflix && eDolbyDcvLib == adev->dolby_lib_type) {
+            if (!audio_is_linear_pcm(aml_out->hal_format) && aml_out->total_write_size) {
+                uint64_t curr_time_ms = aml_audio_get_systime() / 1000;
+                AM_LOGI("time_ms %" PRId64 ", pause_time %" PRId64 ", flush_time %" PRId64 "",
+                    curr_time_ms, aml_out->pause_time, aml_out->flush_time);
+                if ((curr_time_ms > aml_out->pause_time) && (aml_out->flush_time >= aml_out->pause_time)) {
+                    int sleep_time_ms = 0;
+                    uint64_t diff_time_ms = curr_time_ms - aml_out->pause_time;
+                    // for case : eleven will detect event "No data received for 200ms, switching to fake source".
+                    // reduce the first audio data 32ms(ddp alsa start threshold is 42ms)
+                    if (diff_time_ms < 180) {
+                        sleep_time_ms = 180 - diff_time_ms;
+                        AM_LOGI("time_ms %" PRId64 " audiotrack switch, sleep %d ms", diff_time_ms, sleep_time_ms);
+                        usleep(sleep_time_ms * 1000);
+                    }
+                }
+            }
         }
     }
 
