@@ -79,6 +79,7 @@
 #endif
 
 #include "aml_hwmixer_manager.h"
+#include "audio_hw_profile.h"
 
 /* number of frames per period */
 /*
@@ -668,6 +669,8 @@ struct aml_audio_device {
     pcm_record_delay_t aml_pcm_record_delay;
     struct hwmixer_manager hwmixer_mgr; // hwmixer manager
     bool bootvideo_running;
+    bool is_manual;
+    audio_manual_set_t manual_encoding_format[AUDIO_PROFILE_ITEM_NUM];  /*refer to AUDIO_ENCODING_FORMAT_E*/
 };
 
 
