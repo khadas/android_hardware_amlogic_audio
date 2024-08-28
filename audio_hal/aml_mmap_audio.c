@@ -1240,10 +1240,6 @@ int mmap_audio_prepare_merge(void *pstMananger, struct audioCfg *pstMergeCfg, bo
         }
         pstClientCfg = &pstMmapClient->stCfg;
         sampleRate = pstClientCfg->sampleRate;
-        if (sampleRate != 48000) {
-            AM_LOGE("not support sampleRate %d, client id %d", sampleRate, client_id);
-            return -1;
-        }
         if (pstClientCfg->channelCnt > in_max_ch_count) {
             in_max_ch_count = pstClientCfg->channelCnt;
             in_max_ch_mask = pstClientCfg->channelMask;
