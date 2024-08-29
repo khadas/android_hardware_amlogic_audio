@@ -27,6 +27,7 @@ cc_library {
     cflags: [
         "-Werror",
         "-Wno-macro-redefined",
+        "-Wno-single-bit-bitfield-constant-conversion",
     ],
     export_include_dirs: ["include"],
     local_include_dirs: ["include"],
