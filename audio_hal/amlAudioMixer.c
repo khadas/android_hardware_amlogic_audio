@@ -2472,7 +2472,7 @@ int aml_set_submix_scheduler_state(struct amlAudioMixer *audio_mixer, int sch_st
     bool is_netflix = adev->is_netflix;
     unsigned int remaining_time = 0;
     bool is_karaoke_on = false; /* do not standby when karaoke on*/
-    bool need_schedule = !is_hdmi_connecting;
+    bool need_schedule = !is_hdmi_connecting || adev->low_power;
 
     if (sch_state == SUBMIX_SCHEDULER_STANDBY) {
         /*If there are other streams present, the submix status to running*/
@@ -2496,7 +2496,7 @@ int aml_set_submix_scheduler_state(struct amlAudioMixer *audio_mixer, int sch_st
         }
 #endif
 
-    if (!is_hdmi_connecting && !is_netflix && !is_karaoke_on) {
+    if (need_schedule && !is_netflix && !is_karaoke_on) {
         remaining_time = audio_timer_remaining_time(audio_mixer->submix_timer_id);
         if (remaining_time > 0) {
             audio_timer_stop(audio_mixer->submix_timer_id);

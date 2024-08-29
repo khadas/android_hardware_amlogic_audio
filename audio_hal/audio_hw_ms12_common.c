@@ -497,7 +497,7 @@ int aml_set_ms12_scheduler_state(struct dolby_ms12_desc *ms12)
     bool is_netflix = adev->is_netflix;
     unsigned int remaining_time = 0;
     bool is_karaoke_on = false; /* do not standby when karaoke on*/
-    bool need_schedule = !is_hdmi_connecting;
+    bool need_schedule = !is_hdmi_connecting || adev->low_power;
 
     if (sch_state == MS12_SCHEDULER_STANDBY) {
         /*If there are other streams present, the ms12 status to running*/
@@ -519,7 +519,7 @@ int aml_set_ms12_scheduler_state(struct dolby_ms12_desc *ms12)
             is_karaoke_on = true;
         }
 #endif
-    if (!is_hdmi_connecting && !is_netflix && !is_karaoke_on) {
+    if (need_schedule && !is_netflix && !is_karaoke_on) {
         remaining_time = audio_timer_remaining_time(ms12->ms12_timer_id);
         if (remaining_time > 0) {
             audio_timer_stop(ms12->ms12_timer_id);

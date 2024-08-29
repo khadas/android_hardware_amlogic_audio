@@ -3769,6 +3769,16 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
             //need time to fadeout
             aml_audio_sleep(15000);
             adev->low_power = true;
+            /*when enter screen off state, it should enter standby mode*/
+            if (!aml_get_is_exist_active_stream()) {
+                // send the SCHEDULER_STANDBY to ms12.
+                aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_STANDBY);
+                if (adev->useAudioMixer) {
+                    ALOGI("send STANDBY msg to submix");
+                    aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_STANDBY);
+                }
+            }
+
             adev->continuous_audio_mode_backup = adev->continuous_audio_mode;
             continuous_audio_mode = 0;
         }
@@ -5260,7 +5270,7 @@ int out_standby_new(struct audio_stream *stream)
     int status;
     bool is_hdmi_connecting = is_HDMI_connected(aml_dev);
     /*when it is speaker output, we need support standby function*/
-    bool need_schedule = !is_hdmi_connecting;
+    bool need_schedule = !is_hdmi_connecting || aml_dev->low_power;
 
     AM_LOGD("io %d: out:%p streamType:%s", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
 
