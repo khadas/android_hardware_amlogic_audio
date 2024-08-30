@@ -765,6 +765,7 @@ int aml_dev_dump_latency(struct aml_audio_device *aml_dev, int fd)
         dprintf(fd, "[AML_HAL]      MS12 buffer latency         : %6d ms\n", patch->audio_latency.ms12_latency);
         dprintf(fd, "[AML_HAL]      alsa out hw i2s latency     : %6d ms\n", patch->audio_latency.alsa_i2s_out_latency);
         dprintf(fd, "[AML_HAL]      alsa out hw spdif latency   : %6d ms\n", patch->audio_latency.alsa_spdif_out_latency);
+        dprintf(fd, "[AML_HAL]      out path total latency      : %6d ms\n", patch->audio_latency.out_path_latency);
         dprintf(fd, "[AML_HAL]      alsa in hw latency          : %6d ms\n\n", patch->audio_latency.alsa_in_latency);
         dprintf(fd, "[AML_HAL]      audio total latency         : %6d ms\n", patch->audio_latency.total_latency);
 

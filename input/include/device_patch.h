@@ -73,6 +73,9 @@ struct audio_patch_latency_detail
     unsigned int alsa_in_latency;
     unsigned int alsa_i2s_out_latency;
     unsigned int alsa_spdif_out_latency;
+    /* This variable calculates the out path */
+    /* latency except for speaker output under ms12 */
+    unsigned int out_path_latency;
     unsigned int ms12_latency;
     unsigned int total_latency;
 };

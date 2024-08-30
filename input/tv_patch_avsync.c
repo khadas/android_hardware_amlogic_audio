@@ -170,6 +170,16 @@ static int calc_latency_to_frame(int latency, audio_format_t format)
     return frames;
 }
 
+static inline audio_format_t check_format_for_cal_latency(audio_format_t format)
+{
+    /* Input PCM 32bit data to calculate latency with PCM 32 bit format,Input */
+    /* raw data and 16bit data to calculate latency with PCM 16 bit format */
+    if (format == AUDIO_FORMAT_PCM_32_BIT)
+        return AUDIO_FORMAT_PCM_32_BIT;
+    else
+        return AUDIO_FORMAT_PCM_16_BIT;
+}
+
 int clear_buffer_for_avsync(struct aml_audio_patch *patch)
 {
     struct aml_audio_device *aml_dev = (struct aml_audio_device *)adev_get_handle();
@@ -198,8 +208,10 @@ int clear_buffer_for_avsync(struct aml_audio_patch *patch)
 static int ringbuffer_seek(struct aml_audio_patch *patch, int tune_val)
 {
     int space = 0, seek_space = 0, frame_size = 0;
+    audio_format_t format;
 
-    frame_size = CHANNEL_CNT * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT);
+    format = check_format_for_cal_latency(patch->aformat);
+    frame_size = CHANNEL_CNT * audio_bytes_per_sample(format);
     space = calc_latency_to_frame(tune_val, patch->aformat) * frame_size;
 
     seek_space = ring_buffer_seek(&patch->aml_ringbuffer, space);
@@ -222,12 +234,15 @@ static int smringbuffer_seek(struct aml_audio_patch *patch, int tune_val)
     struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
     input_port *port = audio_mixer->in_ports[aml_dev->port_index];
     int space = 0, seek_space = 0, frame_size = 0;
+    audio_format_t format;
 
     if (!in_port) {
         AM_LOGE("%s() Error, Failed to get input port, return!", __func__);
         return 0;
     }
-    frame_size = CHANNEL_CNT * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT);
+
+    format = check_format_for_cal_latency(patch->aformat);
+    frame_size = CHANNEL_CNT * audio_bytes_per_sample(format);
     space = calc_latency_to_frame(tune_val, patch->aformat) * frame_size;
 
     seek_space = ring_buffer_seek(in_port->r_buf, space);
@@ -462,12 +477,13 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
     size_t rbuf_avail = 0;
     struct pcm *pcm = NULL;
     int ms12_latency_pipeline = 0;
+    audio_format_t latency_format;
 
     if (!patch) {
         return 0;
     }
-
-    frame_size = CHANNEL_CNT * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT);
+    latency_format = check_format_for_cal_latency(patch->aformat);
+    frame_size = CHANNEL_CNT * audio_bytes_per_sample(latency_format);
     rbuf_avail = get_buffer_read_space(&patch->aml_ringbuffer);
     frames = rbuf_avail / frame_size;
     rbuf_ltcy = calc_frame_to_latency(frames, patch->aformat);
@@ -510,7 +526,7 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
         struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
 
         if (aml_dev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
-            ms12_latency_pipeline = dolby_ms12_get_latency(ms12, AUDIO_FORMAT_PCM_16_BIT);
+            ms12_latency_pipeline = dolby_ms12_get_latency(ms12, latency_format);
         } else if (aml_dev->sink_format == AUDIO_FORMAT_AC3 ||
             aml_dev->sink_format == AUDIO_FORMAT_E_AC3 ||
             aml_dev->sink_format == AUDIO_FORMAT_MAT) {
@@ -523,7 +539,7 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
             }
         }
 
-        ms12_latency_pipeline = calc_frame_to_latency(ms12_latency_pipeline, AUDIO_FORMAT_PCM_16_BIT);
+        ms12_latency_pipeline = calc_frame_to_latency(ms12_latency_pipeline, latency_format);
         ms12_ltcy += ms12_latency_pipeline;
 
         if (aml_dev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
@@ -535,7 +551,7 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
             ms12_ltcy = 0;
 
         patch->audio_latency.ms12_latency = ms12_ltcy;
-        ALOGV("  audio ms12 latency = %d, format = %x", ms12_ltcy, format);
+        ALOGV("  audio ms12 latency = %d, format = 0x%x", ms12_ltcy, format);
     } else {
         patch->audio_latency.ms12_latency = 0;
     }
@@ -609,6 +625,7 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
     if ((aml_dev->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) || (aml_dev->out_device &  AUDIO_DEVICE_OUT_ALL_USB)) {
         out_path_ltcy += BT_PATH_EXTRA_LATENCY;
     }
+    patch->audio_latency.out_path_latency = out_path_ltcy;
 
     /* calc whole path latency considering with format */
     in_path_ltcy = alsa_in_ltcy + rbuf_ltcy + ms12_ltcy;
@@ -790,7 +807,6 @@ int aml_dev_try_avsync(struct aml_audio_patch *patch)
 
         ALOGD("  --vmax latency = [%dms], vmin latency = [%dms], vltcy = [%dms], altcy = [%dms], altcy - vmin = [%dms]",
                 patch->max_video_latency, patch->min_video_latency, patch->average_vltcy, tune_val, avDiff);
-
         /* if min video latency is larger than audio latency, seek audio buffer to enlarge the audio delay */
         if (avDiff < 0) {
 #if 0
@@ -808,6 +824,11 @@ int aml_dev_try_avsync(struct aml_audio_patch *patch)
 #endif
             {
                 seek_duration_ret = ringbuffer_seek(patch, avDiff);
+                if (audio_is_linear_pcm(patch->aformat) && (aml_dev->cur_out_devices & AUDIO_DEVICE_OUT_SPEAKER)) {
+                    ret = ringbuffer_seek(patch, DELAY_DIFF);
+                    if (ret >= 0)
+                        AM_LOGE("Failed to make up the delay, ret = %d", ret);
+                }
             }
         } else if (patch->audio_latency.ringbuffer_latency > AVSYNC_RINGBUFFER_MIN_LATENCY) {
             if (((aml_dev->cur_out_devices & AUDIO_DEVICE_OUT_SPEAKER) != 0) &&
@@ -829,6 +850,7 @@ int aml_dev_try_avsync(struct aml_audio_patch *patch)
         /* for submix ringbuffer tuning */
         if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useAudioMixer) {
                 sm_tune_val = avDiff - seek_duration_ret;
+                seek_duration_ret = 0;
                 if (sm_tune_val < 0) {
                     seek_duration_ret = smringbuffer_seek(patch, sm_tune_val);
                 } else if (patch->audio_latency.smringbuffer_latency > AVSYNC_RINGBUFFER_MIN_LATENCY) {
@@ -837,8 +859,8 @@ int aml_dev_try_avsync(struct aml_audio_patch *patch)
                     seek_duration = (sm_tune_val < valid_tune_space) ? sm_tune_val : valid_tune_space;
                     seek_duration_ret = smringbuffer_seek(patch, seek_duration);
                     ALOGD("%s(), seek_duration_ret:%d, tune_val:%d", __func__, seek_duration_ret, tune_val);
-                    tune_val -= seek_duration_ret;
                 }
+                tune_val -= seek_duration_ret;
         }
 
         vltcy = aml_dev_sample_video_path_latency(patch);
