@@ -493,14 +493,15 @@ int aml_set_ms12_scheduler_state(struct dolby_ms12_desc *ms12)
 {
     struct aml_audio_device *adev = aml_adev_get_handle();
     int sch_state = ms12->ms12_scheduler_state;
-    bool is_arc_connecting = is_HDMI_connected(adev);/*(adev->active_outport == OUTPORT_HDMI_ARC);*/
+    bool is_hdmi_connecting = is_HDMI_connected(adev);
     bool is_netflix = adev->is_netflix;
     unsigned int remaining_time = 0;
     bool is_karaoke_on = false; /* do not standby when karaoke on*/
+    bool need_schedule = !is_hdmi_connecting;
 
     if (sch_state == MS12_SCHEDULER_STANDBY) {
         /*If there are other streams present, the ms12 status to running*/
-        if (aml_get_is_exist_active_stream() || !is_TV(adev) || mmap_audio_has_active_client(adev->mmap_audio_manager)) {
+        if (aml_get_is_exist_active_stream() || !need_schedule || mmap_audio_has_active_client(adev->mmap_audio_manager)) {
             sch_state = MS12_SCHEDULER_RUNNING;
         }
     }
@@ -518,7 +519,7 @@ int aml_set_ms12_scheduler_state(struct dolby_ms12_desc *ms12)
             is_karaoke_on = true;
         }
 #endif
-    if (!is_arc_connecting && !is_netflix && !is_karaoke_on) {
+    if (!is_hdmi_connecting && !is_netflix && !is_karaoke_on) {
         remaining_time = audio_timer_remaining_time(ms12->ms12_timer_id);
         if (remaining_time > 0) {
             audio_timer_stop(ms12->ms12_timer_id);
@@ -541,8 +542,8 @@ int aml_set_ms12_scheduler_state(struct dolby_ms12_desc *ms12)
 
         sch_state = MS12_SCHEDULER_RUNNING;
         set_dolby_ms12_continuous_state(ms12, sch_state);
-        ALOGI("%s  is_arc_connecting:%d, is_netflix:%d, sch_state:%d %s is sent to ms12", __func__,
-            is_arc_connecting, is_netflix, sch_state, scheduler_state_2_string[sch_state]);
+        ALOGI("%s  is_hdmi_connecting:%d, is_netflix:%d, sch_state:%d %s is sent to ms12", __func__,
+            is_hdmi_connecting, is_netflix, sch_state, scheduler_state_2_string[sch_state]);
     }
     ms12->last_scheduler_state = sch_state;
 

@@ -4255,6 +4255,8 @@ static void *dolby_ms12_threadloop(void *data)
     struct aml_stream_out *aml_out = (struct aml_stream_out *)data;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int sem_value = 0;
+    int ret = 0;
     if (ms12 == NULL) {
         ALOGE("%s ms12 pointer invalid!", __FUNCTION__);
         goto Error;
@@ -4290,7 +4292,13 @@ static void *dolby_ms12_threadloop(void *data)
         }
         ALOGV("%s() dolby_ms12_scheduler_run end", __FUNCTION__);
         if (ms12->ms12_continuous_state == MS12_SCHEDULER_STANDBY) {
-            ALOGD("%s  ms12 continuous start standby wait ....\n", __FUNCTION__);
+            ret = sem_getvalue(&ms12->standby_sem, &sem_value);
+            ALOGD("%s  ms12 continuous start standby wait value=%d ret=%d....\n", __FUNCTION__, sem_value, ret);
+            if (ret == 0 && sem_value == 0 && adev->board_config.low_power) {
+                pthread_mutex_lock(&adev->alsa_pcm_lock);
+                aml_alsa_output_close((struct audio_stream_out*)aml_out);
+                pthread_mutex_unlock(&adev->alsa_pcm_lock);
+            }
             ms12->scheduler_run_count = 0;
             if (sem_wait(&ms12->standby_sem)) {
                 ALOGE("%s wait ms12 semaphore failed\n", __FUNCTION__);

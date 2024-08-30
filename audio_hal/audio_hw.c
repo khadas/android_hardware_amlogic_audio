@@ -5258,6 +5258,10 @@ int out_standby_new(struct audio_stream *stream)
     struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
     struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
     int status;
+    bool is_hdmi_connecting = is_HDMI_connected(aml_dev);
+    /*when it is speaker output, we need support standby function*/
+    bool need_schedule = !is_hdmi_connecting;
+
     AM_LOGD("io %d: out:%p streamType:%s", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
 
     aml_audio_trace_int("out_standby_new", 1);
@@ -5265,17 +5269,6 @@ int out_standby_new(struct audio_stream *stream)
         ALOGI("already standby, do nothing");
         aml_audio_trace_int("out_standby_new", 0);
         return 0;
-    }
-
-    if (aml_dev->streamCount <= 1 && is_TV(aml_dev)) {
-        // send the SCHEDULER_STANDBY to ms12.
-        aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_STANDBY);
-        if (aml_dev->useAudioMixer) {
-            ALOGI("send STANDBY msg to submix");
-            aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_STANDBY);
-        }
-    } else {
-        // do something.
     }
 
     pthread_mutex_lock (&aml_out->dev->lock);
@@ -5307,6 +5300,18 @@ int out_standby_new(struct audio_stream *stream)
         delete_mixer_input_port(aml_dev->mixerData, aml_out->inputPortID);
         aml_out->inputPortID = -1;
     }
+
+    if (!aml_get_is_exist_active_stream() && need_schedule) {
+        // send the SCHEDULER_STANDBY to ms12.
+        aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_STANDBY);
+        if (aml_dev->useAudioMixer) {
+            ALOGI("send STANDBY msg to submix");
+            aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_STANDBY);
+        }
+    } else {
+        // do something.
+    }
+
 
     AM_LOGD("io %d: out:%p streamType:%s exit", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
     aml_audio_trace_int("out_standby_new", 0);
@@ -6565,12 +6570,13 @@ static int _get_stream_write_func(struct aml_stream_out *aml_out)
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     struct amlAudioMixer *audio_mixer = adev->mixerData;
+
     /*coverity[missing_lock]*/
     {
         if (ms12->ms12_scheduler_state != MS12_SCHEDULER_RUNNING) {
             aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_RUNNING);
         }
-        if (adev->useAudioMixer && is_TV(adev)) {
+        if (adev->useAudioMixer) {
             AM_LOGV("send RUNNING msg to useAudioMixer");
             aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_RUNNING);
         }
@@ -6983,6 +6989,7 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
     stream_type_t streamType = STREAM_PCM_NORMAL;
     int ret;
     char s0[AUDIO_DEVICE_OUT_STR_LEN], s1[AUDIO_OUTPUT_FLAG_STR_LEN], s2[AUDIO_CONFIG_STR_LEN];
+    bool is_ms12_stream = false;
     AM_LOGD("enter: dev=%p handle=%x devices=0x%x/'%s' flags=0x%x/'%s' config=%s address='%s'",
             dev, handle,
             devices, show_audio_device_out(devices, s0, AUDIO_DEVICE_OUT_STR_LEN),
@@ -7150,8 +7157,14 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
         goto AUDIO_EASE_INIT_FAIL;
     }
 
-    if (aml_stream_register(aml_out) < 0) {
-        AM_LOGE(" aml_stream_register failed.");
+    if (address && !strncmp(address, "ms12_stream", 11)) {
+        is_ms12_stream = true;
+    }
+
+    if (!is_ms12_stream) {
+        if (aml_stream_register(aml_out) < 0) {
+            AM_LOGE(" aml_stream_register failed.");
+        }
     }
 
     memset(aml_out->nickname, 0, sizeof(aml_out->nickname));
@@ -7866,7 +7879,7 @@ int adev_ms12_prepare(struct audio_hw_device *dev) {
                                       AUDIO_OUTPUT_FLAG_NONE,
                                       &stream_config,
                                       &stream_out,
-                                      NULL);
+                                      "ms12_stream");
     if (ret < 0) {
         ALOGE("%s: open output stream failed", __func__);
         pthread_mutex_unlock(&adev->ms12_init_lock);
@@ -8179,6 +8192,7 @@ static int adev_set_device_connected_state_v7(struct audio_hw_device *dev,
     struct aml_audio_device *aml_dev = (struct aml_audio_device *) dev;
     struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
     struct str_parms *parms = NULL;
+    struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
     if (port->type == AUDIO_PORT_TYPE_DEVICE) {
         AM_LOGI("%s address:%s, num_descriptors:%d, num_profiles:%d",
                 connected ? "connected" : "disconnected",
@@ -8197,12 +8211,21 @@ static int adev_set_device_connected_state_v7(struct audio_hw_device *dev,
             }
 
             if (is_HDMI_connected(aml_dev)) {
-                struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
                 /*update sink format when HDMI connected because its capability may be changed*/
                 update_sink_format_after_hotplug(aml_dev);
                 aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_RUNNING);
                 if (aml_dev->useAudioMixer)
                     aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_RUNNING);
+            }
+        } else {
+            if (port->ext.device.type & AUDIO_DEVICE_OUT_HDMI_ARC ||
+                port->ext.device.type & AUDIO_DEVICE_OUT_HDMI) {
+                /*if there is no active stream, switch to standby mode*/
+                if (!aml_get_is_exist_active_stream()) {
+                    aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_STANDBY);
+                    if (aml_dev->useAudioMixer)
+                        aml_audiohal_sch_state_2_submix(audio_mixer, MS12_SCHEDULER_STANDBY);
+                }
             }
         }
         if (port->ext.device.type & AUDIO_DEVICE_OUT_HDMI_ARC) {

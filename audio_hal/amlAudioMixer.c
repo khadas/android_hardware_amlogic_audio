@@ -1851,13 +1851,23 @@ static void *mixer_16b_threadloop(void *data)
         }
 
         if (audio_mixer->submix_scheduler_state == SUBMIX_SCHEDULER_STANDBY) {
-            ALOGD("%s  submix continuous start standby wait ....\n", __FUNCTION__);
+            int sem_value = 0;
+            int ret = 0;
+            ret = sem_getvalue(&audio_mixer->submix_standby_sem, &sem_value);
+            if (ret == 0 && sem_value == 0 && adev->board_config.low_power) {
+                ALOGD("%s  submix continuous start standby wait ....\n", __FUNCTION__);
+                mixer_thread_sleep(audio_mixer);
+            }
             if (sem_wait(&audio_mixer->submix_standby_sem)) {
                 ALOGE("%s wait submix semaphore failed\n", __FUNCTION__);
             } else {
+                if (audio_mixer->submix_standby) {
+                    mixer_output_startup(audio_mixer);
+                }
                 ALOGD("%s wait submix semaphore successful, currently wakedup.\n", __FUNCTION__);
             }
         }
+
 
         if (pstVirtualBuffer == NULL) {
             if (audio_mixer->aaudio_low_latency) {
@@ -2458,15 +2468,16 @@ void set_submix_continuous_state(struct amlAudioMixer *audio_mixer, int state) {
 int aml_set_submix_scheduler_state(struct amlAudioMixer *audio_mixer, int sch_state)
 {
     struct aml_audio_device *adev = aml_adev_get_handle();
-    bool is_arc_connecting = is_HDMI_connected(adev);/*(adev->active_outport == OUTPORT_HDMI_ARC);*/
+    bool is_hdmi_connecting = is_HDMI_connected(adev);
     bool is_netflix = adev->is_netflix;
     unsigned int remaining_time = 0;
     bool is_karaoke_on = false; /* do not standby when karaoke on*/
+    bool need_schedule = !is_hdmi_connecting;
 
     if (sch_state == SUBMIX_SCHEDULER_STANDBY) {
         /*If there are other streams present, the submix status to running*/
         //aml_get_is_exist_active_stream() to replace usecase_masks
-        if (aml_get_is_exist_active_stream() || !is_TV(adev) || mmap_audio_has_active_client(adev->mmap_audio_manager)) {
+        if (aml_get_is_exist_active_stream() || !need_schedule || mmap_audio_has_active_client(adev->mmap_audio_manager)) {
             sch_state = SUBMIX_SCHEDULER_RUNNING;
         }
     }
@@ -2485,7 +2496,7 @@ int aml_set_submix_scheduler_state(struct amlAudioMixer *audio_mixer, int sch_st
         }
 #endif
 
-    if (!is_arc_connecting && !is_netflix && !is_karaoke_on) {
+    if (!is_hdmi_connecting && !is_netflix && !is_karaoke_on) {
         remaining_time = audio_timer_remaining_time(audio_mixer->submix_timer_id);
         if (remaining_time > 0) {
             audio_timer_stop(audio_mixer->submix_timer_id);
@@ -2505,8 +2516,8 @@ int aml_set_submix_scheduler_state(struct amlAudioMixer *audio_mixer, int sch_st
 
         sch_state = SUBMIX_SCHEDULER_RUNNING;
         set_submix_continuous_state(audio_mixer, sch_state);
-        ALOGI("%s  is_arc_connecting:%d, is_netflix:%d, sch_state:%d %s is sent to submix", __func__,
-            is_arc_connecting, is_netflix, sch_state, submix_state_2_string[sch_state]);
+        ALOGI("%s  is_hdmi_connecting:%d, is_netflix:%d, sch_state:%d %s is sent to submix", __func__,
+            is_hdmi_connecting, is_netflix, sch_state, submix_state_2_string[sch_state]);
     }
 
     audio_mixer->last_scheduler_state = sch_state;

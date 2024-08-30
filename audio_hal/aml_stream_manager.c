@@ -266,14 +266,13 @@ bool aml_get_is_exist_active_stream(void)
             ptmp = (struct stream_infos *)item;
             amlStream = (struct aml_stream_out *)ptmp->pStream;
             nodeIndex++;
+            if (!amlStream->standby) {
+                retValue = true;
+                break;
+            }
         }
 
-        if (nodeIndex >= 2) {//main stream exist.
-            retValue = true;
-        } else if (nodeIndex == 1 && !amlStream->standby) {//only exist pcm normal stream.
-            retValue = true;
-        }
-        AM_LOGV(" ptmp:%p  pStream:%p, amlStream:%p, streamCount:%u nodeIndex:%u, retValue:%d",
+        AM_LOGI(" ptmp:%p  pStream:%p, amlStream:%p, streamCount:%u nodeIndex:%u, retValue:%d",
             ptmp, ptmp->pStream, amlStream, adev->streamCount, nodeIndex, retValue);
     }
 
