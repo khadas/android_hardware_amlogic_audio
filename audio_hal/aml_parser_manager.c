@@ -130,6 +130,10 @@ static aml_parser_func_t *_get_dynamic_parser_function(aml_parser_t *pAmlParser,
 {
     aml_parser_func_t *pParserFunc = NULL;
     int type = _convert_format_to_parser_type(inFormat, isHwsyncParser);
+    if (type < 0) {
+        AM_LOGE("_convert_format_to_parser_type failed,type = %d\n",type);
+        return pParserFunc;
+    }
 
     if (pAmlParser && pAmlParser->parserInfos[type].pFunc) {
         return pParserFunc = (aml_parser_func_t *)pAmlParser->parserInfos[type].pFunc;
@@ -197,6 +201,10 @@ static void _get_pParserFunc_and_Handle_from_pAmlParser(aml_parser_t *pAmlParser
         //process should be called by stream,so this hwsync would match with it.
         bool isHwsyncParser = pAmlParser->parserConfig.isHwsyncFlag;
         int type = _convert_format_to_parser_type(inFormat, isHwsyncParser);
+        if (type < 0) {
+            AM_LOGE("_convert_format_to_parser_type failed,type = %d\n",type);
+            return;
+        }
         aml_parser_func_t *pParserFunc = pAmlParser->parserInfos[type].pFunc;
         void *pParserHandle = pAmlParser->parserInfos[type].pHandle;
 
@@ -222,6 +230,11 @@ int parser_data_callback(void *priObject, void *aBuffer, void *pParserHandle)
         parser_config_t *pParserConfig = &(pAmlParser->parserConfig);
         audio_format_t inSubFormat = pParserConfig->dataFormat.subFormat;
         int type = _convert_format_to_parser_type(inSubFormat, isHwsyncParser);
+        if (type < 0) {
+            AM_LOGE("_convert_format_to_parser_type failed,type = %d\n",type);
+            return retValue;
+        }
+
         aml_parser_func_t *pSubParserFunc = NULL;
         void *pSubParserHandle = NULL;
         aml_audio_buffer_t *outAudioBuffer = NULL;
@@ -298,6 +311,10 @@ int aml_parser_process(aml_parser_t *pAmlParser, const void *aBuffer, void *pCal
     //process should be called by stream,so this hwsync would match with it.
     bool isHwsyncParser = pAmlParser->parserConfig.isHwsyncFlag;
     int type = _convert_format_to_parser_type(inFormat, isHwsyncParser);
+    if (type < 0) {
+        AM_LOGE("_convert_format_to_parser_type failed,type = %d\n",type);
+        return ret;
+    }
     void *pParserHandle = NULL;
 
     pAmlParser->pWriteCallback = pCallback;
@@ -487,6 +504,11 @@ static int _create_parser_and_config_parserinfo(aml_parser_t *pAmlParser, audio_
         goto err_init_parser;
     }
     type = _convert_format_to_parser_type(inFormat, isHwsyncParser);
+    if (type < 0) {
+        AM_LOGE("_convert_format_to_parser_type failed,type = %d\n",type);
+        retValue = -1;
+        goto err_init_parser;
+    }
     parserType = type;
     pAmlParser->parserInfos[type].type= parserType;
     pAmlParser->parserInfos[type].pFunc = pParserFunc;

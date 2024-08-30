@@ -5428,12 +5428,12 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
 
             if (reset_decoder) {
                 /*if decoder is init, we close it first*/
+                pthread_mutex_lock(&aml_out->dec_MutexLock);
                 if (aml_out->aml_dec) {
-                    pthread_mutex_lock(&aml_out->dec_MutexLock);
                     aml_decoder_release(aml_out->aml_dec);
                     aml_out->aml_dec = NULL;
-                    pthread_mutex_unlock(&aml_out->dec_MutexLock);
                 }
+                pthread_mutex_unlock(&aml_out->dec_MutexLock);
 
                 memset(&aml_out->dec_config, 0, sizeof(aml_dec_config_t));
 

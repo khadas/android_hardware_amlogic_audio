@@ -1641,6 +1641,10 @@ char **DolbyMS12ConfigParams::GetDolbyMS12ConfigParams(int *argc, int arg_type)
             ConfigParams = mEncConfigParams;
             ParamNum = &mEncParamNum;
             break;
+        default:
+            ConfigParams = NULL;
+            ParamNum = NULL;
+            break;
     }
 
     if (argc && ConfigParams) {
@@ -2116,6 +2120,9 @@ void DolbyMS12ConfigParams::ResetConfigParams(int arg_type)
             break;
         case MS12_ARG_TYPE_ENC:
             ConfigParams = mEncConfigParams;
+            break;
+        default:
+            ConfigParams = NULL;
             break;
     }
     int i = 0;

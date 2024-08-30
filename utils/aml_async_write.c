@@ -477,6 +477,7 @@ static void *async_write_threadloop(void *data)
 
             ALOGI("%s enter standby", __func__);
             pthread_mutex_lock(&p_worker->wake_mutex);
+            /*coverity[dead_wait]*/
             pthread_cond_wait(&p_worker->wake_cond, &p_worker->wake_mutex);
             pthread_mutex_unlock(&p_worker->wake_mutex);
             ALOGI("%s leave standby", __func__);
@@ -493,6 +494,7 @@ static void *async_write_threadloop(void *data)
             }
             _ts_wait_time_us(&sleep_ts, delay_ms * 1000);
             pthread_mutex_lock(&p_worker->wake_mutex);
+            /*coverity[dead_wait]*/
             pthread_cond_timedwait(&p_worker->wake_cond, &p_worker->wake_mutex, &sleep_ts);
             pthread_mutex_unlock(&p_worker->wake_mutex);
         }
