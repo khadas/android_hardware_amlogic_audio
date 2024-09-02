@@ -82,6 +82,9 @@ cc_library {
         "usb/ModuleUsb.cpp",
         "usb/StreamUsb.cpp",
         "usb/UsbAlsaMixerControl.cpp",
+        "amlprimary/AmlAidlConversion.cpp",
+        "amlprimary/AmlStream.cpp",
+        "amlprimary/AmlModule.cpp",
     ],
     generated_sources: [
         "audio_policy_configuration_aidl_default",

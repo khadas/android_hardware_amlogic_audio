@@ -1,0 +1,95 @@
+/*
+ * Copyright (C) 2023 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#pragma once
+
+#include "core-impl/Module.h"
+
+extern "C" {
+#include <hardware/audio.h>
+#include <hardware/hardware.h>
+}
+#include <media/AudioParameter.h>
+#include <media/TypeConverter.h>
+
+namespace aidl::android::hardware::audio::core {
+
+class AmlModule final : public Module  {
+  public:
+    AmlModule(std::unique_ptr<Configuration>&& config)
+        : Module(Type::DEFAULT, std::move(config)) {
+                loadAmlAudiohal();}
+
+  protected:
+    ndk::ScopedAStatus getTelephony(std::shared_ptr<ITelephony>* _aidl_return) override;
+
+    ndk::ScopedAStatus createInputStream(
+            StreamContext&& context,
+            const ::aidl::android::hardware::audio::common::SinkMetadata& sinkMetadata,
+            const std::vector<::aidl::android::media::audio::common::MicrophoneInfo>& microphones,
+            std::shared_ptr<StreamIn>* result) override;
+    ndk::ScopedAStatus createOutputStream(
+            StreamContext&& context,
+            const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata,
+            const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
+                    offloadInfo,
+            std::shared_ptr<StreamOut>* result) override;
+    int32_t getNominalLatencyMs(
+            const ::aidl::android::media::audio::common::AudioPortConfig& portConfig) override;
+
+    //***********aml aidl hal  add************************
+
+     ndk::ScopedAStatus setMasterVolume(float in_volume) override;
+     ndk::ScopedAStatus getMasterVolume(float* _aidl_return) override;
+     ndk::ScopedAStatus setMasterMute(bool in_mute) override;
+     ndk::ScopedAStatus getMasterMute(bool* _aidl_return) override;
+     ndk::ScopedAStatus setMicMute(bool in_mute) override;
+     ndk::ScopedAStatus getMicMute(bool* _aidl_return) override;
+     ndk::ScopedAStatus updateScreenState(bool in_isTurnedOn) override;
+     ndk::ScopedAStatus updateScreenRotation(
+        ::aidl::android::hardware::audio::core::IModule::ScreenRotation in_rotation) override;
+     ndk::ScopedAStatus generateHwAvSyncId(int32_t* _aidl_return) override;
+     ndk::ScopedAStatus setAudioPatch(const AudioPatch& in_requested,
+                                     AudioPatch* _aidl_return) override;
+     ndk::ScopedAStatus resetAudioPatch(int32_t in_patchId) override;
+     ndk::ScopedAStatus updateAudioMode(
+            ::aidl::android::media::audio::common::AudioMode in_mode) override;
+     ndk::ScopedAStatus setAudioPortConfig(
+        const ::aidl::android::media::audio::common::AudioPortConfig& in_requested,
+        ::aidl::android::media::audio::common::AudioPortConfig* out_suggested,
+        bool* _aidl_return) override;
+      void onExternalDeviceConnectionChanged(
+            const ::aidl::android::media::audio::common::AudioPort& audioPort, bool connected) override;
+
+      std::vector<::aidl::android::media::audio::common::MicrophoneInfo> getMicrophoneInfos();
+
+      ndk::ScopedAStatus populateConnectedDevicePort(
+        ::aidl::android::media::audio::common::AudioPort* audioPort, int32_t nextPortId);
+
+    //***********aiguo test end**************************
+
+  private:
+    ChildInterface<ITelephony> mTelephony;
+
+   //***********aiguo test start************************
+    void loadAmlAudiohal();
+    int loadAudioInterface(const char* if_name, audio_hw_device_t** dev);
+    audio_hw_device_t* mHWDevice;
+   //***********aiguo test end**************************
+};
+
+
+}  // namespace aidl::android::hardware::audio::core
