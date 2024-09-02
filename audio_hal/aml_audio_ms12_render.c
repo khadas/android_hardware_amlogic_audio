@@ -467,7 +467,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                     int output_sr = OUTPUT_ALSA_SAMPLERATE;
                     if (dec_pcm_data->data_sr != OUTPUT_ALSA_SAMPLERATE) {
                         audio_resample_config_t cfg = {
-                            .aformat = get_primary_out_format(adev),
+                            .aformat = dec_pcm_data->data_format,
                             .channels = dec_pcm_data->data_ch,
                             .input_sr = input_sr,
                             .output_sr = output_sr,
