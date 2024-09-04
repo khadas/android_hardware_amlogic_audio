@@ -603,6 +603,7 @@ struct aml_audio_device {
     pthread_mutex_t streamList_MutexLock;
     uint32_t streamCount;
     bool reset_hdmitx_audio;
+    bool mlock_library_done;  /* mlock the necessary library map address, avoid library page fault(stuck a while) */
 };
 
 struct meta_data {
