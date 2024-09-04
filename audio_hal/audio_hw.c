@@ -8664,9 +8664,9 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         ALOGI("%s() audio source gain: atv:%f, dtv:%f, hdmiin:%f, av:%f, media:%f", __func__,
            adev->eq_data.s_gain.atv, adev->eq_data.s_gain.dtv,
            adev->eq_data.s_gain.hdmi, adev->eq_data.s_gain.av, adev->eq_data.s_gain.media);
-        ALOGI("%s() audio device gain: speaker:%f, spdif_arc:%f, headphone:%f", __func__,
+        ALOGI("%s() audio device gain: speaker:%f, spdif_arc:%f, headphone:%f, media2spk_extra_gain:%f", __func__,
            adev->eq_data.p_gain.speaker, adev->eq_data.p_gain.spdif_arc,
-              adev->eq_data.p_gain.headphone);
+              adev->eq_data.p_gain.headphone, adev->eq_data.p_gain.media2spk_extra_gain);
 
         init_noise_gate_wrap(adev, adev->eq_data.noise_gate.aml_ng_enable,
                                 adev->eq_data.noise_gate.aml_ng_level,

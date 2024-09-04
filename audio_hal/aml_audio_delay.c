@@ -79,7 +79,7 @@ int aml_audio_delay_set_time(aml_audio_delay_type_e enAudioDelayType, int s32Del
         if (AML_DELAY_OUTPORT_ALL == enAudioDelayType) {
             // calculate the max size for 8ch
             u32ChannelCnt = 8;
-            s32BufferSize = 192 * u32ChannelCnt * 4 * (g_u32OutDelayMaxDefault[enAudioDelayType] + AML_AUDIO_DELAY_BUFSIZE_EXPANDING); // use max buffer size
+            s32BufferSize = 48 * u32ChannelCnt * 4 * (g_u32OutDelayMaxDefault[enAudioDelayType] + AML_AUDIO_DELAY_BUFSIZE_EXPANDING); // use max buffer size
             for (int i= 0;i < AML_DELAY_OUTPORT_BUTT;++i) {
                 init_ret = ring_buffer_init(&g_stAudioOutputDelay[i].stDelayRbuffer, s32BufferSize);
                 if (init_ret != 0) {
@@ -89,7 +89,7 @@ int aml_audio_delay_set_time(aml_audio_delay_type_e enAudioDelayType, int s32Del
                 g_stAudioOutputDelay[i].is_init_buffer = true;
             }
         } else {
-            s32BufferSize = 192 * u32ChannelCnt * 4 * (g_u32OutDelayMaxDefault[enAudioDelayType] + AML_AUDIO_DELAY_BUFSIZE_EXPANDING); // use max buffer size
+            s32BufferSize = 48 * u32ChannelCnt * 4 * (g_u32OutDelayMaxDefault[enAudioDelayType] + AML_AUDIO_DELAY_BUFSIZE_EXPANDING); // use max buffer size
             init_ret = ring_buffer_init(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer, s32BufferSize);
             if (init_ret != 0) {
                 ALOGE("[%s:%d] init is error", __func__, __LINE__);
@@ -98,7 +98,7 @@ int aml_audio_delay_set_time(aml_audio_delay_type_e enAudioDelayType, int s32Del
             g_stAudioOutputDelay[enAudioDelayType].is_init_buffer = true;
         }
         if (enAudioDelayType == AML_DELAY_OUTPORT_SPDIF) {
-            s32BufferSize = 48000 * 2 * 2 / 1000 * (g_u32OutDelayMaxDefault[AML_DELAY_OUTPORT_SPDIF_RAW] + AML_AUDIO_DELAY_BUFSIZE_EXPANDING); // use max buffer size
+            s32BufferSize = 48 * 2 * 2 * (g_u32OutDelayMaxDefault[AML_DELAY_OUTPORT_SPDIF_RAW] + AML_AUDIO_DELAY_BUFSIZE_EXPANDING); // use max buffer size
             init_ret = ring_buffer_init(&g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_RAW].stDelayRbuffer, s32BufferSize);
             if (init_ret != 0) {
                 ALOGE("[%s:%d] init is error", __func__, __LINE__);
@@ -106,7 +106,7 @@ int aml_audio_delay_set_time(aml_audio_delay_type_e enAudioDelayType, int s32Del
             }
             g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_RAW].is_init_buffer = true;
 
-            s32BufferSize = 192000 * 2 * 2 * 4 / 1000 * (g_u32OutDelayMaxDefault[AML_DELAY_OUTPORT_SPDIF_B_RAW] + AML_AUDIO_DELAY_BUFSIZE_EXPANDING); // use max buffer size for AML_MAT
+            s32BufferSize = 192 * 2 * 2 * 4 * (g_u32OutDelayMaxDefault[AML_DELAY_OUTPORT_SPDIF_B_RAW] + AML_AUDIO_DELAY_BUFSIZE_EXPANDING); // use max buffer size for AML_MAT
             init_ret = ring_buffer_init(&g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_B_RAW].stDelayRbuffer, s32BufferSize);
             if (init_ret != 0) {
                 ALOGE("[%s:%d] init is error", __func__, __LINE__);

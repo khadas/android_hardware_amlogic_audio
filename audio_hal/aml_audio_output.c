@@ -249,11 +249,12 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
         }
 
 #ifdef ADD_AUDIO_DELAY_INTERFACE
-            if (dev != AML_AUDIO_OUT_DEV_TYPE_OTHER) {
-                aml_audio_delay_process(out_dev_convert_to_delay_type(dev), processing_buffer, bytes,
-                    format, MM_FULL_POWER_SAMPLING_RATE);
-            }
+        if (dev != AML_AUDIO_OUT_DEV_TYPE_OTHER) {
+            aml_audio_delay_process(out_dev_convert_to_delay_type(dev), processing_buffer, bytes,
+                format, MM_FULL_POWER_SAMPLING_RATE);
+        }
 #endif
+
         //volume process
         if (!adev->volume_ease.ease->do_easing || dev != AML_AUDIO_OUT_DEV_TYPE_SPEAKER) {
             apply_volume_2ch_by_format(volume, processing_buffer, samples, format, AUDIO_FORMAT_PCM_32_BIT);
