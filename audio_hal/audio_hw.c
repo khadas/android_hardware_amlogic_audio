@@ -1679,7 +1679,10 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
         }
         /*this for pass CTS,resume *frame > pause *frame ,so need add 16 when resume,
         Otherwise, if pause and resume are equal, the CTS test code will think that the playback has ended*/
-        *frames = *frames >= out->last_frames_when_paused ? *frames : out->last_frames_when_paused + 16;
+        if (*frames < out->last_frames_when_paused) {
+            *frames = out->last_frames_when_paused + 16;
+            out->last_frames_when_paused = *frames;
+        }
         unsigned int output_sr = (out->config.rate) ? (out->config.rate) : (MM_FULL_POWER_SAMPLING_RATE);
         if ((*frames * out->hal_rate) / output_sr >= out->last_frames_when_paused) {
             *frames = *frames * out->hal_rate / output_sr;
@@ -6686,8 +6689,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     //cts tunnel underrun case failed, depond on pause/resume invoked from AudioFlinger.
     //sometimes AudioFlinger always invoke the pause to Hal during 800ms for track retry count.
     //so add this code to control pause/resume MediaSync and video in Hal.
-    if (adev->dolby_lib_type == eDolbyMS12Lib
-        && aml_out->streamType == STREAM_PCM_HWSYNC && aml_out->pause_status == true) {
+    if (aml_out->streamType == STREAM_PCM_HWSYNC && aml_out->pause_status == true) {
         out_resume_new(stream);
     }
 
