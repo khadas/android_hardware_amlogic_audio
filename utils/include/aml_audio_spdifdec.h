@@ -53,12 +53,14 @@ enum IEC61937_PC_Value {
 #endif
 
 #define MAT_PERIOD_SIZE  (61440)
-#define DTS1_PERIOD_SIZE (2048)
-#define DTS2_PERIOD_SIZE (4096)
-#define DTS3_PERIOD_SIZE (8192)
 
-#define DTSHD_PERIOD_SIZE   (512*8)
-#define DTSHD_PERIOD_SIZE_1 (512*32)
-#define DTSHD_PERIOD_SIZE_2 (512*48)
+#define DTS_TYPE_I_PERIOD_SIZE   (2048)
+#define DTS_TYPE_II_PERIOD_SIZE  (4096)
+#define DTS_TYPE_III_PERIOD_SIZE (8192)
+//The range of DTS Type IV period size is 2048~65536, and the specific value depends on the 8-10 bit of the Pc.
+#define DTS_TYPE_IV_PERIOD_SIZE  (2048)
+
+#define DTS_TYPE_IV_SUB_TYPE_DTS_HD     0x0
+#define DTS_TYPE_IV_SUB_TYPE_DTS_UHD    0x8
 
 #endif

@@ -224,7 +224,7 @@ static int get_iec61937_info(void *phandle, const void * buf, int32_t size, int3
         }
         case IEC61937_DTS1:
         {
-            *package_size = DTS1_PERIOD_SIZE;
+            *package_size = DTS_TYPE_I_PERIOD_SIZE;
             /*length code is in bits*/
             *payload_size = pd >> 3;
             spdif_dec_handle->format = AUDIO_FORMAT_DTS;
@@ -232,7 +232,7 @@ static int get_iec61937_info(void *phandle, const void * buf, int32_t size, int3
         }
         case IEC61937_DTS2:
         {
-            *package_size = DTS2_PERIOD_SIZE;
+            *package_size = DTS_TYPE_II_PERIOD_SIZE;
             /*length code is in bits*/
             *payload_size = pd >> 3;
             spdif_dec_handle->format = AUDIO_FORMAT_DTS;
@@ -240,7 +240,7 @@ static int get_iec61937_info(void *phandle, const void * buf, int32_t size, int3
         }
         case IEC61937_DTS3:
         {
-            *package_size = DTS3_PERIOD_SIZE;
+            *package_size = DTS_TYPE_III_PERIOD_SIZE;
             /*length code is in bits*/
             *payload_size = pd >> 3;
             spdif_dec_handle->format = AUDIO_FORMAT_DTS;
@@ -248,10 +248,10 @@ static int get_iec61937_info(void *phandle, const void * buf, int32_t size, int3
         }
         case IEC61937_DTSHD:
         {
-            /*Value of 8-12bit is framesize*/
+            /*Value of 8-10bit is framesize*/
             tmp = (pc & 0x7ff) >> 8;
             /*refer to IEC 61937-5 pdf, table 6*/
-            *package_size = DTSHD_PERIOD_SIZE << tmp ;
+            *package_size = DTS_TYPE_IV_PERIOD_SIZE << tmp ;
             spdif_dec_handle->format = AUDIO_FORMAT_DTS_HD;
             break;
         }
@@ -278,24 +278,38 @@ static int get_iec61937_info(void *phandle, const void * buf, int32_t size, int3
 /*refer kodi how to add 12 bytes header for DTS HD
 01 00 00 00 00 00 00 00 fe fe ** **, last 2 bytes for data size
 */
-static int get_dtshd_info(void * buf, int32_t size, int32_t *payload_size)
+static int get_dtshd_info(void * buf, int32_t size, int32_t *payload_size, int32_t *dts_type4_subtype)
 {
-    char *read_pointer = (char*)buf + IEC61937_HEADER_SIZE;
     if (size < (IEC61937_HEADER_SIZE + IEC61937_DTSHD_HEAD_SIZE)) {
         *payload_size = 0;
         return -1;
     }
+    char *read_pointer = (char*)buf;
+    *dts_type4_subtype = read_pointer[5] & 0x18; // Pc[11]~Pc[12], according to IEC61937-5.
+    read_pointer += IEC61937_HEADER_SIZE;
 
-    if (read_pointer[0] == 0x00 && read_pointer[1] == 0x01 && read_pointer[8] == 0xfe && read_pointer[9] == 0xfe) {
-        *payload_size = (read_pointer[10] | read_pointer[11] << 8);
-    } else if ((read_pointer[0] == 0x01 && read_pointer[1] == 0x00 && read_pointer[8] == 0xfe && read_pointer[9] == 0xfe)) {
-        *payload_size = (read_pointer[11] | read_pointer[10] << 8);
-    } else {
-        ALOGE("DTS HD error data\n");
-        *payload_size = 0;
-        return -1;
+    if (*dts_type4_subtype == DTS_TYPE_IV_SUB_TYPE_DTS_HD) {
+        if (read_pointer[0] == 0x00 && read_pointer[1] == 0x01 && read_pointer[8] == 0xfe && read_pointer[9] == 0xfe) {
+            *payload_size = (read_pointer[10] | read_pointer[11] << 8);
+        } else if ((read_pointer[0] == 0x01 && read_pointer[1] == 0x00 && read_pointer[8] == 0xfe && read_pointer[9] == 0xfe)) {
+            *payload_size = (read_pointer[11] | read_pointer[10] << 8);
+        } else {
+            ALOGE("DTS HD error data\n");
+            *payload_size = 0;
+            return -1;
+        }
+    } else if (*dts_type4_subtype == DTS_TYPE_IV_SUB_TYPE_DTS_UHD) {
+        if ((read_pointer[0] == 0x01 || read_pointer[0] == 0x02) && read_pointer[8] == 0xfe && read_pointer[9] == 0xfe) {
+            *payload_size = (read_pointer[10] | read_pointer[11] << 8);
+        } else if (((read_pointer[1] == 0x01 || read_pointer[1] == 0x02) && read_pointer[9] == 0xfe && read_pointer[8] == 0xfe)) {
+            *payload_size = (read_pointer[11] | read_pointer[10] << 8);
+        } else {
+            ALOGE("DTS UHD error data\n");
+            *payload_size = 0;
+            return -1;
+        }
     }
-
+    ALOGV("%s %d dts_type4_subtype 0x%x payload_size %d", __FUNCTION__, __LINE__, *dts_type4_subtype, *payload_size);
     return 0;
 }
 
@@ -474,6 +488,8 @@ static int aml_spdif_decoder_addbytes
     int32_t package_size = 0;
     int32_t payload_size = 0;
     int32_t new_buf_size = 0;
+    int32_t dtshd_header_len = 0;
+    int32_t dts_type4_subtype = 0;
     int ret = 0;
 
     if (!spdif_dec_handle || !inbuf || !spdifdec_buf || !buf_left || !buf_offset || !used_size || !out_size) {
@@ -493,6 +509,7 @@ static int aml_spdif_decoder_addbytes
 
     /*if it is DTS HD, we need more 12 bytes to calculate the payload size*/
     if (spdif_dec_handle->format == AUDIO_FORMAT_DTS_HD) {
+        dtshd_header_len = IEC61937_DTSHD_HEAD_SIZE;
         need_size = (IEC61937_HEADER_SIZE + IEC61937_DTSHD_HEAD_SIZE) - spdif_dec_handle->buf_remain;
         if (need_size > 0) {
             /*if there is no enough data, try to get more*/
@@ -508,7 +525,7 @@ static int aml_spdif_decoder_addbytes
             *buf_left = n_bytes_inbuf - *buf_offset;
         }
 
-        ret = get_dtshd_info(spdifdec_buf, (IEC61937_HEADER_SIZE + IEC61937_DTSHD_HEAD_SIZE), &payload_size);
+        ret = get_dtshd_info(spdifdec_buf, (IEC61937_HEADER_SIZE + IEC61937_DTSHD_HEAD_SIZE), &payload_size, &dts_type4_subtype);
         if (ret != 0) {
             goto DO_SYNC;
         }
@@ -521,8 +538,8 @@ static int aml_spdif_decoder_addbytes
     }
 
     /*we have a complete payload*/
-    if ((spdif_dec_handle->buf_remain - IEC61937_HEADER_SIZE + *buf_left) >= payload_size) {
-        need_size = payload_size - (spdif_dec_handle->buf_remain - IEC61937_HEADER_SIZE);
+    if ((spdif_dec_handle->buf_remain - IEC61937_HEADER_SIZE - dtshd_header_len + *buf_left) >= payload_size) {
+        need_size = payload_size - (spdif_dec_handle->buf_remain - IEC61937_HEADER_SIZE - dtshd_header_len);
         if (need_size >= 0) {
             new_buf_size = spdif_dec_handle->buf_remain + need_size;
             if (new_buf_size > spdif_dec_handle->buf_size) {
@@ -541,7 +558,7 @@ static int aml_spdif_decoder_addbytes
             *buf_left = n_bytes_inbuf - *buf_offset;
             /*we may have some stuffing data, we can skip it*/
             if (*buf_left > 0) {
-                int32_t stuff_size = package_size - IEC61937_HEADER_SIZE - payload_size;
+                int32_t stuff_size = package_size - IEC61937_HEADER_SIZE - payload_size - dtshd_header_len;
                 if (stuff_size < 0) {
                     ALOGE("%s we can't get here suff size =%d", __func__, stuff_size);
                     goto DO_SYNC;
@@ -552,7 +569,7 @@ static int aml_spdif_decoder_addbytes
                     *buf_offset += *buf_left;
                 }
             }
-            *output_buf = (void*)(spdifdec_buf + IEC61937_HEADER_SIZE);
+            *output_buf = (void*)(spdifdec_buf + IEC61937_HEADER_SIZE + dtshd_header_len);
             *out_size   = payload_size;
             *used_size = *buf_offset;
             ALOGV("OK type=0x%x payload size=%d used size=%d\n", spdif_dec_handle->format, payload_size, *buf_offset);
@@ -561,7 +578,7 @@ static int aml_spdif_decoder_addbytes
             spdif_dec_handle->status = SPDIF_DEC_SYNCING;
         }else {
             /*internal buf has more data than payload, we only need part of it*/
-            *output_buf = (void*)(spdifdec_buf + IEC61937_HEADER_SIZE);
+            *output_buf = (void*)(spdifdec_buf + IEC61937_HEADER_SIZE + dtshd_header_len);
             *out_size   = payload_size;
             /*move need_size bytes back to original buf*/
             *used_size = *buf_offset + need_size;

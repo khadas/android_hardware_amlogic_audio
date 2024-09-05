@@ -527,19 +527,17 @@ static size_t out_get_buffer_size (const struct audio_stream *stream)
         break;
     case AUDIO_FORMAT_DTS:
         if (stream->get_format(stream) == AUDIO_FORMAT_IEC61937) {
-            size = DTS1_PERIOD_SIZE / 2;
+            size = DTS_TYPE_I_PERIOD_SIZE / 2;
         } else {
             if (adev->stream_bitrate != 0  && adev->stream_bitrate != -1 && adev->stream_bitrate <= 768000) {     //lbr bitrate range = 32000~768000
                 size = ((adev->stream_bitrate >> 3) / 1000) * OFFLOAD_BUFFER_SIZE_DURATION_MS;
                 /*align to 8 byte*/
                 size = size & ~(OFFLOAD_BUFFER_SIZE_ALIGNMENT - 1);
-                if (size > DTS_OFFLOAD_BUFFER_MAX_SIZE) {
+                if (size > DTS_OFFLOAD_BUFFER_MAX_SIZE || size <= 0) {
                     size = DTS_OFFLOAD_BUFFER_MAX_SIZE;
-                } else if (size <= 0) {
-                    size = DTSHD_PERIOD_SIZE * 8;
                 }
             } else {
-                size = DTSHD_PERIOD_SIZE * 8;
+                size = DTS_OFFLOAD_BUFFER_MAX_SIZE;
             }
         }
         ALOGI("%s AUDIO_FORMAT_DTS buffer size = %zu frames", __FUNCTION__, size);
@@ -552,19 +550,17 @@ static size_t out_get_buffer_size (const struct audio_stream *stream)
                 size = ((adev->stream_bitrate >> 3) / 1000) * OFFLOAD_BUFFER_SIZE_DURATION_MS;
                 /*align to 8 byte*/
                 size = size & ~(OFFLOAD_BUFFER_SIZE_ALIGNMENT - 1);
-                if (size > DTS_OFFLOAD_BUFFER_MAX_SIZE) {
+                if (size > DTS_OFFLOAD_BUFFER_MAX_SIZE || size <= 0) {
                     size = DTS_OFFLOAD_BUFFER_MAX_SIZE;
-                } else if (size <= 0) {
-                    size = DTSHD_PERIOD_SIZE * 8;
                 }
             } else {
-                size = DTSHD_PERIOD_SIZE * 8;
+                size = DTS_OFFLOAD_BUFFER_MAX_SIZE;
             }
         }
         ALOGI("%s AUDIO_FORMAT_DTS_HD buffer size = %zu frames", __FUNCTION__, size);
         break;
     case AUDIO_FORMAT_DTS_UHD_P2:
-        size = DTSHD_PERIOD_SIZE;
+        size = DTS_OFFLOAD_BUFFER_MAX_SIZE / 8;
         ALOGI("%s AUDIO_FORMAT_DTS_UHD_P2 buffer size = %zu frames", __FUNCTION__, size);
         break;
 #if 0

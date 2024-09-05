@@ -987,22 +987,7 @@ hwsync_rewrite:
 
 
     if (consumed_bytes > 0 &&  inBytes > parsed_size) {//need to keep parser
-
-        /* We need to wait for Google to fix the issue:
-         * Issue: After pause, there will be residual sound in AF, which will cause NTS fail.
-         * Now we need to judge whether the current format is DTS */
-        // this dts decoding more frames logic should be put to decoder module.
-        if (false && is_dts_format(aml_out->hal_internal_format)) {
-            // For some low bitrate streams, we need to decode more frames to avoid underrun.
-            // (DTSHD_PERIOD_SIZE) is the value after tuning.
-            if (parsed_size < DTSHD_PERIOD_SIZE) {
-                goto hwsync_rewrite;
-            } else {
-                return parsed_size;
-            }
-        } else {
-            goto hwsync_rewrite;
-        }
+        goto hwsync_rewrite;
     } else {//input data was parsed completely.
         ret = parsed_size;
     }

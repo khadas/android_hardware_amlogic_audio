@@ -89,6 +89,9 @@
 (__cur_syncword == AML_DTSX_SYNCWORD_STANDALONE_METADATA || __cur_syncword == AML_DTSX_SYNCWORD_STANDALONE_METADATA_M\
 || __cur_syncword == AML_DTSX_SYNCWORD_FTOC_NONSYNC || __cur_syncword == AML_DTSX_SYNCWORD_FTOC_NONSYNC_M)
 
+#define AML_DTSX_FTOC_SYNC_M(__cur_syncword) \
+(__cur_syncword == AML_DTSX_SYNCWORD_STANDALONE_METADATA_M || __cur_syncword == AML_DTSX_SYNCWORD_FTOC_NONSYNC_M)
+
 #define DCA_CHECK_NULL_STR(x)     (NULL == x ? #x : "")
 #define DCA_CHECK_STATUS(status, state_code)       (status & state_code)
 #define DCA_ADD_STATUS(status, state_code)       (status |= state_code)
@@ -486,7 +489,7 @@ static int _dtsx_frame_scan(dtsx_dec_t *dts_dec)
                                 }
                             }
                         } else {
-                            if (read_pointer[3] != 0x1 && read_pointer[3] != 0x2) {
+                            if (read_pointer[1] != 0x1 && read_pointer[1] != 0x2) {
                                 ALOGV("NON DTS-HD Audio chunk\n");
                                 frame_size = 0;
                             } else {
@@ -1465,7 +1468,7 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
                 ring_buffer_read(input_rbuffer, dtsx_dec->inbuf, frame_size);
                 dtsx_dec->remain_size -= frame_size;
             }
-            if (dtsx_dec->is_iec61937 && !dtsx_dec->frame_info.is_little_endian) {
+            if (!dtsx_dec->frame_info.is_little_endian && (dtsx_dec->is_iec61937 || AML_DTSX_FTOC_SYNC_M(dtsx_dec->frame_info.syncword))) {
                 endian16_convert(dtsx_dec->inbuf, frame_size);
             }
         }

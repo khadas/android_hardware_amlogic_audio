@@ -457,22 +457,22 @@ int audio_type_parse(void *buffer, size_t bytes, int *package_size,
             break;
         case IEC61937_DTS1:
             AudioType = DTS;
-            *package_size = DTS1_PERIOD_SIZE;
+            *package_size = DTS_TYPE_I_PERIOD_SIZE;
             break;
         case IEC61937_DTS2:
             AudioType = DTS;
-            *package_size = DTS2_PERIOD_SIZE;
+            *package_size = DTS_TYPE_II_PERIOD_SIZE;
             break;
         case IEC61937_DTS3:
             AudioType = DTS;
-            *package_size = DTS3_PERIOD_SIZE;
+            *package_size = DTS_TYPE_III_PERIOD_SIZE;
             break;
         case IEC61937_DTSHD:
-            /*Value of 8-12bit is framesize*/
+            /*Value of 8-10bit is framesize*/
             tmp = (pc & 0x7ff) >> 8;
             AudioType = DTSHD;
             /*refer to IEC 61937-5 pdf, table 6*/
-            *package_size = DTSHD_TYPE_IV_PERIOD_SIZE << tmp ;
+            *package_size = DTS_TYPE_IV_PERIOD_SIZE << tmp ;
             break;
         case IEC61937_MAT:
             AudioType = MAT;
@@ -511,7 +511,7 @@ int audio_type_parse(void *buffer, size_t bytes, int *package_size,
                 _dtscd_checked_bytes += pos_dtscd_sync_word;
                 if (_dtscd_checked_bytes == DTSCD_FRAMESIZE1 || _dtscd_checked_bytes == DTSCD_FRAMESIZE2) {
                     AudioType = DTSCD;
-                    *package_size = DTSHD_PERIOD_SIZE * 2;
+                    *package_size = 4096 * 2;
                     ALOGV("%s() %d data format: %d *package_size %d\n", __FUNCTION__, __LINE__, AudioType, *package_size);
                     return AudioType;
                 } else {

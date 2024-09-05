@@ -108,21 +108,6 @@ typedef enum hdmiin_audio_packet {
 
 #define PARSER_DEFAULT_PERIOD_SIZE  (1024)
 
-/*Period of data burst in IEC60958 frames*/
-//#define AC3_PERIOD_SIZE  (6144)
-//#define EAC3_PERIOD_SIZE (24576)
-//#define MAT_PERIOD_SIZE  (61440)
-
-#define DTS1_PERIOD_SIZE (2048)
-#define DTS2_PERIOD_SIZE (4096)
-#define DTS3_PERIOD_SIZE (8192)
-/*min DTSHD Period 2048; max DTSHD Period 65536*/
-#define DTSHD_PERIOD_SIZE   (512*8)
-#define DTSHD_PERIOD_SIZE_1 (512*32)
-#define DTSHD_PERIOD_SIZE_2 (512*48)
-#define DTSCD_VALID_COUNT   (2)
-#define DTSHD_TYPE_IV_PERIOD_SIZE   (512*4)
-
 typedef struct audio_type_parse {
     struct pcm_config config_in;
     struct pcm *in;
