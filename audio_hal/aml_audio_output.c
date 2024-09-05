@@ -225,7 +225,7 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
         if (dap_processing && dev != AML_AUDIO_OUT_DEV_TYPE_SPEAKER) {
             //TODO: module owner do process by primaryOutputFormat
             //memcpy(adev->out_16_buf, (unsigned char*)adev->audioeffect_tmp_buffer, bytes);
-            memcpy_by_audio_format(processing_buffer, AUDIO_FORMAT_PCM_32_BIT, (unsigned char*)adev->audioeffect_tmp_buffer, AUDIO_FORMAT_PCM_16_BIT, samples);
+            memcpy_by_audio_format(processing_buffer, AUDIO_FORMAT_PCM_32_BIT, (unsigned char*)adev->audioeffect_tmp_buffer, AUDIO_FORMAT_PCM_32_BIT, samples);
         }
 
         if (is_dts_format(aml_out->hal_internal_format) &&
