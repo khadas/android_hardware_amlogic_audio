@@ -46,8 +46,8 @@ typedef union ms12_config {
 
 typedef struct aml_audio_info{
     int is_dolby_atmos;
-    int reserved_a;
-    int reserved_b;
+    unsigned int decoded_err_count;
+    int aac_profile;
     int reserved_c;
 }aml_audio_info_t;
 

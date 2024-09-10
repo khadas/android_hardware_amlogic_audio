@@ -2787,9 +2787,12 @@ static int out_set_event_callback(struct audio_stream_out *stream,
                                        stream_event_callback_t callback, void *cookie /*StreamOut*/)
 {
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
-    AM_LOGI("io %d: out:%p, callback:%p cookie:%p", out->io_handle, stream, callback, cookie);
+    AM_LOGI("stream:%p, callback:%p cookie:%p", stream, callback, cookie);
+    out->stream_event_callback = callback;
+    out->stream_cookie = cookie;
 
     return 0;
+
 }
 
 int output_stream_hwsync_prepare(struct aml_stream_out *out, int hw_sync_id)

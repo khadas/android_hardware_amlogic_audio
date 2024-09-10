@@ -268,6 +268,11 @@ int dolby_ms12_info_dump(int fd);
 int dolby_ms12_get_input_atmos_info();
 
 /*@@
+    @brief get aac profile
+*/
+int dolby_ms12_get_aac_profile();
+
+/*@@
     @brief set the sys low latency
 */
 int dolby_ms12_set_sys_low_latency(int low_latency);

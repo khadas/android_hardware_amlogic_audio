@@ -64,8 +64,8 @@ typedef union mat_config {
 
 struct aml_audio_info{
     int is_dolby_atmos;
-    int reserved_a;
-    int reserved_b;
+    unsigned int decoded_err_count;
+    int aac_profile;
     int reserved_c;
 };
 
@@ -210,6 +210,8 @@ public:
     virtual int     DolbyMS12SetCompressionFormat(int compression_format);
     virtual int     DolbyMS12SetSchedulerState(int sch_state);
 
+
+    virtual unsigned int       DolbyMS12GetAacProfile();
     virtual unsigned long long DolbyMS12GetDecoderNFramesPcmOutput(void *ms12_pointer, int format, int is_main);
 
     virtual unsigned long long DolbyMS12GetContinuousNFramesPcmOutput(void *ms12_pointer, int index);

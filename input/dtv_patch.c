@@ -3737,6 +3737,41 @@ float aml_audio_get_output_speed(struct aml_stream_out *aml_out)
     }
     return speed;
 }
+void update_dtv_audio_patch_format_info(struct aml_stream_out *aml_out) {
+    struct aml_audio_device *aml_dev = aml_out->dev;
+    struct aml_audio_patch *patch = get_dev_patch(aml_dev);
+    struct codec_format_info codec_format = {0};
+    bool bypass_aml_dec = false;
+    if (aml_dev->dolby_lib_type == eDolbyMS12Lib) {
+        if (is_dolby_ms12_support_compression_format(aml_out->hal_internal_format)
+            || is_multi_channel_pcm(&aml_out->stream)) {
+            bypass_aml_dec = true;
+        }
+    }
+
+    if (bypass_aml_dec) {
+        get_ms12_codec_format_info(&aml_dev->ms12,&codec_format);
+        patch->in_format = codec_format.encoding_format;
+        patch->chanmask = codec_format.channel_mask;
+        patch->sample_rate = codec_format.sampe_rate;
+    } else {
+        aml_dec_info_t dec_info = {0};
+        aml_dec_t *aml_dec = aml_out->aml_dec;
+        if (aml_dec) {
+            aml_decoder_get_info(aml_out->aml_dec, AML_DEC_STREAM_INFO, &dec_info);
+            if (is_aac_format(patch->aformat)) {
+                patch->in_format = dec_info.dec_info.stream_format;
+            } else {
+                patch->in_format = aml_dec->format;
+            }
+            patch->chanmask = audio_channel_out_mask_from_count(dec_info.dec_info.stream_ch);
+            patch->sample_rate = dec_info.dec_info.stream_sr;
+        }
+    }
+    if (aml_dev->debug_flag > 0)
+        ALOGI("patch->in_format %0x patch->chanmask %0x patch->sample_rate %d",patch->in_format, patch->chanmask, patch->sample_rate);
+}
+
 void aml_audio_flush_dtv_output(struct aml_stream_out *aml_out) {
     struct aml_audio_device *aml_dev = aml_out->dev;
     struct aml_audio_patch *patch = get_dev_patch(aml_dev);
@@ -4101,6 +4136,7 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
             aml_out->dec_config.ad_placement = demux_info->ad_placement;
             aml_decoder_set_config(aml_dec, AML_DEC_CONFIG_PLACEMENT, &aml_out->dec_config);
         }
+        update_dtv_audio_patch_format_info(aml_out);
         pthread_mutex_unlock(&(patch->dtv_output_mutex));
     }
     aml_audio_free(patch->out_buf);
@@ -5503,6 +5539,31 @@ int out_set_volume_for_tunerframework(struct audio_stream_out *stream, float lef
 
     return ret;
 }
+bool on_stream_format_changed(struct aml_stream_out *aml_out) {
+    int ret = false;
+    struct aml_audio_device *adev= (struct aml_audio_device *)(aml_out)->dev;
+    struct aml_audio_patch *audio_patch = get_dev_patch(adev);
+    if (!audio_patch) {
+        ALOGE("audiopatch null return false");
+        return false;
+    }
+    if (aml_out->hal_format != audio_patch->in_format) {
+        aml_out->hal_format = audio_patch->in_format;
+        ret = true;
+    }
+
+    if (aml_out->hal_channel_mask != audio_patch->chanmask) {
+        aml_out->hal_channel_mask = audio_patch->chanmask;
+        ret = true;
+    }
+
+    if (aml_out->hal_rate != audio_patch->sample_rate) {
+        aml_out->hal_rate = audio_patch->sample_rate;
+        ret = true;
+    }
+
+    return ret;
+}
 
 int out_write_dtv_stream_for_tunerframework(struct audio_stream_out *stream, const void *buffer, size_t bytes)
 {
@@ -5658,6 +5719,12 @@ int out_write_dtv_stream_for_tunerframework(struct audio_stream_out *stream, con
         out_set_audio_description_mix_level(stream, mixing_level);
     }
 #endif
+    /*now just report aac heaac format, others to do */
+    if (is_aac_format(audio_patch->aformat) && on_stream_format_changed(aml_out)) {
+        ALOGD("stream format changed to format %0x channelmask%0x samplerate %d",
+            aml_out->hal_format, aml_out->hal_channel_mask, aml_out->hal_rate );
+        out_stream_send_codec_event(stream, __FUNCTION__);
+    }
     return bytes_cost;
 }
 

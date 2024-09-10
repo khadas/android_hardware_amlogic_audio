@@ -1190,6 +1190,21 @@ int DolbyMS12::DolbyMS12GetInputISDolbyAtmos()
     return p_aml_audio_info.is_dolby_atmos;
 }
 
+unsigned int DolbyMS12::DolbyMS12GetAacProfile()
+{
+    int ret = 0;
+    struct aml_audio_info p_aml_audio_info = {0,0,0,0};
+    ALOGV("+%s()", __FUNCTION__);
+    if (!FuncDolbyMS12GetAudioInfo) {
+        ALOGE("%s(), pls load lib first.\n", __FUNCTION__);
+        return ret;
+    }
+
+    ret = (*FuncDolbyMS12GetAudioInfo)(&p_aml_audio_info);
+    ALOGV("-%s() ret %d aac profile = %d (0:AAC 1:HEAAC_v1 2:HEAAC_V2)", __FUNCTION__, ret, p_aml_audio_info.aac_profile);
+    return p_aml_audio_info.aac_profile;
+}
+
 int DolbyMS12::DolbyMS12GetMATDecLatency()
 {
     int ret = 0;

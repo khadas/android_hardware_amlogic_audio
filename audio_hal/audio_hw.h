@@ -845,6 +845,8 @@ struct aml_stream_out {
     char nickname[32];
     bool is_ms12_main_decoder_disable;
     bool nts_volume_correction;
+    stream_event_callback_t stream_event_callback;
+    void *stream_cookie;
 };
 
 #ifdef LOWPOWER_DSP_FFV

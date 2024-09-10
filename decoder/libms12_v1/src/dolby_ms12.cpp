@@ -471,6 +471,11 @@ extern "C" int dolby_ms12_get_input_atmos_info()
     }
 }
 
+extern "C" unsigned int dolby_ms12_get_aac_profile()
+{
+    return 0;
+}
+
 extern "C" int dolby_ms12_set_sys_low_latency(int low_latency)
 {
     ALOGI("%s()\n", __FUNCTION__);
