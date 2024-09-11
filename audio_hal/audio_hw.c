@@ -3697,7 +3697,6 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
             if ((device & AUDIO_DEVICE_OUT_HDMI_ARC) || (device & AUDIO_DEVICE_OUT_HDMI)) {
                 if (device & AUDIO_DEVICE_OUT_HDMI_ARC) {
                     aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_HDMI_ARC_AUDIO_ENABLE, true);
-                    set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPEAKER, true, false);
                 }
                 set_output_device_avail(adev, device, true);
                 clear_arc_cached_edid(adev);
