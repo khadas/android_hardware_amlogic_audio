@@ -3066,6 +3066,9 @@ int dap_pcm_output(void *buffer, void *priv_data, size_t size,aml_ms12_dec_info_
         struct kara_manager *linein_kara = &adev->linein_karaoke;
         if (karaoke_get_on(linein_kara) && !karaoke_get_start(linein_kara)) {
             karaoke_get_audioCfg_from_ms12_info(&linein_kara->mixout_config, ms12_info);
+            /*fix usb mic noise issue when linein mic work after usb*/
+            if (karaoke_get_start(kara))
+                karaoke_close(kara);
         }
         karaoke_check_mix_output(linein_kara, buffer, size);
 #endif
@@ -3122,6 +3125,9 @@ int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_i
         if (karaoke_get_on(linein_kara) && !karaoke_get_start(linein_kara)) {
             //set main config for mixing
             karaoke_get_audioCfg_from_ms12_info(&linein_kara->mixout_config, ms12_info);
+            /*fix usb mic noise issue when linein mic work after usb*/
+            if (karaoke_get_start(kara))
+                karaoke_close(kara);
         }
         karaoke_check_mix_output(linein_kara, buffer, size);
 #endif

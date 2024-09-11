@@ -1131,6 +1131,9 @@ static ssize_t output_port_write(output_port *port, void *buffer, int bytes)
     if (karaoke_get_on(linein_kara) && !karaoke_get_start(linein_kara)) {
         //set main config for mixing
         memcpy(&linein_kara->mixout_config, &port->src_cfg, sizeof(struct audioCfg));
+        /*fix usb mic noise issue when linein mic work after usb*/
+        if (karaoke_get_start(kara))
+            karaoke_close(kara);
     }
     karaoke_check_mix_output(linein_kara, buffer, bytes);
 #endif

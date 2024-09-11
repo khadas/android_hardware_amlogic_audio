@@ -34,7 +34,7 @@
 #include "aml_config_data.h"
 
 #define USB_DEFAULT_PERIOD_SIZE      512
-#define USB_DEFAULT_PERIOD_COUNT     2
+#define USB_DEFAULT_PERIOD_COUNT     4
 
 #define LINEIN_DEFAULT_SAMPLE_RATE   48000
 #define LINEIN_DEFAULT_CHANNEL       2
@@ -195,7 +195,11 @@ static ssize_t mic_data_input(struct kara_manager *kara, size_t frames)
             break;
     }
 
-    //AM_LOGD("ret = %d, num_read_buff_bytes = %zu", ret, num_read_buff_bytes);
+    if (in->debug) {
+        AM_LOGD("input type =%d, ret = %d, real_frames = %zu, num_read_buff_bytes = %zu",
+                 kara->kara_input_type, ret, real_frames, num_read_buff_bytes);
+    }
+
     if (0 == ret) {
         if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) || in->debug) {
             if (KARA_INPUT_TYPE_USB_MIC == kara->kara_input_type) {
@@ -1368,13 +1372,17 @@ int karaoke_project_init(void *aml_adev)
              adev->linein_karaoke.kara_mic_volume_enable, adev->linein_karaoke.kara_mic_gain,
              adev->linein_karaoke.reverb_enable, adev->linein_karaoke.reverb_mode);
 
-    //default init linein karaoke
+    /* default init linein karaoke */
     ret = karaoke_init(&adev->linein_karaoke, NULL,
                        karaoke_get_input_type(&adev->linein_karaoke),
                        karaoke_get_output_type(&adev->linein_karaoke));
     if (ret) {
         AM_LOGE("linein karaoke init fail");
+        return ret;
     }
+    /* default set linein mic enable */
+    karaoke_set_enable(&adev->linein_karaoke, true);
+
     return ret;
 }
 
