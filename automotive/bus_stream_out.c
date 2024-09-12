@@ -35,7 +35,7 @@
 
 #include "audio_hw.h"
 #include "audio_hw_utils.h"
-#include "a2dp_hal.h"
+#include "aml_bluetooth_hal.h"
 #include "aml_audio_stream_base.h"
 #include "bus_mix_playback_handler.h"
 #include "playback_handler_base.h"
@@ -269,7 +269,8 @@ static ssize_t bus_out_write(struct audio_stream_out *stream, const void* buffer
     struct aml_audio_device *adev = out->adev;
     if (aml_audio_device_contains_out_a2dp(adev->out_device) && adev->a2dp_out_follow_bus_id == out->bus_id) {
         audio_config_base_t in_data_config = {out->src_config.sample_rate, out->src_config.channel_mask, out->src_config.format};
-        a2dp_out_write(adev, &in_data_config, buffer, bytes);
+        audio_devices_t a2dp_device = (aml_audio_device_to_mask(adev->out_device) & AUDIO_DEVICE_OUT_ALL_A2DP);
+        aml_bluetooth_audio_write(a2dp_device, &in_data_config, buffer, bytes);
         out->sink_to_a2dp = true;
     } else {
         //when stream sink switch from a2dp to normal playback handler

@@ -600,7 +600,9 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
                 break;
            }
         } else {
-            if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices) || aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
+            audio_devices_t bt_device = aml_audio_device_get_one_bt_device(adev->cur_out_devices);
+            bool include_usb = aml_audio_device_contains_out_usb(adev->cur_out_devices);
+            if (bt_device != AUDIO_DEVICE_NONE || include_usb) {
                 void *proc_buf = NULL;
                 size_t proc_bytes = 0;
                 int sample_size = audio_bytes_per_sample(mixing_out_format);
@@ -628,18 +630,22 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
                     proc_bytes = out_port->bytes_avail;
                 }
                 memcpy(proc_buf, mixed_out_buffer, mixed_out_bytes);
-
                 float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
                 if (is_TV(adev) || adev->enable_soundbar_mode) {
-                    bool is_a2dp_device = aml_audio_device_contains_out_a2dp(adev->cur_out_devices);
-                    float sink_gain = adev->sink_gain[is_a2dp_device ? OUTPORT_A2DP : OUTPORT_USB_HEADSET];
-                    volume *= sink_gain;
+                    if (include_usb) {
+                        volume *= adev->sink_gain[OUTPORT_USB_HEADSET];
+                    } else {
+                        if (audio_is_a2dp_out_device(bt_device)) {
+                            volume *= adev->sink_gain[OUTPORT_A2DP];
+                        }
+                        // TODO: ble audio/aid volume
+                    }
                 }
                 apply_volume(volume, proc_buf, sample_size, proc_bytes);
-                if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices)) {
-                    a2dp_out_write(adev, &in_data_config, proc_buf, proc_bytes);
-                } else {
+                if (aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
                     usb_check_write(adev, proc_buf, proc_bytes, &in_data_config);
+                } else {
+                    aml_bluetooth_audio_write(bt_device, &in_data_config, proc_buf, proc_bytes);
                 }
             }
 
@@ -800,10 +806,11 @@ static int mixer_update_tstamp(struct amlAudioMixer *audio_mixer)
         }
 
         struct aml_audio_device *adev = audio_mixer->adev;
-        if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices)) {
-            uint64_t a2dp_latency_frames = a2dp_out_get_latency(adev) * in_port->cfg.sampleRate / MSEC_PER_SEC;
-            if (in_port->mix_consumed_frames + in_port->initial_frames > a2dp_latency_frames) {
-                in_port->presentation_frames = in_port->mix_consumed_frames + in_port->initial_frames - a2dp_latency_frames;
+        audio_devices_t bt_device = aml_audio_device_get_one_bt_device(adev->cur_out_devices);
+        if (bt_device != AUDIO_DEVICE_NONE) {
+            uint64_t bt_latency_frames = aml_bluetooth_audio_get_latency(bt_device) * in_port->cfg.sampleRate / MSEC_PER_SEC;
+            if (in_port->mix_consumed_frames + in_port->initial_frames > bt_latency_frames) {
+                in_port->presentation_frames = in_port->mix_consumed_frames + in_port->initial_frames - bt_latency_frames;
             } else {
                 in_port->presentation_frames = 0;
             }
@@ -1305,7 +1312,7 @@ static int mixer_config_multich_output(struct amlAudioMixer *audio_mixer, struct
     /* If not connected A2DP/Headphone, and HDMI RX/ARC supports multi-channel, so we have multi-channel output.
      * Otherwise the default 2 channel output.
     */
-    if (aml_audio_device_contains_out_a2dp(adev->out_device)
+    if (aml_audio_device_get_one_bt_device(adev->out_device) != AUDIO_DEVICE_NONE
         || aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_WIRED_HEADSET)
         || aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_WIRED_HEADPHONE)
         || !audio_mixer->mc_out_enable) {
@@ -1318,9 +1325,9 @@ static int mixer_config_multich_output(struct amlAudioMixer *audio_mixer, struct
         }
     }
     if (adev->debug_flag && (audio_mixer->run_count % 10 == 0)) {
-        bool ad2p_connected = aml_audio_device_contains_out_a2dp(adev->out_device);
-        AM_LOGI("mc_out_enable %d, A2DP_connected %d, is_netflix %d, mixer_max_channels %d, is_earc %d",
-                audio_mixer->mc_out_enable, ad2p_connected, adev->is_netflix, mixer_max_channels, is_earc_connected(adev));
+        bool bt_connected = aml_audio_device_get_one_bt_device(adev->out_device) != AUDIO_DEVICE_NONE;
+        AM_LOGI("mc_out_enable %d, bt_connected %d, is_netflix %d, mixer_max_channels %d, is_earc %d",
+                audio_mixer->mc_out_enable, bt_connected, adev->is_netflix, mixer_max_channels, is_earc_connected(adev));
     }
 
     if ((mixer_max_channels != p_mixer_cfg->channelCnt) || (mixer_max_ch_mask != p_mixer_cfg->channelMask)) {
@@ -1449,7 +1456,7 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
 
     static uint32_t no_data_cnt = 0;
     if (!is_data_valid) {
-        if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices)) {
+        if (aml_audio_device_get_one_bt_device(adev->cur_out_devices) != AUDIO_DEVICE_NONE) {
             if (adev->debug_flag) {
                 AM_LOGI("inport no valid data");
             }

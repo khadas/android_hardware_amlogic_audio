@@ -150,7 +150,7 @@ using ::aidl::android::hardware::bluetooth::audio::SessionType;
 class BluetoothAudioPortAidl : public BluetoothAudioPort {
  public:
   BluetoothAudioPortAidl();
-  virtual ~BluetoothAudioPortAidl() = default;
+  ~BluetoothAudioPortAidl();
 
   bool SetUp(audio_devices_t devices) override;
 
@@ -200,6 +200,13 @@ class BluetoothAudioPortAidl : public BluetoothAudioPort {
 
   bool GetPreferredDataIntervalUs(size_t* interval_us) const override;
 
+  // The audio data path to the Bluetooth stack (Software encoding)
+  size_t WriteData(const void* buffer, size_t bytes) const override;
+
+  // The audio data path from the Bluetooth stack (Software decoded)
+  size_t ReadData(void* buffer, size_t bytes) const override;
+  bool LoadAudioConfig(audio_config_t* audio_cfg) const override;
+
  protected:
   uint16_t cookie_;
   BluetoothStreamState state_;
@@ -221,25 +228,6 @@ class BluetoothAudioPortAidl : public BluetoothAudioPort {
   void ControlResultHandler(const BluetoothAudioStatus& status);
   void SessionChangedHandler();
 };
-
-class BluetoothAudioPortAidlOut : public BluetoothAudioPortAidl {
- public:
-  ~BluetoothAudioPortAidlOut();
-
-  // The audio data path to the Bluetooth stack (Software encoding)
-  size_t WriteData(const void* buffer, size_t bytes) const override;
-  bool LoadAudioConfig(audio_config_t* audio_cfg) const override;
-};
-
-class BluetoothAudioPortAidlIn : public BluetoothAudioPortAidl {
- public:
-  ~BluetoothAudioPortAidlIn();
-
-  // The audio data path from the Bluetooth stack (Software decoded)
-  size_t ReadData(void* buffer, size_t bytes) const override;
-  bool LoadAudioConfig(audio_config_t* audio_cfg) const override;
-};
-
 }  // namespace aidl
 }  // namespace audio
 }  // namespace bluetooth

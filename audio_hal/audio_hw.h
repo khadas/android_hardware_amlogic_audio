@@ -394,7 +394,6 @@ struct aml_audio_device {
     bool enable_soundbar_mode;
 
     int a2dp_updated;
-    void * a2dp_hal;
     int digital_audio_mode_updated;
     struct aml_native_postprocess native_postprocess;
 

@@ -440,7 +440,7 @@ void get_sink_format(struct audio_stream_out *stream)
           digitalAudioModeType2Str(adev->digital_audio_mode), audioFormat2Str(sink_capability), sink_capability);
 
 
-    if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices) ||
+    if (aml_audio_device_get_one_bt_device(adev->cur_out_devices) != AUDIO_DEVICE_NONE ||
         aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
         ALOGD("get_sink_format: a2dp and usb set to pcm");
         adev->sink_format = AUDIO_FORMAT_PCM_16_BIT;

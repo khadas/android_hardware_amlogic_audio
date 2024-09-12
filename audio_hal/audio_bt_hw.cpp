@@ -25,7 +25,6 @@
 
 #include "BluetoothAudioSessionControl.h"
 #include "audio_bt_hw.h"
-
 extern "C" {
 #include "audio_hw_utils.h"
 #include "audio_hal_debug.h"
@@ -73,6 +72,28 @@ const char* sessionType2String(SessionType type)
         return "UNKNOWN";
     default:
         return "INVALID TYPE";
+    }
+}
+
+static bool isOutput(SessionType type)
+{
+    switch (type) {
+    case SessionType::A2DP_SOFTWARE_ENCODING_DATAPATH:
+    case SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH:
+    case SessionType::HEARING_AID_SOFTWARE_ENCODING_DATAPATH:
+    case SessionType::LE_AUDIO_SOFTWARE_ENCODING_DATAPATH:
+    case SessionType::LE_AUDIO_HARDWARE_OFFLOAD_ENCODING_DATAPATH:
+    case SessionType::LE_AUDIO_BROADCAST_SOFTWARE_ENCODING_DATAPATH:
+    case SessionType::LE_AUDIO_BROADCAST_HARDWARE_OFFLOAD_ENCODING_DATAPATH:
+        return true;
+    case SessionType::A2DP_SOFTWARE_DECODING_DATAPATH:
+    case SessionType::A2DP_HARDWARE_OFFLOAD_DECODING_DATAPATH:
+    case SessionType::LE_AUDIO_HARDWARE_OFFLOAD_DECODING_DATAPATH:
+    case SessionType::LE_AUDIO_SOFTWARE_DECODING_DATAPATH:
+        return false;
+    default:
+        AM_LOGE("invalid SessionType type");
+        return false;
     }
 }
 
@@ -153,11 +174,7 @@ BluetoothAudioPortAidl::BluetoothAudioPortAidl()
       state_(BluetoothStreamState::DISABLED),
       session_type_(SessionType::UNKNOWN) {}
 
-BluetoothAudioPortAidlOut::~BluetoothAudioPortAidlOut() {
-  if (in_use()) TearDown();
-}
-
-BluetoothAudioPortAidlIn::~BluetoothAudioPortAidlIn() {
+BluetoothAudioPortAidl::~BluetoothAudioPortAidl() {
   if (in_use()) TearDown();
 }
 
@@ -342,12 +359,16 @@ bool BluetoothAudioPortAidl::GetPreferredDataIntervalUs(
   return true;
 }
 
-bool BluetoothAudioPortAidlOut::LoadAudioConfig(
+bool BluetoothAudioPortAidl::LoadAudioConfig(
     audio_config_t* audio_cfg) const {
+  audio_channel_mask_t defaultChannelMask = kBluetoothDefaultInputChannelModeMask;
+  if (isOutput(session_type_)) {
+      defaultChannelMask = kBluetoothDefaultOutputChannelModeMask;
+  }
   if (!in_use()) {
-    AM_LOGE("BluetoothAudioPortAidlOut not in use");
+    AM_LOGE("BluetoothAudioPortAidl not in use");
     audio_cfg->sample_rate = kBluetoothDefaultSampleRate;
-    audio_cfg->channel_mask = kBluetoothDefaultOutputChannelModeMask;
+    audio_cfg->channel_mask = defaultChannelMask;
     audio_cfg->format = kBluetoothDefaultAudioFormatBitsPerSample;
     return false;
   }
@@ -356,7 +377,7 @@ bool BluetoothAudioPortAidlOut::LoadAudioConfig(
       BluetoothAudioSessionControl::GetAudioConfig(session_type_);
   if (hal_audio_cfg.getTag() != AudioConfiguration::pcmConfig) {
     audio_cfg->sample_rate = kBluetoothDefaultSampleRate;
-    audio_cfg->channel_mask = kBluetoothDefaultOutputChannelModeMask;
+    audio_cfg->channel_mask = defaultChannelMask;
     audio_cfg->format = kBluetoothDefaultAudioFormatBitsPerSample;
     return false;
   }
@@ -367,45 +388,15 @@ bool BluetoothAudioPortAidlOut::LoadAudioConfig(
   if (pcm_cfg.channelMode == ChannelMode::UNKNOWN) {
     return false;
   }
+
   audio_cfg->sample_rate = pcm_cfg.sampleRateHz;
-  audio_cfg->channel_mask =
-      (is_stereo_to_mono_
-           ? AUDIO_CHANNEL_OUT_STEREO
+  if (isOutput(session_type_)) {
+    audio_cfg->channel_mask =
+      (is_stereo_to_mono_ ? AUDIO_CHANNEL_OUT_STEREO
            : OutputChannelModeToAudioFormat(pcm_cfg.channelMode));
-  audio_cfg->format =
-      BitsPerSampleToAudioFormat(pcm_cfg.bitsPerSample, session_type_);
-  return true;
-}
-
-bool BluetoothAudioPortAidlIn::LoadAudioConfig(
-    audio_config_t* audio_cfg) const {
-  if (!in_use()) {
-    AM_LOGE("BluetoothAudioPortAidlIn not in use");
-    audio_cfg->sample_rate = kBluetoothDefaultSampleRate;
-    audio_cfg->channel_mask = kBluetoothDefaultInputChannelModeMask;
-    audio_cfg->format = kBluetoothDefaultAudioFormatBitsPerSample;
-    return false;
+  } else {
+      audio_cfg->channel_mask = InputChannelModeToAudioFormat(pcm_cfg.channelMode);
   }
-
-  const AudioConfiguration& hal_audio_cfg =
-      BluetoothAudioSessionControl::GetAudioConfig(session_type_);
-  if (hal_audio_cfg.getTag() != AudioConfiguration::pcmConfig) {
-    audio_cfg->sample_rate = kBluetoothDefaultSampleRate;
-    audio_cfg->channel_mask = kBluetoothDefaultInputChannelModeMask;
-    audio_cfg->format = kBluetoothDefaultAudioFormatBitsPerSample;
-    return false;
-  }
-  const PcmConfiguration& pcm_cfg =
-      hal_audio_cfg.get<AudioConfiguration::pcmConfig>();
-
-  AM_LOGD("session_type:%s, cookie:%#x, state=%s, PcmConfig=[%s]",
-    sessionType2String(session_type_), cookie_, streamState2String(state_), pcm_cfg.toString().c_str());
-  if (pcm_cfg.channelMode == ChannelMode::UNKNOWN) {
-    return false;
-  }
-
-  audio_cfg->sample_rate = pcm_cfg.sampleRateHz;
-  audio_cfg->channel_mask = InputChannelModeToAudioFormat(pcm_cfg.channelMode);
   audio_cfg->format =
       BitsPerSampleToAudioFormat(pcm_cfg.bitsPerSample, session_type_);
   return true;
@@ -514,7 +505,7 @@ void BluetoothAudioPortAidl::Stop() {
     streamState2String(state_));
 }
 
-size_t BluetoothAudioPortAidlOut::WriteData(const void* buffer,
+size_t BluetoothAudioPortAidl::WriteData(const void* buffer,
                                             size_t bytes) const {
   if (!in_use()) return 0;
   if (!is_stereo_to_mono_) {
@@ -534,7 +525,7 @@ size_t BluetoothAudioPortAidlOut::WriteData(const void* buffer,
          2;
 }
 
-size_t BluetoothAudioPortAidlIn::ReadData(void* buffer, size_t bytes) const {
+size_t BluetoothAudioPortAidl::ReadData(void* buffer, size_t bytes) const {
   if (!in_use()) return 0;
   return BluetoothAudioSessionControl::InReadPcmData(session_type_, buffer,
                                                      bytes);

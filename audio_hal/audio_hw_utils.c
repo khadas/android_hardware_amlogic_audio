@@ -1048,10 +1048,10 @@ uint32_t out_get_outport_latency(const struct audio_stream_out *stream)
     struct amlAudioMixer *audio_mixer = adev->mixerData;
     int frames = 0, latency_ms = 0;
 
-    if (aml_audio_device_contains_out_a2dp(out->out_device)) {
-        return a2dp_out_get_latency(adev);
+   audio_devices_t bt_device = aml_audio_device_get_one_bt_device(out->out_device);
+    if (bt_device != AUDIO_DEVICE_NONE) {
+        return aml_bluetooth_audio_get_latency(bt_device);
     }
-
     if ((int)out->inputPortID >=0 && out->inputPortID < NR_INPORTS) {
         int outport_latency_frames = mixer_get_outport_latency_frames(audio_mixer);
 
@@ -1106,10 +1106,10 @@ uint32_t out_get_alsa_latency_frames(const struct audio_stream_out *stream)
     uint32_t whole_latency_frames = 0;
     int ret = 0;
 
-    if (aml_audio_device_contains_out_a2dp(out->out_device)) {
-        return a2dp_out_get_latency(adev) * out->hal_rate / 1000;
-    }
-
+    audio_devices_t bt_device = aml_audio_device_get_one_bt_device(out->out_device);
+     if (bt_device != AUDIO_DEVICE_NONE) {
+         return aml_bluetooth_audio_get_latency(bt_device) * out->hal_rate / 1000;
+     }
     whole_latency_frames = out->config.period_size * out->config.period_count / 2;
     if (adev->useAudioMixer) {
         int delay_ms = 0;
@@ -2732,6 +2732,7 @@ const char* audioDevType2Str(audio_devices_t type)
     ENUM_TYPE_TO_STR(AUDIO_DEVICE_OUT_ECHO_CANCELLER)
     ENUM_TYPE_TO_STR(AUDIO_DEVICE_OUT_BLE_HEADSET)
     ENUM_TYPE_TO_STR(AUDIO_DEVICE_OUT_BLE_SPEAKER)
+    ENUM_TYPE_TO_STR(AUDIO_DEVICE_OUT_BLE_BROADCAST)
     ENUM_TYPE_TO_STR(AUDIO_DEVICE_OUT_DEFAULT)
 
     ENUM_TYPE_TO_STR(AUDIO_DEVICE_IN_COMMUNICATION)

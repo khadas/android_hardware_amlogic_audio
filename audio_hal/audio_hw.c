@@ -1021,14 +1021,13 @@ static uint32_t audiohal_get_latency (const struct audio_stream_out *stream)
     uint32_t a2dp_delay = 0, alsa_latency = 0, whole_latency = 0;
     int hdmi_delay = 0;
 
+    audio_devices_t bt_device = aml_audio_device_get_one_bt_device(out->out_device);
     if (aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
-        aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_WIRED_HEADSET)) {
+        aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_WIRED_HEADSET) ||
+        aml_audio_device_contains_out_usb(out->out_device)) {
         //do nothing.
-    } else if (aml_audio_device_contains_out_a2dp(out->out_device)) {
-        a2dp_delay = a2dp_out_get_latency(adev);
-        return a2dp_delay;
-    } else if (aml_audio_device_contains_out_usb(out->out_device)) {
-        //do nothing.
+    } else if (bt_device != AUDIO_DEVICE_NONE) {
+        return aml_bluetooth_audio_get_latency(bt_device);
     } else if (aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_HDMI)) {
         if (adev->avsync_compensate_delay_ms < 0) {
             hdmi_delay = abs(adev->avsync_compensate_delay_ms);
@@ -1074,18 +1073,15 @@ static uint32_t out_get_latency (const struct audio_stream_out *stream)
     struct aml_audio_device *adev = out->dev;
     uint32_t a2dp_delay = 0, alsa_latency = 0, ms12_latency = 0, ms12_pipeline_latency = 0, whole_latency = 0;
 
+    audio_devices_t bt_device = aml_audio_device_get_one_bt_device(out->out_device);
     if (aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
-        aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_WIRED_HEADSET)) {
+        aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_WIRED_HEADSET) ||
+        aml_audio_device_contains_out_usb(out->out_device)) {
         //do nothing.
-    } else if (aml_audio_device_contains_out_a2dp(out->out_device)) {
-        a2dp_delay = a2dp_out_get_latency(adev);
-        return a2dp_delay;
-    } else if (aml_audio_device_contains_out_usb(out->out_device)) {
-        //do nothing.
+    } else if (bt_device != AUDIO_DEVICE_NONE) {
+        return aml_bluetooth_audio_get_latency(bt_device);
     }
-
     snd_pcm_sframes_t frames = out_get_latency_frames (stream);
-
     if (adev->dolby_lib_type == eDolbyMS12Lib) {
         ms12_latency = get_ms12_buffer_latency((struct aml_stream_out *)out);
         ms12_pipeline_latency = HAL_MS12_PIPELINE_LATENCY;
@@ -3903,8 +3899,10 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                 }
                 set_output_device_avail(adev, device, true);
                 clear_arc_cached_edid(adev);
-            } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP) {
-                a2dp_out_open(adev);
+            } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP || device == AUDIO_DEVICE_OUT_HEARING_AID ||
+                       device == AUDIO_DEVICE_OUT_BLE_HEADSET || device == AUDIO_DEVICE_OUT_BLE_SPEAKER ||
+                       device == AUDIO_DEVICE_OUT_BLE_BROADCAST) {
+                aml_bluetooth_audio_open(device);
                 aml_audio_device_add(adev->out_device, device);
             } else if (device & AUDIO_DEVICE_OUT_ALL_USB) {
                 aml_audio_device_add(adev->out_device, device);
@@ -3930,9 +3928,11 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                     if (attend_type != ATTEND_TYPE_EARC && attend_type != ATTEND_TYPE_ARC)
                         aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_HDMI_ARC_AUDIO_ENABLE, false);
                 }
-            } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP) {
+            } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP || device == AUDIO_DEVICE_OUT_HEARING_AID ||
+                       device == AUDIO_DEVICE_OUT_BLE_HEADSET || device == AUDIO_DEVICE_OUT_BLE_SPEAKER ||
+                       device == AUDIO_DEVICE_OUT_BLE_BROADCAST) {
                 aml_audio_device_remove(adev->out_device, device);
-                a2dp_out_close(adev);
+                aml_bluetooth_audio_close(device);
             } else if (device &  AUDIO_DEVICE_OUT_ALL_USB) {
                 aml_audio_device_remove(adev->out_device, device);
                 AM_LOGI("disconnect device:0x%x address=%p", device, adev->address);
@@ -7834,7 +7834,7 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
 
     aml_alsa_mixer_status_dump(aml_dev, fd);
 
-    a2dp_hal_dump(aml_dev, fd);
+    aml_bluetooth_audio_dump(fd);
 
     if (profile_is_valid(&aml_dev->usb_audio.in_profile)) {
         dprintf(fd, "\n-----------[AML_HAL] USB input device Capability-----------\n");
@@ -7948,6 +7948,7 @@ static int adev_close(hw_device_t *device)
         return 0;
     }
     //adev_close_sys_resource_mgr(adev);
+    aml_bluetooth_audio_adev_close();
 
     /* free ease resource  */
     aml_audio_ease_close(adev->audio_ease);
@@ -8463,6 +8464,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     }
 
     adev->card = card;
+    aml_bluetooth_audio_adev_open(adev);
 
     /* 1st open mixer ctrl for audio hal */
     open_mixer_handle(&adev->alsa_mixer);

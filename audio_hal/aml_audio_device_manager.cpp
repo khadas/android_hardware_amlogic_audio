@@ -156,6 +156,24 @@ audio_devices_t aml_audio_device_get_one_ext_device(void* pHandle) {
     return AUDIO_DEVICE_OUT_SPEAKER;
 }
 
+audio_devices_t aml_audio_device_get_one_bt_device(void* pHandle) {
+    const vector<audio_devices_t> btDevices = {
+        AUDIO_DEVICE_OUT_BLUETOOTH_A2DP,
+        AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES,
+        AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER,
+        AUDIO_DEVICE_OUT_BLE_HEADSET,
+        AUDIO_DEVICE_OUT_BLE_SPEAKER,
+        AUDIO_DEVICE_OUT_BLE_BROADCAST,
+        AUDIO_DEVICE_OUT_HEARING_AID,
+    };
+    for (audio_devices_t device : btDevices) {
+        if (aml_audio_device_contains(pHandle, device)) {
+            return device;
+        }
+    }
+    return AUDIO_DEVICE_NONE;
+}
+
 enum OUT_PORT aml_audio_device_get_single_device(void* pHandle) {
     R_CHECK_POINTER_LEGAL(OUTPORT_SPEAKER, pHandle,);
     audio_devices_t extDevice = aml_audio_device_get_one_ext_device(pHandle);

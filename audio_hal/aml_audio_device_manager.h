@@ -48,15 +48,15 @@ static inline bool aml_audio_device_contains_out_a2dp(void* pHandle) {
             aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES) ||
             aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER);
 }
-static inline bool aml_audio_device_contains_out_usb(void* pHandle) {
-    return aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_USB_ACCESSORY) ||
-            aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_USB_DEVICE) ||
-            aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_USB_HEADSET);
-}
 static inline bool aml_audio_device_contains_out_le_audio(void* pHandle) {
     return aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_BLE_HEADSET) ||
             aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_BLE_SPEAKER) ||
             aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_BLE_BROADCAST);
+}
+static inline bool aml_audio_device_contains_out_usb(void* pHandle) {
+    return aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_USB_ACCESSORY) ||
+            aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_USB_DEVICE) ||
+            aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_USB_HEADSET);
 }
 bool aml_audio_device_equal(void* pHandle1, void* pHandle2);
 int32_t aml_audio_device_assign(void* pHandle1Dst, void* pHandleSrc);
@@ -64,6 +64,7 @@ int32_t aml_audio_device_assign(void* pHandle1Dst, void* pHandleSrc);
 audio_devices_t aml_audio_device_to_mask(void* pHandle);
 
 audio_devices_t aml_audio_device_get_one_ext_device(void* pHandle);
+audio_devices_t aml_audio_device_get_one_bt_device(void* pHandle);
 enum OUT_PORT aml_audio_device_get_single_device(void* pHandle);
 int32_t aml_audio_device_get_size(void* pHandle);
 

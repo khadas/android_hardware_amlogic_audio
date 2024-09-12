@@ -1328,7 +1328,7 @@ void *audio_dtv_patch_output_threadloop(void *data)
 #else
     instance->output_sink = AUDIO_DEVICE_OUT_AUX_DIGITAL;
 #endif
-    if (aml_audio_device_contains_out_a2dp(aml_dev->out_device))
+    if (aml_audio_device_get_one_bt_device(aml_dev->out_device) != AUDIO_DEVICE_NONE)
         instance->output_sink = aml_audio_device_to_mask(aml_dev->out_device);
 
     ret = aml_dev->hw_device.open_output_stream(&aml_dev->hw_device, 0,

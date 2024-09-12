@@ -990,10 +990,10 @@ uint32_t out_get_ms12_latency_frames(struct audio_stream_out *stream)
         return 0;
     }
 
-    if (aml_audio_device_contains_out_a2dp(adev->out_device)) {
-        return a2dp_out_get_latency(adev) * MM_FULL_POWER_SAMPLING_RATE / 1000;
+    audio_devices_t bt_device = aml_audio_device_get_one_bt_device(adev->cur_out_devices);
+    if (bt_device != AUDIO_DEVICE_NONE) {
+        return aml_bluetooth_audio_get_latency(bt_device) * MM_FULL_POWER_SAMPLING_RATE / 1000;
     }
-
     whole_latency_frames = config->start_threshold;
     if (!ms12_out->pcm || !pcm_is_ready(ms12_out->pcm)) {
         return whole_latency_frames / mul;

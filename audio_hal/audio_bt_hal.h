@@ -13,24 +13,34 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#pragma once
 
-#include <sys/types.h>
-#include <hardware/audio.h>
+#pragma once
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-int a2dp_out_open(struct aml_audio_device *adev);
-int a2dp_out_close(struct aml_audio_device *adev);
-ssize_t a2dp_out_write(struct aml_audio_device *adev, audio_config_base_t *config, const void* buffer, size_t bytes);
-uint32_t a2dp_out_get_latency(struct aml_audio_device *adev);
-int a2dp_out_set_parameters (struct aml_audio_device *adev, const char *kvpairs);
-int a2dp_out_get_status(struct aml_audio_device *adev) ;
-int a2dp_hal_dump(struct aml_audio_device *adev, int fd);
+struct aml_audio_device;
+struct audio_config_base;
 
+int32_t aml_bluetooth_audio_adev_open(struct aml_audio_device *dev);
+int32_t aml_bluetooth_audio_adev_close();
+
+int32_t aml_bluetooth_audio_open(audio_devices_t device);
+
+int32_t aml_bluetooth_audio_close(audio_devices_t device);
+
+ssize_t aml_bluetooth_audio_write(audio_devices_t device, struct audio_config_base *config, const void* buffer, size_t bytes);;
+
+ssize_t aml_bluetooth_audio_read(audio_devices_t device, struct audio_config_base *config, void* buffer, size_t bytes);
+
+uint32_t aml_bluetooth_audio_get_latency(audio_devices_t device);
+
+int32_t aml_bluetooth_audio_set_parameters(audio_devices_t device, const char *kvpairs);
+
+int32_t aml_bluetooth_audio_dump(int fd);
 
 #ifdef __cplusplus
 }
 #endif
+

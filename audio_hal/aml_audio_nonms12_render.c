@@ -538,7 +538,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         useAudioMixer = true;
                         if (adev->dev2mix_patch) {
                             if (patch && (patch->need_do_avsync == true) && (patch->input_signal_stable == false) &&
-                                (aml_audio_device_contains_out_a2dp(adev->out_device) || aml_audio_device_contains_out_usb(adev->out_device)) &&
+                                (aml_audio_device_get_one_bt_device(adev->out_device) != AUDIO_DEVICE_NONE ||
+                                aml_audio_device_contains_out_usb(adev->out_device)) &&
                                 ((adev->in_device & AUDIO_DEVICE_IN_HDMI) || (adev->in_device & AUDIO_DEVICE_IN_LINE))){
                             } else {
                                 tv_in_write(stream, out_buf.data, out_buf.bytes);
@@ -802,7 +803,7 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
 
     if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADSET) ||
         aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
-        aml_audio_device_contains_out_a2dp(adev->cur_out_devices) ||
+        aml_audio_device_get_one_bt_device(adev->cur_out_devices) != AUDIO_DEVICE_NONE||
         aml_audio_device_contains_out_arc(adev->cur_out_devices) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) ||
          (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF) || (adev->native_postprocess.vx_force_stereo == 1)) {
         dca_set_out_ch_internal(2);

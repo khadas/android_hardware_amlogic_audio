@@ -19,9 +19,9 @@
 #include <system/audio.h>
 #include <cinttypes>
 #include <cutils/log.h>
-#include <cutils/properties.h>
+#include <thread>
 #include <shared_mutex>
-
+#include <cutils/properties.h>
 #include <android-base/strings.h>
 #include <audio_utils/primitives.h>
 
@@ -37,45 +37,560 @@ extern "C" {
 #include "aml_audio_timer.h"
 #include "aml_stream_manager.h"
 }
+
 using namespace std;
-using android::bluetooth::audio::aidl::BluetoothAudioPortAidlOut;
+using android::bluetooth::audio::aidl::BluetoothAudioPortAidl;
 
-#define A2DP_RING_BUFFER_DELAY_TIME_MS              (64)
-#define A2DP_SEND_DATA_TIMEOUT_RESET_MS             (300)
-#define A2DP_WAIT_STATE_DELAY_TIME_US               (5000)
-#define A2DP_WRITE_DATE_TIME_OUT_MS                 (64)
-#define A2DP_LATENCY_INVALID_NS                     (NSEC_PER_SEC)
-#define DEFAULT_A2DP_LATENCY_NS                     (100 * NSEC_PER_MSEC) // Default delay to use when BT device does not report a delay
-#define A2DP_STATIC_DELAY_MS                        (0) // Additional device-specific delay
-#define A2DP_TEST_AUDIO_FILE_PATH                  "/data/a2dp_test.wav"
-#define A2DP_TEST_AUDIO_FILE_PROP                  "vendor.media.audiohal.a2dp.test"
-#define A2DP_TEST_AUDIO_CHECK_MUTE_PROP            "vendor.media.audiohal.a2dp.checkmute"
+#define BT_RING_BUFFER_DELAY_TIME_MS              (64)
+#define BT_SEND_DATA_TIMEOUT_RESET_MS             (300)
+#define BT_WAIT_STATE_DELAY_TIME_US               (5000)
+#define BT_WRITE_DATE_TIME_OUT_MS                 (64)
+#define BT_LATENCY_INVALID_NS                     (NSEC_PER_SEC)
+#define BT_DEFAULT_LATENCY_NS                     (100 * NSEC_PER_MSEC) // Default delay to use when BT device does not report a delay
+#define BT_STATIC_DELAY_MS                        (0) // Additional device-specific delay
+#define BT_TEST_AUDIO_FILE_PATH                   "/data/bt_test.wav"
+#define BT_TEST_AUDIO_FILE_PROP                   "vendor.media.audiohal.bt.test"
+#define BT_TEST_AUDIO_CHECK_MUTE_PROP             "vendor.media.audiohal.bt.checkmute"
 
+static const char *btDev2Str(audio_devices_t device) {
+    switch (device) {
+        case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP:
+            return "O_A2dp";
+        case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES:
+            return "O_A2dpHdp";
+        case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER:
+            return "O_A2dpSpk";
+        case AUDIO_DEVICE_OUT_HEARING_AID:
+            return "O_Aid";
+        case AUDIO_DEVICE_OUT_BLE_HEADSET:
+            return "O_BleHeadset";
+        case AUDIO_DEVICE_OUT_BLE_SPEAKER:
+            return "O_BleSpk";
+        case AUDIO_DEVICE_IN_BLE_HEADSET:
+            return "I_BleHeadSet";
+        case AUDIO_DEVICE_OUT_BLE_BROADCAST:
+            return "O_BleBroadCast";
+        default:
+            return "UNKNOWN";
+    }
+}
 
-struct aml_a2dp_hal {
-    BluetoothAudioPortAidlOut a2dphw;
-    audio_config config;
-    aml_audio_resample_t *resample;
-    uint64_t last_write_time_us;
-    char * buff_conv_format;
-    size_t buff_size_conv_format;
-    BluetoothStreamState state;
-    uint64_t a2dp_latency;
-    bool is_sending_data;
-    bool exit_out_monitor_thread;
-    pthread_t out_monitor_thread_id;
-    pthread_mutex_t out_monitor_thread_mutex;
-    pthread_cond_t out_monitor_thread_cond;
+class AmlBluetoothAudioHal : public BluetoothAudioPortAidl {
+public:
+     AmlBluetoothAudioHal(struct aml_audio_device *dev, audio_devices_t device);
+    int open();
+    int close();
+    ssize_t write(struct audio_config_base *config, const void* buffer, size_t bytes);
+    ssize_t read(struct audio_config_base *config, void* buffer, size_t bytes);
+    uint32_t getLatency();
+    int setParameters (const char *kvpairs);
+    int dump(int fd);
+
+private:
+    int32_t standby();
+    int32_t resume();
+    bool waitStatus(const char *caller);
+
+    void dumpData(const void *buffer, size_t size);
+    void notifyMonitor(bool isSending = false);
+    void monitorThread();
+    bool stateProcess(audio_config_base_t *config, size_t inFrames);
+    ssize_t dataProcess(audio_config_base_t *config, const void *buffer, size_t bytes);
+    ssize_t resampleProcess(audio_config_base_t *inputCfg,
+        const void *buffer, size_t inFrames, const void **outputBuffer);
+    ssize_t write_l(audio_config_base_t *config, const void* buffer, size_t bytes);
+
+    struct aml_audio_device *adev;
+    audio_devices_t mDevice;
+    shared_mutex mStateLock;
+    audio_config mBtCapabilityCfg;
+    aml_audio_resample_t *mpResample;
+    uint64_t mLastWriteTimeUs;
+    char *mpBuffConvert;
+    size_t mBuffSizeConvert;
+    BluetoothStreamState mBtState;
+    uint64_t mLatencyNs;
+    bool mIsSendingData;
+    bool mExitMonitorThread;
+    thread mMonitorThread;
+    mutex   mMonitorThreadLock;
+    condition_variable  mMonitorThreadCond;
+    bool mIsOpended;
 };
 
-static shared_mutex g_a2dp_hal_lock;
-static shared_mutex g_a2dp_state_lock;
-static int a2dp_out_standby(struct aml_audio_device *adev);
-static void a2dp_notify_monitor(aml_a2dp_hal *hal, bool is_sending);
+AmlBluetoothAudioHal::AmlBluetoothAudioHal(
+    struct aml_audio_device *dev, audio_devices_t device) :
+        adev(dev), mDevice(device), mBtCapabilityCfg{}, mpResample(nullptr), mLastWriteTimeUs(0),
+        mpBuffConvert(nullptr), mBuffSizeConvert(0), mBtState(BluetoothStreamState::UNKNOWN),
+        mLatencyNs(BT_LATENCY_INVALID_NS), mIsSendingData(false), mExitMonitorThread(false), mIsOpended(false) {
+    mMonitorThread = thread(&AmlBluetoothAudioHal::monitorThread, this);
+}
 
-std::unordered_map<std::string, std::string> ParseAudioParams(const std::string& params) {
+bool AmlBluetoothAudioHal::waitStatus(const char *caller) {
+    mBtState = GetState();
+    int retry = 0;
+    // max timeout 1s.
+    while (retry < 200) {
+        if ((mBtState != BluetoothStreamState::STARTING) && (mBtState != BluetoothStreamState::SUSPENDING)) {
+            if (retry > 0) {
+                AM_LOGI("%s (%s) wait for state change to successd. waited: %d ms cur state:%s", btDev2Str(mDevice), caller,
+                    retry * BT_WAIT_STATE_DELAY_TIME_US / 1000, streamState2String(mBtState));
+            }
+            return true;
+        }
+        usleep(BT_WAIT_STATE_DELAY_TIME_US);
+        notifyMonitor(false);
+        retry++;
+        // Warning log once every 200ms after timeout.
+        if (retry % 40 == 0) {
+            AM_LOGW("%s (%s) timeout: %d ms, cur state:%s, contine waiting >>>>>>", btDev2Str(mDevice), caller,
+                retry * BT_WAIT_STATE_DELAY_TIME_US / 1000, streamState2String(mBtState));
+        }
+        mBtState = GetState();
+    }
+    AM_LOGE("%s (%s) waiting for state change failed, timeout: %d ms, cur state:%s", btDev2Str(mDevice), caller,
+        retry * BT_WAIT_STATE_DELAY_TIME_US / 1000, streamState2String(mBtState));
+    return false;
+}
+
+void AmlBluetoothAudioHal::dumpData(const void *buffer, size_t size) {
+    if (get_debug_value(AML_DUMP_AUDIOHAL_A2DP)) {
+        char acFilePathStr[ENUM_TYPE_STR_MAX_LEN];
+        size_t outPerSampleByte = audio_bytes_per_sample(mBtCapabilityCfg.format);
+        size_t outChannelByte = audio_channel_count_from_out_mask(mBtCapabilityCfg.channel_mask);
+        sprintf(acFilePathStr, "/data/audio/%s_%d_%zuC_%zuB.pcm", btDev2Str(mDevice),
+            mBtCapabilityCfg.sample_rate, outChannelByte, outPerSampleByte);
+        aml_dump_audio_bitstreams(acFilePathStr, buffer, size);
+    }
+}
+
+void AmlBluetoothAudioHal::notifyMonitor(bool isSending) {
+    unique_lock<mutex> _lock(mMonitorThreadLock);
+    mIsSendingData = isSending;
+    mMonitorThreadCond.notify_one();
+}
+
+void AmlBluetoothAudioHal::monitorThread() {
+    bool isStandby = true;
+    AM_LOGI("%s Start monitoring the write rate+++", btDev2Str(mDevice));
+    while (mExitMonitorThread == false) {
+        uint64_t timeNs;
+        uint32_t timeoutMs = 0;
+        cv_status ret = cv_status::no_timeout;
+        {
+            unique_lock<mutex> _lock(mMonitorThreadLock);
+            if (isStandby) {
+                mMonitorThreadCond.wait(_lock);
+            } else {
+                timeoutMs = BT_RING_BUFFER_DELAY_TIME_MS; // 64 ms
+                if (mIsSendingData) {
+                    timeoutMs = BT_SEND_DATA_TIMEOUT_RESET_MS; // 300ms
+                }
+                /* Here is an empirical value 64ms, when each write interval is greater than this value, we think standby BT,
+                 * needed to reduce power consumption.
+                 */
+                timeNs = aml_audio_get_systime_ns();
+                ret = mMonitorThreadCond.wait_for(_lock, chrono::milliseconds(timeoutMs));
+            }
+            if (timeoutMs == BT_SEND_DATA_TIMEOUT_RESET_MS) {
+                AM_LOGV("%s send bt elapsed time: %" PRIu64 " ms", btDev2Str(mDevice),
+                    (aml_audio_get_systime_ns() - timeNs) / NSEC_PER_MSEC);
+            }
+        }
+        if (ret == cv_status::timeout && mExitMonitorThread == false) {
+            if (timeoutMs == BT_SEND_DATA_TIMEOUT_RESET_MS) {
+                AM_LOGW("%s send BT stack timeout %dms, need standby, curState:%s",
+                    btDev2Str(mDevice), timeoutMs, streamState2String(mBtState));
+            } else {
+                AM_LOGI("%s audio write timeout %dms, need standby, curState:%s",
+                    btDev2Str(mDevice), timeoutMs, streamState2String(mBtState));
+            }
+            standby();
+            isStandby = true;
+        } else {
+            isStandby = false;
+        }
+    }
+    AM_LOGI("%s Exit the monitor---", btDev2Str(mDevice));
+}
+
+int32_t AmlBluetoothAudioHal::open() {
+    if (mIsOpended) {
+        AM_LOGW("%s is already open", btDev2Str(mDevice));
+        return 0;
+    }
+    if (!SetUp(mDevice)) {
+        AM_LOGE("%s BluetoothAudioPortAidl setup fail", btDev2Str(mDevice));
+        return -1;
+    }
+    if (!LoadAudioConfig(&mBtCapabilityCfg)) {
+        AM_LOGE("%s LoadAudioConfig fail", btDev2Str(mDevice));
+    }
+    AM_LOGI("%s Rx param rate:%d, format:%s, ch:%d", btDev2Str(mDevice), mBtCapabilityCfg.sample_rate,
+        audioFormat2Str(mBtCapabilityCfg.format), audio_channel_count_from_out_mask(mBtCapabilityCfg.channel_mask));
+    mIsOpended = true;
+    return 0;
+}
+
+int32_t AmlBluetoothAudioHal::close() {
+    if (!mIsOpended) {
+        AM_LOGW("%s is already close", btDev2Str(mDevice));
+        return 0;
+    }
+    /*coverity[sleep]*/
+    waitStatus(__func__);
+    mExitMonitorThread = true;
+    notifyMonitor();
+    if (mMonitorThread.joinable()) {
+        mMonitorThread.join();
+    }
+    AM_LOGI("%s", btDev2Str(mDevice));
+    Stop();
+    TearDown();
+    if (mpResample) {
+        aml_audio_resample_close(mpResample);
+        mpResample = NULL;
+    }
+    if (mpBuffConvert) {
+        aml_audio_free(mpBuffConvert);
+    }
+    mIsOpended = false;
+    return 0;
+}
+
+int32_t AmlBluetoothAudioHal::resume() {
+    AM_LOGI("%s start resume... cur status:%s", btDev2Str(mDevice), streamState2String(mBtState));
+    waitStatus(__func__);
+    if (mBtState == BluetoothStreamState::STARTED) {
+        AM_LOGI("%s already resumed. status:%s", btDev2Str(mDevice), streamState2String(mBtState));
+        return 0;
+    } else if (mBtState == BluetoothStreamState::STANDBY) {
+        unique_lock<shared_mutex> l(mStateLock);
+        if (Start()) {
+            BluetoothStreamState curStatus = GetState();
+            AM_LOGI("%s status: %s -> %s Resume %s", btDev2Str(mDevice), streamState2String(mBtState), streamState2String(curStatus),
+                (curStatus == BluetoothStreamState::STARTED) ? "success." : "in progress...");
+            mBtState = curStatus;
+            return 0;
+        } else {
+            AM_LOGW("%s Start fail. mBtState:%s", btDev2Str(mDevice), streamState2String(GetState()));
+            return -1;
+        }
+    } else {
+        AM_LOGW("%s cur mBtState:%s error, can't resume", btDev2Str(mDevice), streamState2String(mBtState));
+        return -1;
+    }
+}
+
+int32_t AmlBluetoothAudioHal::standby() {
+    int32_t ret = 0;
+    AM_LOGI("%s start standby... cur status:%s", btDev2Str(mDevice), streamState2String(mBtState));
+    waitStatus(__func__);
+    if (mBtState == BluetoothStreamState::STANDBY) {
+        AM_LOGI("%s already standby. status:%s", btDev2Str(mDevice), streamState2String(mBtState));
+    } else if (mBtState == BluetoothStreamState::STARTED) {
+        unique_lock<shared_mutex> l(mStateLock);
+        if (Suspend()) {
+            BluetoothStreamState curStatus = GetState();
+            AM_LOGI("%s status: %s -> %s Standby %s", btDev2Str(mDevice), streamState2String(mBtState), streamState2String(curStatus),
+                (curStatus == BluetoothStreamState::STANDBY) ? "success." : "in progress...");
+            mBtState = curStatus;
+        } else {
+            AM_LOGW("%s Suspend fail. mBtState:%s", btDev2Str(mDevice), streamState2String(GetState()));
+            ret = -1;
+        }
+    } else {
+        AM_LOGW("%s cur mBtState:%s error, can't standby", btDev2Str(mDevice), streamState2String(mBtState));
+        ret = -1;
+    }
+    return ret;
+}
+
+bool AmlBluetoothAudioHal::stateProcess(audio_config_base_t *config, size_t inFrames) {
+    BluetoothStreamState    curState = GetState();
+    static uint64_t         frameWriteSum = 0;
+    static uint64_t         writeStartTimeUs = 0;
+    const uint64_t          curWriteTimeUs = aml_audio_get_systime();
+    bool                    prepared = false;
+
+    const int64_t writeDeltaTimeUs = curWriteTimeUs - mLastWriteTimeUs;
+    int64_t dataDeltaTimeUs = (int64_t)inFrames * USEC_PER_SEC / config->sample_rate - writeDeltaTimeUs;
+    mLastWriteTimeUs = curWriteTimeUs;
+
+    auto updatePresentationPosition = [&]() {
+        frameWriteSum = 0;
+        writeStartTimeUs = curWriteTimeUs;
+        ALOGI("[stateProcess:%d] %s starting success, start sending data to bt stack----------->", __LINE__, btDev2Str(mDevice));
+    };
+    if (mBtState != curState) {
+        AM_LOGI("%s state changed: %s -> %s", btDev2Str(mDevice),  streamState2String(mBtState), streamState2String(curState));
+        if (curState == BluetoothStreamState::STARTED) {
+            updatePresentationPosition();
+        }
+        mBtState = curState;
+    }
+
+    if (adev->debug_flag) {
+        const int64_t frameWriteSumTimeMs = (frameWriteSum * MSEC_PER_SEC) / config->sample_rate;
+        const int64_t writeDataJitterMs = frameWriteSumTimeMs - (curWriteTimeUs - writeStartTimeUs) / USEC_PER_MSEC;
+        AM_LOGD("%s frames:%zu interval:%" PRId64 " ms jitter:%" PRId64 " ms count:%" PRIu64 " ms(%" PRIu64 ") ", btDev2Str(mDevice),
+            inFrames, writeDeltaTimeUs / USEC_PER_MSEC, writeDataJitterMs, frameWriteSumTimeMs, frameWriteSum);
+    }
+
+    if (curState == BluetoothStreamState::STARTING) {
+        AM_LOGI("%s blocking the write thread %" PRId64 " ms, cur state is %s", btDev2Str(mDevice),
+            dataDeltaTimeUs / USEC_PER_MSEC, streamState2String(curState));
+        if (dataDeltaTimeUs > 0) {
+            //After every sleeping 2ms, monitor the mBtState of BT_stack
+            while (dataDeltaTimeUs > 0) {
+                usleep((dataDeltaTimeUs < 2000) ?  dataDeltaTimeUs : 2000);
+                mBtState = GetState();
+                if (mBtState == BluetoothStreamState::STARTED) {
+                    AM_LOGI("%s end for wait mBtState changed: %s -> %s", btDev2Str(mDevice),
+                        streamState2String(curState), streamState2String(mBtState));
+                    updatePresentationPosition();
+                    frameWriteSum += inFrames;
+                    return true;
+                }
+                dataDeltaTimeUs -= 2000;
+            }
+        }
+    } else if (curState == BluetoothStreamState::STARTED) {
+        frameWriteSum += inFrames;
+        prepared = true;
+    } else if (curState == BluetoothStreamState::DISABLED) {
+        // TODO: device is disconnected. do nothing.
+    } else {
+        resume();
+        mLastWriteTimeUs = aml_audio_get_systime();
+    }
+    return prepared;
+}
+
+ssize_t AmlBluetoothAudioHal::dataProcess(audio_config_base_t *config, const void *buffer, size_t bytes) {
+    audio_channel_mask_t inChannelMask = config->channel_mask;
+    audio_channel_mask_t outChannelMask = mBtCapabilityCfg.channel_mask;
+    size_t inChannels = audio_channel_count_from_out_mask(config->channel_mask);
+    size_t outChannels = audio_channel_count_from_out_mask(mBtCapabilityCfg.channel_mask);
+    audio_format_t inFormat = config->format;
+    audio_format_t outFormat = mBtCapabilityCfg.format;
+    size_t inSampleBytes = audio_bytes_per_sample(config->format);
+    size_t outSampleBytes = audio_bytes_per_sample(mBtCapabilityCfg.format);
+    size_t inFrames = bytes / (inSampleBytes * inChannels);
+    size_t outBytes = inFrames * outSampleBytes * outChannels;
+    int reallocRet = 0;
+    ssize_t reallocSize = outBytes;
+
+    if (bytes > outBytes) {
+        reallocSize = bytes;
+    }
+    reallocRet = aml_audio_check_and_realloc((void **)&mpBuffConvert, &mBuffSizeConvert, reallocSize);
+    R_CHECK_RET(reallocRet, "%s alloc memory size:%zu fail", btDev2Str(mDevice), reallocSize);
+    // only support 32bit->16bit 24bit, 16bit->32bit 24bit.
+    if (inFormat != outFormat) {
+        if (inFormat == AUDIO_FORMAT_PCM_16_BIT) {
+            if (outFormat == AUDIO_FORMAT_PCM_32_BIT) {
+                memcpy_to_i32_from_i16((int32_t *)mpBuffConvert, (int16_t *)buffer, inFrames * inChannels);
+            } else if (outFormat == AUDIO_FORMAT_PCM_24_BIT_PACKED) {
+                memcpy_to_p24_from_i16((uint8_t *)mpBuffConvert, (int16_t *)buffer, inFrames * inChannels);
+            } else {
+                AM_LOGW("%s not support outFormat:%#x", btDev2Str(mDevice), outFormat);
+                return outBytes;
+            }
+        } else if (inFormat == AUDIO_FORMAT_PCM_32_BIT) {
+            if (outFormat == AUDIO_FORMAT_PCM_16_BIT) {
+                memcpy_to_i16_from_i32((int16_t *)mpBuffConvert, (int32_t *)buffer, inFrames * inChannels);
+            } else if (outFormat == AUDIO_FORMAT_PCM_24_BIT_PACKED) {
+                memcpy_to_p24_from_i32((uint8_t *)mpBuffConvert, (int32_t *)buffer, inFrames * inChannels);
+            } else {
+                AM_LOGW("%s not support outFormat:%#x", btDev2Str(mDevice), outFormat);
+                return outBytes;
+            }
+        } else {
+            AM_LOGW("%s not support inFormat:%#x", btDev2Str(mDevice), inFormat);
+            return outBytes;
+        }
+    } else {
+        memcpy(mpBuffConvert, buffer, bytes);
+    }
+
+    // only support 2 channel -> 1 channel.
+    if (inChannelMask != outChannelMask) {
+        if (inChannelMask != AUDIO_CHANNEL_OUT_STEREO) {
+            AM_LOGW("%s not support inChannelMask:%#x", btDev2Str(mDevice), inChannelMask);
+            return outBytes;
+        }
+        if (outChannelMask == AUDIO_CHANNEL_OUT_MONO) {
+            if (outFormat == AUDIO_FORMAT_PCM_16_BIT) {
+                downmix_to_mono_i16_from_stereo_i16((int16_t*)mpBuffConvert, (int16_t*)mpBuffConvert, inFrames);
+            } else if (outFormat == AUDIO_FORMAT_PCM_32_BIT) {
+                auto downmix_to_mono_i32_from_stereo_i32 = [](int32_t *dst, const int32_t *src, size_t count) {
+                    for (; count > 0; --count) {
+                        *dst++ = (int32_t)(((int64_t)src[0] + (int64_t)src[1]) >> 1);
+                        src += 2;
+                    }
+                };
+                downmix_to_mono_i32_from_stereo_i32((int32_t*)mpBuffConvert, (int32_t*)mpBuffConvert, inFrames);
+            } else {
+                AM_LOGW("%s not support outFormat:%#x for down mix from stereo to mono.", btDev2Str(mDevice), outFormat);
+            }
+        } else {
+            AM_LOGW("%s not support outChannelMask:%#x", btDev2Str(mDevice), outChannelMask);
+        }
+    }
+    return outBytes;
+}
+
+ssize_t AmlBluetoothAudioHal::resampleProcess(audio_config_base_t *inputCfg,
+    const void *buffer, size_t inFrames, const void **outputBuffer) {
+    size_t inFrameSize = audio_channel_count_from_out_mask(inputCfg->channel_mask) * audio_bytes_per_sample(inputCfg->format);
+    ssize_t outBytes = inFrames * inFrameSize;
+    *outputBuffer = buffer;
+    if (inputCfg->sample_rate != mBtCapabilityCfg.sample_rate) {
+        if (mpResample == NULL || mpResample->resample_config.input_sr != inputCfg->sample_rate) {
+            audio_resample_config_t resampleCfg;
+            resampleCfg.aformat   = inputCfg->format;
+            resampleCfg.channels  = audio_channel_count_from_out_mask(inputCfg->channel_mask);
+            resampleCfg.input_sr  = inputCfg->sample_rate;
+            resampleCfg.output_sr = mBtCapabilityCfg.sample_rate;
+            if (mpResample == NULL) {
+                AM_LOGI("%s mpResample init, rate: %d -> %d, format:%s, ch:%d", btDev2Str(mDevice), resampleCfg.input_sr, resampleCfg.output_sr,
+                    audioFormat2Str((audio_format_t)resampleCfg.aformat), resampleCfg.channels);
+                int ret = aml_audio_resample_init(&mpResample, AML_AUDIO_SIMPLE_RESAMPLE, &resampleCfg);
+                R_CHECK_RET(ret, "%s Resampler is failed initialization !!!", btDev2Str(mDevice));
+            } else {
+                AM_LOGI("%s mpResample reconfig, input_sr changed %d -> %d", btDev2Str(mDevice), mpResample->resample_config.input_sr, inputCfg->sample_rate);
+                memcpy(&mpResample->resample_config, &resampleCfg, sizeof(audio_resample_config_t));
+                aml_audio_resample_reset(mpResample);
+            }
+        }
+        aml_audio_resample_process(mpResample, (void *)buffer, inFrames * inFrameSize);
+        if (inFrameSize > 0) {
+            outBytes = mpResample->resample_size;
+        }
+        *outputBuffer = mpResample->resample_buffer;
+    }
+    return outBytes;
+}
+
+ssize_t AmlBluetoothAudioHal::write_l(audio_config_base_t *config, const void* buffer, size_t bytes) {
+    static long int testFilePosition = 0;
+    const void *wrBuff = NULL;
+    size_t bytesWritten = 0;
+    size_t sent = 0;
+    size_t inChannels = audio_channel_count_from_out_mask(config->channel_mask);
+    size_t inSampleBytes = audio_bytes_per_sample(config->format);
+    size_t inFrames = bytes / (inSampleBytes * inChannels);
+
+    if (!stateProcess(config, inFrames)) {
+        notifyMonitor();
+        return bytes;
+    }
+
+    // For debug data.
+    aml_audio_read_audio_data_by_file(BT_TEST_AUDIO_FILE_PATH, BT_TEST_AUDIO_FILE_PROP, (char *)buffer, bytes, &testFilePosition);
+
+    ssize_t resampleBytes = resampleProcess(config, buffer, inFrames, &wrBuff);
+    if (resampleBytes < 0) {
+        return bytes;
+    }
+
+    ssize_t outBytes = dataProcess(config, wrBuff, resampleBytes);
+    if (outBytes < 0) {
+        return bytes;
+    }
+
+    dumpData(mpBuffConvert, outBytes);
+    uint64_t write_enter_time_us = aml_audio_get_systime();
+    while (bytesWritten < outBytes) {
+        size_t need_write = outBytes - bytesWritten;
+        if (getprop_bool(BT_TEST_AUDIO_CHECK_MUTE_PROP)) {
+            check_audio_level(btDev2Str(mDevice), (char *)mpBuffConvert + bytesWritten, need_write);
+        }
+        notifyMonitor(true);
+        uint64_t writeStartTimeUs = aml_audio_get_systime();
+        sent = WriteData((char *)mpBuffConvert + bytesWritten, need_write);
+        uint64_t writeStopTimeUs = aml_audio_get_systime();
+        uint64_t writeDataTimeMs = (writeStopTimeUs - writeStartTimeUs) / USEC_PER_MSEC;
+        if ((adev->debug_flag && writeDataTimeMs > 1) || writeDataTimeMs > 40) {
+            /* Debug the time of write data to policy and the time of the write_data */
+            uint64_t data_time_ms = need_write / (mBtCapabilityCfg.sample_rate * audio_bytes_per_sample(mBtCapabilityCfg.format)
+                * audio_channel_count_from_out_mask(mBtCapabilityCfg.channel_mask) / MSEC_PER_SEC);
+            AM_LOGD("%s write:%zu sent:%zu total:%zu write_time: %" PRIu64 " ms data_time: %" PRIu64 " ms", btDev2Str(mDevice),
+                need_write, sent, outBytes, writeDataTimeMs, data_time_ms);
+        }
+        notifyMonitor();
+        bytesWritten += sent;
+        /* The cache of BT stack is about 40ms data, and exit from writing data
+         * after timeout of 64ms here. */
+        if (bytesWritten < outBytes &&
+            (writeStopTimeUs - write_enter_time_us) > BT_WRITE_DATE_TIME_OUT_MS * USEC_PER_MSEC) {
+            AM_LOGW("%s WriteData timeout: %" PRIu64 " ms, quit now.", btDev2Str(mDevice),
+                (writeStopTimeUs - write_enter_time_us) / USEC_PER_MSEC);
+            break;
+        }
+    }
+    return bytes;
+}
+
+ssize_t AmlBluetoothAudioHal::write(audio_config_base_t *config, const void* buffer, size_t bytes) {
+    size_t inFrameSize = audio_channel_count_from_out_mask(config->channel_mask) * audio_bytes_per_sample(config->format);
+    uint32_t oneMsData = inFrameSize * config->sample_rate / MSEC_PER_SEC;
+    uint32_t dateLenMs = bytes / oneMsData;
+    const uint32_t periodTimeMs = 32;
+    const uint32_t periodTimeSize = oneMsData * periodTimeMs;
+
+    if (bytes == 0) {
+        AM_LOGW("%s bytes is 0", btDev2Str(mDevice));
+        return -1;
+    }
+    R_CHECK_POINTER_LEGAL(-1, config, "%s", btDev2Str(mDevice));
+    R_CHECK_POINTER_LEGAL(-1, buffer, "%s", btDev2Str(mDevice));
+
+    uint32_t writtenSize = 0;
+    while (bytes > writtenSize) {
+        uint32_t remainSize = bytes - writtenSize;
+        size_t sent = remainSize;
+        if (remainSize > periodTimeMs * oneMsData) {
+            sent = periodTimeSize;
+        }
+        /*coverity[sleep]*/
+        write_l(config, (char *)buffer + writtenSize, sent);
+        AM_LOGV("%s writtenSize:%d, remainSize:%d, sent:%zu", btDev2Str(mDevice), writtenSize, remainSize, sent);
+        writtenSize += sent;
+    }
+    return writtenSize;
+}
+
+ssize_t AmlBluetoothAudioHal::read(audio_config_base_t *config __unused, void* buffer, size_t bytes) {
+    size_t sent = 0;
+    sent = ReadData(buffer, bytes);
+    return sent;
+}
+
+uint32_t AmlBluetoothAudioHal::getLatency() {
+    uint64_t remoteDelayReportNs = 0;
+    /* Some BT devices(eg: Xiaomi Air2) will change the latency after the connection is successful,
+     * causing Youtube playback fail. */
+    if (mLatencyNs == BT_LATENCY_INVALID_NS) {
+        uint64_t absorbedBytes = 0;
+        struct timespec absorbedTimestamp = {};
+        bool success = GetPresentationPosition(&remoteDelayReportNs, &absorbedBytes, &absorbedTimestamp);
+        if (!success || remoteDelayReportNs == 0) {
+            mLatencyNs = BT_DEFAULT_LATENCY_NS;
+        } else {
+            mLatencyNs = remoteDelayReportNs;
+        }
+        AM_LOGI("%s success:%d report_latency:%" PRIu64" ms, latency:%" PRIu64" ms", btDev2Str(mDevice), success,
+            remoteDelayReportNs / NSEC_PER_MSEC, mLatencyNs / NSEC_PER_MSEC);
+    }
+    remoteDelayReportNs = mLatencyNs;
+    return static_cast<uint32_t>(remoteDelayReportNs / NSEC_PER_MSEC + BT_STATIC_DELAY_MS);
+}
+
+static std::unordered_map<std::string, std::string> ParseAudioParams(const std::string& params) {
     std::vector<std::string> segments = android::base::Split(params, ";");
-    std::unordered_map<std::string, std::string> params_map;
+    std::unordered_map<std::string, std::string> paramsMap;
     for (const auto& segment : segments) {
         if (segment.length() == 0) {
             continue;
@@ -85,580 +600,208 @@ std::unordered_map<std::string, std::string> ParseAudioParams(const std::string&
             //AM_LOGD("Invalid audio parameter: ", segment.char());
             continue;
         }
-        params_map[kv[0]] = (kv.size() > 1 ? kv[1] : "");
+        paramsMap[kv[0]] = (kv.size() > 1 ? kv[1] : "");
     }
-    return params_map;
+    return paramsMap;
 }
 
-static bool a2dp_wait_status(const char *caller, struct aml_a2dp_hal *hal) {
-    hal->state = hal->a2dphw.GetState();
-    int retry = 0;
-    // max timeout 1s.
-    while (retry < 200) {
-        if ((hal->state != BluetoothStreamState::STARTING) && (hal->state != BluetoothStreamState::SUSPENDING)) {
-            if (retry > 0) {
-                AM_LOGI("(%s) wait for state change to successd. waited: %d ms cur state:%s", caller,
-                    retry * A2DP_WAIT_STATE_DELAY_TIME_US / 1000, streamState2String(hal->state));
-            }
-            return true;
-        }
-        usleep(A2DP_WAIT_STATE_DELAY_TIME_US);
-        a2dp_notify_monitor(hal, false);
-        retry++;
-        // Warning log once every 200ms after timeout.
-        if (retry % 40 == 0) {
-            AM_LOGW("(%s) timeout: %d ms, cur state:%s, contine waiting >>>>>>", caller,
-                retry * A2DP_WAIT_STATE_DELAY_TIME_US / 1000, streamState2String(hal->state));
-        }
-        hal->state = hal->a2dphw.GetState();
-    }
-    AM_LOGE("(%s) waiting for state change failed, timeout: %d ms, cur state:%s", caller,
-        retry * A2DP_WAIT_STATE_DELAY_TIME_US / 1000, streamState2String(hal->state));
-    return false;
-}
-
-static void dump_a2dp_output_data(aml_a2dp_hal *hal, const void *buffer, size_t size) {
-    if (get_debug_value(AML_DUMP_AUDIOHAL_A2DP)) {
-        char acFilePathStr[ENUM_TYPE_STR_MAX_LEN];
-        size_t out_per_sample_byte = audio_bytes_per_sample(hal->config.format);
-        size_t out_channel_byte = audio_channel_count_from_out_mask(hal->config.channel_mask);
-        sprintf(acFilePathStr, "/data/audio/a2dp_%d_%zuC_%zuB.pcm", hal->config.sample_rate, out_channel_byte, out_per_sample_byte);
-        aml_dump_audio_bitstreams(acFilePathStr, buffer, size);
-    }
-}
-
-static void a2dp_notify_monitor(aml_a2dp_hal *hal, bool is_sending = false) {
-    pthread_mutex_lock(&hal->out_monitor_thread_mutex);
-    hal->is_sending_data = is_sending;
-    pthread_cond_signal(&hal->out_monitor_thread_cond);
-    pthread_mutex_unlock(&hal->out_monitor_thread_mutex);
-}
-
-static void *a2dp_out_monitor_thread(void *arg) {
-    struct aml_audio_device *adev = (struct aml_audio_device *)arg;
-    aml_a2dp_hal *hal = (struct aml_a2dp_hal *)adev->a2dp_hal;
-    struct timespec next_time;
-    uint32_t timeout_ms = 0;
-    bool is_standby = true;
-    int ret = 0;
-    AM_LOGI("Start monitoring the write rate+++");
-    uint64_t time_ns;
-    while (hal->exit_out_monitor_thread == false) {
-        pthread_mutex_lock(&hal->out_monitor_thread_mutex);
-        if (is_standby) {
-            ret = pthread_cond_wait(&hal->out_monitor_thread_cond, &hal->out_monitor_thread_mutex);
-        } else {
-            timeout_ms = A2DP_RING_BUFFER_DELAY_TIME_MS; // 64 ms
-            if (hal->is_sending_data) {
-                timeout_ms = A2DP_SEND_DATA_TIMEOUT_RESET_MS; // 300ms
-            }
-            /* Here is an empirical value 64ms, when each write interval is greater than this value, we think standby BT,
-             * needed to reduce power consumption.
-             */
-            time_ns = aml_audio_get_systime_ns();
-            next_time = aml_audio_ns_to_time(time_ns + timeout_ms * NSEC_PER_MSEC);
-            ret = pthread_cond_timedwait(&hal->out_monitor_thread_cond, &hal->out_monitor_thread_mutex, &next_time);
-        }
-
-        if (timeout_ms == A2DP_SEND_DATA_TIMEOUT_RESET_MS) {
-            AM_LOGV("send bt elapsed time: %" PRIu64 " ms", (aml_audio_get_systime_ns() - time_ns) / NSEC_PER_MSEC);
-        }
-        pthread_mutex_unlock(&hal->out_monitor_thread_mutex);
-        if (ret == ETIMEDOUT && hal->exit_out_monitor_thread == false) {
-            if (timeout_ms == A2DP_SEND_DATA_TIMEOUT_RESET_MS) {
-                AM_LOGW("send BT stack timeout %dms, need standby, cur_state:%s", timeout_ms, streamState2String(hal->state));
-            } else {
-                AM_LOGI("audio write timeout %dms, need standby, cur_state:%s", timeout_ms, streamState2String(hal->state));
-            }
-            a2dp_out_standby(adev);
-            is_standby = true;
-        } else {
-            is_standby = false;
-        }
-    }
-    AM_LOGI("Exit the monitor---");
-    return NULL;
-}
-
-int a2dp_out_open(struct aml_audio_device *adev) {
-    struct aml_a2dp_hal *hal = NULL;
-    struct timespec ts = {.tv_sec = 0, .tv_nsec = 0};
-    unique_lock<shared_mutex> l(g_a2dp_hal_lock);
-
-    if (adev->a2dp_hal != NULL) {
-        AM_LOGW("already open");
-        return 0;
-    }
-    hal = new aml_a2dp_hal;
-    if (hal == NULL) {
-        AM_LOGE("new BluetoothAudioPortAidlOut fail");
-        return -1;
-    }
-    hal->resample = NULL;
-    hal->buff_conv_format = NULL;
-    hal->buff_size_conv_format = 0;
-    hal->state = BluetoothStreamState::UNKNOWN;
-    hal->a2dp_latency = A2DP_LATENCY_INVALID_NS;
-    if (!hal->a2dphw.SetUp(AUDIO_DEVICE_OUT_BLUETOOTH_A2DP)) {
-        AM_LOGE("BluetoothAudioPortAidlOut setup fail");
-        delete hal;
-        return -1;
-    }
-    if (!hal->a2dphw.LoadAudioConfig(&hal->config)) {
-        AM_LOGE("LoadAudioConfig fail");
-    }
-    adev->a2dp_hal = (void*)hal;
-
-    pthread_condattr_t condattr;
-    pthread_mutex_init(&hal->out_monitor_thread_mutex, NULL);
-    pthread_condattr_init(&condattr);
-    pthread_condattr_setclock(&condattr, CLOCK_MONOTONIC);
-    pthread_cond_init(&hal->out_monitor_thread_cond, &condattr);
-    pthread_condattr_destroy(&condattr);
-    hal->exit_out_monitor_thread = false;
-    hal->is_sending_data = false;
-    int pthread_ret = pthread_create(&hal->out_monitor_thread_id, NULL, &a2dp_out_monitor_thread, adev);
-    if (pthread_ret != 0) {
-        AM_LOGE("pthread_create fail");
-        return -1;
-    }
-    AM_LOGI("Rx param rate:%d, format:%s, ch:%d", hal->config.sample_rate,
-        audioFormat2Str(hal->config.format), audio_channel_count_from_out_mask(hal->config.channel_mask));
-    return 0;
-}
-
-int a2dp_out_close(struct aml_audio_device *adev) {
-    unique_lock<shared_mutex> l(g_a2dp_hal_lock);
-    struct aml_a2dp_hal *hal = (struct aml_a2dp_hal *)adev->a2dp_hal;
-    if (hal == NULL) {
-        AM_LOGW("a2dp hw is already closed.");
-        return -1;
-    }
-
-    /*coverity[sleep]*/
-    a2dp_wait_status(__func__, hal);
-    hal->exit_out_monitor_thread = true;
-    a2dp_notify_monitor(hal);
-    pthread_join(hal->out_monitor_thread_id, NULL);
-    pthread_cond_destroy(&hal->out_monitor_thread_cond);
-    pthread_mutex_destroy(&hal->out_monitor_thread_mutex);
-    adev->a2dp_hal = NULL;
-    AM_LOGI("");
-    hal->a2dphw.Stop();
-    hal->a2dphw.TearDown();
-    if (hal->resample) {
-        aml_audio_resample_close(hal->resample);
-        hal->resample = NULL;
-    }
-    if (hal->buff_conv_format) {
-        aml_audio_free(hal->buff_conv_format);
-    }
-    delete hal;
-    return 0;
-}
-
-static int a2dp_out_resume(struct aml_audio_device *adev) {
-    struct aml_a2dp_hal *hal = (struct aml_a2dp_hal *)adev->a2dp_hal;
-    if (hal == NULL) {
-        AM_LOGW("a2dp has been released.");
-        return -1;
-    }
-
-    AM_LOGI("start resume... cur status:%s", streamState2String(hal->state));
-    a2dp_wait_status(__func__, hal);
-    if (hal->state == BluetoothStreamState::STARTED) {
-        AM_LOGI("A2dp already resumed. status:%s", streamState2String(hal->state));
-        return 0;
-    } else if (hal->state == BluetoothStreamState::STANDBY) {
-        unique_lock<shared_mutex> l(g_a2dp_state_lock);
-        if (hal->a2dphw.Start()) {
-            BluetoothStreamState cur_status = hal->a2dphw.GetState();
-            AM_LOGI("status: %s -> %s Resume %s", streamState2String(hal->state), streamState2String(cur_status),
-                (cur_status == BluetoothStreamState::STARTED) ? "success." : "in progress...");
-            hal->state = cur_status;
-            return 0;
-        } else {
-            AM_LOGW("Start fail. state:%s", streamState2String(hal->a2dphw.GetState()));
-            return -1;
-        }
-    } else {
-        AM_LOGW("cur state:%s error, can't resume", streamState2String(hal->state));
-        return -1;
-    }
-}
-
-static int a2dp_out_standby(struct aml_audio_device *adev) {
-    struct aml_a2dp_hal *hal = (struct aml_a2dp_hal *)adev->a2dp_hal;
-    int32_t ret = 0;
-    if (hal == NULL) {
-        AM_LOGW("a2dp has been released.");
-        return -1;
-    }
-
-    AM_LOGI("start standby... cur status:%s", streamState2String(hal->state));
-    a2dp_wait_status(__func__, hal);
-    if (hal->state == BluetoothStreamState::STANDBY) {
-        AM_LOGI("A2dp already standby. status:%s", streamState2String(hal->state));
-    } else if (hal->state == BluetoothStreamState::STARTED) {
-        unique_lock<shared_mutex> l(g_a2dp_state_lock);
-        if (hal->a2dphw.Suspend()) {
-            BluetoothStreamState cur_status = hal->a2dphw.GetState();
-            AM_LOGI("status: %s -> %s Standby %s", streamState2String(hal->state), streamState2String(cur_status),
-                (cur_status == BluetoothStreamState::STANDBY) ? "success." : "in progress...");
-            hal->state = cur_status;
-        } else {
-            AM_LOGW("Suspend fail. state:%s", streamState2String(hal->a2dphw.GetState()));
-            ret = -1;
-        }
-    } else {
-        AM_LOGW("cur state:%s error, can't standby", streamState2String(hal->state));
-        ret = -1;
-    }
-    return ret;
-}
-
-static bool a2dp_state_process(struct aml_audio_device *adev, audio_config_base_t *config, size_t in_frames) {
-    aml_a2dp_hal            *hal = (struct aml_a2dp_hal *)adev->a2dp_hal;
-    BluetoothStreamState    cur_state = hal->a2dphw.GetState();
-    static uint64_t         frame_write_sum = 0;
-    static uint64_t         write_start_time_us = 0;
-    const uint64_t          cur_write_time_us = aml_audio_get_systime();
-    bool                    prepared = false;
-
-    const int64_t write_delta_time_us = cur_write_time_us - hal->last_write_time_us;
-    int64_t data_delta_time_us = (int64_t)in_frames * USEC_PER_SEC / config->sample_rate - write_delta_time_us;
-    hal->last_write_time_us = cur_write_time_us;
-
-    auto update_presentation_position = [&]() {
-        frame_write_sum = 0;
-        write_start_time_us = cur_write_time_us;
-        ALOGI("[a2dp_state_process:%d] starting success, start sending data to bt stack----------->", __LINE__);
-    };
-    if (hal->state != cur_state) {
-        AM_LOGI("a2dp state changed: %s -> %s",  streamState2String(hal->state), streamState2String(cur_state));
-        if (cur_state == BluetoothStreamState::STARTED) {
-            update_presentation_position();
-        }
-        hal->state = cur_state;
-    }
-
-    if (adev->debug_flag) {
-        const int64_t frame_write_sum_time_ms = (frame_write_sum * MSEC_PER_SEC) / config->sample_rate;
-        const int64_t write_data_jitter_ms = frame_write_sum_time_ms - (cur_write_time_us - write_start_time_us) / USEC_PER_MSEC;
-        AM_LOGD("frames:%zu interval:%" PRId64 " ms jitter:%" PRId64 " ms count:%" PRIu64 " ms(%" PRIu64 ") ",
-            in_frames, write_delta_time_us / USEC_PER_MSEC, write_data_jitter_ms, frame_write_sum_time_ms, frame_write_sum);
-    }
-
-    if (cur_state == BluetoothStreamState::STARTING) {
-        AM_LOGI("blocking the write thread %" PRId64 " ms, cur a2dp state is %s",
-            data_delta_time_us / USEC_PER_MSEC, streamState2String(cur_state));
-        if (data_delta_time_us > 0) {
-            //After every sleeping 2ms, monitor the state of BT_stack
-            while (data_delta_time_us > 0) {
-                usleep((data_delta_time_us < 2000) ?  data_delta_time_us : 2000);
-                hal->state = hal->a2dphw.GetState();
-                if (hal->state == BluetoothStreamState::STARTED) {
-                    AM_LOGI("end for wait state changed: %s -> %s",  streamState2String(cur_state), streamState2String(hal->state));
-                    update_presentation_position();
-                    frame_write_sum += in_frames;
-                    return true;
-                }
-                data_delta_time_us -= 2000;
-            }
-        }
-    } else if (cur_state == BluetoothStreamState::STARTED) {
-        frame_write_sum += in_frames;
-        prepared = true;
-    } else if (cur_state == BluetoothStreamState::DISABLED) {
-        // TODO: A2DP is disconnected. do nothing.
-    } else {
-        a2dp_out_resume(adev);
-        hal->last_write_time_us = aml_audio_get_systime();
-    }
-    return prepared;
-}
-
-static ssize_t a2dp_data_out_process(aml_a2dp_hal *hal, audio_config_base_t *config, const void *buffer, size_t bytes) {
-    audio_channel_mask_t in_channel_mask = config->channel_mask;
-    audio_channel_mask_t out_channel_mask = hal->config.channel_mask;
-    size_t in_channels = audio_channel_count_from_out_mask(config->channel_mask);
-    size_t out_channels = audio_channel_count_from_out_mask(hal->config.channel_mask);
-    audio_format_t in_format = config->format;
-    audio_format_t out_format = hal->config.format;
-    size_t in_sample_bytes = audio_bytes_per_sample(config->format);
-    size_t out_sample_bytes = audio_bytes_per_sample(hal->config.format);
-    size_t in_frames = bytes / (in_sample_bytes * in_channels);
-    size_t out_bytes = in_frames * out_sample_bytes * out_channels;
-    int realloc_ret = 0;
-    ssize_t realloc_size = out_bytes;
-
-    if (bytes > out_bytes) {
-        realloc_size = bytes;
-    }
-    realloc_ret = aml_audio_check_and_realloc((void **)&hal->buff_conv_format, &hal->buff_size_conv_format, realloc_size);
-    R_CHECK_RET(realloc_ret, "alloc memory size:%zu fail", realloc_size);
-    // only support 32bit->16bit 24bit, 16bit->32bit 24bit.
-    if (in_format != out_format) {
-        if (in_format == AUDIO_FORMAT_PCM_16_BIT) {
-            if (out_format == AUDIO_FORMAT_PCM_32_BIT) {
-                memcpy_to_i32_from_i16((int32_t *)hal->buff_conv_format, (int16_t *)buffer, in_frames * in_channels);
-            } else if (out_format == AUDIO_FORMAT_PCM_24_BIT_PACKED) {
-                memcpy_to_p24_from_i16((uint8_t *)hal->buff_conv_format, (int16_t *)buffer, in_frames * in_channels);
-            } else {
-                AM_LOGW("not support out_format:%#x", out_format);
-                return out_bytes;
-            }
-        } else if (in_format == AUDIO_FORMAT_PCM_32_BIT) {
-            if (out_format == AUDIO_FORMAT_PCM_16_BIT) {
-                memcpy_to_i16_from_i32((int16_t *)hal->buff_conv_format, (int32_t *)buffer, in_frames * in_channels);
-            } else if (out_format == AUDIO_FORMAT_PCM_24_BIT_PACKED) {
-                memcpy_to_p24_from_i32((uint8_t *)hal->buff_conv_format, (int32_t *)buffer, in_frames * in_channels);
-            } else {
-                AM_LOGW("not support out_format:%#x", out_format);
-                return out_bytes;
-            }
-        } else {
-            AM_LOGW("not support in_format:%#x", in_format);
-            return out_bytes;
-        }
-    } else {
-        memcpy(hal->buff_conv_format, buffer, bytes);
-    }
-
-    // only support 2 channel -> 1 channel.
-    if (in_channel_mask != out_channel_mask) {
-        if (in_channel_mask != AUDIO_CHANNEL_OUT_STEREO) {
-            AM_LOGW("not support in_channel_mask:%#x", in_channel_mask);
-            return out_bytes;
-        }
-        if (out_channel_mask == AUDIO_CHANNEL_OUT_MONO) {
-            if (out_format == AUDIO_FORMAT_PCM_16_BIT) {
-                downmix_to_mono_i16_from_stereo_i16((int16_t*)hal->buff_conv_format, (int16_t*)hal->buff_conv_format, in_frames);
-            } else if (out_format == AUDIO_FORMAT_PCM_32_BIT) {
-                auto downmix_to_mono_i32_from_stereo_i32 = [](int32_t *dst, const int32_t *src, size_t count) {
-                    for (; count > 0; --count) {
-                        *dst++ = (int32_t)(((int64_t)src[0] + (int64_t)src[1]) >> 1);
-                        src += 2;
-                    }
-                };
-                downmix_to_mono_i32_from_stereo_i32((int32_t*)hal->buff_conv_format, (int32_t*)hal->buff_conv_format, in_frames);
-            } else {
-                AM_LOGW("not support out_format:%#x for down mix from stereo to mono.", out_format);
-            }
-        } else {
-            AM_LOGW("not support out_channel_mask:%#x", out_channel_mask);
-        }
-    }
-    return out_bytes;
-}
-
-static ssize_t a2dp_data_resample_process(aml_a2dp_hal *hal, audio_config_base_t *input_cfg,
-    const void *buffer, size_t in_frames, const void **output_buffer) {
-    size_t in_frame_size = audio_channel_count_from_out_mask(input_cfg->channel_mask) * audio_bytes_per_sample(input_cfg->format);
-    ssize_t out_bytes = in_frames * in_frame_size;
-    *output_buffer = buffer;
-    if (input_cfg->sample_rate != hal->config.sample_rate) {
-        if (hal->resample == NULL || hal->resample->resample_config.input_sr != input_cfg->sample_rate) {
-            audio_resample_config_t resample_cfg;
-            resample_cfg.aformat   = input_cfg->format;
-            resample_cfg.channels  = audio_channel_count_from_out_mask(input_cfg->channel_mask);
-            resample_cfg.input_sr  = input_cfg->sample_rate;
-            resample_cfg.output_sr = hal->config.sample_rate;
-            if (hal->resample == NULL) {
-                AM_LOGI("resample init, rate: %d -> %d, format:%s, ch:%d", resample_cfg.input_sr, resample_cfg.output_sr,
-                    audioFormat2Str((audio_format_t)resample_cfg.aformat), resample_cfg.channels);
-                int ret = aml_audio_resample_init(&hal->resample, AML_AUDIO_SIMPLE_RESAMPLE, &resample_cfg);
-                R_CHECK_RET(ret, "Resampler is failed initialization !!!");
-            } else {
-                AM_LOGI("resample reconfig, input_sr changed %d -> %d", hal->resample->resample_config.input_sr, input_cfg->sample_rate);
-                memcpy(&hal->resample->resample_config, &resample_cfg, sizeof(audio_resample_config_t));
-                aml_audio_resample_reset(hal->resample);
-            }
-        }
-        aml_audio_resample_process(hal->resample, (void *)buffer, in_frames * in_frame_size);
-        if (in_frame_size > 0) {
-            out_bytes = hal->resample->resample_size;
-        }
-        *output_buffer = hal->resample->resample_buffer;
-    }
-    return out_bytes;
-}
-
-static ssize_t a2dp_out_write_l(struct aml_audio_device *adev, audio_config_base_t *config, const void* buffer, size_t bytes) {
-    aml_a2dp_hal *hal = (struct aml_a2dp_hal *)adev->a2dp_hal;
-    static long int test_file_position = 0;
-    const void *wr_buff = NULL;
-    size_t bytes_written = 0;
-    size_t sent = 0;
-    size_t in_channels = audio_channel_count_from_out_mask(config->channel_mask);
-    size_t in_sample_bytes = audio_bytes_per_sample(config->format);
-    size_t in_frames = bytes / (in_sample_bytes * in_channels);
-
-    if (adev->a2dp_hal == NULL) {
-        if (adev->debug_flag) {
-            AM_LOGW("a2dp_hal is null pointer");
-        }
-        return bytes;
-    }
-
-    if (!a2dp_state_process(adev, config, in_frames)) {
-        a2dp_notify_monitor(hal);
-        return bytes;
-    }
-
-    // For debug a2dp data.
-    aml_audio_read_audio_data_by_file( A2DP_TEST_AUDIO_FILE_PATH, A2DP_TEST_AUDIO_FILE_PROP, (char *)buffer, bytes, &test_file_position);
-
-    ssize_t resample_bytes = a2dp_data_resample_process(hal, config, buffer, in_frames, &wr_buff);
-    if (resample_bytes < 0) {
-        return bytes;
-    }
-
-    ssize_t out_bytes = a2dp_data_out_process(hal, config, wr_buff, resample_bytes);
-    if (out_bytes < 0) {
-        return bytes;
-    }
-
-    dump_a2dp_output_data(hal, hal->buff_conv_format, out_bytes);
-    uint64_t write_enter_time_us = aml_audio_get_systime();
-    while (bytes_written < out_bytes) {
-        size_t need_write = out_bytes - bytes_written;
-        if (getprop_bool(A2DP_TEST_AUDIO_CHECK_MUTE_PROP)) {
-            check_audio_level("a2dp_check", (char *)hal->buff_conv_format + bytes_written, need_write);
-        }
-        a2dp_notify_monitor(hal, true);
-        uint64_t write_start_time_us = aml_audio_get_systime();
-        sent = hal->a2dphw.WriteData((char *)hal->buff_conv_format + bytes_written, need_write);
-        uint64_t write_stop_time_us = aml_audio_get_systime();
-        uint64_t write_data_time_ms = (write_stop_time_us - write_start_time_us) / USEC_PER_MSEC;
-        if ((adev->debug_flag && write_data_time_ms > 1) || write_data_time_ms > 40) {
-            /* Debug the time of write data to policy and the time of the write_data */
-            uint64_t data_time_ms = need_write / (hal->config.sample_rate * audio_bytes_per_sample(hal->config.format)
-                * audio_channel_count_from_out_mask(hal->config.channel_mask) / MSEC_PER_SEC);
-            AM_LOGD("write:%zu sent:%zu total:%zu write_time: %" PRIu64 " ms data_time: %" PRIu64 " ms",
-                need_write, sent, out_bytes, write_data_time_ms, data_time_ms);
-        }
-        a2dp_notify_monitor(hal);
-        bytes_written += sent;
-        /* The cache of BT stack is about 40ms data, and exit from writing data
-         * after timeout of 64ms here. */
-        if (bytes_written < out_bytes &&
-            (write_stop_time_us - write_enter_time_us) > A2DP_WRITE_DATE_TIME_OUT_MS * USEC_PER_MSEC) {
-            AM_LOGW("WriteData timeout: %" PRIu64 " ms, quit now.", (write_stop_time_us - write_enter_time_us) / USEC_PER_MSEC);
-            break;
-        }
-    }
-    return bytes;
-}
-
-ssize_t a2dp_out_write(struct aml_audio_device *adev, audio_config_base_t *config, const void* buffer, size_t bytes) {
-    size_t in_frame_size = audio_channel_count_from_out_mask(config->channel_mask) * audio_bytes_per_sample(config->format);
-    uint32_t one_ms_data = in_frame_size * config->sample_rate / MSEC_PER_SEC;
-    uint32_t date_len_ms = bytes / one_ms_data;
-    const uint32_t period_time_ms = 32;
-    const uint32_t period_time_size = one_ms_data * period_time_ms;
-
-    if (!aml_get_is_exist_active_stream()) {
-        return bytes;
-    }
-    if (bytes == 0) {
-        AM_LOGW("bytes is 0");
-        return -1;
-    }
-    R_CHECK_POINTER_LEGAL(-1, config, "");
-    R_CHECK_POINTER_LEGAL(-1, buffer, "");
-
-    uint32_t written_size = 0;
-    shared_lock<shared_mutex> l(g_a2dp_hal_lock);
-    while (bytes > written_size) {
-        uint32_t remain_size = bytes - written_size;
-        size_t sent = remain_size;
-        if (remain_size > period_time_ms * one_ms_data) {
-            sent = period_time_size;
-        }
-        /*coverity[sleep]*/
-        a2dp_out_write_l(adev, config, (char *)buffer + written_size, sent);
-        AM_LOGV("written_size:%d, remain_size:%d, sent:%zu", written_size, remain_size, sent);
-        written_size += sent;
-    }
-    return written_size;
-}
-
-uint32_t a2dp_out_get_latency(struct aml_audio_device *adev) {
-    uint64_t remote_delay_report_ns = 0;
-    shared_lock<shared_mutex> l(g_a2dp_hal_lock);
-    struct aml_a2dp_hal * hal = (struct aml_a2dp_hal *)adev->a2dp_hal;
-    if (!hal) {
-        return DEFAULT_A2DP_LATENCY_NS / NSEC_PER_MSEC;
-    }
-    /* Some BT devices(eg: Xiaomi Air2) will change the latency after the connection is successful,
-     * causing Youtube playback fail. */
-    if (hal->a2dp_latency == A2DP_LATENCY_INVALID_NS) {
-        uint64_t absorbed_bytes = 0;
-        struct timespec absorbed_timestamp = {};
-        bool success = hal->a2dphw.GetPresentationPosition(&remote_delay_report_ns, &absorbed_bytes, &absorbed_timestamp);
-        if (!success || remote_delay_report_ns == 0) {
-            hal->a2dp_latency = DEFAULT_A2DP_LATENCY_NS;
-        } else {
-            hal->a2dp_latency = remote_delay_report_ns;
-        }
-        AM_LOGI("success:%d report_latency:%" PRIu64" ms, latency:%" PRIu64" ms", success,
-            remote_delay_report_ns / NSEC_PER_MSEC, hal->a2dp_latency / NSEC_PER_MSEC);
-    }
-    remote_delay_report_ns = hal->a2dp_latency;
-    return static_cast<uint32_t>(remote_delay_report_ns / NSEC_PER_MSEC + A2DP_STATIC_DELAY_MS);
-}
-
-int a2dp_out_get_status(struct aml_audio_device *adev) {
-    struct aml_a2dp_hal * hal = (struct aml_a2dp_hal *)adev->a2dp_hal;
-    if (!hal) {
-        AM_LOGW("a2dp_hal is null");
-        return -1;
-    }
-    return (int)hal->state;
-}
-
-int a2dp_out_set_parameters(struct aml_audio_device *adev, const char *kvpairs) {
-    struct aml_a2dp_hal * hal = (struct aml_a2dp_hal *)adev->a2dp_hal;
-    R_CHECK_POINTER_LEGAL(-1, hal, "a2dp hw is released");
-
+int AmlBluetoothAudioHal::setParameters(const char *kvpairs) {
     std::unordered_map<std::string, std::string> params = ParseAudioParams(kvpairs);
     if (params.empty())
         return 0;
 
     if (params.find("A2dpSuspended") != params.end()) {
         if (params["A2dpSuspended"] == "true") {
-            if (hal->a2dphw.GetState() != BluetoothStreamState::DISABLED)
-                hal->a2dphw.Stop();
+            if (GetState() != BluetoothStreamState::DISABLED)
+                Stop();
         } else {
-            if (hal->a2dphw.GetState() == BluetoothStreamState::DISABLED)
-                hal->a2dphw.SetState(BluetoothStreamState::STANDBY);
+            if (GetState() == BluetoothStreamState::DISABLED)
+                SetState(BluetoothStreamState::STANDBY);
         }
     }
     if (params["closing"] == "true") {
-        if (hal->a2dphw.GetState() != BluetoothStreamState::DISABLED)
-            hal->a2dphw.Stop();
-    }
-    return 0;
-}
-
-int a2dp_hal_dump(struct aml_audio_device *adev, int fd) {
-    shared_lock<shared_mutex> l(g_a2dp_hal_lock);
-    struct aml_a2dp_hal *hal = (struct aml_a2dp_hal *)adev->a2dp_hal;
-    if (hal) {
-        dprintf(fd, "------------ [AM_HAL][A2DP] -------------------------------------\n");
-        dprintf(fd, "-[AML_HAL]      out_rate      : %10d     | out_ch    :%10d\n", hal->config.sample_rate, audio_channel_count_from_out_mask(hal->config.channel_mask));
-        dprintf(fd, "-[AML_HAL]      out_format    : %10s     | cur_state :%10s\n", audioFormat2Str(hal->config.format), streamState2String(hal->a2dphw.GetState()));
-        /*coverity[missing_lock]*/
-        dprintf(fd, "-[AML_HAL]      a2dp_latency  : %" PRIu64" ms\n", hal->a2dp_latency / NSEC_PER_MSEC);
-        aml_audio_resample_t *resample = hal->resample;
-        if (resample) {
-            audio_resample_config_t *config = &resample->resample_config;
-            dprintf(fd, "-[AML_HAL] resample in_sr     : %10d     | out_sr    :%10d\n", config->input_sr, config->output_sr);
-            dprintf(fd, "-[AML_HAL] resample ch        : %10d     | type      :%10d\n", config->channels, resample->resample_type);
+        if (GetState() != BluetoothStreamState::DISABLED) {
+            Stop();
         }
     }
     return 0;
 }
 
+int AmlBluetoothAudioHal::dump(int fd) {
+    dprintf(fd, "------------ [AM_HAL][bt_device: %s] --------------------------\n", btDev2Str(mDevice));
+    dprintf(fd, "-[AML_HAL]      out_rate      : %10d     | out_ch    :%10d\n", mBtCapabilityCfg.sample_rate,
+        audio_channel_count_from_out_mask(mBtCapabilityCfg.channel_mask));
+    dprintf(fd, "-[AML_HAL]      outFormat     : %10s     | curState :%10s\n",
+        audioFormat2Str(mBtCapabilityCfg.format), streamState2String(GetState()));
+    dprintf(fd, "-[AML_HAL]      mLatencyNs    : %" PRIu64" ms\n", mLatencyNs / NSEC_PER_MSEC);
+    if (mpResample) {
+        audio_resample_config_t *config = &mpResample->resample_config;
+        dprintf(fd, "-[AML_HAL] mpResample in_sr     : %10d     | out_sr    :%10d\n", config->input_sr, config->output_sr);
+        dprintf(fd, "-[AML_HAL] mpResample ch        : %10d     | type      :%10d\n", config->channels, mpResample->resample_type);
+    }
+    return 0;
+}
+
+class AmlBluetoothAudioHalManager {
+public:
+    AmlBluetoothAudioHalManager(struct aml_audio_device *dev) : adev(dev) {
+        mBtDeviceMutexs = {
+            {AUDIO_DEVICE_OUT_BLUETOOTH_A2DP, std::make_shared<std::mutex>()},
+            {AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES, std::make_shared<std::mutex>()},
+            {AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER, std::make_shared<std::mutex>()},
+            {AUDIO_DEVICE_OUT_HEARING_AID, std::make_shared<std::mutex>()},
+            {AUDIO_DEVICE_OUT_BLE_HEADSET, std::make_shared<std::mutex>()},
+            {AUDIO_DEVICE_OUT_BLE_SPEAKER, std::make_shared<std::mutex>()},
+            {AUDIO_DEVICE_OUT_BLE_BROADCAST, std::make_shared<std::mutex>()},
+            {AUDIO_DEVICE_IN_BLE_HEADSET, std::make_shared<std::mutex>()}
+        };
+    }
+
+    int32_t open(audio_devices_t device) {
+        auto deviceIt = mBtDeviceMutexs.find(device);
+        if (deviceIt == mBtDeviceMutexs.end()) {
+            AM_LOGE("%s is not supported device", audioDevType2Str(device));
+            return -1;
+        }
+        lock_guard<mutex> lock(*mBtDeviceMutexs[device]);
+        auto it = mDevices.find(device);
+        if (it != mDevices.end()) {
+            AM_LOGW("%s is already open", audioDevType2Str(device));
+            return 0;
+        }
+        mDevices[device] = make_shared<AmlBluetoothAudioHal>(adev, device);
+        return mDevices[device]->open();
+    }
+
+    int32_t close(audio_devices_t device) {
+        lock_guard<mutex> lock(*mBtDeviceMutexs[device]);
+        auto it = mDevices.find(device);
+        if (it == mDevices.end()) {
+            AM_LOGW("%s is already close", audioDevType2Str(device));
+            return 0;
+        }
+        int32_t ret = 0;
+        ret = it->second->close();
+        mDevices.erase(device);
+        return ret;
+    }
+
+    ssize_t write(audio_devices_t device, struct audio_config_base *config, const void* buffer, size_t bytes) {
+        lock_guard<mutex> lock(*mBtDeviceMutexs[device]);
+        auto it = mDevices.find(device);
+        if (it == mDevices.end()) {
+            if (adev->debug_flag) {
+                AM_LOGD("%s disconnected", audioDevType2Str(device));
+            }
+            return 0;
+        }
+        return it->second->write(config, buffer, bytes);
+    }
+
+    ssize_t read(audio_devices_t device, struct audio_config_base *config, void* buffer, size_t bytes) {
+        lock_guard<mutex> lock(*mBtDeviceMutexs[device]);
+        auto it = mDevices.find(device);
+        if (it == mDevices.end()) {
+            if (adev->debug_flag) {
+                AM_LOGD("%s disconnected", audioDevType2Str(device));
+            }
+            return 0;
+        }
+        return it->second->read(config, buffer, bytes);
+    }
+
+    uint32_t getLatency(audio_devices_t device) {
+        lock_guard<mutex> lock(*mBtDeviceMutexs[device]);
+        auto it = mDevices.find(device);
+        if (it == mDevices.end()) {
+            if (adev->debug_flag) {
+                AM_LOGD("%s disconnected", audioDevType2Str(device));
+            }
+            return BT_DEFAULT_LATENCY_NS / NSEC_PER_MSEC;
+        }
+        return it->second->getLatency();
+    }
+
+    int setParameters(audio_devices_t device, const char *kvpairs) {
+        lock_guard<mutex> lock(*mBtDeviceMutexs[device]);
+        auto it = mDevices.find(device);
+        if (it == mDevices.end()) {
+            return 0;
+        }
+        return it->second->setParameters(kvpairs);
+    }
+
+    int dump(int fd) {
+        dprintf(fd, "------------ [AM_HAL][bt devices dump] --------------------------------\n");
+        for (auto& pair : mBtDeviceMutexs) {
+            audio_devices_t device = pair.first;
+            lock_guard<mutex> lock(*(pair.second));
+            auto it = mDevices.find(device);
+            if (it == mDevices.end()) {
+                continue;
+            }
+            it->second->dump(fd);
+        }
+        return 0;
+    }
+
+private:
+    map<audio_devices_t, shared_ptr<AmlBluetoothAudioHal>> mDevices;
+    map<audio_devices_t, shared_ptr<mutex>> mBtDeviceMutexs;
+    struct aml_audio_device *adev;
+};
+
+static mutex g_btManagerMutex;
+static AmlBluetoothAudioHalManager *g_pAmlBluetoothAudioHalManager;
+
+int32_t aml_bluetooth_audio_adev_open(struct aml_audio_device *dev) {
+    lock_guard<mutex> lock(g_btManagerMutex);
+    if (g_pAmlBluetoothAudioHalManager == nullptr) {
+        g_pAmlBluetoothAudioHalManager = new AmlBluetoothAudioHalManager(dev);
+    }
+    return 0;
+}
+
+int32_t aml_bluetooth_audio_adev_close() {
+    lock_guard<mutex> lock(g_btManagerMutex);
+    if (g_pAmlBluetoothAudioHalManager) {
+        delete g_pAmlBluetoothAudioHalManager;
+        g_pAmlBluetoothAudioHalManager = nullptr;
+    }
+    return 0;
+}
+
+int32_t aml_bluetooth_audio_open(audio_devices_t device) {
+    R_CHECK_POINTER_LEGAL(-1, g_pAmlBluetoothAudioHalManager,);
+    return g_pAmlBluetoothAudioHalManager->open(device);
+}
+
+int32_t aml_bluetooth_audio_close(audio_devices_t device) {
+    R_CHECK_POINTER_LEGAL(-1, g_pAmlBluetoothAudioHalManager,);
+    return g_pAmlBluetoothAudioHalManager->close(device);
+}
+
+ssize_t aml_bluetooth_audio_write(audio_devices_t device, struct audio_config_base *config, const void* buffer, size_t bytes) {
+    R_CHECK_POINTER_LEGAL(-1, g_pAmlBluetoothAudioHalManager,);
+    return g_pAmlBluetoothAudioHalManager->write(device, config, buffer, bytes);
+}
+
+ssize_t aml_bluetooth_audio_read(audio_devices_t device, struct audio_config_base *config, void* buffer, size_t bytes) {
+    R_CHECK_POINTER_LEGAL(-1, g_pAmlBluetoothAudioHalManager,);
+    return g_pAmlBluetoothAudioHalManager->read(device, config, buffer, bytes);
+}
+
+uint32_t aml_bluetooth_audio_get_latency(audio_devices_t device) {
+    R_CHECK_POINTER_LEGAL(0, g_pAmlBluetoothAudioHalManager,);
+    return g_pAmlBluetoothAudioHalManager->getLatency(device);
+}
+
+int32_t aml_bluetooth_audio_set_parameters (audio_devices_t device, const char *kvpairs) {
+    R_CHECK_POINTER_LEGAL(-1, g_pAmlBluetoothAudioHalManager,);
+    return g_pAmlBluetoothAudioHalManager->setParameters(device, kvpairs);
+}
+
+int32_t aml_bluetooth_audio_dump(int fd) {
+    return g_pAmlBluetoothAudioHalManager->dump(fd);
+}
 
