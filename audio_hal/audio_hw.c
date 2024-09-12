@@ -1773,7 +1773,7 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
             //do nothing
         }
         /*Make sure that the returned frame does not exceed the frame parsed in tunnel mode*/
-        if (*frames > out->hwsync_parsed_frames_sum)
+        if (*frames > out->hwsync_parsed_frames_sum && out->hwsync_parsed_frames_sum != 0)
             *frames = out->hwsync_parsed_frames_sum;
     } else if (!out->is_normal_pcm) {
         *frames += video_delay_frames;
@@ -2759,7 +2759,12 @@ static void get_mic_characteristics (struct audio_microphone_characteristic_t* m
     *mic_count = 1;
     memset(mic_data, 0, sizeof(struct audio_microphone_characteristic_t));
     strlcpy(mic_data->device_id, "builtin_mic", AUDIO_MICROPHONE_ID_MAX_LEN - 1);
+#ifdef AUDIOHAL_ENABLE_AIDL
+    AM_LOGD("builtin_mic address is bottom for aidl hal");
+    strlcpy(mic_data->address, "bottom", AUDIO_DEVICE_MAX_ADDRESS_LEN - 1);
+#else
     strlcpy(mic_data->address, "top", AUDIO_DEVICE_MAX_ADDRESS_LEN - 1);
+#endif
     memset(mic_data->channel_mapping, AUDIO_MICROPHONE_CHANNEL_MAPPING_UNUSED,
            sizeof(mic_data->channel_mapping));
     mic_data->device = AUDIO_DEVICE_IN_BUILTIN_MIC;
@@ -7358,7 +7363,9 @@ static struct audio_patch_set *register_audio_patch(struct audio_hw_device *dev,
             patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE &&
             sources[0].ext.mix.handle == patch_tmp->sources[0].ext.mix.handle) {
             if (audio_patches_are_equal(patch_tmp, patch_new)) {
+#if !defined(AUDIOHAL_ENABLE_AIDL)// handle was created in module for aidl service
                 *handle = patch_tmp->id;
+#endif
                 AM_LOGI("Patch %d:id:%d mix(io:%d)->dev_0[%s(id:%d)] found, register the same patch, do nothing.",
                     *handle, patch_tmp->id, patch_tmp->sources[0].ext.mix.handle,
                     audioDevType2Str(patch_tmp->sinks[0].ext.device.type), patch_tmp->sinks[0].id);
@@ -7379,7 +7386,9 @@ static struct audio_patch_set *register_audio_patch(struct audio_hw_device *dev,
             break;
         }
     }
+#if !defined(AUDIOHAL_ENABLE_AIDL)// handle was created in module for aidl service
     *handle = (audio_patch_handle_t) android_atomic_inc(&aml_dev->next_unique_ID);
+#endif
     patch_new->id = *handle;
     /* add new patch set to dev patch list */
     list_add_head(&aml_dev->patch_list, &patch_set_new->list);
@@ -7640,7 +7649,12 @@ static int adev_release_audio_patch(struct audio_hw_device *dev,
     int ret = 0;
     if (list_empty(&aml_dev->patch_list)) {
         AM_LOGE("No patch in list to release");
+#ifdef AUDIOHAL_ENABLE_AIDL
+        AM_LOGD("return -ENOSYS for aidl hal");
+        ret = -ENOSYS;//for aidl hal
+#else
         ret = -EINVAL;
+#endif
         goto exit;
     }
 
@@ -8341,6 +8355,12 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     char buf[PROPERTY_VALUE_MAX] = {0};
     int disable_continuous = 1;
     bool earctx_mode = true;
+
+#ifdef AUDIOHAL_ENABLE_AIDL
+    AM_LOGD("define AUDIOHAL_ENABLE_AIDL");
+#else
+    AM_LOGD("undefine AUDIOHAL_ENABLE_AIDL");
+#endif
 
     AM_LOGD("enter. name:%s", name);
     pthread_mutex_lock(&adev_mutex);

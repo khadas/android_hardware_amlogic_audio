@@ -49,6 +49,10 @@ include $(BUILD_PREBUILT)
     ifeq ($(BOARD_ENABLE_DSP_FFV), true)
         LOCAL_CFLAGS += -DLOWPOWER_DSP_FFV
     endif
+    #For android v aidl enable
+    ifeq ($(AUDIOHAL_ENABLE_AIDL), true)
+        LOCAL_CFLAGS += -DAUDIOHAL_ENABLE_AIDL
+    endif
     LOCAL_MODULE_RELATIVE_PATH := hw
     LOCAL_SRC_FILES := \
         audio_hw.c \
