@@ -8163,9 +8163,11 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
 
     /* for both dev->dev and mixer->dev, start volume ease */
     if (outport == OUTPORT_SPEAKER && aml_dev->last_sink_gain != aml_dev->sink_gain[OUTPORT_SPEAKER]) {
-        ALOGD("start easing: vol last %f, vol new %f", aml_dev->last_sink_gain, aml_dev->sink_gain[OUTPORT_SPEAKER]);
-        aml_dev->volume_ease.config_easing = true;
-        aml_dev->last_sink_gain = aml_dev->sink_gain[OUTPORT_SPEAKER];
+        if (aml_dev->cur_out_devices == AUDIO_DEVICE_OUT_SPEAKER) {
+            ALOGD("start easing: vol last %f, vol new %f", aml_dev->last_sink_gain, aml_dev->sink_gain[OUTPORT_SPEAKER]);
+            aml_dev->volume_ease.config_easing = true;
+            aml_dev->last_sink_gain = aml_dev->sink_gain[OUTPORT_SPEAKER];
+        }
 
         if ((eDolbyMS12Lib == aml_dev->dolby_lib_type)) {
             /*

@@ -385,13 +385,9 @@ int DP_process(effect_handle_t self, audio_buffer_t *inBuffer,
         return -EINVAL;
     }
 
-    /*
     if (pContext->mState != DYNAMICS_PROCESSING_STATE_ACTIVE) {
-        ALOGE("mState is not DYNAMICS_PROCESSING_STATE_ACTIVE. Current mState %d",
-                pContext->mState);
-        return -ENODATA;
+        return 0;
     }
-    */
 
     int32_t  *in   = (int32_t *)inBuffer->raw;
     int32_t  *out  = (int32_t *)outBuffer->raw;

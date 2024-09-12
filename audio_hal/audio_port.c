@@ -878,9 +878,13 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
     }
 
     for (int dev = AML_AUDIO_OUT_DEV_TYPE_SPEAKER; dev < AML_AUDIO_OUT_DEV_TYPE_BUTT; dev++) {
+        ret = aml_audio_check_and_realloc((void **)&port->vol_buf, &port->vol_buf_size, buffer_need_size);
+        R_CHECK_RET(ret, "alloc vol_buf size:%d fail", bytes);
         void *vol_buf = port->vol_buf;
-        vol = port->src_gain;
+
         memcpy(vol_buf, buffer, bytes);
+        apply_volume(port->src_gain, vol_buf, audio_bytes_per_sample(src_cfg->format), bytes);
+        vol = 1.0;
 
         /* When the dts format uses DTS:X to decode and output pcm and output it through arc/spdif,
          * it is necessary to use data that has not been processed by DTS:X LnD.
@@ -904,9 +908,6 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
                     config_volume_easing(adev->volume_ease.ease, vol_now, vol);
                     adev->volume_ease.config_easing = false;
                 }
-                ret = aml_audio_check_and_realloc((void **)&port->vol_buf, &port->vol_buf_size, buffer_need_size);
-                R_CHECK_RET(ret, "alloc vol_buf size:%d fail", bytes);
-                memcpy(vol_buf, buffer, bytes);
                 if (port->postprocess) {
                     audio_post_process(port->postprocess, vol_buf, frames, src_cfg->format);
                 }

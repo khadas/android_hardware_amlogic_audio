@@ -54,23 +54,18 @@ static struct effect_insert_seq_desc Effect_Insert_Seq_List[] = {
         .name = "VirtualX",
     },
     {
-        .type = EFFECT_TYPE_TRUE_SURROUND_HD,
-        .seq = -1, /* insert this effect by add sequeces */
-        .name = "True Surround HD",
-    },
-    {
         .type = EFFECT_TYPE_HPEQ,
-        .seq = -1,
+        .seq = 3,
         .name = "Hpeq",
     },
     {
         .type = EFFECT_TYPE_BALANCE,
-        .seq = -1,
+        .seq = 6,
         .name = "Balance",
     },
     {
         .type = EFFECT_TYPE_TREBLEBASE,
-        .seq = -1,
+        .seq = 4,
         .name = "TrebleBass",
     },
     {
@@ -80,17 +75,17 @@ static struct effect_insert_seq_desc Effect_Insert_Seq_List[] = {
     },
     {
         .type = EFFECT_TYPE_DPE,
-        .seq = -1,
+        .seq = 2,
         .name = "DPE",
     },
     {
         .type = EFFECT_TYPE_MS12_V2_DAP,
-        .seq = -1,
+        .seq = 1,
         .name = "MS12v2 DAP",
     },
     {
         .type = EFFECT_TYPE_VIRTUAL_SURROUND,
-        .seq = -1,
+        .seq = 5,
         .name = "Virtualsurround",
     },
 };
