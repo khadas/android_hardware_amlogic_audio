@@ -179,6 +179,10 @@ static int select_digital_device(struct spdifout_handle *phandle) {
 static eMixerEARC_Channel_Allocation convert_chmask_to_ca(int channel_mask) {
     eMixerEARC_Channel_Allocation earc_ca = AML_EARC_CHANNEL_REFER_TO_CHANNEL_INDEX;
     switch (channel_mask) {
+        case AUDIO_CHANNEL_OUT_MONO: {
+            earc_ca = AML_EARC_CHANNEL_FL_FR_FC;
+            break;
+        }
         case AUDIO_CHANNEL_OUT_STEREO: {
             earc_ca = AML_EARC_CHANNEL_FL_FR;
             break;
@@ -498,12 +502,18 @@ int aml_audio_spdifout_open(void **pphandle, spdif_config_t *spdif_config)
 
             if (aml_arc_format == AML_AUDIO_CODING_TYPE_DTS && spdif_config->is_dtscd) {
                 aml_arc_format = AML_AUDIO_CODING_TYPE_STEREO_LPCM;
+            } else {
+                /*earc pcm audio type depends on the alsa output channel  */
+                aml_arc_format   = halformat_convert_to_arcformat(audio_format, stream_config.config.channel_mask);
             }
             aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_EARC_TX_AUDIO_TYPE, aml_arc_format);
             if (aml_arc_format == AML_AUDIO_CODING_TYPE_MULTICH_8CH_LPCM) {
                 eMixerEARC_Channel_Allocation earc_ca = convert_chmask_to_ca(spdif_config->channel_mask);
                 ALOGI("%s earc channel mask =0x%x earc_ca =0x%x", __func__, spdif_config->channel_mask, earc_ca);
                 aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_EARC_TX_CA, earc_ca);
+            } else {
+                /* clean channel allocation info */
+                aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_EARC_TX_CA, 0);
             }
 
             ALOGI("%s set EARC/ARC format 0x%x", __func__, aml_arc_format);
@@ -708,13 +718,12 @@ int aml_audio_spdifout_process(void *phandle, void *buffer, size_t byte)
             aml_dump_audio_bitstreams("/data/vendor/audiohal/truehd.spf", output_buffer, output_buffer_bytes);
         }
 #endif
-        /*for earc multi channel pcm, we need do convert
+        /*for earc/hdmi multi channel pcm, we need do convert
          *the original order is L R C LFE ***
          *the hdmi audio order is L R LFE C ***
          */
         if ((spdifout_phandle->spdif_port == PORT_EARC || spdifout_phandle->spdif_port == PORT_I2S2HDMI)
-            && (spdifout_phandle->out_data_ch > 2)
-            && ((spdifout_phandle->channel_mask == AUDIO_CHANNEL_OUT_5POINT1) || (spdifout_phandle->channel_mask == AUDIO_CHANNEL_OUT_7POINT1))
+            && (spdifout_phandle->out_data_ch == 6 || spdifout_phandle->out_data_ch == 8)
             && (audio_is_linear_pcm(spdifout_phandle->audio_format))) {
             /*if it is not 8 channel, we need swap it*/
             if (spdifout_phandle->need_extend_channel && spdifout_phandle->out_data_ch != 0 && spdifout_phandle->in_data_ch != 0) {
@@ -774,6 +783,9 @@ int aml_audio_spdifout_close(void *phandle)
     } else if (spdifout_phandle->spdif_port == PORT_I2S2HDMI) {
         /*i2s to  hdmitx case */
         aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_I2S2HDMI_FORMAT, AML_STEREO_PCM);
+    } else if (spdifout_phandle->spdif_port == PORT_EARC) {
+        /* clean channel allocation info */
+        aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_EARC_TX_CA, 0);
     }
     if (spdifout_phandle->restore_hdmitx_selection) {
         aml_audio_select_src_to_hdmi(AML_SPDIF_A_TO_HDMITX);
