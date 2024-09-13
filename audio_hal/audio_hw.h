@@ -143,6 +143,16 @@ static unsigned int DEFAULT_OUT_SAMPLING_RATE = 48000;
 
 #define TIME_DIFF_THRESHOLD  (10)
 
+#ifndef AUDIO_HAL_DISABLE_MS12
+#define DIALOGUE_ENHANCEMENT_OFF    0
+#define DIALOGUE_ENHANCEMENT_LOW    1
+#define DIALOGUE_ENHANCEMENT_MEDIUM 2
+#define DIALOGUE_ENHANCEMENT_HIGH   3
+
+#define SOUND_DMX_MODE_SURROUND  0
+#define SOUND_DMX_MODE_STEREO    1
+#endif
+
 #ifdef SUPPORT_KARAOKE
 #ifndef AUDIO_SOURCE_KARAOKE_SPEAKER
 #define AUDIO_SOURCE_KARAOKE_SPEAKER 1001
@@ -303,6 +313,12 @@ typedef enum DEVICE_TYPE {
     SBR = 2,
     BDS = 3
 } device_type_t;
+
+enum ms12_config_leveler {
+    MS12_CONFIG_Y = 0, /*not support dap*/
+    MS12_CONFIG_X = 1, /*support dap, but not support atmos*/
+    MS12_CONFIG_Z = 2, /*support dap, and support atmos*/
+};
 
 struct audio_hw_resource_mgr;
 struct sys_resource_manager_handler;

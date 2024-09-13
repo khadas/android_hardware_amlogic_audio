@@ -53,7 +53,7 @@ int aml_get_jason_int_value(char* key,int defvalue)
     return value;
 }
 
-const char *aml_get_jason_str_value(char* key, const char* defvalue)
+const char *aml_get_jason_str_value(const char* key, const char* defvalue)
 {
     if (audio_config_jason) {
         cJSON *temp = cJSON_GetObjectItem(audio_config_jason, key);
@@ -142,11 +142,11 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         //if not support MS12, to change Dolby_MS12_Audio_Config with "-1" in adev_open()
         const char* str_val = aml_get_jason_str_value("Dolby_MS12_Audio_Config", "Y");
         if (strcasestr(str_val, "Z") != NULL) {
-            config->dolby_ms12_audio_config = 2;
-        } else if (strcasestr(str_val, "Y") != NULL) {
-            config->dolby_ms12_audio_config = 1;
+            config->dolby_ms12_audio_config = MS12_CONFIG_Z;
+        } else if (strcasestr(str_val, "X") != NULL) {
+            config->dolby_ms12_audio_config = MS12_CONFIG_X;
         } else {
-            config->dolby_ms12_audio_config = 0;
+            config->dolby_ms12_audio_config = MS12_CONFIG_Y;
         }
 
         config->dts_virtualx_audio_config = aml_get_jason_int_value("Dts_Virtualx_Audio_Config", 0);

@@ -197,7 +197,7 @@ void set_ms12_main_audio_mute(struct dolby_ms12_desc *ms12 __unused, bool b_mute
     return;
 }
 
-void set_dolby_ms12_drc_parameters(audio_format_t input_format __unused, int output_config_mask __unused)
+void set_dolby_ms12_drc_parameters(audio_format_t input_format __unused, int output_config_mask __unused, struct dolby_ms12_desc *ms12 __unused)
 {
     return;
 }
