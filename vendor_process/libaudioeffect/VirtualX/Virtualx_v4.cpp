@@ -1803,6 +1803,10 @@ static int parse_AEQ_param_by_label_title(vxContext *pContext,
     int pair_count = 0;
     KeyValuePair *pairs = newKeyValuePairForCString(title_line, &pair_count);
     if ((pairs == NULL) || (pair_count == 0)) {
+        if (pairs != NULL) {
+            freeKeyValuePairs(pairs, pair_count);
+            pairs = NULL;
+        }
         ALOGW("%s() Can't find KeyValuePari, count:%d", __func__, pair_count);
         return -1;
     }
@@ -1813,6 +1817,10 @@ static int parse_AEQ_param_by_label_title(vxContext *pContext,
         for (int j = 0; j < table_size; j++) {
             AEQ_VX_Cmd_Param *temp = &table[j];
             if (strcmp(pair->key, temp->param) == 0) {
+                /*
+                * The maximum copy length has already been limited.
+                */
+                /* coverity[buffer_size_warning] */
                 STORE_AEQ_CMD_PARAM_FOR_MODE(temp, pair->value, mode);
                 add_prepared_AEQ_param_to_vx_data(&pContext->gvxdata, temp);
                 match_count++;
@@ -1851,6 +1859,10 @@ static int parse_vx_param_by_label_title(vxContext *pContext,
     int pair_count = 0;
     KeyValuePair *pairs = newKeyValuePairForCString(title_line, &pair_count);
     if ((pairs == NULL) || (pair_count == 0)) {
+        if (pairs != NULL) {
+            freeKeyValuePairs(pairs, pair_count);
+            pairs = NULL;
+        }
         ALOGW("%s() Can't find KeyValuePari, count:%d", __func__, pair_count);
         return -1;
     }
@@ -1866,7 +1878,10 @@ static int parse_vx_param_by_label_title(vxContext *pContext,
             continue;
         }
 
-        //store key
+        /*
+         * The function has already taken into account the issue of accessing array bounds.
+        */
+        /* coverity[overrun-local] */
         STORE_CMD_PARAM_FOR_MODE(temp, ini_value, mode);
 
         add_prepared_param_to_vx_data(&pContext->gvxdata, temp);
@@ -3016,10 +3031,8 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
     }
 #endif
 
-    pthread_mutex_lock(&virtualx_mutex);
     if (!data->enable || !pContext->gVXLibHandler) {
         if (inBuffer->raw == outBuffer->raw) {
-            pthread_mutex_unlock(&virtualx_mutex);
             return 0;
         }
 
@@ -3027,9 +3040,10 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
             *out++ = *in++;
             *out++ = *in++;
         }
-        pthread_mutex_unlock(&virtualx_mutex);
         return 0;
     }
+
+    pthread_mutex_lock(&virtualx_mutex);
 
     if (pContext->left_bytes > 0) {
         ALOGV("%s: in_ch_num=%d, out_ch_num=%d in_frameCount=%zu, out_frameCount=%zu, left_bytes=%d", __FUNCTION__,
@@ -3113,6 +3127,7 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
     }
 
     outBuffer->frameCount = vx_frameCount;
+
     pthread_mutex_unlock(&virtualx_mutex);
     return 0;
 }
