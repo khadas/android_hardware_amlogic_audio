@@ -444,17 +444,16 @@ ndk::ScopedAStatus AmlStreamOut::setHwVolume(const std::vector<float>& in_channe
         LOG(DEBUG) << __func__ << ": volumes " << ::android::internal::ToString(in_channelVolumes);
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
+    RETURN_STATUS_IF_ERROR(setHwVolumeImpl(in_channelVolumes));
     auto currentVolumes = mHwVolumes;
-
     float left = 0, right = 0;
-    if (in_channelVolumes.size() <= 1) {
+    if (in_channelVolumes.size() == 1) {
         left = right = in_channelVolumes[0];
     } else {
         left =  in_channelVolumes[0];
         right = in_channelVolumes[1];
     }
-    RETURN_STATUS_IF_ERROR(setHwVolumeImpl(in_channelVolumes));
-     LOG(DEBUG) << __func__ <<" iohand:" << mContextInstance.getMixPortHandle() << "left" << left << "right" << right;
+    LOG(DEBUG) << __func__ <<" iohand:" << mContextInstance.getMixPortHandle() << "left" << left << "right" << right;
     ::android::status_t halstatus = mHWStreamOut->set_volume(mHWStreamOut, left, right);
     if (halstatus != 0) {
         mHwVolumes = currentVolumes;
