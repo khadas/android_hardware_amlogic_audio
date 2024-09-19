@@ -1047,7 +1047,7 @@ static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
                     if (adev && adev->is_netflix) {
                         // prepare for the next writing.
                         in_port->first_read = true;
-                        out->audio_data_handle_state = AUDIO_DATA_HANDLE_START;
+                        aml_audio_data_handle_init((struct audio_stream_out *)out);
                     }
                     if (drop_bytes > 0 && in_port->cfg.frame_size > 0) {
                         // mix_consumed_frames should contain drop_frames
@@ -2833,7 +2833,7 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
     if (out->audiomixer_standby) {
         start_active = true;
         out->audiomixer_standby = false;
-        out->audio_data_handle_state = AUDIO_DATA_HANDLE_START;
+        aml_audio_data_handle_init((struct audio_stream_out *)out);
     }
     if (sample_rate <= 0) {
         sample_rate = 48000;  // default value
