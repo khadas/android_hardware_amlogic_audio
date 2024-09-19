@@ -3750,10 +3750,12 @@ void update_dtv_audio_patch_format_info(struct aml_stream_out *aml_out) {
     }
 
     if (bypass_aml_dec) {
+#ifndef AUDIO_HAL_DISABLE_MS12
         get_ms12_codec_format_info(&aml_dev->ms12,&codec_format);
         patch->in_format = codec_format.encoding_format;
         patch->chanmask = codec_format.channel_mask;
         patch->sample_rate = codec_format.sampe_rate;
+#endif
     } else {
         aml_dec_info_t dec_info = {0};
         aml_dec_t *aml_dec = aml_out->aml_dec;
