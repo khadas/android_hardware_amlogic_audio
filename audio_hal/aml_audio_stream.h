@@ -303,8 +303,6 @@ static inline int audioFormat2EncodingFormat(audio_format_t audioFormat)
     case AUDIO_FORMAT_MP3:
         return ENCODING_MP3;
     case AUDIO_FORMAT_AAC_LC:
-    case AUDIO_FORMAT_AAC_LATM:
-    case AUDIO_FORMAT_AAC_ADTS:
         return ENCODING_AAC_LC;
     case AUDIO_FORMAT_AAC_HE_V1:
         return ENCODING_AAC_HE_V1;

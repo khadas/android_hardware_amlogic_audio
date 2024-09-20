@@ -722,7 +722,7 @@ int get_ms12_codec_format_info(struct dolby_ms12_desc *ms12,struct codec_format_
          if (adev->debug_flag)
              ALOGI("aac_profile %d",aac_profile);
          if (aac_profile == AAC_PROFILE_LC) {
-            codec_format->encoding_format = AUDIO_FORMAT_AAC;
+            codec_format->encoding_format = AUDIO_FORMAT_AAC_LC;
          } else if (aac_profile == AAC_PROFILE_HEAAC_V1) {
             codec_format->encoding_format = AUDIO_FORMAT_AAC_HE_V1;
          } else if (aac_profile == AAC_PROFILE_HEAAC_V2) {

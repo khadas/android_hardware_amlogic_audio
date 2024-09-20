@@ -449,8 +449,8 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
             aac_dec->stream_info.stream_format = AUDIO_FORMAT_AAC_HE_V1;
         } else if (pAudioInfo.file_profile == AAC_PROFILE_HEAAC_V2) {
             aac_dec->stream_info.stream_format = AUDIO_FORMAT_AAC_HE_V2;
-        } else {
-            aac_dec->stream_info.stream_format = aml_dec->format;
+        } else if (pAudioInfo.file_profile == AAC_PROFILE_LC) {
+            aac_dec->stream_info.stream_format = AUDIO_FORMAT_AAC_LC;
         }
         aac_dec->stream_info.stream_sr = pAudioInfo.samplerate;
         aac_dec->stream_info.stream_ch = faad_op->NchOriginal;
