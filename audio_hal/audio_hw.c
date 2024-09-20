@@ -8275,7 +8275,16 @@ static int adev_set_device_connected_state_v7(struct audio_hw_device *dev,
         AM_LOGV("[%d] format:%#x, num_sample_rates:%d num_channel_masks:%#x", i,
              port->audio_profiles[i].format, port->audio_profiles[i].num_sample_rates, port->audio_profiles[i].num_channel_masks);
     }
-
+#ifdef AUDIOHAL_ENABLE_AIDL
+    if (is_HDMI_connected(aml_dev) && connected) {
+        int  hdmistate = get_sysfs_int("/sys/class/amhdmitx/amhdmitx0/hpd_state");
+        AM_LOGD("actual hdmistate:%d",hdmistate);
+        if (!hdmistate) {
+            AM_LOGD("actual hdmi not connect return error for aidl");
+            return  -EINVAL;
+        }
+    }
+#endif
     return 0;
 }
 

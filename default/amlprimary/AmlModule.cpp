@@ -396,6 +396,9 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
     if (status == ::android::OK) {
        ::android::status_t halstatus = mHWDevice->set_device_connected_state_v7(mHWDevice, &halPort, true);
         LOG(DEBUG) << __func__ << ":set_device_connected_state_v7   halstatus:" << halstatus << ",audioPort:" <<audioPort->toString();
+        if (halstatus != ::android::OK) {
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+        }
     } else {
         LOG(ERROR) << __func__ << ":AmlAidlConversion::get_audio_port_v7 fail status:" << status << "return EX_ILLEGAL_ARGUMENT,audioPort:" <<audioPort->toString();
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
