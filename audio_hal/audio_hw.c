@@ -1619,6 +1619,12 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
     int origin_vdelay_frames = 0;
     bool is_earc = is_earc_connected(adev);
     /* add this code for VTS. */
+#ifdef AUDIOHAL_ENABLE_AIDL
+    if (0 == out->input_bytes_size) {
+        AM_LOGD("0 == out->input_bytes_size  return -EINVAL for aidl vts");
+        return -EINVAL;
+    }
+#endif
     if (0 == frames_written_hw) {
         *frames = frames_written_hw;
         *timestamp = out->lasttimestamp;
