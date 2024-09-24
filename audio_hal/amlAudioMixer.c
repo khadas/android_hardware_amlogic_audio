@@ -1616,11 +1616,11 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
                 continue;
             }
         }
-
         pthread_mutex_lock(&audio_mixer->outport_locks[port_index]);
         mixer_add_mixing_data(audio_mixer, in_port->data, in_port, out_port);
         pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
     }
+
     static uint32_t no_data_cnt = 0;
     if (!is_data_valid) {
         if (adev->cur_out_devices & AUDIO_DEVICE_OUT_ALL_A2DP) {
@@ -2751,13 +2751,11 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
         //AM_LOGI("pData:%p size:%zu apts:%"PRIu64" ms", buffer, bytes, apts/90);
         if (out->hw_sync_mode && out->hwsync && out->hwsync->mediasync)
             aml_do_hwsync_action(stream, abuffer);
+
     }
     in_port = audio_mixer->in_ports[out->inputPortID];
     R_CHECK_POINTER_LEGAL(-EINVAL, in_port, "port_index:%d", out->inputPortID);
-    if (out->hw_sync_mode && out->is_insert_zero_data) {
-        /*this for dynamically get bytes with 0 inserted*/
-        in_port->bytes_to_insert = out->insert_zero_data_ms * 48 * (audioBuffer->bufFormat.channelCount * audio_bytes_per_sample(audioBuffer->bufFormat.format));
-    }
+
 
     if (adev->is_netflix && (STREAM_PCM_NORMAL == out->streamType
         || STREAM_PCM_HWSYNC == out->streamType
@@ -2797,6 +2795,12 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
         AM_LOGV("--wait wakeup");
         pthread_mutex_unlock(&out->cond_lock);
     } while (1);
+
+    if (out->hw_sync_mode && out->is_insert_zero_data) {
+        /*this for dynamically get bytes with 0 inserted*/
+        in_port->bytes_to_insert = out->insert_zero_data_ms * 48 * (audioBuffer->bufFormat.channelCount * audio_bytes_per_sample(audioBuffer->bufFormat.format));
+        clock_gettime(CLOCK_MONOTONIC, &out->pre_insert_zero_timestamp);
+    }
 
     return written_total;
 }
@@ -2868,7 +2872,6 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
         out->last_volume_l = out->volume_l;
         out->last_volume_r = out->volume_r;
     }
-
     written = aml_out_write_to_mixer(stream, buffer, bytes, abuffer);
     if (written >= 0) {
         remain = bytes - written;

@@ -1310,7 +1310,6 @@ static int out_flush_new (struct audio_stream_out *stream)
         ALOGW("%s tv path exists, %p can not execute flush !!!", __func__, out);
         return 0;
     }
-
     if (out->aml_parser) {
         pthread_mutex_lock(&out->parser_MutexLock);
         aml_parser_flush(out->aml_parser);
@@ -1795,8 +1794,8 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
     }
     {
         if (adev->debug_flag) {
-            AM_LOGI("out:%p frames:%"PRIu64", sec:%ld, nanosec:%ld(origin:%" PRId64 ") tuned_latency_ms %d frame_latency %d video delay=%d",
-                out, *frames, timestamp->tv_sec, timestamp->tv_nsec, origin_tv_nsec, timems_latency, frame_latency, video_delay_frames);
+            AM_LOGI("out:%p frames:%"PRIu64", sec:%ld, nanosec:%ld(origin:%" PRId64 ") tuned_latency_ms %d frame_latency %d video delay=%d out->hwsync_parsed_frames_sum %" PRId64 "",
+                out, *frames, timestamp->tv_sec, timestamp->tv_nsec, origin_tv_nsec, timems_latency, frame_latency, video_delay_frames,out->hwsync_parsed_frames_sum);
         }
 
         int64_t  frame_diff_ms =  ((int64_t)*frames - (int64_t)out->last_frame_reported) * 1000 / out->hal_rate;
@@ -3329,7 +3328,6 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         audioDevType2Str(out->out_device), out->out_device, out->flags, streamType2Str(out->streamType));
 
     adev->atmos_indicator_status = false;
-
     if (out->restore_hdmitx_selection) {
         /* switch back to spdifa when the dual stream is done */
         aml_audio_select_src_to_hdmi(AML_SPDIF_A_TO_HDMITX);
@@ -6078,13 +6076,13 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     } else {
         ret = aml_audio_nonms12_render(stream, abuffer);
     }
-    if (write_bytes > 0 && aml_out->streamType == STREAM_PCM_HWSYNC) {
+    if (write_bytes > 0 && aml_out->streamType == STREAM_PCM_HWSYNC && !aml_out->is_insert_zero_data) {
         if (eDolbyMS12Lib == adev->dolby_lib_type) {
             audio_one_shot_timer_start(aml_out->timer_id, AML_HWSYNC_STREAM_TIMER_RENDER_DELAY);
             audio_one_shot_timer_start(aml_out->timer_id2, AML_HWSYNC_STREAM_TIMER_RENDER_DELAY2);
-        } else {//none ms12 pipe is shorter than ms12, so adjust the delay time to 60ms.
+        } else {//none ms12 pipe is shorter than ms12, so adjust the delay time to 160ms.
             audio_one_shot_timer_start(aml_out->timer_id, AML_HWSYNC_STREAM_TIMER_NOMS12_RENDER_DELAY);
-            audio_one_shot_timer_start(aml_out->timer_id2, AML_HWSYNC_STREAM_TIMER_NOMS12_RENDER_DELAY);
+            audio_one_shot_timer_start(aml_out->timer_id2, AML_HWSYNC_STREAM_TIMER_NOMS12_PAUSE_RENDER_DELAY);
         }
         aml_out->frame_write_sum_updated = true;
     }
@@ -6644,6 +6642,18 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     size_t frame_size = audio_stream_out_frame_size(stream);
     struct aml_audio_device *adev = aml_out->dev;
 
+    // cts ,in insert 0 state, the write will be blocked,so return
+    if (aml_out->is_insert_zero_data) {
+        struct timespec current_timestamp;
+        clock_gettime(CLOCK_MONOTONIC, &current_timestamp);
+        int64_t diffms = calc_time_interval_us(&aml_out->pre_insert_zero_timestamp, &current_timestamp);
+        if (diffms < aml_out->insert_zero_data_ms*1000LL) {
+            AM_LOGD("aml_out->is_insert_zero_data,aml_out->insert_zero_data_ms %d,return 0",aml_out->insert_zero_data_ms);
+            usleep(10000);
+            return 0;
+        }
+    }
+
     if ((aml_out->flags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) &&
         ((aml_out->hal_format == AUDIO_FORMAT_AC3) || (aml_out->hal_format == AUDIO_FORMAT_E_AC3) || (aml_out->hal_format == AUDIO_FORMAT_E_AC3_JOC)) &&
         !adev->is_netflix && !aml_out->hw_sync_mode &&
@@ -6881,7 +6891,6 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     }
     pthread_mutex_unlock(&adev->lock);
 
-
     aml_audio_buffer_info_t *pBuffer = (aml_audio_buffer_info_t *)aml_out->audio_buffer;
     aml_audio_buffer_t *audioBuffer = pBuffer->inBuffer;
     //packet audio buffer
@@ -6900,6 +6909,8 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     } else {
         AM_LOGW(" audio_buffer:%p, please check it.", aml_out->audio_buffer);
     }
+
+
 
     if (aml_out->aml_parser) {
         pthread_mutex_lock(&aml_out->parser_MutexLock);
@@ -6922,7 +6933,6 @@ ssize_t out_write_new(struct audio_stream_out *stream,
             pthread_mutex_unlock(&aml_out->parser_MutexLock);
             return ret;
         }
-
         do {
             int ret = aml_parser_get_buffer(aml_out->aml_parser, &tmpABuffer, &tmpbuf);
             if (tmpABuffer) {
@@ -6940,6 +6950,11 @@ ssize_t out_write_new(struct audio_stream_out *stream,
             } else {
                 break;
             }
+
+            if (aml_out->is_insert_zero_data) {
+                AM_LOGD("insert_zero_data state,exit the loop");
+                break;
+             }
         } while (!aml_out->pause_status);
 #endif
         pthread_mutex_unlock(&aml_out->parser_MutexLock);
@@ -7008,7 +7023,6 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
             show_audio_config((audio_config_base_t *)config, s2, AUDIO_CONFIG_STR_LEN),
             address);
     ALOGD("%s: enter", __func__);
-
     /* These streamout build for device effect */
     if (((devices & AUDIO_DEVICE_OUT_EARPIECE) != 0) && (flags == AUDIO_OUTPUT_FLAG_NONE)) {
         ret = adev_open_dummy_output_stream(dev,

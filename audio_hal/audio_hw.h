@@ -807,6 +807,7 @@ struct aml_stream_out {
     struct timespec last_info_timestamp;
     uint64_t last_periodic_print_time_in_ms;
     struct timespec last_avsync_timestamp;
+    struct timespec pre_insert_zero_timestamp;
     int64_t jitter_ms;
     int     audio_delay;
     int64_t needs_compensation_timeus;
