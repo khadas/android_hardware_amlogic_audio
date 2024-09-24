@@ -173,6 +173,8 @@ typedef struct aml_dec {
     void* sample_convert_buf;
     size_t convert_buf_size;
     void *decFunc;
+    int dolby_drc_mode;
+    int dolby_lib_type;
 } aml_dec_t;
 
 typedef struct aml_dcv_config {

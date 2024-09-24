@@ -2995,6 +2995,13 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
             out->hal_internal_format = AUDIO_FORMAT_E_AC3;
             AM_LOGD("config hal_format %s change to hal_internal_format(%s)!",
             audioFormat2Str(out->hal_format), audioFormat2Str(out->hal_internal_format));
+
+            ALOGD("config hal_format %#x change to hal_internal_format(%#x)!", out->hal_format, out->hal_internal_format);
+        } else if (out->hal_internal_format == AUDIO_FORMAT_AAC_HE_V1 ||
+            out->hal_internal_format == AUDIO_FORMAT_AAC_HE_V2 ||
+            out->hal_internal_format == AUDIO_FORMAT_AAC_LC) {
+            out->hal_internal_format = AUDIO_FORMAT_AAC;
+            ALOGD("config hal_format %#x change to hal_internal_format(%#x)!", out->hal_format, out->hal_internal_format);
         }
 
         out->config = pcm_config_out_direct;

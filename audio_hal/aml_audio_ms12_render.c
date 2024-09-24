@@ -43,6 +43,7 @@
 #include "audio_hw_resource_mgr.h"
 #include <cutils/properties.h>
 #include <fcntl.h>
+#include "audio_data_process.h"
 #define MS12_MAIN_WRITE_LOOP_THRESHOLD                  (2000)
 #define AUDIO_IEC61937_FRAME_SIZE 4
 #define MS12_TRUNK_SIZE                                 (1024)
@@ -328,6 +329,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
 #ifdef ENABLE_DVB_PATCH
     bool dtv_stream_flag = patch && is_same_patch_src(adev, SRC_DTV) && aml_out->is_tv_src_stream;
     bool do_sync_flag = dtv_stream_flag && patch && patch->skip_amadec_flag && patch->dtvsync->sync_type == DTVSYNC_MEDIASYNC;
+    bool is_dtv_aac = (patch && patch->is_dtv_src && (patch->dtv_aformat == ACODEC_FMT_AAC || patch->dtv_aformat == ACODEC_FMT_AAC_LATM));
 #endif
 
     /*
@@ -430,6 +432,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
             dec_data_info_t * dec_raw_data = &aml_dec->dec_raw_data;
             dec_data_info_t * raw_in_data  = &aml_dec->raw_in_data;
             aml_dec->output_format = choose_dtv_pcm_output_format(get_primary_out_format(adev));
+            aml_dec->dolby_lib_type = adev->dolby_lib_type;
             left_bytes = bytes;
             do {
                 if (adev->debug_flag)
@@ -446,6 +449,12 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                 dec_used_size += used_size;
                 ALOGV("%s() ret =%d pcm len =%d raw len=%d", __func__, ret, dec_pcm_data->data_len, dec_raw_data->data_len);
                 // write pcm data
+                if (dec_pcm_data->data_ch != aml_out->hal_ch) {
+                    ALOGI("[%s:%d] open stream channel != decoder config channel dec_pcm_data->data_ch %d aml_out->hal_ch=%d",__FUNCTION__,__LINE__,dec_pcm_data->data_ch,aml_out->hal_ch);
+                    ms12->config_channel_mask = audio_channel_out_mask_from_count(dec_pcm_data->data_ch);
+                    aml_out->hal_ch = dec_pcm_data->data_ch;
+                    aml_out->hal_channel_mask = ms12->config_channel_mask;
+                }
                 if (dec_pcm_data->data_len > 0) {
                     void  *dec_data = (void *)dec_pcm_data->buf;
 #ifdef ENABLE_DVB_PATCH
@@ -458,6 +467,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
 #endif
                     if (dec_pcm_data->data_sr > 0) {
                         aml_out->config.rate = dec_pcm_data->data_sr;
+                        ms12->config_sample_rate = dec_pcm_data->data_sr;
                     }
                     if (patch) {
                         patch->sample_rate = dec_pcm_data->data_sr;
@@ -479,6 +489,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                             dec_data = aml_out->resample_handle->resample_buffer;
                             dec_pcm_data->data_len = aml_out->resample_handle->resample_size;
                         }
+                        ms12->config_sample_rate = OUTPUT_ALSA_SAMPLERATE;
                     }
 #ifdef ENABLE_DVB_PATCH
                     if (dtv_stream_flag)
@@ -524,6 +535,11 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                             , audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT) //decoded pcm's bps
                             );
                     }
+
+#ifdef ENABLE_DVB_PATCH
+                    if (is_dtv_aac && !bypass_aml_dec)
+                        downmix_channel_layout_swap(dec_data, aml_out->hal_ch, dec_pcm_data->data_len/(aml_out->hal_ch * 2), get_primary_out_format(adev));
+#endif
 
                     aml_audio_ms12_process_wrapper(stream, dec_data, dec_pcm_data->data_len);
 #ifdef ENABLE_DVB_PATCH

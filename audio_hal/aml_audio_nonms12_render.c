@@ -45,6 +45,7 @@
 #include "dtv_patch_hal_avsync.h"
 #include "audio_hw_ms12.h"
 #include "aml_stream_manager.h"
+#include "audio_data_process.h"
 
 extern unsigned long decoder_apts_lookup(unsigned int offset);
 extern int32_t PtsServ_ioctl(int32_t PServerDevId, int32_t PServerCmd, uint64_t param);
@@ -276,6 +277,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
         dec_data_info_t * dec_raw_data = &aml_dec->dec_raw_data;
         dec_data_info_t * raw_in_data  = &aml_dec->raw_in_data;
         aml_dec->output_format = choose_dtv_pcm_output_format(get_primary_out_format(adev));
+        aml_dec->dolby_lib_type = adev->dolby_lib_type;
         left_bytes = bytes;
 
         do {
@@ -327,6 +329,11 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
             }
 
             // write pcm data
+            if (dec_pcm_data->data_ch != aml_out->hal_ch) {
+                ALOGI("[%s:%d] open stream channel != decoder config channel dec_pcm_data->data_ch %d aml_out->hal_ch=%d",__FUNCTION__,__LINE__,dec_pcm_data->data_ch,aml_out->hal_ch);
+                aml_out->hal_ch = dec_pcm_data->data_ch;
+                aml_out->hal_channel_mask = audio_channel_out_mask_from_count(aml_out->hal_ch);
+            }
             if (dec_pcm_data->data_len > 0) {
                 // aml_dump_audio_bitstreams("/data/vendor/audiohal/dec_data.raw", dec_pcm_data->buf, dec_pcm_data->data_len);
                 aml_dec->out_frame_pts = aml_dec->in_frame_pts + (90 * aml_dec->out_frames /(dec_pcm_data->data_sr / 1000));
