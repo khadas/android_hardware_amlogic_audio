@@ -1071,6 +1071,7 @@ int aml_heaac_parser_sniff_format(void *in_buffer, int32_t numBytes)
 
      buffer_offset = 0;
      while (!adts_heaac_info.is_adts) {
+        /*coverity[overflow_sink]*/
         ret = seek_heaac_adts_sync_word((char*)in_buffer + buffer_offset, numBytes - buffer_offset);
         if (ret != -1) {
             buffer_offset += ret;
@@ -1312,6 +1313,7 @@ resync:
         }
     }
     else if (is_adts) {
+        /*coverity[overflow_sink]*/
         sync_word_offset = seek_heaac_adts_sync_word((char*)parser_buf, heaac_parser_handle->buf_remain);
         if (heaac_info->debug_print) {
             ALOGD("%s line %d sync_word_offset %d", __func__, __LINE__, sync_word_offset);

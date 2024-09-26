@@ -546,6 +546,7 @@ int aml_ac3_parser_process(void *parser_handle, const void *in_buffer, int32_t n
     }
 
     /*double check here*/
+    /*coverity[overflow_sink]*/
     sync_word_offset = seek_dolby_sync_word((char*)parser_buf, aml_parser_handle->buf_remain);
     if (sync_word_offset != 0) {
         ALOGE("we can't get here remain=%d,resync dolby header", aml_parser_handle->buf_remain);

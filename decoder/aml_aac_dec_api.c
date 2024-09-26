@@ -459,7 +459,10 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
         aac_dec->stream_info.stream_drop_num = pAudioInfo.drop_num;
         aac_dec->stream_info.stream_decode_num = pAudioInfo.decode_num;
         aac_dec->stream_info.dual_mono_supported = pAudioInfo.dual_mono_supported;
-    }
+    } else {
+       ALOGE("%s pAudioInfo is NULL", __func__);
+       return -1;
+     }
 
     if (pAudioInfo.channels == 1 && dec_pcm_data->data_len) {
             int16_t *samples_data = (int16_t *)dec_pcm_data->buf;

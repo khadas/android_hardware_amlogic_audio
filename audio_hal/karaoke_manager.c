@@ -612,8 +612,8 @@ static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
 
 err:
     AM_LOGI("fail and exit");
-    pthread_mutex_unlock(&kara->lock);
     kara->karaoke_start = false;
+    pthread_mutex_unlock(&kara->lock);
     return ret;
 }
 

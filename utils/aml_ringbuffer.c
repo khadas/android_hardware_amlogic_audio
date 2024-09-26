@@ -36,6 +36,14 @@ extern "C" {
     }
 #endif
 
+#ifndef R_CHECK_INTEGER_POSITIVE
+#define R_CHECK_INTEGER_POSITIVE(ret, value, fmt, ...)                                          \
+    if (value < 0) {                                                                            \
+        AM_LOGE("%s is negative " fmt, #value, ##__VA_ARGS__);                                  \
+        return ret;                                                                             \
+    }
+#endif
+
 /*************************************************
 Function: get_write_space
 Description: get the space can be written
@@ -407,6 +415,7 @@ Return: 0 for success, otherwise fail
 int ring_buffer_reset_size(struct ring_buffer *rbuffer, int buffer_size)
 {
     R_CHECK_POINTER_LEGAL(-1, rbuffer, "rbuffer")
+    R_CHECK_INTEGER_POSITIVE(-1, buffer_size, "Invalid buffer_size")
 
     if (buffer_size > rbuffer->size) {
         ALOGW("resized buffer size exceed largest buffer size, max %d, cur %d\n", \

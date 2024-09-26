@@ -5570,12 +5570,12 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
             }
         }
         if (reset_decoder) {
+            pthread_mutex_lock(&aml_out->dec_MutexLock);
             if (aml_out->aml_dec) {
-                pthread_mutex_lock(&aml_out->dec_MutexLock);
                 aml_decoder_release(aml_out->aml_dec);
                 aml_out->aml_dec = NULL;
-                pthread_mutex_unlock(&aml_out->dec_MutexLock);
             }
+            pthread_mutex_unlock(&aml_out->dec_MutexLock);
 
             memset(&aml_out->dec_config, 0, sizeof(aml_dec_config_t));
 
@@ -5896,24 +5896,22 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         if ((eDolbyMS12Lib == adev->dolby_lib_type) && continuous_mode(adev)) {
             /*SWPL-11531 resume the timer here, because we have data now*/
             /*resume ms12/hwsync here, as we receive the first data*/
+            pthread_mutex_lock(&ms12->lock);
             if (adev->ms12.need_ms12_resume) {
                 dolby_ms12_main_resume_prepare(stream);
                 ALOGI("%s resume the ms12 and hwsync", __func__);
-                pthread_mutex_lock(&ms12->lock);
                 ms12->ms12_resume_state = MS12_RESUME_FROM_RESUME;
                 dolby_ms12_main_resume(stream);
-                pthread_mutex_unlock(&ms12->lock);
                 adev->ms12.need_resync = 1;
                 adev->ms12.need_ms12_resume = false;
             } else if (aml_out->tsync_status == TSYNC_STATUS_STOP && aml_out->hw_sync_mode) {
-                pthread_mutex_lock(&ms12->lock);
                 dolby_ms12_main_resume(stream);
                 aml_hwsync_wrap_set_resume(aml_out->hwsync);
                 aml_out->tsync_status = TSYNC_STATUS_RUNNING;
                 adev->ms12.need_resync = 1;
                 ALOGI("resume ms12 and the timer");
-                pthread_mutex_unlock(&ms12->lock);
             }
+            pthread_mutex_unlock(&ms12->lock);
         }
     }
 
