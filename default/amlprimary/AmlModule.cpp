@@ -36,7 +36,7 @@ using aidl::android::media::audio::common::MicrophoneInfo;
 using aidl::android::media::audio::common::AudioMode;
 using ::android::String8;
 using ::android::AudioParameter;
-
+using aidl::android::hardware::audio::common::hasMmapFlag;
 using aidl::android::media::audio::common::AudioPortExt;
 using aidl::android::media::audio::common::AudioFormatDescription;
 using aidl::android::media::audio::common::AudioChannelLayout;
@@ -77,7 +77,11 @@ int32_t AmlModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
     // the virtual Android device implementation to pass CTS. Hardware implementations
     // should have significantly lower latency.
     LOG(DEBUG) << __func__ << "AudioPortConfig:" << portConfig.toString();
-    static constexpr int32_t kLatencyMs = 40;//Temporary use 40ms
+    int32_t kLatencyMs = 40;//Temporary use 40ms
+    if (portConfig.flags.has_value() && hasMmapFlag(portConfig.flags.value())) {
+        LOG(DEBUG) << __func__ << "mmap Temporary use 10ms";
+        kLatencyMs = 10;
+    }
     return kLatencyMs;
 }
 
@@ -517,6 +521,13 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
     //Close the virtual stream
     mHWDevice->close_output_stream(mHWDevice,halStream);
     LOG(DEBUG) << __func__ << ": audioPort :" << audioPort->toString() << "nextPortId:" << nextPortId;
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus AmlModule::createMmapBuffer(
+        const ::aidl::android::hardware::audio::core::StreamContext& context,
+        ::aidl::android::hardware::audio::core::StreamDescriptor* desc) {
+    LOG(DEBUG) << __func__ << ": implemented createMmapBuffer but do nothing return ok,Function in AmlStream createMmapBuffer";
     return ndk::ScopedAStatus::ok();
 }
 

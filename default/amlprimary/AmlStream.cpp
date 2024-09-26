@@ -39,6 +39,10 @@ using aidl::android::media::audio::common::AudioDeviceType;
 using aidl::android::media::audio::common::AudioOffloadInfo;
 using aidl::android::media::audio::common::MicrophoneInfo;
 using aidl::android::media::audio::common::MicrophoneDynamicInfo;
+using aidl::android::hardware::audio::core::MmapBufferDescriptor;
+using aidl::android::hardware::audio::common::hasMmapFlag;
+using aidl::android::media::audio::common::AudioIoFlags;
+using aidl::android::media::audio::common::AudioOutputFlags;
 using android::base::GetBoolProperty;
 
 using ::android::String8;
@@ -60,71 +64,68 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
 
 ndk::ScopedAStatus AmlStream::initInstance(
         const std::shared_ptr<StreamCommonInterface>& delegate) {
-    LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle() << ":mIsInput:" << mIsInput;
     return StreamCommonImpl::initInstance(delegate);
 }
 
 ::android::status_t AmlStream::init() {
-    LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle() << ":mIsInput:" << mIsInput;
+    AudioIoFlags primary_outputflags =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::PRIMARY));
+    mIsPrimaryOutput = primary_outputflags == getContext().getFlags();
+    LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle() << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
     return ::android::OK ;
 }
 
 ::android::status_t AmlStream::start() {
-
-    mStartTimeNs = ::android::uptimeNanos();
-    mFramesSinceStart = 0;
-    mSkipNextTransfer = false;
     LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle()  << ":mIsInput:" << mIsInput;
     if (!mIsInput) {
-        ::android::status_t halstatus = mHWStreamOut->resume(mHWStreamOut);
-        LOG(DEBUG) << __func__ <<  ": mHWStreamOut->resume:" << halstatus;
+        if (mIsPrimaryOutput) {
+            LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle() << "Is PrimaryOutput return ok";
+            return ::android::OK;
+        }
+        if (hasMmapFlag(getContext().getFlags())) {
+            ::android::status_t halstatus = mHWStreamOut->start(mHWStreamOut);
+            return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->start",halstatus);
+        }
+        if (AmlState == StreamDescriptor::State::PAUSED) {
+            ::android::status_t halstatus = mHWStreamOut->resume(mHWStreamOut);
+            AmlState = StreamDescriptor::State::ACTIVE;
+            return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->resume",halstatus);
+        }
     }
     return ::android::OK;
 }
 
 ::android::status_t AmlStream::drain(StreamDescriptor::DrainMode) {
     LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle() << ":mIsInput:" << mIsInput;
+    if (hasMmapFlag(getContext().getFlags())) {
+        ::android::status_t halstatus = mHWStreamOut->stop(mHWStreamOut);
+        return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->stop",halstatus);
+    }
     return ::android::OK;
 }
 
 ::android::status_t AmlStream::transfer(void* buffer, size_t frameCount,
                                             size_t* actualFrameCount, int32_t* latencyMs) {
-    // This is a workaround for the emulator implementation which has a host-side buffer
-    // and is not being able to achieve real-time behavior similar to ADSPs (b/302587331).
-
-    if (!mSkipNextTransfer) {
-        if (!mIsInput) {
-            //LOG(DEBUG) << __func__ << " iohand:" << getContext().getMixPortHandle() << "out: frameCount: " << frameCount << "mFrameSizeBytes :" << mFrameSizeBytes;
-            ssize_t writeResult = mHWStreamOut->write(mHWStreamOut, buffer, frameCount * mFrameSizeBytes);
-            //LOG(DEBUG) << __func__  << " iohand:" << getContext().getMixPortHandle() << ":mHWStreamOut->write writeResult:" << writeResult;
-            if (writeResult < 0) {
-                return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->write",writeResult);
-            }
-            *actualFrameCount = writeResult/mFrameSizeBytes;
-        } else {
-            //LOG(DEBUG) << __func__ << " iohand:" << getContext().getMixPortHandle() << "in: frameCount: " << frameCount << "mFrameSizeBytes :" << mFrameSizeBytes;
-            ssize_t readResult = mHWStreamIn->read(mHWStreamIn, buffer, frameCount * mFrameSizeBytes);
-            //LOG(DEBUG) << __func__  << " iohand:" << getContext().getMixPortHandle() << ":mHWStreamIn->read readResult:" << readResult;
-            if (readResult < 0) {
-                return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->write",readResult);
-            }
-            *actualFrameCount = readResult/mFrameSizeBytes;
+    if (!mIsInput) {
+        ssize_t writeResult = mHWStreamOut->write(mHWStreamOut, buffer, frameCount * mFrameSizeBytes);
+        if (writeResult < 0) {
+            return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->write",writeResult);
         }
+        *actualFrameCount = writeResult/mFrameSizeBytes;
     } else {
-        LOG(DEBUG) << __func__ << ": skipping transfer (" << frameCount << " frames)";
-        *actualFrameCount = frameCount;
-        if (mIsInput) memset(buffer, 0, frameCount * mFrameSizeBytes);
-        mSkipNextTransfer = false;
+        ssize_t readResult = mHWStreamIn->read(mHWStreamIn, buffer, frameCount * mFrameSizeBytes);
+        if (readResult < 0) {
+            return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->write",readResult);
+        }
+        *actualFrameCount = readResult/mFrameSizeBytes;
     }
     return ::android::OK;
 }
 
 ::android::status_t AmlStream::pause() {
-    audio_output_flags_t halflags =  AmlAidlConversion::get_audio_output_flags_t(getContext().getFlags());
-    bool isprimary = halflags == AUDIO_OUTPUT_FLAG_PRIMARY;
-    LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle()  << ":mIsInput:" << mIsInput << "isprimary:" << isprimary;
-    if (!mIsInput&&!isprimary) {
+    LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle()  << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
+    if (!mIsInput&&!mIsPrimaryOutput) {
         ::android::status_t halstatus = mHWStreamOut->pause(mHWStreamOut);
+        AmlState = StreamDescriptor::State::PAUSED;
         LOG(DEBUG) << __func__ <<  ":mHWStreamOut->pause:" << halstatus;
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->pause",halstatus,{ENOSYS});
     }
@@ -132,12 +133,11 @@ ndk::ScopedAStatus AmlStream::initInstance(
 }
 
 ::android::status_t AmlStream::flush() {
-    audio_output_flags_t halflags =  AmlAidlConversion::get_audio_output_flags_t(getContext().getFlags());
-    bool isprimary = halflags == AUDIO_OUTPUT_FLAG_PRIMARY;
-    LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle()  << ":mIsInput:" << mIsInput << "isprimary:" << isprimary;
-    if (!mIsInput&&!isprimary) {
+    LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle()  << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
+    if (!mIsInput&&!mIsPrimaryOutput) {
          ::android::status_t halstatus = mHWStreamOut->flush(mHWStreamOut);
          LOG(DEBUG) << __func__ <<  ":mHWStreamOut->flush:" << halstatus;
+         AmlState = StreamDescriptor::State::IDLE;
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->flush",halstatus,{ENOSYS});
     }
     return ::android::OK;
@@ -153,6 +153,7 @@ ndk::ScopedAStatus AmlStream::initInstance(
     else {
         ::android::status_t halstatus = mHWStreamIn->common.standby(&mHWStreamIn->common);
         LOG(DEBUG) << __func__ <<  ":mHWStreamIn->common.standby:" << halstatus;
+        AmlState = StreamDescriptor::State::STANDBY;
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamIn->common.standby",halstatus);
     }
     return ::android::OK;
@@ -174,10 +175,6 @@ ndk::ScopedAStatus AmlStream::updateHwAvSyncId(int32_t in_hwAvSyncId) {
 }
 
 ::android::status_t AmlStream::refinePosition(StreamDescriptor::Position* Position) {
-    // Since not all data is actually sent to the HAL, use the position maintained by Stream class
-    // which accounts for all frames passed from / to the client.
-    // StreamAlsa::refinePosition(Position);
-    //LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle() << ":mIsInput:" << mIsInput;
     if (mIsInput) {
         int64_t halFrames, halTime;
         ::android::status_t halstatus = mHWStreamIn->get_capture_position(mHWStreamIn, &halFrames, &halTime);
@@ -185,22 +182,35 @@ ndk::ScopedAStatus AmlStream::updateHwAvSyncId(int32_t in_hwAvSyncId) {
             Position->frames =  (long long)halFrames;
             Position->timeNs =  (long long)halTime;
         }
-        //LOG(DEBUG) << __func__ << " iohand:" << getContext().getMixPortHandle() << " halstatus:" << halstatus << "2:Position->frames " << Position->frames << "Position->timeNs:" << Position->timeNs;
         return AmlAidlConversion::analyzeStatus("mHWStreamIn","mHWStreamIn->get_capture_position",halstatus,{ENOSYS});
-    }else{
-        audio_output_flags_t halflags =  AmlAidlConversion::get_audio_output_flags_t(getContext().getFlags());
-        bool isprimary = halflags ==AUDIO_OUTPUT_FLAG_PRIMARY;
-        //LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle() << "1:Position->frames " << Position->frames << "Position->timeNs:" << Position->timeNs << "isprimary" << isprimary;
+    } else {
+        if (hasMmapFlag(getContext().getFlags())) {
+            return ::android::INVALID_OPERATION;
+        }
         uint64_t frames = 0;
         timespec halTimeStamp = {0, 0};
-        static const std::vector<int> ignoredErrors{EINVAL, EAGAIN, ENODATA, ENOSYS};
         ::android::status_t halstatus = mHWStreamOut->get_presentation_position(mHWStreamOut, &frames, &halTimeStamp);
         if (halstatus == ::android::OK) {
             Position->frames = (long long)frames;
             Position->timeNs =  (long long)(halTimeStamp.tv_sec * 1000000000LL) + (long long)halTimeStamp.tv_nsec;
         }
-        //LOG(DEBUG) << __func__ << " iohand:" << getContext().getMixPortHandle() << " halstatus:" << halstatus << "2:Position->frames " << Position->frames << "Position->timeNs:" << Position->timeNs;
-        return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->get_presentation_position",halstatus,ignoredErrors);
+        return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->get_presentation_position",halstatus);
+    }
+    return ::android::OK;
+}
+
+::android::status_t AmlStream::getMmapPositionAndLatency(StreamDescriptor::Position* position,int32_t* latency) {
+    if (!mIsInput) {
+        if (mHWStreamOut->get_mmap_position != NULL) {
+            struct audio_mmap_position halPosition;
+            ::android::status_t halstatus = mHWStreamOut->get_mmap_position(mHWStreamOut, &halPosition);
+            if (halstatus == ::android::OK) {
+                position->frames = (long long)halPosition.position_frames;
+                position->timeNs =  (long long)halPosition.time_nanoseconds;
+                //LOG(DEBUG) << __func__ << " iohand:" << getContext().getMixPortHandle() << " halstatus:" << halstatus << ":Position->frames " << position->frames << "position->timeNs:" << position->timeNs;
+            }
+            return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->get_mmap_position",halstatus, {ENOSYS});
+        }
     }
     return ::android::OK;
 }
@@ -497,6 +507,31 @@ ndk::ScopedAStatus AmlStreamOut::updateMetadataCommon(const Metadata& metadata) 
         mHWStreamOut->update_source_metadata_v7(mHWStreamOut, &halMetadata);
     }
     return StreamSwitcher::updateMetadataCommon(metadata);
+}
+
+ndk::ScopedAStatus AmlStreamOut::createMmapBuffer(::aidl::android::hardware::audio::core::StreamDescriptor* desc) {
+    LOG(DEBUG) << __func__ << " iohand:" << mContextInstance.getMixPortHandle();
+    struct audio_mmap_buffer_info halInfo;
+    ::android::status_t halstatus = mHWStreamOut->create_mmap_buffer(mHWStreamOut, mContextInstance.getBufferSizeInFrames(), &halInfo);
+    if (halstatus == ::android::OK) {
+        LOG(DEBUG) << __func__ << " iohand:" << mContextInstance.getMixPortHandle() << "frame size:" << mContextInstance.getFrameSize()
+        << "fd:"<< halInfo.shared_memory_fd << "buffer_size_frames:" << halInfo.buffer_size_frames << "burst_size_frames:" <<  halInfo.burst_size_frames << "bu" << mContextInstance.getBufferSizeInFrames();
+        bool applicationShareable = halInfo.flags & AUDIO_MMAP_APPLICATION_SHAREABLE || halInfo.buffer_size_frames < 0;
+        halInfo.buffer_size_frames = abs(halInfo.buffer_size_frames);
+        int flags  = halInfo.flags | (applicationShareable ?  AUDIO_MMAP_APPLICATION_SHAREABLE : NONE);
+        MmapBufferDescriptor mmap = {.sharedMemory.fd = ndk::ScopedFileDescriptor(std::move(halInfo.shared_memory_fd)),
+                                     .sharedMemory.size = mContextInstance.getFrameSize() * halInfo.buffer_size_frames,
+                                     .burstSizeFrames = halInfo.burst_size_frames,
+                                     .flags = flags};
+        desc->audio.set<StreamDescriptor::AudioBuffer::Tag::mmap>(std::move(mmap));
+        desc->frameSizeBytes = mContextInstance.getFrameSize();
+        desc->bufferSizeFrames = halInfo.buffer_size_frames;
+        LOG(DEBUG) << __func__ << ": StreamDescriptor:" <<  desc->toString();
+        return ndk::ScopedAStatus::ok();
+    } else {
+        LOG(ERROR) << __func__ << ": halstatus:" << halstatus;
+        return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->createMmapBuffer",halstatus, {ENOSYS});
+    }
 }
 
 ndk::ScopedAStatus AmlStreamOut::setConnectedDevices(

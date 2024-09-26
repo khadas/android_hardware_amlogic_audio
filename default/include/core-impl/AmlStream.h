@@ -35,10 +35,11 @@ class AmlStream : public StreamCommonImpl {
     ::android::status_t transfer(void* buffer, size_t frameCount, size_t* actualFrameCount,
                                  int32_t* latencyMs) override;
     ::android::status_t refinePosition(StreamDescriptor::Position* position) override;
+    ::android::status_t getMmapPositionAndLatency(StreamDescriptor::Position* position,int32_t* latency) override;
     ::android::status_t pause() override;
     ::android::status_t flush() override;
     ::android::status_t standby() override;
-     void shutdown() override;
+    void shutdown() override;
     ndk::ScopedAStatus updateHwAvSyncId(int32_t in_hwAvSyncId) override;
     ndk::ScopedAStatus setConnectedDevices(
             const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices)
@@ -47,18 +48,13 @@ class AmlStream : public StreamCommonImpl {
         const std::shared_ptr<StreamCommonInterface>& delegate) override;
 
   protected:
-
-
     const bool mIsAsynchronous;
-    int64_t mStartTimeNs = 0;
-    long mFramesSinceStart = 0;
-    bool mSkipNextTransfer = false;
-
     const size_t mBufferSizeFrames;
     const size_t mFrameSizeBytes;
     const int mSampleRate;
     const bool mIsInput;
-
+    bool mIsPrimaryOutput = false;
+    std::atomic<StreamDescriptor::State> AmlState = StreamDescriptor::State::STANDBY;
     audio_stream_out_t* mHWStreamOut;
     audio_stream_in_t* mHWStreamIn;
 };
@@ -76,7 +72,6 @@ class AmlStreamIn final : public StreamIn, public StreamSwitcher, public StreamI
     audio_stream_in_t* mHWStreamIn;
 
     static bool useStubStream(const ::aidl::android::media::audio::common::AudioDevice& device);
-
     DeviceSwitchBehavior switchCurrentStream(
             const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices)
             override;
@@ -84,7 +79,6 @@ class AmlStreamIn final : public StreamIn, public StreamSwitcher, public StreamI
             const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices,
             StreamContext* context, const Metadata& metadata) override;
     void onClose(StreamDescriptor::State) override ;
-
     ndk::ScopedAStatus getHwGain(std::vector<float>* _aidl_return) override;
     ndk::ScopedAStatus setHwGain(const std::vector<float>& in_channelGains) override;
     ndk::ScopedAStatus getActiveMicrophones(
@@ -106,6 +100,7 @@ class AmlStreamOut final : public StreamOut,
                              offloadInfo,audio_hw_device_t* HWDevice);
 
     ndk::ScopedAStatus updateMetadataCommon(const Metadata& metadata) override;
+    ndk::ScopedAStatus createMmapBuffer(::aidl::android::hardware::audio::core::StreamDescriptor* desc) override;
 
   private:
     audio_hw_device_t* mHWDevice;

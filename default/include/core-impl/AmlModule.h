@@ -50,45 +50,41 @@ class AmlModule final : public Module  {
     int32_t getNominalLatencyMs(
             const ::aidl::android::media::audio::common::AudioPortConfig& portConfig) override;
 
-    //***********aml aidl hal  add************************
-
-     ndk::ScopedAStatus setMasterVolume(float in_volume) override;
-     ndk::ScopedAStatus getMasterVolume(float* _aidl_return) override;
-     ndk::ScopedAStatus setMasterMute(bool in_mute) override;
-     ndk::ScopedAStatus getMasterMute(bool* _aidl_return) override;
-     ndk::ScopedAStatus setMicMute(bool in_mute) override;
-     ndk::ScopedAStatus getMicMute(bool* _aidl_return) override;
-     ndk::ScopedAStatus updateScreenState(bool in_isTurnedOn) override;
-     ndk::ScopedAStatus updateScreenRotation(
-        ::aidl::android::hardware::audio::core::IModule::ScreenRotation in_rotation) override;
-     ndk::ScopedAStatus generateHwAvSyncId(int32_t* _aidl_return) override;
-     ndk::ScopedAStatus setAudioPatch(const AudioPatch& in_requested,
+    ndk::ScopedAStatus setMasterVolume(float in_volume) override;
+    ndk::ScopedAStatus getMasterVolume(float* _aidl_return) override;
+    ndk::ScopedAStatus setMasterMute(bool in_mute) override;
+    ndk::ScopedAStatus getMasterMute(bool* _aidl_return) override;
+    ndk::ScopedAStatus setMicMute(bool in_mute) override;
+    ndk::ScopedAStatus getMicMute(bool* _aidl_return) override;
+    ndk::ScopedAStatus updateScreenState(bool in_isTurnedOn) override;
+    ndk::ScopedAStatus updateScreenRotation(
+            ::aidl::android::hardware::audio::core::IModule::ScreenRotation in_rotation) override;
+    ndk::ScopedAStatus generateHwAvSyncId(int32_t* _aidl_return) override;
+    ndk::ScopedAStatus setAudioPatch(const AudioPatch& in_requested,
                                      AudioPatch* _aidl_return) override;
-     ndk::ScopedAStatus resetAudioPatch(int32_t in_patchId) override;
-     ndk::ScopedAStatus updateAudioMode(
+    ndk::ScopedAStatus resetAudioPatch(int32_t in_patchId) override;
+    ndk::ScopedAStatus updateAudioMode(
             ::aidl::android::media::audio::common::AudioMode in_mode) override;
-     ndk::ScopedAStatus setAudioPortConfig(
-        const ::aidl::android::media::audio::common::AudioPortConfig& in_requested,
-        ::aidl::android::media::audio::common::AudioPortConfig* out_suggested,
-        bool* _aidl_return) override;
-      void onExternalDeviceConnectionChanged(
+    ndk::ScopedAStatus setAudioPortConfig(
+            const ::aidl::android::media::audio::common::AudioPortConfig& in_requested,
+            ::aidl::android::media::audio::common::AudioPortConfig* out_suggested,
+            bool* _aidl_return) override;
+    void onExternalDeviceConnectionChanged(
             const ::aidl::android::media::audio::common::AudioPort& audioPort, bool connected) override;
 
-      std::vector<::aidl::android::media::audio::common::MicrophoneInfo> getMicrophoneInfos();
+    std::vector<::aidl::android::media::audio::common::MicrophoneInfo> getMicrophoneInfos();
 
-      ndk::ScopedAStatus populateConnectedDevicePort(
-        ::aidl::android::media::audio::common::AudioPort* audioPort, int32_t nextPortId);
-
-    //***********aiguo test end**************************
+    ndk::ScopedAStatus populateConnectedDevicePort(
+            ::aidl::android::media::audio::common::AudioPort* audioPort, int32_t nextPortId);
+    ndk::ScopedAStatus createMmapBuffer(
+            const ::aidl::android::hardware::audio::core::StreamContext& context,
+            ::aidl::android::hardware::audio::core::StreamDescriptor* desc);
 
   private:
     ChildInterface<ITelephony> mTelephony;
-
-   //***********aiguo test start************************
     void loadAmlAudiohal();
     int loadAudioInterface(const char* if_name, audio_hw_device_t** dev);
     audio_hw_device_t* mHWDevice;
-   //***********aiguo test end**************************
 };
 
 

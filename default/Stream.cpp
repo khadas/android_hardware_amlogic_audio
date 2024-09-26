@@ -1051,6 +1051,11 @@ ndk::ScopedAStatus StreamOut::selectPresentation(int32_t in_presentationId, int3
     return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
 }
 
+ndk::ScopedAStatus StreamOut::createMmapBuffer(::aidl::android::hardware::audio::core::StreamDescriptor* desc __unused) {
+    LOG(DEBUG) << __func__ <<  ":The methods only used by Amlogic ";
+    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+}
+
 StreamOutHwVolumeHelper::StreamOutHwVolumeHelper(const StreamContext* context)
     : mChannelCount(getChannelCount(context->getChannelLayout())),
       mHwVolumes(mChannelCount, 0.0f) {}

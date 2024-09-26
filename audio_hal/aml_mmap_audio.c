@@ -481,6 +481,10 @@ static int outMmapStop(const struct audio_stream_out *stream)
     memset(pstParam->pu8MmapAddr, 0, pstParam->u32BufferSize);
     pstParam->u32FramePosition = 0;
     */
+#ifdef AUDIOHAL_ENABLE_AIDL
+    AM_LOGI(" for aidl,outMmapStop usleep 15 ms for cts pass");
+    usleep(15000);
+#endif
     AM_LOGI("--stream:%p", stream);
     return 0;
 }
@@ -1181,6 +1185,12 @@ static int mmap_audio_process_client_data(aml_mmap_audio_client_st *pstMmapClien
     }
     pthread_mutex_unlock(&pstMmapClient->statusMutex);
 
+#ifdef AUDIOHAL_ENABLE_AIDL
+    if (pstMmapClient->status == MMAP_STOP_DONE) {
+        AM_LOGI("outMmapStart for aidl after stop_done");
+        outMmapStart((struct audio_stream_out *)out);
+    }
+#endif
     if (out->dev->debug_flag) {
         int buffer_frames = pstParam->u32BufferSize/pstParam->u32FrameSize;
         AM_LOGI("Id %d, CurReadAddr:%p, RemainSize:%d, FramePosition:%d offset=%d",

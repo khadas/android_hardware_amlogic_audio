@@ -934,6 +934,9 @@ ndk::ScopedAStatus Module::openOutputStream(const OpenOutputStreamArguments& in_
         RETURN_STATUS_IF_ERROR(
                 streamWrapper.setConnectedDevices(findConnectedDevices(in_args.portConfigId)));
     }
+    if (hasMmapFlag(context.getFlags()) && mType == Type::DEFAULT) {
+        stream->createMmapBuffer(&_aidl_return->desc);
+    }
     auto streamBinder = streamWrapper.getBinder();
     AIBinder_setMinSchedulerPolicy(streamBinder.get(), SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
     AIBinder_setInheritRt(streamBinder.get(), true);
@@ -1252,9 +1255,8 @@ ndk::ScopedAStatus Module::setAudioPortConfigImpl(
                 configs.push_back(*out_suggested);
                 *applied = true;
                 LOG(DEBUG) << __func__ << ": " << mType << ":amlogic created new port config for tunnel direct output or direct output"
-                   << out_suggested->toString()  << "portIt:" << portIt->toString() ;;
+                   << out_suggested->toString()  << "portIt:" << portIt->toString();
             }
-
         }
     }
     return ndk::ScopedAStatus::ok();
