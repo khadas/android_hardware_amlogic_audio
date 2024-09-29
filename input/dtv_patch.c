@@ -5224,7 +5224,7 @@ int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
         ALOGD("%s[%d]:the audio_patching is %d. decoder state: %d", __func__, __LINE__, is_dev_patch_running(adev), get_dev_patch(adev)->dtv_decoder_state);
     }
 
-    if (dtv_tuner_framework(stream)) {
+    if (dtv_tuner_framework(stream) && aml_out->stream_status != STREAM_STANDBY) {
         if (dmx_info->dual_decoder_support) {
             Stop_Dmx_AD_Audio(demux_handle);
             Start_Dmx_AD_Audio(demux_handle);
@@ -5238,7 +5238,7 @@ int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
         if (dtvsync && dtvsync->mediasync_new) {
             aml_dtvsync_reset(dtvsync);
         }
-        aml_out->standby= 1;
+        aml_out->standby = 1;
         if (aml_out->stream_status != STREAM_PAUSED || costtime_ms > 200) {
             return ret;
         }
