@@ -867,6 +867,16 @@ struct aml_stream_out {
     bool nts_volume_correction;
     stream_event_callback_t stream_event_callback;
     void *stream_cookie;
+
+    //speed
+    float speed;
+    float mPitch;
+    audio_timestretch_stretch_mode_t  mStretchMode;
+    audio_timestretch_fallback_mode_t mFallbackMode;
+    float last_speed;
+    bool hwsync_force_update_anchor_flag;
+    void *speed_buffer;
+    size_t speed_buffer_size;
 };
 
 #ifdef LOWPOWER_DSP_FFV
