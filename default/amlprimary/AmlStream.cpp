@@ -176,8 +176,8 @@ ndk::ScopedAStatus AmlStream::updateHwAvSyncId(int32_t in_hwAvSyncId) {
 ::android::status_t AmlStream::refinePosition(StreamDescriptor::Position* Position) {
     // Since not all data is actually sent to the HAL, use the position maintained by Stream class
     // which accounts for all frames passed from / to the client.
-   // StreamAlsa::refinePosition(Position);
-    LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle() << ":mIsInput:" << mIsInput;
+    // StreamAlsa::refinePosition(Position);
+    //LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle() << ":mIsInput:" << mIsInput;
     if (mIsInput) {
         int64_t halFrames, halTime;
         ::android::status_t halstatus = mHWStreamIn->get_capture_position(mHWStreamIn, &halFrames, &halTime);
