@@ -1240,6 +1240,13 @@ ndk::ScopedAStatus Module::setAudioPortConfigImpl(
                    << (existing != configs.end()) << "; requested is valid? " << requestedIsValid
                    << ", fully specified? " << requestedIsFullySpecified;
         *applied = false;
+        if (mType == Type::DEFAULT &&  (("tunnel direct output") == portIt->name || ("direct output") == portIt->name)) {
+            out_suggested->id = getConfig().nextPortId++;
+            configs.push_back(*out_suggested);
+            *applied = true;
+            LOG(DEBUG) << __func__ << ": " << mType << ":amlogic created new port config for tunnel direct output"
+                   << out_suggested->toString()  << "portIt:" << portIt->toString() ;;
+        }
     }
     return ndk::ScopedAStatus::ok();
 }
