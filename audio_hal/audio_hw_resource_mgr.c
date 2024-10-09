@@ -624,8 +624,14 @@ int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device
         if (extern_arc) {
             aml_mixer_ctrl_set_int(mgr->mixer_ctrl, AML_MIXER_ID_SPDIF_B_MUTE, enable);
         } else{
-            aml_mixer_ctrl_set_int(mgr->mixer_ctrl, AML_MIXER_ID_SPDIF_MUTE, enable);
+            if (enable) {
+                audio_route_apply_path(mgr->ar, "spdif_off");
+            } else {
+                audio_route_apply_path(mgr->ar, "spdif_on");
+            }
+            audio_route_update_mixer(mgr->ar);
         }
+
         port_info->mute = enable;
         break;
     case AUDIO_DEVICE_OUT_HDMI_ARC:
