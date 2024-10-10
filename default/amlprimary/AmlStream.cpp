@@ -38,6 +38,7 @@ using aidl::android::media::audio::common::MicrophoneDynamicInfo;
 using aidl::android::hardware::audio::common::hasMmapFlag;
 using aidl::android::media::audio::common::AudioIoFlags;
 using aidl::android::media::audio::common::AudioOutputFlags;
+using aidl::android::media::audio::common::AudioPlaybackRate;
 using android::base::GetBoolProperty;
 
 using ::android::String8;
@@ -412,6 +413,40 @@ ndk::ScopedAStatus AmlStreamOut::updateMetadataCommon(const Metadata& metadata) 
         mHWStreamOut->update_source_metadata_v7(mHWStreamOut, &halMetadata);
     }
     return StreamCommonImpl::updateMetadataCommon(metadata);
+}
+
+ndk::ScopedAStatus AmlStreamOut::getPlaybackRateParameters(AudioPlaybackRate* _aidl_return) {
+    LOG(DEBUG) << __func__;
+    if (mHWStreamOut->get_playback_rate_parameters == nullptr) {
+        (void)_aidl_return;
+        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+    }
+    audio_playback_rate_t rate = AUDIO_PLAYBACK_RATE_INITIALIZER;
+    ::android::status_t halstatus = mHWStreamOut->get_playback_rate_parameters(mHWStreamOut, &rate);
+    if (halstatus == ::android::OK) {
+        const auto convAudioPlaybackRate = legacy2aidl_audio_playback_rate_t_AudioPlaybackRate(rate);
+        if (convAudioPlaybackRate.ok()) {
+            * _aidl_return = convAudioPlaybackRate.value();
+            return ndk::ScopedAStatus::ok();
+        } else {
+            LOG(ERROR) << __func__ << ": convAudioPlaybackRate fail " ;
+            (void)_aidl_return;
+            return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+        }
+    } else {
+        return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->get_playback_rate_parameters",halstatus, {ENOSYS});
+    }
+}
+
+ndk::ScopedAStatus AmlStreamOut::setPlaybackRateParameters(const AudioPlaybackRate& in_playbackRate) {
+    LOG(DEBUG) << __func__ << ": " << in_playbackRate.toString();
+    audio_playback_rate_t rate = aidl2legacy_AudioPlaybackRate_audio_playback_rate_t(in_playbackRate).value();
+    if (mHWStreamOut->set_playback_rate_parameters != nullptr) {
+        ::android::status_t halstatus = mHWStreamOut->set_playback_rate_parameters(mHWStreamOut, &rate);
+        return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->set_playback_rate_parameters",halstatus, {ENOSYS});
+    } else {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+    }
 }
 
 }  // namespace aidl::android::hardware::audio::core
