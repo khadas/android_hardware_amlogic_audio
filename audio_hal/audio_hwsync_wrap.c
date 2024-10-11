@@ -170,6 +170,7 @@ void aml_hwsync_wrap_set_playback_rate(audio_hwsync_t *p_hwsync, float rate)
     }
     if (p_hwsync->mediasync) {
         AM_LOGV("p_hwsync->mediasync=%p, set rate=%f\n", p_hwsync->mediasync, rate);
+        p_hwsync->play_rate = rate;
         mediasync_wrap_setPlaybackRate(p_hwsync->mediasync, rate);
         return;
     }

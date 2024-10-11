@@ -65,6 +65,23 @@ typedef struct audio_speed_func {
 } audio_speed_func_t;
 
 
+/*
+ * currently, tempo processing is on the head of ms12-continuous-node or submix-input-port
+ * (its delay will be converted with speed 1.0f, here name it speed_post_delay).
+ *
+ * speed_post_delay may change large at a short time, after speed changes(e.g. speed 0.5f -> 2.5f)
+ * need to smooth the transition and improve avsync performance
+*/
+typedef struct aml_audio_speed_post_delay {
+    int      sample_rate;
+    float    last_speed;
+    int      last_buffer_frames;  // base on speed 1.0f
+    uint64_t transition_time_ms;  // speed transition system time ms
+
+    float    next_speed;
+    bool     transitioning;
+} aml_audio_speed_post_delay_t;
+
 
 int aml_audio_speed_init(aml_audio_speed_t ** ppspeed_handle, speed_type_t speed_type, audio_speed_config_t *speed_config);
 
@@ -79,6 +96,10 @@ int aml_audio_speed_get_latency_frames(aml_audio_speed_t *speed_handle);
 int aml_audio_speed_get_avail_frames(aml_audio_speed_t *speed_handle);
 int aml_audio_speed_read(aml_audio_speed_t *speed_handle, void *buf, size_t read_size);
 int aml_audio_speed_flush(aml_audio_speed_t *aml_audio_speed);
+
+void aml_audio_speed_init_post_delay(aml_audio_speed_post_delay_t *p_delay, int sample_rate);
+int aml_audio_speed_update_post_delay(aml_audio_speed_post_delay_t *p_delay, float speed, int last_buffer_frames);
+int aml_audio_speed_calculate_post_delay(aml_audio_speed_post_delay_t *p_delay, int buffer_frames);
 
 #endif
 

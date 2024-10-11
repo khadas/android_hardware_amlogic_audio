@@ -141,6 +141,7 @@ void aml_audio_hwsync_init(audio_hwsync_t *p_hwsync, struct aml_stream_out  *out
     p_hwsync->bvariable_frame_size = 0;
     p_hwsync->version_num = 0;
     p_hwsync->wait_video_done = false;
+    p_hwsync->play_rate = 0.0f;
 
     memset(p_hwsync->pts_tab, 0, sizeof(apts_tab_t)*HWSYNC_APTS_NUM);
     pthread_mutex_init(&p_hwsync->lock, NULL);
@@ -647,6 +648,10 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
                 apts64 = 1 * 90;
             }
 
+            if (!is_float_equal(out->hwsync->play_rate, out->speed)) {
+                 aml_hwsync_wrap_set_playback_rate(out->hwsync, out->speed);
+                 AM_LOGI("set speed=%f", out->speed);
+            }
             clock_gettime(CLOCK_REALTIME, &ts);
             ret = aml_hwsync_wrap_get_pts(out->hwsync, &pcr);
             pcr_pts_gap = ((int)(apts64 - pcr)) / 90;
@@ -662,7 +667,15 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
                 // ms12 continuous mode, stream just resume and not ready for write
                 //ALOGI("%s : continuous mode, waiting stream[%p] write_status to be true", __func__, out);
             } else {
-                aml_hwsync_wrap_reset_pcrscr(out->hwsync, apts64);
+                if (out->hwsync_force_update_anchor_flag) {
+                    ALOGI("%s aml_hwsync_wrap_force_reset_pcrscr apts64 = %" PRIu64 " latency_pts = %d", __func__, apts64, latency_pts);
+                    aml_hwsync_wrap_force_reset_pcrscr(out->hwsync, apts64);
+                    out->hwsync_force_update_anchor_flag = false;
+                    pcr = apts64;
+                    pcr_pts_gap = gap = 0;
+                } else {
+                    aml_hwsync_wrap_reset_pcrscr(out->hwsync, apts64);
+                }
             }
 
             {

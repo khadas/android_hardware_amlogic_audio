@@ -354,6 +354,8 @@ struct dolby_ms12_dec_desc {
     int is_dolby_atmos;
     int is_focus;
     bool is_muted;
+    int last_post_buffer_frame;
+    uint64_t last_frames_position_used;
 
     int resume_state;
     bool need_resume;

@@ -300,6 +300,11 @@ int out_set_playback_rate_parameters(struct audio_stream_out *stream,
 
     out->hwsync_force_update_anchor_flag = true;
 
+    if (eDolbyMS12Lib == adev->dolby_lib_type) {
+        set_dolby_ms12_main_speed(stream, (double)playbackRate->mSpeed);
+        ALOGI("%s(), aml_out->output_speed %f", __FUNCTION__,playbackRate->mSpeed);
+    }
+
     pthread_mutex_unlock (&out->lock);
     pthread_mutex_unlock (&adev->lock);
 
@@ -1948,6 +1953,9 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
         int delay = 0;
 
         system_time_ms = ((int64_t)timestamp->tv_sec * 1000 + (int64_t)timestamp->tv_nsec / 1000000) - ((int64_t)out->last_timestamp_reported.tv_sec * 1000 + (int64_t)out->last_timestamp_reported.tv_nsec / 1000000);
+        if (!is_float_equal(out->speed, 1.0f)) {
+            system_time_ms = system_time_ms * out->speed;
+        }
         int64_t jitter_diff = frame_diff_ms - system_time_ms;
         out->jitter_ms = jitter_diff;
         if (audio_is_linear_pcm(out->hal_format) && audio_stream_out_frame_size(stream) && !out->hw_sync_mode) {

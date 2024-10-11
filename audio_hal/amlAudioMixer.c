@@ -2655,9 +2655,9 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
     if (aml_out->speed_handle) {
         speed_latency_ms = aml_audio_speed_get_latency_frames(aml_out->speed_handle)/48;
     }
-    total_latency_pts = (inport_latency_ms + alsa_latency_ms + tuning_latency_ms + speed_latency_ms - video_delay_ms) * 90;
+    total_latency_pts = (speed_latency_ms + (inport_latency_ms + alsa_latency_ms) * aml_out->speed + tuning_latency_ms - video_delay_ms) * 90;
     if (cur_pts >= abs(total_latency_pts)) {
-        apts = cur_pts - total_latency_pts * aml_out->speed;
+        apts = cur_pts - total_latency_pts;
         is_valid_pts = true;
     } else {
         apts = 0;

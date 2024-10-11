@@ -1050,6 +1050,7 @@ void set_dolby_ms12_main_speed(struct audio_stream_out *stream, double speed) {
     }
     if (ms12_dec) {
         ms12_dec->tempo_speed = speed;
+        ALOGI("%s ms12_dec->tempo_speed = %f", __FUNCTION__, ms12_dec->tempo_speed);
     }
 }
 
@@ -1837,6 +1838,9 @@ MAIN_INPUT:
             ms12_pcminfo.sample_rate = main_sample_rate;
             ms12_pcminfo.sample_bytes = 2;
 
+            /*set the dolby ms12 debug level*/
+            dolby_ms12_enable_debug();
+
             dolby_ms12_input_bytes = aml_ms12_main_decoder_write(
                                                 ms12
                                                 , ms12_dec
@@ -1848,8 +1852,6 @@ MAIN_INPUT:
                 ALOGI("%s line %d main_frame_size %d ret dolby_ms12 input_bytes %d",
                     __func__, __LINE__, main_frame_size, dolby_ms12_input_bytes);
 
-            /*set the dolby ms12 debug level*/
-            dolby_ms12_enable_debug();
             if (adev->continuous_audio_mode == 0) {
                 aml_audio_trace_int("ms12_scheduler_run", dolby_ms12_input_bytes);
                 //dolby_ms12_scheduler_run(ms12->dolby_ms12_ptr);
@@ -3649,8 +3651,9 @@ static Aml_MS12_SyncPolicy_t update_ms12_position(void *priv_data, unsigned long
     /*Dolby MAT is 20ms for one frame*/
     uint32_t jitter_threshold_us = 20 * MICRO_SECOND_PER_MILLISECOND;
     uint64_t decoded_frame = 0;
-    int delay_frame = 0;
-    int delay_pts_diff = 0;
+    int ms12_delay_frame = stDelay.u32DelayFrame;
+    int tempo_delay_frame = aml_out->last_tempo_latency_frame;
+    int total_delay_frame = 0;
 
     /*currently for truhe bypass, we drop the pcm data, otherwise it will causes conflict issue*/
     if (main_dec_handle->is_bypass_ms12) {
@@ -3665,16 +3668,20 @@ static Aml_MS12_SyncPolicy_t update_ms12_position(void *priv_data, unsigned long
     current_time_us = aml_audio_get_systime();
     time_diff_ms = (current_time_us - stDelay.u64DelayTimeStamp) / MICRO_SECOND_PER_MILLISECOND;
 
+    if (aml_out->speed_handle) {
+        ms12_delay_frame = aml_audio_speed_calculate_post_delay(&aml_out->speed_post_delay, ms12_delay_frame);
+    }
+    total_delay_frame = ms12_delay_frame + tempo_delay_frame;
     if (adev->debug_flag) {
-        ALOGI("%s dec frame =%" PRId64 " out frame =%lld decoded_delay =%d ms12 delay=%d total delay =%d  =%d ms time_diff =%"PRIu64"",
-            __func__, decoded_frame, u64DecOutFrame, delay_frame, stDelay.u32DelayFrame, (delay_frame + stDelay.u32DelayFrame), delay_pts_diff / 90, time_diff_ms);
+        ALOGI("%s dec frame =%" PRId64 " out frame =%lld tempo_delay =%d ms12 delay=%d(origin %d) total delay =%d  =%d ms time_diff =%"PRIu64"",
+            __func__, decoded_frame, u64DecOutFrame, tempo_delay_frame, ms12_delay_frame, stDelay.u32DelayFrame, total_delay_frame, total_delay_frame/48, time_diff_ms);
     }
 
     clock_gettime(CLOCK_MONOTONIC, &ts);
 
     /*according to the delay and decoded frame to calculate frame position*/
-    if (u64DecOutFrame > stDelay.u32DelayFrame) {
-        current_frames_positions = u64DecOutFrame - stDelay.u32DelayFrame;
+    if (u64DecOutFrame > total_delay_frame) {
+        current_frames_positions = u64DecOutFrame - total_delay_frame;
         main_dec_handle->ms12_position_update = true;
     } else {
         current_frames_positions = 0;
@@ -3684,6 +3691,9 @@ static Aml_MS12_SyncPolicy_t update_ms12_position(void *priv_data, unsigned long
     /*check whether there is any jitter between position and timestamp*/
     frame_diff_us =  ((int64_t)current_frames_positions - (int64_t)main_dec_handle->last_frames_position) * MICRO_SECOND_PER_MILLISECOND / 48;
     system_time_us = calc_time_interval_us(&main_dec_handle->timestamp, &ts);
+    if (!is_float_equal(aml_out->speed, 1.0f)) {
+        system_time_us = system_time_us * aml_out->speed;
+    }
     jitter_diff_us = frame_diff_us - system_time_us;
     if  (adev->debug_flag) {
         ALOGI("%s ms12 jitter out cur pos: %"PRIu64", last pos info: %"PRIu64", sec = %ld, nanosec = %ld\n",__func__, current_frames_positions, main_dec_handle->last_frames_position,
@@ -3745,6 +3755,7 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
     struct timespec ms12_main_ts;
     uint64_t ms12_main_position = 0;
     uint64_t main_current_frame = 0;
+    uint64_t last_frames_position_used = main_dec_handle->last_frames_position_used;
 
     audio_sync_policy = update_ms12_position(priv_data, u64DecOutFrame, stDelay);
     if (main_dec_handle->is_bypass_ms12)
@@ -3761,10 +3772,14 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
     ms12_main_ts = main_dec_handle->timestamp;
     ms12_main_position = main_dec_handle->last_frames_position;
     pthread_mutex_unlock(&adev->ms12.main_apts_update_lock);
-
+    main_dec_handle->last_frames_position_used = ms12_main_position;
+    main_dec_handle->last_post_buffer_frame = stDelay.u32DelayFrame;
 
     /*the time may be changed, compensate the time diff on position*/
     system_time_diff_ms = calc_time_interval_us(&ms12_main_ts, &ts) / MSEC_PER_SEC;
+    if (!is_float_equal(aml_out->speed, 1.0f)) {
+        system_time_diff_ms = system_time_diff_ms * aml_out->speed;
+    }
     main_current_frame = ms12_main_position + system_time_diff_ms * 48;
 
     /*ms12 main output is not ready*/
@@ -3822,7 +3837,18 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
         }
     } else {
         if (aml_out->last_pts != 0) {
-            new_apts = aml_out->last_pts + (u64DecOutFrame - aml_out->last_dec_out_frame) * 90 / 48;
+            /*
+             * Due to ms12 continuous node's flow control,
+             * each 256 frame time : u64DecOutFrame may not update, and main_current_frame keeps moving.
+             * // new_apts = aml_out->last_pts + (u64DecOutFrame - aml_out->last_dec_out_frame) * 90 / 48;
+            */
+            uint64_t main_frame_offset = 0;
+            if (main_current_frame > last_frames_position_used) {
+                main_frame_offset = main_current_frame - last_frames_position_used;
+            } else {
+                AM_LOGW("main_current_frame %" PRId64 ", last_frames_position_used %" PRId64 "", main_current_frame, last_frames_position_used);
+            }
+            new_apts = aml_out->last_pts + main_frame_offset * 90 / 48;
         }
     }
 
@@ -3891,12 +3917,14 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
     audio_format_t audio_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
     int delay_frame = 0;
     int delay_pts_diff = 0;
+    int tempo_delay_frame = aml_out->last_tempo_latency_frame;
     bool skip_update_pts = false;
     int sync_enable = property_get_int32("vendor.media.dtvsync.enable", 1);
     bool do_sync_flag = is_same_patch_src(adev, SRC_DTV) && patch && patch->skip_amadec_flag && sync_enable;
     aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_MAIN_PCMOUT_FRAME, &decoded_frame, sizeof(uint64_t));
 
     int debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_HW_SYNC);
+    unsigned int ms12_delay_frame = stDelay.u32DelayFrame * aml_out->speed;
 
     if (do_sync_flag) {
         if (patch->output_thread_exit) {
@@ -3923,11 +3951,11 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
         if (decoded_frame > u64DecOutFrame) {
             delay_frame = decoded_frame - u64DecOutFrame;
         }
-        delay_pts_diff = (delay_frame + stDelay.u32DelayFrame) * 90 / 48;
+        delay_pts_diff = (delay_frame + ms12_delay_frame + tempo_delay_frame) * 90 / 48;
 
         if (debug_enable) {
-            ALOGI("%s dec frame =%" PRId64 " out frame =%lld decoded_delay =%d ms12 delay=%d total delay =%d  =%d ms last_dec_out_frame =%" PRId64 "",
-                __func__, decoded_frame, u64DecOutFrame, delay_frame, stDelay.u32DelayFrame, (delay_frame + stDelay.u32DelayFrame), delay_pts_diff / 90,aml_out->last_dec_out_frame);
+            ALOGI("%s dec frame =%" PRId64 " out frame =%lld decoded_delay =%d ms12 delay=%d tempo delay=%d total delay =%d  =%d ms last_dec_out_frame =%" PRId64 "",
+                __func__, decoded_frame, u64DecOutFrame, delay_frame, ms12_delay_frame, tempo_delay_frame, (delay_frame + ms12_delay_frame + tempo_delay_frame), delay_pts_diff / 90, aml_out->last_dec_out_frame);
             ALOGI("%s in policy =%d tag frame =%d cur_frame=%d", __func__, syncpolicy_status.eSyncPolicy, syncpolicy_status.s32TagFrame, syncpolicy_status.s32CurFrame);
         }
 
@@ -4342,9 +4370,16 @@ int ms12_tempo_callback(void *priv_data, void *info) {
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     Aml_MS12_TempoInfo_t *pstTempoInfo = (Aml_MS12_TempoInfo_t *)info;
+    int in_sample_size = pstTempoInfo->s32InSampleSize;
 
-    if (fabs(ms12_dec->tempo_speed - 1.0f) > 1e-6 && (pstTempoInfo->s32InSampleSize == 2 || pstTempoInfo->s32InSampleSize == 4)) {
-        ALOGV("%s InBufferSize=%d, InSampleSize=%u, tempo_speed=%f Channel=%d\n", __FUNCTION__, pstTempoInfo->u32InBufferSize, pstTempoInfo->s32InSampleSize, ms12_dec->tempo_speed, pstTempoInfo->s32Channel);
+    ALOGV("%s ms12_dec->tempo_speed = %f", __FUNCTION__, ms12_dec->tempo_speed);
+    aml_audio_speed_update_post_delay(&aml_out->speed_post_delay, ms12_dec->tempo_speed, ms12_dec->last_post_buffer_frame);
+
+    if ((!is_float_equal(ms12_dec->tempo_speed, 1.0f) || aml_out->speed_handle) && (in_sample_size == 2 || in_sample_size == 4)) {
+        if (adev->debug_flag) {
+            ALOGI("%s InBufferSize=%d, InSampleSize=%u, tempo_speed=%f Channel=%d\n", __FUNCTION__,
+                pstTempoInfo->u32InBufferSize, in_sample_size, ms12_dec->tempo_speed, pstTempoInfo->s32Channel);
+        }
         if (pstTempoInfo->s32InSampleSize == 4) {
             short *dst;
             int *src;
@@ -4366,6 +4401,7 @@ int ms12_tempo_callback(void *priv_data, void *info) {
             pstTempoInfo->s32OutSampleSize = 2;
             pstTempoInfo->pu8OutBuffer = aml_out->speed_handle->speed_buffer;
             pstTempoInfo->u32OutBufferSize = aml_out->speed_handle->speed_size;
+            aml_out->last_tempo_latency_frame = aml_audio_speed_get_latency_frames(aml_out->speed_handle);
             ALOGV("%s InBufferSize=%d, OutBufferSize=%d\n", __FUNCTION__, pstTempoInfo->u32InBufferSize,  pstTempoInfo->u32OutBufferSize);
         }
     } else {
@@ -4376,6 +4412,7 @@ int ms12_tempo_callback(void *priv_data, void *info) {
         pstTempoInfo->s32OutSampleSize = pstTempoInfo->s32InSampleSize;
         pstTempoInfo->pu8OutBuffer = pstTempoInfo->pu8InBuffer;
         pstTempoInfo->u32OutBufferSize = pstTempoInfo->u32InBufferSize;
+        aml_out->last_tempo_latency_frame = 0;
     }
     pstTempoInfo->f32TempoSpeed = ms12_dec->tempo_speed;
     return ret;
@@ -4628,6 +4665,11 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     memset(&codec_info, 0, sizeof(AML_MS12_CodecInfo_t));
 
     ms12_dec = aml_out->ms12_dec_handle;
+    if (is_float_equal(ms12_dec->tempo_speed, 0)) {
+        ms12_dec->tempo_speed = 1.0f;
+    }
+    aml_audio_speed_init_post_delay(&aml_out->speed_post_delay, 48000);
+    ALOGI("%s ms12_dec->tempo_speed = %f", __FUNCTION__, ms12_dec->tempo_speed);
 
 #ifdef ENABLE_DVB_PATCH
     aml_demux_audiopara_t * demux_info = NULL;
@@ -4765,7 +4807,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
 #ifdef ENABLE_DVB_PATCH
 
     if (is_same_patch_src(adev, SRC_DTV) && patch) {
-        set_dolby_ms12_main_speed(stream, 1.0f);
+        //set_dolby_ms12_main_speed(stream, 1.0f);
         aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_TEMPO, ms12_tempo_callback, (void *)stream);
         if (aml_out->output_speed != 1.0) {
             set_dolby_ms12_main_speed(stream, (double)aml_out->output_speed);
@@ -4773,6 +4815,9 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         }
     } else
 #endif
+    {
+        aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_TEMPO, ms12_tempo_callback, (void *)stream);
+    }
 
     aml_volume_shaper_set_delay_frames(&aml_out->volume_shaper, 64 * 48);
     aml_volume_shaper_enable_debug(&aml_out->volume_shaper, adev->debug_flag);
@@ -4919,6 +4964,9 @@ int dolby_ms12_main_pause(struct audio_stream_out *stream)
 
         ALOGD("%s tsync pause finished", __func__);
     }
+    if (aml_out->speed_handle) {
+        aml_audio_speed_init_post_delay(&aml_out->speed_post_delay, 48000);
+    }
     pthread_mutex_unlock(&ms12_dec->main_lock);
 
     return 0;
@@ -4981,6 +5029,7 @@ int dolby_ms12_main_flush(struct audio_stream_out *stream) {
     if (aml_out->speed_handle) {
         aml_audio_speed_close(aml_out->speed_handle);
         aml_out->speed_handle = NULL;
+        aml_audio_speed_init_post_delay(&aml_out->speed_post_delay, 48000);
     }
 
     pthread_mutex_unlock(&ms12_dec->main_lock);

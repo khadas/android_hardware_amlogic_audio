@@ -901,9 +901,11 @@ struct aml_stream_out {
     audio_timestretch_stretch_mode_t  mStretchMode;
     audio_timestretch_fallback_mode_t mFallbackMode;
     float last_speed;
+    int last_tempo_latency_frame;
     bool hwsync_force_update_anchor_flag;
     void *speed_buffer;
     size_t speed_buffer_size;
+    aml_audio_speed_post_delay_t speed_post_delay;
 
     struct dolby_ms12_dec_desc *ms12_dec_handle;
     aml_volume_shaper_t volume_shaper;

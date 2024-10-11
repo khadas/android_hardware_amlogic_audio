@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <system/audio.h>
 #include <inttypes.h>
+#include <math.h>
 
 #include "aml_malloc_debug.h"
 #include "audio_sonic_speed_api.h"
@@ -321,11 +322,8 @@ int aml_audio_speed_get_latency_frames(aml_audio_speed_t *aml_audio_speed)
     if (aml_audio_speed == NULL) {
         return 0;
     }
-    if (aml_audio_speed->speed_rate < 1.0f) {
-        speed_inter_frames = 5*48; // nts test experience value
-    }
 
-    latency_frames = aml_audio_speed->last_latency_frames + speed_inter_frames;
+    latency_frames = aml_audio_speed->last_latency_frames;
     if (latency_frames < 0) {
         ALOGE("%s : invalid latency_frames %d, use 0", __func__, latency_frames);
         latency_frames = 0;
@@ -403,4 +401,96 @@ int aml_audio_speed_flush(aml_audio_speed_t *aml_audio_speed)
         speed_func->speed_flush(aml_audio_speed->speed_handle);
     }
     return 0;
+}
+
+
+void aml_audio_speed_init_post_delay(aml_audio_speed_post_delay_t *p_delay, int sample_rate)
+{
+    if (p_delay == NULL) {
+        return;
+    }
+    memset(p_delay, 0, sizeof(*p_delay));
+    p_delay->sample_rate = sample_rate;
+    p_delay->last_speed = 1.0f;
+    p_delay->next_speed = 1.0f;
+    p_delay->transitioning = false;
+}
+
+static bool is_speed_equal(float a, float b)
+{
+    const double PRECISION = 1e-08;
+    double da = a;
+    double db = b;
+    return (fabs(da - db) < PRECISION);
+}
+
+// time unit : ms
+static uint64_t aml_audio_speed_get_systime(void)
+{
+    struct timespec ts;
+    uint64_t sys_time;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    sys_time = (uint64_t)ts.tv_sec * 1000000LL + (uint64_t)ts.tv_nsec / 1000LL;
+    return sys_time/1000LL;
+}
+
+
+int aml_audio_speed_update_post_delay(aml_audio_speed_post_delay_t *p_delay, float speed, int last_buffer_frames)
+{
+    if (p_delay == NULL || speed < 0.0f || last_buffer_frames < 0) {
+        ALOGE("%s : Invalid parameter (%p, %f, %d)", __func__, p_delay, speed, last_buffer_frames);
+        return -1;
+    }
+    if (is_speed_equal(speed, p_delay->next_speed)) {
+        return 0;
+    }
+
+    p_delay->next_speed = speed;
+    p_delay->last_buffer_frames = last_buffer_frames;
+    p_delay->transition_time_ms = aml_audio_speed_get_systime();
+    p_delay->transitioning = true;
+    return 0;
+}
+
+int aml_audio_speed_calculate_post_delay(aml_audio_speed_post_delay_t *p_delay, int buffer_frames)
+{
+    uint64_t curr_time_ms = 0;
+    int past_time_ms = 0;
+    int buffer_duration_ms = 0;
+    int remain_frames = 0;
+    int buffer_frame_speed = 0;
+
+    if (p_delay == NULL || p_delay->sample_rate <= 0) {
+        ALOGE("%s : Invalid parameter (p_delay %p, sample_rate %d)", __func__, p_delay, p_delay->sample_rate);
+        return buffer_frames;
+    }
+    if (!p_delay->transitioning) {
+        return buffer_frames * p_delay->next_speed;
+    }
+
+    curr_time_ms = aml_audio_speed_get_systime();
+    buffer_duration_ms = p_delay->last_buffer_frames * 1000 / p_delay->sample_rate;
+    if (curr_time_ms <= p_delay->transition_time_ms) {
+        return buffer_frames * p_delay->last_speed;
+    }
+
+    past_time_ms = curr_time_ms - p_delay->transition_time_ms;
+    if (past_time_ms >= buffer_duration_ms || p_delay->transition_time_ms == 0) {
+        p_delay->transitioning = false;
+        p_delay->last_speed = p_delay->next_speed;
+        p_delay->last_buffer_frames = 0;
+        p_delay->transition_time_ms = 0;
+        return buffer_frames * p_delay->next_speed;
+    }
+
+    remain_frames = (buffer_duration_ms - past_time_ms) * p_delay->sample_rate / 1000;
+    if (remain_frames > buffer_frames) {
+        remain_frames = buffer_frames;
+    } else if (remain_frames < 0) {
+        remain_frames = 0;
+    }
+    buffer_frame_speed = remain_frames * p_delay->last_speed + (buffer_frames - remain_frames) * p_delay->next_speed;
+
+    return buffer_frame_speed;
 }

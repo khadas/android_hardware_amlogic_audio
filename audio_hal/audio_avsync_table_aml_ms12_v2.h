@@ -311,7 +311,7 @@
 // right offset. 20-->40
 #define  AVSYNC_MS12_NETFLIX_NONTUNNEL_DDP_LATENCY       (40)
 // left offset. -18-->-29
-#define  AVSYNC_MS12_NETFLIX_NONTUNNEL_ATMOS_LATENCY     (-29) /*for atmos we remove 32ms at the beginning*/
+#define  AVSYNC_MS12_NETFLIX_NONTUNNEL_ATMOS_LATENCY     (-19) /*for atmos we remove 32ms at the beginning*/
 // right offset. -10-->20->15-->16->28
 #define  AVSYNC_MS12_NETFLIX_TUNNEL_PCM_LATENCY          (28)
 // right offset. 75-->65-->55-->45->58
