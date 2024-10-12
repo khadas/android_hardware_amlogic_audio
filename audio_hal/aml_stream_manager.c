@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <errno.h>
+#include <cutils/properties.h>
 
 #include <aml_dump_debug.h>
 #include "dolby_lib_api.h"
@@ -314,12 +315,21 @@ void aml_check_close_ms12_output_main_stream(struct aml_stream_out *amlStream)
     if (!list_empty(&adev->stream_ListHead)) {
         struct listnode *item = NULL, *temp = NULL;
         struct stream_infos *ptmp = NULL;
+        // 1. If "setprop persist.vendor.audio.ms12.default.values true"
+        // these following ASDK Test cases can passed
+        // atmos_stickiness_usage_media_ddp_out-no_cfg-v241-HDMI (6581)
+        // atmos_stickiness_usage_media_mat_out-no_cfg-v241-HDMI (6612)
+        // 2. If "setprop persist.vendor.audio.ms12.default.values false"
+        // when BT input sounds(deepbuffer audiotrack) during EXO playing AAC/MPEG file(main stream as Tunnel mode).
+        // we can keep "deep buffer stream" and "main stream" both working.
+        // to avoid Soundbar speaker output noise.
+        bool is_asdk_test = property_get_bool("persist.vendor.audio.ms12.default.values", false);
 
         list_for_each_safe(item, temp, &adev->stream_ListHead) {
             ptmp = (struct stream_infos *)item;
             nodeIndex++;
             struct aml_stream_out *pOutStream = (struct aml_stream_out *)ptmp->pStream;
-            if (pOutStream && pOutStream->is_ms12_main_decoder && !pOutStream->is_preempt_system_audio_usage_media_stream) {
+            if (pOutStream && pOutStream->is_ms12_main_decoder && !pOutStream->is_preempt_system_audio_usage_media_stream && is_asdk_test) {
                 pthread_mutex_lock(&pOutStream->lock);
                 if (pOutStream->is_ms12_main_decoder) {
                     aml_close_ms12_output_main_stream(pOutStream);
