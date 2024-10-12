@@ -482,10 +482,6 @@ void get_sink_format(struct audio_stream_out *stream)
         (source_format != AUDIO_FORMAT_DTS_HD) && \
         (source_format != AUDIO_FORMAT_DTS_UHD_P2) && \
         (source_format != AUDIO_FORMAT_DOLBY_TRUEHD) && \
-        (source_format != AUDIO_FORMAT_AAC) && \
-        (source_format != AUDIO_FORMAT_AAC_LATM) && \
-        (source_format != AUDIO_FORMAT_HE_AAC_V1) && \
-        (source_format != AUDIO_FORMAT_HE_AAC_V2) && \
         (source_format != AUDIO_FORMAT_MPEGH)) {
         /*unsupport format [dts-hd/true-hd]*/
         ALOGI("%s() source format %#x change to %#x", __FUNCTION__, source_format, AUDIO_FORMAT_PCM_16_BIT);
@@ -503,6 +499,7 @@ void get_sink_format(struct audio_stream_out *stream)
         ALOGI("%s() HDMI ARC or mbox + dvb case", __FUNCTION__);
         switch (adev->digital_audio_mode) {
         case AML_DIGITAL_AUDIO_MODE_PCM:
+            /* Audio PCM Mode, Device Output Format is PCM */
             sink_audio_format = AUDIO_FORMAT_PCM_16_BIT;
             optical_audio_format = sink_audio_format;
             break;
@@ -520,6 +517,12 @@ void get_sink_format(struct audio_stream_out *stream)
             } else {
                 sink_audio_format = get_suitable_output_format(aml_out, source_format, sink_capability);
             }
+            /*
+             * Audio AUTO Mode, MS12 Output case listed as PCM / PCM-DD/ PCM-DD-DDP / PCM-MAT
+             * when sink-device supports up to DD,  MS12 prefers to DD-out.
+             * when sink-device supports up to DDP, MS12 prefers to DDP-out.
+             * when sink-device support DD+DDP+MAT, MS12 prefers to MAT-out.
+             */
             if (eDolbyMS12Lib == adev->dolby_lib_type && !is_dts_format(source_format)) {
                 sink_audio_format = MIN(ms12_max_support_output_format(), sink_capability);
             }
@@ -545,6 +548,27 @@ void get_sink_format(struct audio_stream_out *stream)
             optical_audio_format = reconfig_optical_audio_format(aml_out, optical_audio_format);
             break;
         case AML_DIGITAL_AUDIO_MODE_BYPASS:
+            /*
+             * Audio Passthrough(Bypass) mode.*/
+            /* 1. Dolby format*/
+            /*   A. when MS12 v2 inside */
+            /*      if E-ARC/HDMI Sink-device supported DD/DDP/MAT wi Dolby Atmos logo, DD/DDP(_JOC)/MAT2.x can do passthrough-process.*/
+            /*      if E-ARC/HDMI Sink-device supported DD/DDP wi Dolby Audio logo, DD/DDP can do passthrough-process.*/
+            /*      if ARC Sink-device supported DD/DDP w/i Dolby Atmos logo, DD/DDP(_JOC) can do passthrough-process.
+             *      if ARC Sink-device supported DD/DDP w/i Dolby Audio logo, DD/DDP can do passthrough-process.
+             *      if Sink-device supported DD/DDP/MAT1.0(MAT wi Dolby TrueHD), DD/DDP(_JOC)/Local TrueHD can do passthrough-process.*/
+            /*      if Sink-device only supported PCM, No-dolby can do passthrough-process.
+             *   B. when MS12-v1 or DDP inside:
+             *      if Sink-device supported DD/DDP/MAT wi Dolby Atmos logo, DD/DDP(_JOC) can do passthrough-process.
+             *      if Sink-device supported DD/DDP w/i Dolby Audio logo, DD/DDP(_JOC) can do passthrough-process.*/
+            /*      if Sink-device only supported PCM, No-dolby can do passthrough-process.*/
+            /* 2. DTS format:*/
+            /*      if Sink-device supported, DTS/DTS_HD/DTS_UHD_P2 can do passthrough-process.*/
+            /* 3. MPEG-H format:
+             *      fixme
+             * 4. Other format:
+             *      such as MP2/MP3/AAC/..., device should output PCM to sink-device.
+             */
             if (is_dts_format(source_format)) {
                 sink_audio_format = MIN(source_format, sink_dts_capability);
             } else if (is_mpegh_format(source_format)) {
