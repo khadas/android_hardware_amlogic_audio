@@ -3765,6 +3765,7 @@ static bool aml_parse_vm_line(const char *buf, aml_vm_item *p_item)
         p_item->vm_range[0].start = vm_start;
         p_item->vm_range[0].end = vm_end;
         strncpy(p_item->filepath, filepath, sizeof(p_item->filepath)-1);
+        p_item->filepath[VM_MAX_FILEPATH_LEN-1] = '\0';
         return true;
     }
     return false;
@@ -4020,6 +4021,7 @@ void aml_load_lock_lib_address(void)
     ret = aml_parse_proc_maps("/proc/self/maps", map_vm_table, MAX_VM_NUM);
     if (ret != true) {
         AM_LOGE("aml_parse_proc_maps /proc/self/maps fail !");
+        aml_audio_free(map_vm_table);
         return;
     }
 
