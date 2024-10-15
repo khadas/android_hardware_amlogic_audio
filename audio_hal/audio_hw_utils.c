@@ -4084,6 +4084,7 @@ void aml_unlock_lib_address(void)
     _aml_lock_lib_address(false);
 }
 
+
 bool is_aml_chip_support_feature(const char *path)
 {
     char buf[4096] = {0};
@@ -4155,3 +4156,20 @@ float aml_get_output_volume_by_dev_type(aml_audio_out_dev_type_e device) {
 
     return volume;
 }
+
+bool is_locale_at_United_Kingdom_device()
+{
+    char locale[PROPERTY_VALUE_MAX];
+    property_get("persist.sys.locale", locale, "unknown"); // default as "unknown"
+    ALOGI("persist.sys.locale: %s\n", locale);
+    char *result = strcasestr(locale, "GB");
+
+    if (result != NULL) {
+        ALOGI("'GB' found in the string (case-insensitive).\n");
+        return true;
+    } else {
+        ALOGI("'GB' not found in the string.\n");
+        return false;
+    }
+}
+

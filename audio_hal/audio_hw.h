@@ -643,6 +643,7 @@ struct aml_audio_device {
     int is_chip_support_dlb;//true if /sys/class/amaudio/dolby_enable (0x1)
     int is_chip_support_dts;//true if /sys/class/amaudio/dts_enable (0x1)
     bool is_alsa_device_conflict;
+    bool is_dtg_case;//dtg case at the UK
 };
 
 struct meta_data {
