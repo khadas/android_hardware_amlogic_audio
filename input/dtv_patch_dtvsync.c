@@ -778,7 +778,7 @@ void aml_dtvsync_ms12_get_policy(struct audio_stream_out *stream)
                                     patch->dtvsync->cur_outapts,
                                     MEDIASYNC_UNIT_PTS, &m_audiopolicy);
         } else {
-            ret = aml_dtvsync_audioprocess(patch->dtvsync, aml_out->in_frame_pts,
+            ret = aml_dtvsync_audioprocess(patch->dtvsync, patch->dtvsync->last_package_pts,
                                     patch->dtvsync->cur_outapts,
                                     MEDIASYNC_UNIT_PTS, &m_audiopolicy);
         }

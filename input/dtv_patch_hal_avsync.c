@@ -2139,7 +2139,7 @@ void get_dtv_checkin_pts (struct audio_stream_out *stream, int64_t *in_frame_pts
                     }
                     *in_frame_pts = checkout_pts.pts_90k;
                     if (*in_frame_pts != -1) {
-                        aml_out->in_frame_pts = *in_frame_pts;
+                        patch->dtvsync->last_package_pts = *in_frame_pts;
                     }
                     if (*in_frame_pts == -1) {
                         *in_frame_pts = -1;

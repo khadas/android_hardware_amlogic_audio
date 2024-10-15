@@ -830,7 +830,6 @@ struct aml_stream_out {
     int64_t audiomixer_sleep_time_us;
     bool audiomixer_standby;
     bool is_heaac_changed;
-    uint64_t in_frame_pts;
     bool is_ddp_offload_use_split;
     bool is_preempt_system_audio_usage_media_stream;
     int track_base_usage;
