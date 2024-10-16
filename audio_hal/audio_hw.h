@@ -69,6 +69,7 @@
 #include "audio_hw_resource_def.h"
 #include "../input/include/device_patch_mgr.h"
 #include "aml_audio_stream_base.h"
+#include "aml_volume_shaper.h"
 
 #ifdef ENABLE_AUTOMOTIVE_AUDIO_FUNCTION
 #include "../automotive/bus_submix_core.h"
@@ -887,6 +888,12 @@ struct aml_stream_out {
     stream_event_callback_t stream_event_callback;
     void *stream_cookie;
 
+    /* for WHA */
+    int64_t last_timestamp;
+    int64_t last_alsa_timestamp;
+    int64_t last_systime;
+    int64_t last_htime_value;
+
     //speed
     float speed;
     float mPitch;
@@ -897,11 +904,11 @@ struct aml_stream_out {
     void *speed_buffer;
     size_t speed_buffer_size;
 
-    /* for WHA */
-    int64_t last_timestamp;
-    int64_t last_alsa_timestamp;
-    int64_t last_systime;
-    int64_t last_htime_value;
+    struct dolby_ms12_dec_desc *ms12_dec_handle;
+    aml_volume_shaper_t volume_shaper;
+    aml_audio_ease_t volume_easing;
+    bool is_decoder_muted;
+    int decoder_mute_duration;
 };
 
 #ifdef LOWPOWER_DSP_FFV

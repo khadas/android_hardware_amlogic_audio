@@ -1134,11 +1134,13 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
         //to set the main volume to 1.0, so we will use
         //sink gain for volume adjust.
         if (!is_AC4_stream_with_pcm_sink_on_stb(out)) {
-            set_ms12_main_volume(&adev->ms12, out->volume_l);
+            //set_ms12_main_volume(&adev->ms12, out->volume_l);
+            aml_volume_shaper_add(&out->volume_shaper, left);
             ALOGI("%s line %d set ms12 main volume as %f\n", __func__, __LINE__, out->volume_l);
         }
         else {
-            set_ms12_main_volume(&adev->ms12, 1.0f);
+            //set_ms12_main_volume(&adev->ms12, 1.0f);
+            aml_volume_shaper_add(&out->volume_shaper, 1.0f);
             ALOGI("%s line %d set ms12 main volume as 1.0\n", __func__, __LINE__);
             if (adev->ms12_out) {
                 adev->ms12_out->volume_l = out->volume_l;
@@ -1929,6 +1931,7 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
         } else {
             out->last_timestamp_valid = true;
         }
+        aml_volume_shaper_update_start_frames(&out->volume_shaper, *frames);
     }
     {
         if (adev->debug_flag) {
@@ -6385,11 +6388,10 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
 
 exit:
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
-        aml_netflix_volume_correction(aml_out);
-
-        if (continuous_mode(adev)) {
-            aml_out->timestamp = adev->ms12.timestamp;
-            aml_out->lasttimestamp = adev->ms12.timestamp;
+        //aml_netflix_volume_correction(aml_out);
+        if (continuous_mode(adev) && aml_out->ms12_dec_handle) {
+            aml_out->timestamp = aml_out->ms12_dec_handle->timestamp;
+            aml_out->lasttimestamp = aml_out->ms12_dec_handle->timestamp;
             //clock_gettime(CLOCK_MONOTONIC, &aml_out->timestamp);
             aml_out->last_frames_position = adev->ms12.last_frames_position;
             if (adev->debug_flag)
@@ -6942,6 +6944,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     ssize_t ret = 0;
     size_t frame_size = audio_stream_out_frame_size(stream);
     struct aml_audio_device *adev = aml_out->dev;
+    int64_t enter_time_us = 0;
 
     // cts ,in insert 0 state, the write will be blocked,so return
     if (aml_out->is_insert_zero_data) {
@@ -6971,6 +6974,9 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         if (aml_out->is_ddp_offload_use_split && (bytes >= DIRECT_DDP_BUFSIZE)) {
             bytes = DIRECT_DDP_BUFSIZE;
         }
+    }
+    if (!aml_out->is_normal_pcm) {
+        enter_time_us = aml_audio_get_systime();
     }
 
     size_t in_frames = bytes / frame_size;
@@ -7300,6 +7306,10 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         ALOGI("%s(), stream[%p] write_status set to true", __func__, aml_out);
         aml_out->write_status = true;
     }
+    if (!aml_out->is_normal_pcm) {
+        int cost_time_ms = (aml_audio_get_systime() - enter_time_us)/1000;
+        aml_volume_shaper_update_write_time(&aml_out->volume_shaper, cost_time_ms);
+    }
 
     if (adev->debug_flag > 1) {
         ALOGI("--- write_count:%d, ret %zd,%p total_write_size:%"PRIu64", hwsync_parsed_frames_sum:%"PRIu64"",
@@ -7493,6 +7503,7 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
         ret = -EINVAL;
         goto AUDIO_EASE_INIT_FAIL;
     }
+    aml_volume_shaper_init(&aml_out->volume_shaper, 0);
 
     if (address && !strncmp(address, "ms12_stream", 11)) {
         is_ms12_stream = true;
@@ -7549,7 +7560,7 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
 
     /* free stream ease resource  */
     aml_audio_ease_close(aml_out->audio_stream_ease);
-
+    aml_volume_shaper_release(&aml_out->volume_shaper);
 
     /* call legacy close to reuse codes */
     if (adev->active_outputs[aml_out->streamType] == aml_out) {

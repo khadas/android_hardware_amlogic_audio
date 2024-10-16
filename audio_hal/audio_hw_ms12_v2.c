@@ -28,6 +28,7 @@
 #include <inttypes.h>
 #include <sound/asound.h>
 #include <tinyalsa/asoundlib.h>
+#include <audio_utils/primitives.h>
 #include <aml_android_utils.h>
 
 #include "audio_hw_ms12.h"
@@ -196,7 +197,7 @@ typedef struct Aml_MS12_TempoInfo_s {
 } Aml_MS12_TempoInfo_t;
 
 static int ms12_update_decoded_info_process(struct audio_stream_out *stream, void *input_buffer, size_t input_bytes);
-
+static int ms12_decoder_volume_process(struct aml_stream_out *aml_out, Aml_MS12_ProcessInfo_t *pstProcessInfo);
 
 static const unsigned int ms12_muted_dd_raw[] = {
     0x8f6d770b, 0xffe13024,   0x92f4fc, 0x785502fc, 0x7f188661, 0x3e9fafce, 0xe7f3f97c, 0x7c3e9fcf, 0xcfe7f3f9, 0xf97c3e9f, 0x9fcfe7f3, 0xf3f97c3e, 0x3e9fcfe7, 0xe7f3f97c, 0x7c3e9fcf, 0xcfe7f3f9,
@@ -815,29 +816,15 @@ void dynamic_set_dolby_ms12_drc_parameters(struct dolby_ms12_desc *ms12)
 }
 #endif
 
-void set_ms12_main_audio_mute(struct dolby_ms12_desc *ms12, bool b_mute, unsigned int duration)
+void set_ms12_decoder_mute(struct audio_stream_out *stream, bool b_mute, unsigned int duration)
 {
-    char parm[64] = "";
-    /*
-    -sys_prim_mixgain can be used to control the main input to system mixer
-    - target gain at end of ramp in dB (range: -96 * 128..0), the step is 1/128 db, so the range is (-96,0)
-    - duration of ramp in milliseconds (range: 0..60000)
-    - shape of the ramp (0: linear, 1: in cube, 2: out cube)
-    */
-    if (!ms12) {
-        ALOGE("set_ms12_main_audio_mute ms12 is null");
-        return ;
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    if (aml_out == NULL) {
+        ALOGE("%s b_mute %d, duration %d fail ! (stream is NULL)", __func__, b_mute, duration);
+        return;
     }
-    if (b_mute) {
-        sprintf(parm, "%s %d,%d,%d", "-sys_prim_mixgain", -96 * 128, duration, 0);
-    } else {
-        sprintf(parm, "%s %d,%d,%d", "-sys_prim_mixgain", 0, duration, 0);
-    }
-    if ((strlen(parm)) > 0 && ms12) {
-        aml_ms12_update_runtime_params(ms12, parm);
-    }
-    ms12->is_muted = b_mute;
-    ALOGD("%s b_mute %d, duration %d ", __FUNCTION__, ms12->is_muted, duration);
+    aml_out->is_decoder_muted = b_mute;
+    aml_out->decoder_mute_duration = duration;
 }
 
 void set_dolby_ms12_drc_parameters(audio_format_t input_format, int output_config_mask, struct dolby_ms12_desc *ms12)
@@ -4499,6 +4486,27 @@ int ms12_tempo_callback(void *priv_data, void *info) {
     return ret;
 }
 
+int ms12_process_callback(void *priv_data, void *info) {
+    if (priv_data == NULL || info == NULL) {
+        return -1;
+    }
+
+    int ret = 0;
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    Aml_MS12_ProcessInfo_t *pstProcessInfo = (Aml_MS12_ProcessInfo_t *)info;
+
+    ALOGV("FrameType %d, InBuffer %p, InBufferSize %d", pstProcessInfo->s32InFrameType, pstProcessInfo->pu8InBuffer, pstProcessInfo->u32InBufferSize);
+    ms12_decoder_volume_process(aml_out, pstProcessInfo);
+
+    pstProcessInfo->s32OutFrameType = pstProcessInfo->s32InFrameType;
+    pstProcessInfo->pu8OutBuffer = pstProcessInfo->pu8InBuffer;
+    pstProcessInfo->u32OutBufferSize = pstProcessInfo->u32InBufferSize;
+
+    return ret;
+}
+
 static void dolby_ms12_sleep(struct aml_audio_device *adev, struct dolby_ms12_desc *ms12, int alsa_delay_frame)
 {
     int sleep_time_us = 1000;
@@ -4843,8 +4851,12 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
             set_dolby_ms12_main_speed(&adev->ms12, (double)aml_out->output_speed);
             ALOGI("%s(), aml_out->output_speed %f", __FUNCTION__,aml_out->output_speed);
         }
-    }
+    } else
 #endif
+
+    aml_volume_shaper_set_delay_frames(&aml_out->volume_shaper, 64 * 48);
+    aml_volume_shaper_enable_debug(&aml_out->volume_shaper, adev->debug_flag);
+
     /* In Netflix test case, the volume should add into the list. */
     /* In DTV case, at start, will set the 0.0 to mute, after about 100~200ms, the volume will set to normal value.*/
     /* so, the DTV case, the volume list should add 0.0 as the first one. */
@@ -4930,7 +4942,7 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
 
     aml_ms12_main_decoder_close(ms12);
     set_ms12_main_volume(ms12, 1.0f);
-    set_ms12_main_audio_mute(ms12, false, 0);
+    //set_ms12_main_audio_mute(ms12, false, 0);
 
     set_ms12_set_main_start_threshold(ms12, 0);
     adev->ms12.main_input_fmt = AUDIO_FORMAT_INVALID;
@@ -5948,3 +5960,240 @@ exit:
     return ret;
 }
 
+
+static bool ms12_audio_data_detect_is_zero(const void *in_data, int samples, audio_format_t format)
+{
+    /* value 100 for filter noise data,
+    ** this value can be adjusted according logs.
+    */
+    const int MS12_DATA_DETECT_THRESHOLD = 100;
+
+    int ret = 0;
+    size_t i = 0;
+    int32_t buf_value = 0, buf_max = 0;
+
+    if (in_data == NULL || samples <= 0) {
+        AM_LOGE("%s in_data %p, samples %d", __func__, in_data, samples);
+        return true;
+    }
+
+    if (format == AUDIO_FORMAT_PCM_FLOAT) {
+        const float *pFloat = (const float *)in_data;
+        for (i = 0; i < samples; i++) {
+            buf_value = clamp32_from_float(pFloat[i]);
+            if (buf_value > buf_max) {
+                //ALOGD("%s  i:%u, buf_value:%lu, buf_max:%lu", __func__, i, buf_value, buf_max);
+                buf_max = buf_value;
+            }
+        }
+    } else if (format == AUDIO_FORMAT_PCM_32_BIT) {
+        const int32_t *pInt32 = (const int32_t *)in_data;
+        for (i = 0; i < samples; i++) {
+            buf_value = pInt32[i];
+            if (buf_value > buf_max) {
+                buf_max = buf_value;
+            }
+        }
+    } else if (format == AUDIO_FORMAT_PCM_16_BIT) {
+        const int16_t *pInt16 = (const int16_t *)in_data;
+        for (i = 0; i < samples; i++) {
+            buf_value = pInt16[i];
+            if (buf_value > buf_max) {
+                buf_max = buf_value;
+            }
+        }
+    } else {
+        AM_LOGE("not support format %d", format);
+        return false;
+    }
+
+    if (buf_max <= MS12_DATA_DETECT_THRESHOLD) {
+        ret = true; //audio data is zero, return true
+    } else {
+        ret = false;
+    }
+    ALOGD("%s ret:%d, samples:%d buf_value:%d", __func__, ret, samples, buf_max);
+    return ret;
+}
+
+
+static bool ms12_config_decoder_mute(
+    struct aml_stream_out *aml_out, const char *p_data, const int data_frames, aml_data_format_t *p_data_format)
+{
+    int duration_ms = 0;
+    float current_volume = 1.0;
+    bool is_zero_data = false;
+    ease_setting_t ease_setting;
+    struct dolby_ms12_dec_desc *ms12_dec = NULL;
+
+    if (aml_out == NULL || p_data_format == NULL) {
+        return false;
+    }
+    ms12_dec = aml_out->ms12_dec_handle;
+
+    if (ms12_dec->is_muted == aml_out->is_decoder_muted) {
+        return false;
+    }
+    ms12_dec->is_muted = aml_out->is_decoder_muted;
+    duration_ms = aml_out->decoder_mute_duration;
+    current_volume = aml_audio_ease_get_current_volume(&aml_out->volume_easing);
+
+    memset(&ease_setting, 0, sizeof(ease_setting));
+    ease_setting.ease_type = EaseLinear;
+    ease_setting.ease_frames = (int64_t)duration_ms * p_data_format->sr / 1000;
+    if (ms12_dec->is_muted) {
+        ease_setting.start_volume = current_volume;
+        ease_setting.target_volume = 0.0f;
+    } else {
+        ease_setting.start_volume = 0.0f;
+        ease_setting.target_volume = current_volume;
+    }
+
+    is_zero_data = ms12_audio_data_detect_is_zero(p_data, data_frames * p_data_format->ch, p_data_format->format);
+    if (ease_setting.ease_frames <= 0 && !is_zero_data) {
+        AM_LOGI("stream:%p, mute %d, detected non_zero_data, ease_frames(%d) change to 512",
+            aml_out, ms12_dec->is_muted, ease_setting.ease_frames);
+        ease_setting.ease_frames = 512;
+    }
+
+    AM_LOGI("stream:%p, mute %d, ease_frames=%d", aml_out, ms12_dec->is_muted, ease_setting.ease_frames);
+    aml_audio_ease_config_frame(&aml_out->volume_easing, &ease_setting, p_data_format);
+    return true;
+}
+
+static bool ms12_config_decoder_volume(
+    struct aml_stream_out *aml_out, const char *p_data, const int data_frames, aml_data_format_t *p_data_format)
+{
+    int duration_ms = 0;
+    float current_volume = 1.0;
+    bool is_zero_data = false;
+    ease_setting_t ease_setting;
+    bool first_process = false;
+    bool volume_updated = false;
+    bool b_moving = false;
+    int vol_write_ms = 0;
+    float next_volume = AML_AUDIO_GAIN_FLOAT_INVALID;
+    uint64_t curr_ease_frame = 0;
+    struct dolby_ms12_dec_desc *ms12_dec = NULL;
+
+    // If use 256 frames, volume fading will be too short.
+    // 768 : netflix mediavol tuning value
+    const int ease_frames = 768;
+
+    b_moving = aml_volume_shaper_update_moving_frame(&aml_out->volume_shaper, data_frames);
+    if (aml_out == NULL || p_data_format == NULL || aml_out->volume_easing.do_easing || b_moving) {
+        return false;
+    }
+
+    ms12_dec = aml_out->ms12_dec_handle;
+    current_volume = aml_audio_ease_get_current_volume(&aml_out->volume_easing);
+    curr_ease_frame = aml_volume_shaper_get_current_frame(&aml_out->volume_shaper);
+
+    if (aml_volume_shaper_get(&aml_out->volume_shaper, ease_frames, &next_volume, &vol_write_ms) == 0) {
+        ALOGV("%s aml_volume_shaper_get OK, next_volume %f, ease_frames %d", __func__, next_volume, ease_frames);
+    }
+    if (aml_volume_shaper_check_sanity(next_volume) && !aml_volume_shaper_check_equal(current_volume, next_volume)) {
+        volume_updated = true;
+    }
+    if (aml_out->volume_easing.data_format.ch == 0) {
+        first_process = true;
+    }
+    if (!volume_updated && !first_process) {
+        return false;
+    }
+
+    memset(&ease_setting, 0, sizeof(ease_setting));
+    ease_setting.ease_type = EaseLinear;
+    ease_setting.ease_frames = ease_frames;
+    ease_setting.start_volume = current_volume;
+    ease_setting.target_volume = next_volume;
+
+    if (curr_ease_frame == 0) {
+        /* why we need set volume immediately, because the easing duration is 5.33ms, if the app
+         * want to set volume quickly before any data playing, then we should set the volume directly.
+         * otherwise the volume changing will not be smooth
+        */
+        is_zero_data = ms12_audio_data_detect_is_zero(p_data, data_frames * p_data_format->ch, p_data_format->format);
+        if (is_zero_data) {
+            ease_setting.ease_frames = 0;  // shouldn't delay...
+        }
+    }
+    if (!is_zero_data && vol_write_ms > 2) {
+        // 2ms is for system scheduler jitter
+        int adjust_frames = (int64_t)(vol_write_ms - 2) * p_data_format->sr / 1000;
+        adjust_frames = ALIGN(adjust_frames, data_frames);
+        if (adjust_frames > ease_setting.ease_frames) {
+            ease_setting.ease_frames = adjust_frames;
+            AM_LOGI("stream:%p vol_write_ms %d, adjust_frames %d", aml_out, vol_write_ms, adjust_frames);
+        }
+    }
+
+    AM_LOGI("stream:%p change volume %f to %f, mute %d, ease_frames=%d",
+        aml_out, current_volume, next_volume, ms12_dec->is_muted, ease_setting.ease_frames);
+
+    if (ms12_dec->is_muted) {
+        ease_setting.target_volume = 0.0f;
+    }
+    aml_audio_ease_config_frame(&aml_out->volume_easing, &ease_setting, p_data_format);
+    return true;
+}
+
+
+static int ms12_decoder_volume_process(struct aml_stream_out *aml_out, Aml_MS12_ProcessInfo_t *pstProcessInfo)
+{
+    if (aml_out == NULL || pstProcessInfo == NULL || pstProcessInfo->s32Channel <= 0) {
+        return -1;
+    }
+
+    int sample_size = 2;
+    int frame_size = 0;
+    int n_data_frames = 0;
+    int n_frames_offset = 0;
+    char *pu8Data = NULL;
+    aml_data_format_t data_format;
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
+    const int PROCESS_FRAMES = 256;  // process 256 samples each time, so that zero data detect more accurate.
+
+    memset(&data_format, 0, sizeof(data_format));
+    data_format.sr = pstProcessInfo->s32SampleRate;
+    data_format.ch = pstProcessInfo->s32Channel;
+    data_format.endian = 0;
+
+    switch (pstProcessInfo->s32InFrameType) {
+        case PCM_INT16:
+            sample_size = 2;
+            data_format.format = AUDIO_FORMAT_PCM_16_BIT;
+            break;
+        case PCM_INT32:
+            sample_size = 4;
+            data_format.format = AUDIO_FORMAT_PCM_32_BIT;
+            break;
+        case PCM_FLOAT32:
+            sample_size = 4;
+            data_format.format = AUDIO_FORMAT_PCM_FLOAT;
+            break;
+        default:
+            sample_size = 2;
+            break;
+    }
+    frame_size = pstProcessInfo->s32Channel * sample_size;
+    n_data_frames = pstProcessInfo->u32InBufferSize / frame_size;
+
+    while (n_frames_offset < n_data_frames) {
+        int handle_frames = n_data_frames - n_frames_offset;
+        if (handle_frames >= PROCESS_FRAMES) {
+            handle_frames = PROCESS_FRAMES;
+        }
+        pu8Data = pstProcessInfo->pu8InBuffer + n_frames_offset * frame_size;
+
+        // volume configure
+         if (ms12_config_decoder_mute(aml_out, pu8Data, handle_frames, &data_format) == false) {
+            ms12_config_decoder_volume(aml_out, pu8Data, handle_frames, &data_format);
+        }
+
+        // volume process
+        aml_audio_ease_process(&aml_out->volume_easing, pu8Data, handle_frames * frame_size, true);
+        n_frames_offset += handle_frames;
+    }
+    return 0;
+}

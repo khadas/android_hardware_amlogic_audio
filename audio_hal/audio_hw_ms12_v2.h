@@ -427,12 +427,14 @@ void set_ms12_main_audio_pts(struct dolby_ms12_desc *ms12, uint64_t apts, uint64
 void set_ms12_main1_audio_pts(struct dolby_ms12_desc *ms12, uint64_t apts, uint64_t bytes_offset);
 
 /*
- *@brief set ms12 main audio mute or non mute
+ *@brief set ms12 main decoder mute or non mute
  * input parameters
- *     struct dolby_ms12_desc *ms12: ms12 pointer
+ *     struct audio_stream_out *stream: output stream pointer
  *     bool b_mute: 1 mute , 0 unmute
+ *     unsigned int duration : mute/unmute easing duration, unit : ms
  */
-void set_ms12_main_audio_mute(struct dolby_ms12_desc *ms12, bool b_mute, unsigned int duration);
+//void set_ms12_main_audio_mute(struct dolby_ms12_desc *ms12, bool b_mute, unsigned int duration);
+void set_ms12_decoder_mute(struct audio_stream_out *stream, bool b_mute, unsigned int duration);
 
 audio_format_t ms12_get_audio_hal_format(audio_format_t hal_format);
 

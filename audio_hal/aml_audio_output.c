@@ -333,7 +333,7 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
         if (need_ease && adev->volume_ease[output_port].easing_init && adev->volume_ease[output_port].ease->do_easing) {
             size_t ease_bytes = (format == AUDIO_FORMAT_PCM_32_BIT ? bytes : bytes * 2);
             apply_volume_2ch_by_format(1.0, processing_buffer, samples, format, AUDIO_FORMAT_PCM_32_BIT);
-            int ret = aml_audio_ease_process(adev->volume_ease[output_port].ease, processing_buffer, ease_bytes);
+            int ret = aml_audio_ease_process(adev->volume_ease[output_port].ease, processing_buffer, ease_bytes, false);
             if (ret < 0) {
                 apply_volume_2ch_by_format(volume, processing_buffer, samples, AUDIO_FORMAT_PCM_32_BIT, AUDIO_FORMAT_PCM_32_BIT);
             }
@@ -617,7 +617,7 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                 /*coverity[missing_lock]*/
                 if (dev == AML_AUDIO_OUT_DEV_TYPE_SPEAKER && adev->volume_ease[OUTPORT_SPEAKER].easing_init && adev->volume_ease[OUTPORT_SPEAKER].ease->do_easing) {
                     apply_volume_16to32(1.0, adev->out_16_buf, adev->out_32_buf, bytes);
-                    int ret = aml_audio_ease_process(adev->volume_ease[OUTPORT_SPEAKER].ease, adev->out_32_buf, bytes * 2);
+                    int ret = aml_audio_ease_process(adev->volume_ease[OUTPORT_SPEAKER].ease, adev->out_32_buf, bytes * 2, false);
                     if (ret < 0) {
                         apply_volume(volume, adev->out_32_buf, sizeof(int32_t), bytes * 2);
                     }

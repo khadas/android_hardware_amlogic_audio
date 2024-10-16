@@ -1573,16 +1573,16 @@ void tv_do_ease_in(struct audio_stream_out *stream, void *write_buf, size_t writ
                 struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
                 if (aml_dev->tv_mute) {
                     if (!ms12->is_muted) {
-                        set_ms12_main_audio_mute(ms12, true, 0);
+                        //set_ms12_main_audio_mute(ms12, true, 0);
                     }
                 } else {
                     if (aml_dev->mute_start) {
                         if (!ms12->is_muted) {
-                            set_ms12_main_audio_mute(ms12, true, 0);
+                            //set_ms12_main_audio_mute(ms12, true, 0);
                         } else {
                              int fade_duration = MS12_AUDIO_FADEIN_TV_DURATION_US / 1000;
                              ALOGI("ms12 render easing in using %d ms ",fade_duration);
-                             set_ms12_main_audio_mute(ms12, false, fade_duration);
+                             //set_ms12_main_audio_mute(ms12, false, fade_duration);
                              aml_dev->mute_start = false;
                         }
                     }
@@ -1596,7 +1596,7 @@ void tv_do_ease_in(struct audio_stream_out *stream, void *write_buf, size_t writ
                 }
                 if (is_dev_patch_running(aml_dev)) {
                       /*ease in or ease out*/
-                     aml_audio_ease_process(aml_dev->audio_ease, write_buf, write_bytes);
+                     aml_audio_ease_process(aml_dev->audio_ease, write_buf, write_bytes, false);
                 }
             }
             break;
@@ -1648,7 +1648,7 @@ void tv_do_ease_out(struct aml_audio_device *aml_dev)
                     if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
                         aml_dev->ms12.do_easing = true;
                         ALOGI("%s()  %d ms doing easing out", __func__, duration_ms);
-                        set_ms12_main_audio_mute(&aml_dev->ms12, true, duration_ms);
+                        //set_ms12_main_audio_mute(&aml_dev->ms12, true, duration_ms);
                         /*left 10ms for ms12 to do complete fade process*/
                         usleep((duration_ms + 10) * 1000);
                         aml_dev->ms12.do_easing = false;

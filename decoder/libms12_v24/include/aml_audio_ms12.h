@@ -57,6 +57,50 @@ enum {
     BITSTREAM_OUTPUT_CNT
 };
 
+typedef enum  {
+    MS12_CODEC_PARAMETER_CMD,
+    MS12_CODEC_PARAMETER_PAUSE,
+    MS12_CODEC_PARAMETER_FLUSH,
+    MS12_CODEC_PARAMETER_XA,
+    MS12_CODEC_PARAMETER_XU,
+    MS12_CODEC_PARAMETER_MAIN1_MIXGAIN,
+    MS12_CODEC_PARAMETER_MAIN2_MIXGAIN,
+    MS12_CODEC_PARAMETER_AD_FADE_PAN,
+    MS12_CODEC_PARAMETER_AC4_LANG,
+    MS12_CODEC_PARAMETER_AC4_LANG2,
+    MS12_CODEC_PARAMETER_AT,
+    MS12_CODEC_PARAMETER_PAT,
+    MS12_CODEC_PARAMETER_AC4_DE,
+    MS12_CODEC_PARAMETER_AC4_PRES_GROUP_IDX,
+    MS12_CODEC_PARAMETER_AC4_SHORT_PROG_ID,
+    MS12_CODEC_PARAMETER_MAIN_BUFFER_AVAIL,
+    MS12_CODEC_PARAMETER_ASSOCIATE_BUFFER_AVAIL,
+    MS12_CODEC_PARAMETER_MAIN_CONSUMED,
+    MS12_CODEC_PARAMETER_MAIN_PCMOUT_FRAME,
+    MS12_CODEC_PARAMETER_ATMOS_PRESENT,
+    MS12_CODEC_PARAMETER_REQUEST_FOCUS,
+    MS12_CODEC_PARAMETER_MAX,
+}ms12_codec_parameter_type_t;
+
+typedef enum  {
+    MS12_CODEC_CALLBACK_SYNC,
+    MS12_CODEC_CALLBACK_TEMPO,
+    MS12_CODEC_CALLBACK_PROCESS,
+    MS12_CODEC_CALLBACK_MAX,
+}ms12_codec_callback_type_t;
+
+enum MS12_PROCESS_CALLBACK_PCM_TYPE {
+    PCM_INT16 = 0,
+    PCM_INT32 = 1,
+    PCM_FLOAT32 = 2,
+};
+
+typedef struct ms12_pcminfo {
+    int sample_rate;
+    int sample_bytes;
+    int channel_num;
+}ms12_pcminfo_t;
+
 struct bitstream_out_desc {
     audio_format_t audio_format;
     audio_format_t sub_format;
@@ -71,6 +115,26 @@ typedef struct drc_param {
     int cut;
     int boost;
 } drc_param_t;
+
+typedef struct Aml_MS12_ProcessInfo_s {
+    int s32SampleRate;
+    int s32Channel;
+    int s32InFrameType;
+    char *pu8InBuffer;
+    unsigned int u32InBufferSize;
+    int s32OutFrameType;
+    char *pu8OutBuffer;
+    unsigned int u32OutBufferSize;
+} Aml_MS12_ProcessInfo_t;
+
+typedef struct AML_MS12_CodecInfo_s
+{
+    unsigned int u32AudioFormat;
+    int s32AdInput;
+    int s32RestrictedAd;
+    int s32EnforceTimeslice;
+    int s32HeaacAribMode;
+} AML_MS12_CodecInfo_t;
 
 struct dolby_ms12_desc {
     bool dolby_ms12_enable;
@@ -276,6 +340,37 @@ struct dolby_ms12_desc {
     uint64_t measure_last_frame_us;
     uint64_t measure_new_frame_us;
     void *continuous_standby_handle;
+
+    unsigned int focus_audioformat;
+    int focus_is_dolby_atmos;
+    bool focus_is_paused;
+    bool focus_is_bypass_ms12;
+};
+
+struct dolby_ms12_dec_desc {
+    int dec_id;
+    AML_MS12_CodecInfo_t codec_info;
+    uint64_t ms12_main_input_size;
+    uint64_t ms12_main_consume_bytes;
+    int mat_stream_profile;
+    struct timespec timestamp;
+    uint64_t last_frames_position;
+    uint64_t last_ms12_pcm_out_position;
+    bool ms12_position_update;
+    bool main_input_insert_zero;
+    float tempo_speed;
+    pthread_mutex_t main_lock;
+    bool is_paused;
+    void * ac3_parser_handle;
+    void * info_ac3_parser_handle;
+    void * spdif_dec_handle;
+    void * info_spdif_dec_handle;
+    /*ms12 main input information */
+    void * ms12_bypass_handle;
+    bool is_bypass_ms12;
+    int is_dolby_atmos;
+    int is_focus;
+    bool is_muted;
 };
 
 /*

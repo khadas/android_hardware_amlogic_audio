@@ -4136,7 +4136,7 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
         if (patch->dtvsync->last_package_pts != DTVSYNC_INIT_PTS &&
             ((data_arrive_jitter_ms >= DTV_AUDIO_DATA_JITTERMS_THRESHOLD) ||
             (data_pts_jitter_ms >= AUDIO_PTS_DISCONTINUE_THRESHOLD / 90))) {
-            set_ms12_main_audio_mute(&aml_dev->ms12, true, 0);
+            //set_ms12_main_audio_mute(&aml_dev->ms12, true, 0);
             aml_dev->mute_start = true;
         }
 

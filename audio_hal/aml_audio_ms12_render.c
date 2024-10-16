@@ -127,7 +127,7 @@ int aml_audio_ms12_process_wrapper(struct audio_stream_out *stream, const void *
 
         if ((patch->need_do_avsync || !patch->input_signal_stable) && !is_same_patch_src(adev, SRC_DTV)) {
             if (!ms12->is_muted) {
-                set_ms12_main_audio_mute(ms12, true, 0);
+                //set_ms12_main_audio_mute(ms12, true, 0);
             }
         } else {
             tv_do_ease_in(stream, buffer, write_bytes);

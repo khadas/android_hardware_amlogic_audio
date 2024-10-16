@@ -1827,7 +1827,7 @@ int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, s
                 out->audio_data_handle_state = AUDIO_DATA_HANDLE_EASING;
                 break;
             case AUDIO_DATA_HANDLE_EASING:
-                aml_audio_ease_process(out->audio_stream_ease, (void *)((uint8_t *)buffer + detected_size), remaining_size);
+                aml_audio_ease_process(out->audio_stream_ease, (void *)((uint8_t *)buffer + detected_size), remaining_size, false);
                 out->easing_time += remaining_size/(hal_frame_size * hal_rate / 1000);
                 ALOGD("%s  easing_time:%u, audio_stream_ease->ease_time:%u", __func__, out->easing_time, out->audio_stream_ease->ease_time);
                 remaining_size = 0;
