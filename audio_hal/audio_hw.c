@@ -4845,23 +4845,16 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
     } else if (strstr(keys, "cmd_aed_master_volume_mute")) {
         int mute_val = (aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_AED_MASTER_VOLUME) == 0) ? 1 : 0;
         sprintf(temp_buf, "cmd_aed_master_volume_mute=%d", mute_val);
-    } else if (!strcmp(keys, "Dolby_MS12_Audio_Config")) {
-        sprintf(temp_buf, "Dolby_MS12_Audio_Config=%s",
-            (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_Z ? "Z" :\
-            (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_X ? "X" :\
-            (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_Y ? "Y" :"N"))));
-        ALOGV("%s() temp_buf=%s",__func__, temp_buf);
-        return strdup(temp_buf);
-    } else if (!strcmp(keys, "Dts_Virtualx_Audio_Config")) {
-        sprintf(temp_buf, "Dts_Virtualx_Audio_Config=%s",
-            (adev->board_config.dts_virtualx_audio_config == 1 ? "1" : "0"));
-        ALOGV("%s() temp_buf=%s",__func__, temp_buf);
-        return strdup(temp_buf);
     } else if (strstr(keys, "dts_x_enable")) {
         int dtsx_enable = (eDTSXLib == adev->dts_lib_type);
         ALOGI("dtsx_enable :%d", dtsx_enable);
         sprintf(temp_buf, "dts_x_enable=%d", dtsx_enable);
         return  strdup(temp_buf);
+    } else if (strstr(keys, "Config")) {
+        char *temp_params = get_parameters_from_json_config(&adev->board_config, keys);
+        if (temp_params != NULL) {
+            return temp_params;
+        }
     }
 
 #ifdef AUDIOHAL_ENABLE_AIDL

@@ -112,9 +112,10 @@ typedef enum vx_internal_user_mode {
 } VirtualX_InnerMode_t;
 
 typedef enum vx_sub_module_level_mode{
-    LEVEL_MODE_LOW = 0,
-    LEVEL_MODE_MID = 1,
-    LEVEL_MODE_HIGH = 2,
+    LEVEL_MODE_OFF = 0,
+    LEVEL_MODE_LOW = 1,
+    LEVEL_MODE_MID = 2,
+    LEVEL_MODE_HIGH = 3,
 } level_mode_t;
 
 typedef struct Virtualx_V4_high_api_s {
@@ -2826,6 +2827,19 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
             ret = 0;
             break;
         }
+
+        valueStr = get_vx_cmd_value_for_param(PARAM_VX_DC_ENABLE_I32, data->mode);
+        if (!valueStr) {
+            ALOGW("%s() Warning! Not find VxCmd for param:%d", __func__, PARAM_VX_DC_CONTROL_I32);
+            ret = -EINVAL;
+            break;
+        }
+        value = atoi(valueStr);
+        if (value == 0) {
+            value = LEVEL_MODE_OFF;
+            break;
+        }
+
         valueStr = get_vx_cmd_value_for_param(PARAM_VX_DC_CONTROL_I32, data->mode);
         if (!valueStr) {
             ALOGW("%s() Warning! Not find VxCmd for param:%d", __func__, PARAM_VX_DC_CONTROL_I32);
@@ -2834,7 +2848,7 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
         }
         fValue = strtof(valueStr, &endptr);
         if (fValue < 0.001 && fValue > -0.001) {
-            value = LEVEL_MODE_LOW;
+            value = LEVEL_MODE_OFF;
         } else if (fValue < 1.001 && fValue > 0.999) {
             value = LEVEL_MODE_HIGH;
         } else {

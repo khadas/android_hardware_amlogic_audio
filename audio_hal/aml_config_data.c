@@ -139,7 +139,8 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         /* get project config of karaoke */
         karaoke_get_project_config((void *)config);
 #endif
-        //if not support MS12, to change Dolby_MS12_Audio_Config with "-1" in adev_open()
+        /* Start: Audio Setting UI/Core relevant configurations */
+        /*if not support MS12, to change Dolby_MS12_Audio_Config with "-1" in adev_open() */
         const char* str_val = aml_get_jason_str_value("Dolby_MS12_Audio_Config", "Y");
         if (strcasestr(str_val, "Z") != NULL) {
             config->dolby_ms12_audio_config = MS12_CONFIG_Z;
@@ -148,10 +149,81 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         } else {
             config->dolby_ms12_audio_config = MS12_CONFIG_Y;
         }
-
         config->dts_virtualx_audio_config = aml_get_jason_int_value("Dts_Virtualx_Audio_Config", 0);
-        ALOGI("%s dolby_audio_config:%d str:%s dts_config:%d",__func__,
-                config->dolby_ms12_audio_config, str_val, config->dts_virtualx_audio_config);
+        config->effect_EQ_Audio_Config = aml_get_jason_int_value("Effect_EQ_Audio_Config", 0);
+        config->effect_Balance_Audio_Config = aml_get_jason_int_value("Effect_Balance_Audio_Config", 0);
+        config->effect_TrebleBass_Audio_Config = aml_get_jason_int_value("Effect_TrebleBass_Audio_Config", 0);
+        config->effect_VirtualSurround_Audio_Config = aml_get_jason_int_value("Effect_VirtualSurround_Audio_Config", 0);
+        config->effect_DPE_Audio_Config = aml_get_jason_int_value("Effect_DPE_Audio_Config", 0);
+        config->dolby_DRC_Audio_Config = aml_get_jason_int_value("Dolby_DRC_Audio_Config", 0);
+        config->dts_DRC_Audio_Config = aml_get_jason_int_value("Dts_DRC_Audio_Config", 0);
+        config->audio_Latency_Config = aml_get_jason_int_value("Audio_Latency_Config", 0);
+        config->force_DDP_Config = aml_get_jason_int_value("Force_DDP_Config", 0);
+        config->engineer_Mode_Audio_Config = aml_get_jason_int_value("Engineer_Mode_Audio_Config", 0);
+        /* End: Audio Setting UI/Core relevant configurations */
+    } else {
+        ALOGW("%s() Fail!", __func__);
     }
+}
+
+char * get_parameters_from_json_config(struct audio_board_config *board_config, const char *keys)
+{
+    char temp_buf[AUDIO_HAL_CHAR_MAX_LEN] = {0};
+
+    if (!strcmp(keys, "Dolby_MS12_Audio_Config")) {
+        sprintf(temp_buf, "Dolby_MS12_Audio_Config=%s",
+            (board_config->dolby_ms12_audio_config == 2 ? "Z" :\
+            (board_config->dolby_ms12_audio_config == 0 ? "Y" :\
+            (board_config->dolby_ms12_audio_config == 1 ? "X" :"N"))));
+        ALOGV("%s() temp_buf=%s",__func__, temp_buf);
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Dts_Virtualx_Audio_Config")) {
+        sprintf(temp_buf, "Dts_Virtualx_Audio_Config=%s",
+            (((board_config->dts_virtualx_audio_config == 1) && Check_VX_lib()) ? "1" : "0"));
+        ALOGV("%s() temp_buf=%s",__func__, temp_buf);
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Effect_EQ_Audio_Config")) {
+        sprintf(temp_buf, "Effect_EQ_Audio_Config=%s",
+            (board_config->effect_EQ_Audio_Config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Effect_Balance_Audio_Config")) {
+        sprintf(temp_buf, "Effect_Balance_Audio_Config=%s",
+            (board_config->effect_Balance_Audio_Config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Effect_TrebleBass_Audio_Config")) {
+        sprintf(temp_buf, "Effect_TrebleBass_Audio_Config=%s",
+            (board_config->effect_TrebleBass_Audio_Config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Effect_VirtualSurround_Audio_Config")) {
+        sprintf(temp_buf, "Effect_VirtualSurround_Audio_Config=%s",
+            (board_config->effect_VirtualSurround_Audio_Config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Effect_DPE_Audio_Config")) {
+        sprintf(temp_buf, "Effect_DPE_Audio_Config=%s",
+            (board_config->effect_DPE_Audio_Config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Dolby_DRC_Audio_Config")) {
+        sprintf(temp_buf, "Dolby_DRC_Audio_Config=%s",
+            (board_config->dolby_DRC_Audio_Config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Dts_DRC_Audio_Config")) {
+        sprintf(temp_buf, "Dts_DRC_Audio_Config=%s",
+            (board_config->dts_DRC_Audio_Config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Audio_Latency_Config")) {
+        sprintf(temp_buf, "Audio_Latency_Config=%s",
+            (board_config->audio_Latency_Config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Force_DDP_Config")) {
+        sprintf(temp_buf, "Force_DDP_Config=%s",
+            (board_config->force_DDP_Config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Engineer_Mode_Audio_Config")) {
+        sprintf(temp_buf, "Engineer_Mode_Audio_Config=%s",
+            (board_config->engineer_Mode_Audio_Config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
+    }
+
+    return NULL;
 }
 
