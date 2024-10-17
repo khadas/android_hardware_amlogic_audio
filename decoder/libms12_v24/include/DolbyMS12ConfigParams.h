@@ -561,6 +561,12 @@ public:
         ALOGI("%s() mDapOnly %d\n", __FUNCTION__, mDapOnly);
     }
 
+    virtual void setHalContentProcess(int ContentProcessEnable)
+    {
+        mContentProcessEnable = ContentProcessEnable;
+        ALOGI("%s() mContentProcessEnable %d\n", __FUNCTION__, mContentProcessEnable);
+    }
+
     virtual void setBitWidth(int bit_width)
     {
         mOutputBitDepth2 = bit_width;
@@ -788,6 +794,7 @@ private:
     int mHdmiOutputType;
 
     int mDapOnly;
+    int mContentProcessEnable;
 }; //class DolbyMS12ConfigParams
 
 

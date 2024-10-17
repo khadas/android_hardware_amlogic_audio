@@ -77,6 +77,7 @@ typedef int (*output_callback)(void *buffer, void *priv, size_t size, void *);
 //typedef Aml_MS12_SyncPolicy_t (*Aml_MS12_SyncCallBack)(void *priv_data, unsigned long long u64DecOutFrame, Aml_MS12_Delay_t stDelay, Aml_MS12_SyncPolicy_t stSyncPolicyStatus);
 typedef int (*ms12sync_callback)(void *priv_data, unsigned long long , int, int);
 typedef int (*ms12tempo_callback)(void *priv_data, void *ptempoinfo);
+typedef int (*ms12content_process_callback)(void *priv_data, void *ptprocessinfo);
 
 typedef int (*scaletempo_callback)(void *priv, void *info);
 
@@ -143,6 +144,10 @@ public:
     );
 
 #endif
+
+    virtual int MS12ContinuousRegisterCallback(void *dolbyMS12_pointer, int callback_type, void *callback, void *priv_data);
+    virtual int MS12ContinuousUnregisterCallback(void *dolbyMS12_pointer, int callback_type);
+
     virtual int     DolbyMS12UpdateRuntimeParams(
         void *DolbyMS12Pointer
         , int configNum

@@ -293,6 +293,7 @@ void ms12_do_dtv_sync(struct audio_stream_out *stream);
 static void *dolby_ms12_threadloop(void *data);
 static int correct_the_duration_by_align_the_mat_frame_header(char *data, size_t len);
 static void update_ms12_focus_info(struct audio_stream_out *stream);
+int ms12_content_process_callback(void *priv_data, void *info);
 
 static int get_ms12_dump_enable(int dump_type) {
     int value = 0;
@@ -1297,6 +1298,8 @@ int get_the_dolby_ms12_prepared(
     if (get_primary_out_format(adev) == AUDIO_FORMAT_PCM_32_BIT) {
         dolby_ms12_set_output_bitwidth(32);
     }
+    // to do
+    //dolby_ms12_set_hal_content_process(1);
 
     /*
      *-tv_tuning    Flag to activate a special processing graph for TV tuning purposes:
@@ -1405,6 +1408,9 @@ int get_the_dolby_ms12_prepared(
     if (ms12_init_count >= 5 || !ms12->dolby_ms12_enable) {
         goto Err_Ms12_Config;
     }
+
+    //Todo
+    //dolby_ms12_continuous_register_callback(ms12->dolby_ms12_ptr, MS12_CONTINUOUS_CALLBACK_CONTENT_PROCESS, ms12_content_process_callback, (void *)out);
 
     ms12->dolby_ms12_init_flags = true;
     if (ms12->dolby_ms12_enable) {
@@ -2424,6 +2430,8 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
     } else {
         ALOGD("%s release ms12 standby semaphore successful\n", __FUNCTION__);
     }
+    //Todo
+    //dolby_ms12_continuous_unregister_callback(ms12->dolby_ms12_ptr, MS12_CONTINUOUS_CALLBACK_CONTENT_PROCESS);
     set_audio_system_format(AUDIO_FORMAT_INVALID);
     set_audio_app_format(AUDIO_FORMAT_INVALID);
     set_audio_main_format(AUDIO_FORMAT_INVALID);
@@ -4718,6 +4726,25 @@ int ms12_process_callback(void *priv_data, void *info) {
     ms12_decoder_volume_process(aml_out, pstProcessInfo);
     ms12_decoder_sound_mode_process(aml_out, pstProcessInfo);
 
+    pstProcessInfo->s32OutFrameType = pstProcessInfo->s32InFrameType;
+    pstProcessInfo->pu8OutBuffer = pstProcessInfo->pu8InBuffer;
+    pstProcessInfo->u32OutBufferSize = pstProcessInfo->u32InBufferSize;
+
+    return ret;
+}
+
+int ms12_content_process_callback(void *priv_data, void *info) {
+    if (priv_data == NULL || info == NULL) {
+        return -1;
+    }
+
+    int ret = 0;
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    Aml_MS12_ProcessInfo_t *pstProcessInfo = (Aml_MS12_ProcessInfo_t *)info;
+
+    ALOGV("%s FrameType %d, InBuffer %p, InBufferSize %d", __FUNCTION__, pstProcessInfo->s32InFrameType, pstProcessInfo->pu8InBuffer, pstProcessInfo->u32InBufferSize);
     pstProcessInfo->s32OutFrameType = pstProcessInfo->s32InFrameType;
     pstProcessInfo->pu8OutBuffer = pstProcessInfo->pu8InBuffer;
     pstProcessInfo->u32OutBufferSize = pstProcessInfo->u32InBufferSize;
