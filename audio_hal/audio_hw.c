@@ -8203,14 +8203,13 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
     }
 
     /* for both dev->dev and mixer->dev, start volume ease */
-    if (outport == OUTPORT_SPEAKER && aml_dev->last_sink_gain != aml_dev->sink_gain[OUTPORT_SPEAKER]) {
-        if (aml_dev->cur_out_devices == AUDIO_DEVICE_OUT_SPEAKER) {
-            ALOGD("start easing: vol last %f, vol new %f", aml_dev->last_sink_gain, aml_dev->sink_gain[OUTPORT_SPEAKER]);
-            aml_dev->volume_ease.config_easing = true;
-            aml_dev->last_sink_gain = aml_dev->sink_gain[OUTPORT_SPEAKER];
-        }
+    if (outport == OUTPORT_SPEAKER && aml_dev->last_sink_gain[OUTPORT_SPEAKER] != aml_dev->sink_gain[OUTPORT_SPEAKER] &&
+            aml_dev->cur_out_devices == AUDIO_DEVICE_OUT_SPEAKER) {
+        ALOGD("spk start easing: vol last %f, vol new %f", aml_dev->last_sink_gain[OUTPORT_SPEAKER], aml_dev->sink_gain[OUTPORT_SPEAKER]);
+        aml_dev->volume_ease.config_easing = true;
+        aml_dev->last_sink_gain[OUTPORT_SPEAKER] = aml_dev->sink_gain[OUTPORT_SPEAKER];
 
-        if ((eDolbyMS12Lib == aml_dev->dolby_lib_type)) {
+        if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
             /*
              * The postgain value has an impact on the Volume Modeler and the Audio Regulator:
              * Volume Modeler: Uses the postgain value to select the appropriate frequency response curve
@@ -8222,30 +8221,14 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
             int dap_postgain = volume2Ms12DapPostgain(aml_dev->sink_gain[OUTPORT_SPEAKER]);
             set_ms12_dap_postgain(&aml_dev->ms12, dap_postgain);
         }
-    } else if (outport == OUTPORT_HEADPHONE && aml_dev->last_sink_gain != aml_dev->sink_gain[OUTPORT_HEADPHONE]) {
-        ALOGD("hp start easing: vol last %f, vol new %f", aml_dev->last_sink_gain, aml_dev->sink_gain[OUTPORT_HEADPHONE]);
+    } else if (outport == OUTPORT_HEADPHONE && aml_dev->last_sink_gain[OUTPORT_HEADPHONE] != aml_dev->sink_gain[OUTPORT_HEADPHONE] &&
+            (AUDIO_DEVICE_OUT_WIRED_HEADPHONE == aml_dev->cur_out_devices || AUDIO_DEVICE_OUT_WIRED_HEADSET == aml_dev->cur_out_devices)) {
         /*Do ease until cur_out_devices has changed to headphone/headset after device plug in*/
-        if (AUDIO_DEVICE_OUT_WIRED_HEADPHONE == aml_dev->cur_out_devices ||
-            AUDIO_DEVICE_OUT_WIRED_HEADSET == aml_dev->cur_out_devices) {
-            aml_dev->volume_ease.config_easing = true;
-        } else {
-            aml_dev->volume_ease.config_easing = false;
-        }
-        aml_dev->last_sink_gain = aml_dev->sink_gain[OUTPORT_HEADPHONE];
-
-        if ((eDolbyMS12Lib == aml_dev->dolby_lib_type)) {
-            /*
-             * The postgain value has an impact on the Volume Modeler and the Audio Regulator:
-             * Volume Modeler: Uses the postgain value to select the appropriate frequency response curve
-             * to maintain a consistent perceived timbre at different listening levels.
-             * SP45: Postgain
-             * Sets the amount of gain that is to be applied to the signal after exiting MS12.
-             * Settings From -130 to +30 dB, in 0.0625 dB steps
-             */
-            int dap_postgain = volume2Ms12DapPostgain(aml_dev->sink_gain[OUTPORT_HEADPHONE]);
-            set_ms12_dap_postgain(&aml_dev->ms12, dap_postgain);
-        }
+        ALOGD("hp start easing: vol last %f, vol new %f", aml_dev->last_sink_gain[OUTPORT_HEADPHONE], aml_dev->sink_gain[OUTPORT_HEADPHONE]);
+        aml_dev->volume_ease.config_easing = true;
+        aml_dev->last_sink_gain[OUTPORT_HEADPHONE] = aml_dev->sink_gain[OUTPORT_HEADPHONE];
     }
+
     return 0;
 }
 
@@ -8771,8 +8754,8 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     // Fix for sink_gain 0.0 missing after system boot-up,
     // then it has a pop when gain change from 0.0 to 0.01
     if (adev->eq_drc_inited && adev->useAudioMixer) {
-        adev->last_sink_gain = adev->eq_data.p_gain.speaker;
-        AM_LOGI("last_sink_gain %f, use speaker gain", adev->last_sink_gain);
+        adev->last_sink_gain[OUTPORT_SPEAKER] = adev->eq_data.p_gain.speaker;
+        AM_LOGI("last_sink_gain %f, use speaker gain", adev->last_sink_gain[OUTPORT_SPEAKER]);
     }
 
     // adev->debug_flag is set in hw_write()

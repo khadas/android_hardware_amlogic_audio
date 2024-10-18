@@ -500,7 +500,7 @@ struct aml_audio_device {
     bool is_ms12_tuning_dat; /* a flag to determine the MS12 tuning data file is existing */
 
     struct volume_ease volume_ease;
-    float last_sink_gain;
+    float last_sink_gain[OUTPORT_MAX];
     struct usb_audio_device usb_audio;
 #ifdef SUPPORT_KARAOKE
     /* for linein karaoke mixer */
