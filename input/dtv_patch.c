@@ -3173,7 +3173,9 @@ static bool need_enable_dual_decoder(struct aml_audio_patch *patch)
                 }
             }
         } else if (aml_dev->dolby_lib_type == eDolbyMS12Lib) {
-            if (aml_dev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS) {
+            /* now do not support heaac bypass output */
+            if (aml_dev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS &&
+                !is_aac_format(patch->aformat)) {
                 return false;
             }
         }
