@@ -47,12 +47,16 @@
 #include "aml_audio_timer.h"
 #include "aml_malloc_debug.h"
 #include "aml_audio_spdifout.h"
-#include "dtv_private_object.h"
 #include "audio_hw_resource_mgr.h"
 #include "aml_mmap_audio.h"
 #include "aml_audio_output.h"
 #include "aml_audio_ms12_sync.h"
 #include "aml_stream_manager.h"
+#ifdef ENABLE_DVB_PATCH
+#include "dtv_patch_hal_avsync.h"
+#include "dtv_patch_dtvsync.h"
+#endif
+
 
 #ifdef ENABLE_AUTOMOTIVE_AUDIO_FUNCTION
 #include "../automotive/aml_channel_index.h"
@@ -577,18 +581,11 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
         p_cur_mixer =  &audio_mixer->ch_mux_mixer;
     }
 
-    if (is_dtv_patch_exist(audio_mixer->adev)) {
-        out_port->sound_track_mode = get_dtv_sound_mode(audio_mixer->adev);
-    } else {
-        out_port->sound_track_mode = audio_mixer->adev->sound_track_mode;
-    }
     void *mixed_out_buffer = p_cur_mixer->mixed_buf;
     int mixed_out_bytes = p_cur_mixer->mixed_out_bytes;
 
     while (out_port->bytes_avail > 0) {
         // out_write_callbacks();
-        aml_audio_switch_output_mode((int16_t *)mixed_out_buffer,
-            mixed_out_bytes, mixing_out_format, out_port->sound_track_mode);
         if (is_include_sco_out_port(adev->cur_out_devices)) {
             if (out_port->cfg.channelCnt == 1) {
                 in_data_config.channel_mask = AUDIO_CHANNEL_OUT_MONO;
@@ -2827,6 +2824,25 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
     uint32_t latency_frames = 0;
     struct timespec ts;
     input_port *in_port = NULL;
+
+    if (audioBuffer) {
+        buffer = audioBuffer->pData;
+        bytes = audioBuffer->size;
+        uint64_t apts = audioBuffer->apts;
+
+        //AM_LOGI("pData:%p size:%zu apts:%"PRIu64" ms", buffer, bytes, apts/90);
+        if (out->hw_sync_mode && out->hwsync && out->hwsync->mediasync)
+            aml_do_hwsync_action(stream, abuffer);
+
+#ifdef ENABLE_DVB_PATCH
+        if (is_dtv_stream_out(stream)) {
+            dtvsync_process_res ret = dtv_audio_sync_non_ms12_process(stream, abuffer);
+            if (ret == DTVSYNC_AUDIO_DROP) {
+               return bytes;
+            }
+        }
+#endif
+    }
 
     in_port = audio_mixer->in_ports[out->inputPortID];
     R_CHECK_POINTER_LEGAL(-EINVAL, in_port, "port_index:%d", out->inputPortID);

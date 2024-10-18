@@ -276,9 +276,14 @@ typedef struct aml_dec_config {
     int  mixer_level;   /* AML_DEC_CONFIG_MIXER_LEVEL */
     unsigned char ad_fade;
     unsigned char ad_pan;
+	int media_presentation_id;
+	int media_first_lang;
+    int media_second_lang;
 	unsigned char ad_placement;
     int dts_decode_enable;
     int dts_lib_type;   // #eDTSLibType_t
+    int dolby_lib_type;
+    int output_format;
 } aml_dec_config_t;
 
 

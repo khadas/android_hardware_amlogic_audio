@@ -209,6 +209,26 @@ static aml_dec_func_t *get_dynamic_decoder_function(aml_dec_t *aml_dec, audio_fo
     return NULL;
 }
 
+int aml_decoder_get_output_format(audio_format_t output_format)
+{
+    int pcm_output_format;
+    switch (output_format) {
+        case AUDIO_FORMAT_PCM_16_BIT:
+            pcm_output_format = FMT_16BIT;
+            break;
+        case AUDIO_FORMAT_PCM_32_BIT:
+            pcm_output_format = FMT_32BIT;
+            break;
+        case AUDIO_FORMAT_PCM_FLOAT:
+            pcm_output_format = FMT_FLOAT;
+            break;
+        default:
+            pcm_output_format = FMT_16BIT;
+            break;
+    }
+    return pcm_output_format;
+}
+
 int aml_decoder_init(aml_dec_t **ppaml_dec, audio_format_t format, aml_dec_config_t * dec_config)
 {
     int ret = -1;
@@ -255,6 +275,8 @@ int aml_decoder_init(aml_dec_t **ppaml_dec, audio_format_t format, aml_dec_confi
     aml_dec_handle->convert_buf_size = 0;
     aml_dec_handle->sample_convert_buf = NULL;
     aml_dec_handle->decFunc = dec_fun;
+    aml_dec_handle->output_format = aml_decoder_get_output_format(dec_config->output_format);
+    aml_dec_handle->dolby_lib_type = dec_config->dolby_lib_type;
 
     if (get_debug_value(AML_DEBUG_AUDIOHAL_SYNCPTS)) {
         aml_dec_handle->debug_synced_frame_pts_flag = true;
@@ -270,6 +292,7 @@ ERROR:
     return -1;
 
 }
+
 int aml_decoder_release(aml_dec_t *aml_dec)
 {
     int ret = -1;
@@ -510,7 +533,7 @@ void aml_decoder_calc_coefficient(unsigned char ad_fade,float * mix_coefficient,
 void  aml_decoder_memcpy_by_audio_format(audio_format_t output_format, dec_data_info_t * dec_pcm_data) {
 
     if (dec_pcm_data->data_len <= 0) {
-        ALOGE("invalid data size %d", dec_pcm_data->data_len);
+        ALOGV("invalid data size %d", dec_pcm_data->data_len);
         return;
     }
     if (output_format == AUDIO_FORMAT_PCM_16_BIT) {

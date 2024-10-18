@@ -46,7 +46,7 @@ public:
    virtual void AmDemuxSetNotify(const sp<TSPMessage> & msg);
    virtual sp<TSPMessage> dupNotify() const { return mNotify->dup();}
    AM_DmxErrorCode_t queueEsData(List<mEsDataInfo*>& mEsDataQueue,mEsDataInfo *mEsData) ;
-   mEsDataInfo* dequeueEsData(List<mEsDataInfo*>& mEsDataQueue);
+   mEsDataInfo* dequeueEsData(List<mEsDataInfo*>& mEsDataQueue, uint64_t timeout);
    AM_DmxErrorCode_t clearPendingEsData(List<mEsDataInfo*>& mEsDataQueue);
    TSPMutex mVideoEsDataQueueLock;
    TSPMutex mAudioEsDataQueueLock;
@@ -63,6 +63,9 @@ public:
    ST_Aduserdata     ADuserdata;
    int              adpesmode;
    mEsDataInfo* Last_AD_EsData;
+
+   pthread_mutex_t EsDataQueueMutex;
+   pthread_cond_t  EsDataQueueCond;
  private:
    sp<AM_DMX_Device> AmDmxDevice;
    // int mEsDataInfoSize;

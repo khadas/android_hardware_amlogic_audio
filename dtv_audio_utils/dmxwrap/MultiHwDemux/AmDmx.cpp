@@ -527,7 +527,7 @@ void* AM_DMX_Device::dmx_data_thread(void *arg)
                         break;
                     } else {
                         if (ret == AM_DMX_ERR_NO_DATA) {
-                           usleep(5000);
+                           usleep(2000);
                         }
                     }
                     continue;
@@ -545,7 +545,7 @@ void* AM_DMX_Device::dmx_data_thread(void *arg)
                         sec[0], sec[1], sec[2], sec[3], sec[4],
                         sec[5], sec[6], sec[7], sec[8], sec[9]);*/
                     cb(dev->mDemuxWrapper, id, sec, sec_len, data);
-                    if (id && sec)
+                    if (/*id && sec*/1)
                         ALOGV("filter %d data callback ok", id);
                 }
             }
@@ -558,7 +558,7 @@ void* AM_DMX_Device::dmx_data_thread(void *arg)
         }
         else
         {
-            usleep(10000);
+            usleep(2000);
         }
     }
 

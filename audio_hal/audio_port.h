@@ -187,7 +187,6 @@ typedef struct OUTPUT_PORT {
     int (*start)(struct OUTPUT_PORT *port);
     int (*standby)(struct OUTPUT_PORT *port);
     struct timespec tval_last;
-    int sound_track_mode;
     /* pcm device need to stop/start to enable same source */
     bool pcm_restart;
     int dummy;

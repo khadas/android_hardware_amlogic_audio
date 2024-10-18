@@ -29,7 +29,6 @@
 #include <sys/prctl.h>
 #include <utils/Timers.h>
 #include <cutils/log.h>
-#include <cutils/atomic.h>
 #include <cutils/str_parms.h>
 #include <cutils/properties.h>
 #include <linux/ioctl.h>
@@ -114,7 +113,6 @@
 #endif
 
 #ifdef ENABLE_DVB_PATCH
-#include "dmx_audio_es.h"
 // for dtv playback
 #include "dtv_patch.h"
 #endif
@@ -241,7 +239,6 @@ static int out_get_presentation_position(const struct audio_stream_out *stream,
                                          uint64_t *frames,
                                          struct timespec *timestamp);
 static bool is_contain_d2d_patch(struct aml_audio_device *adev, struct audio_patch *unused_patch);
-static int adev_release_patch_restore_resource(struct aml_audio_device *aml_dev);
 
 static int adev_release_audio_patch(struct audio_hw_device *dev,
                                 audio_patch_handle_t handle);
@@ -262,7 +259,7 @@ static int adev_get_microphones(const struct audio_hw_device* dev,
                                 size_t* mic_count);
 static void get_mic_characteristics(struct audio_microphone_characteristic_t* mic_data,
                                     size_t* mic_count);
-static void aml_audio_output_routing(struct aml_audio_device *adev, audio_devices_t cur_output_device);
+void aml_audio_output_routing(struct aml_audio_device *adev, audio_devices_t cur_output_device);
 
 static void * g_aml_primary_adev = NULL;
 
@@ -1098,6 +1095,7 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
     bool is_mmap_pcm = is_mmap_stream_and_pcm_format(out);
     bool is_ms12_pcm_volume_control = (is_direct_pcm && !is_mmap_pcm);
     bool is_dts = is_dts_format(out->hal_internal_format);
+    bool is_tv_stream = is_tv_stream_out(out);
 
     AM_LOGI("out:%p left:%f continuous:%d internal_format:%s dolby:%d direct pcm:%d mmap_pcm:%d",
         stream, left, continuous_mode(adev), audioFormat2Str(out->hal_internal_format),
@@ -1130,10 +1128,16 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
      *use set_ms12_main_volume to control it.
      *The volume about mixer-PCM is controlled by AudioFlinger
      */
-    if ((eDolbyMS12Lib == adev->dolby_lib_type) && (is_dolby_format || is_ms12_pcm_volume_control)) {
+    if ((eDolbyMS12Lib == adev->dolby_lib_type) &&
+        (is_dolby_format ||
+        is_ms12_pcm_volume_control ||
+        is_tv_stream)) {
         if (out->volume_l != out->volume_r) {
             ALOGW("%s, left:%f right:%f NOT match", __FUNCTION__, left, right);
         }
+        //if (is_tv_stream) {
+            //left = dtv_get_ms12_volume_on_non_TV_device(out);
+        //}
         //when  in tv platform ,we use the adev_set_port_config
         //to set the audio gain , but the app will call out_set_volume
         //to set the main volume to 1.0, so we will use
@@ -1194,7 +1198,7 @@ static int out_pause_new (struct audio_stream_out *stream)
     pthread_mutex_lock (&aml_dev->lock);
     pthread_mutex_lock (&aml_out->lock);
 
-    if (!aml_out->is_tv_src_stream && (aml_out->flags & AUDIO_OUTPUT_FLAG_DIRECT) && is_dev_patch_exist(aml_dev)) {
+    if (!is_tv_stream_out(aml_out) && (aml_out->flags & AUDIO_OUTPUT_FLAG_DIRECT) && is_dev_patch_exist(aml_dev)) {
         ALOGW("%s tv path exists, %p can not execute pause !!!", __func__, aml_out);
         ret = OK;
         goto exit;
@@ -1398,10 +1402,6 @@ static int out_flush_new (struct audio_stream_out *stream)
         out->ms12_dec_handle->last_frames_position = 0;
     }
 
-    if (!out->is_tv_src_stream && (out->flags & AUDIO_OUTPUT_FLAG_DIRECT) && is_dev_patch_exist(adev)) {
-        ALOGW("%s tv path exists, %p can not execute flush !!!", __func__, out);
-        return 0;
-    }
     if (out->aml_parser) {
         pthread_mutex_lock(&out->parser_MutexLock);
         aml_parser_flush(out->aml_parser);
@@ -1738,16 +1738,6 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
 
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
-#if ENABLE_DVB_PATCH
-#if ANDROID_PLATFORM_SDK_VERSION > 29
-    if (dtv_tuner_framework((struct audio_stream_out *)stream)) {
-        struct aml_stream_out *cbs_out =  adev->active_outputs[STREAM_PCM_DIRECT];
-        if (cbs_out)  {
-            out = cbs_out;
-        }
-    }
-#endif
-#endif
     uint64_t frames_written_hw = out->last_frames_position;
     int frame_latency = 0,timems_latency = 0;
     bool b_raw_in = false;
@@ -1802,7 +1792,7 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
                     out->inputPortID, frames, &negative_frames, timestamp);
             frames_written_hw = *frames;
             // negative_frames should >= -100ms
-            if (adev->is_netflix && !out->is_tv_src_stream
+            if (adev->is_netflix && !is_tv_stream_out(out)
                 && negative_frames < 0 && negative_frames >= -100*48
                 && frame_latency > 0) {
                 frame_latency += negative_frames;
@@ -3080,9 +3070,12 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         ALOGE("%s pthread_mutex_init(apts_update_lock) failed", __func__);
     }
 
-    if (address && !strncmp(address, "AML_", 4)) {
+    if (address && !strncmp(address, "AML_TV", 6)) {
         ALOGI("%s(): aml TV output stream(%p)", __func__, out);
         out->is_tv_src_stream = true;
+    } else if (address && !strncmp(address, "AML_DTV", 7)) {
+        ALOGI("%s(): aml DTV output stream(%p)", __func__, out);
+        out->is_dtv_src_stream = true;
     } else {
         adev->foreground_stream_type = FG_STREAM_TYPE_AUDIOFLINGER;
     }
@@ -3149,12 +3142,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         out->hal_format = config->format;
         out->hal_internal_format = out->hal_format;
         /*hdmi in/arc in/ spdif in, the raw data is IEC61937 format*/
-        if (is_dev_patch_exist(adev) &&
-            out->is_tv_src_stream &&
-            !audio_is_linear_pcm(out->hal_format) &&
-            (is_same_patch_src(adev, SRC_HDMIIN) ||
-            is_same_patch_src(adev, SRC_SPDIFIN) ||
-            is_same_patch_src(adev, SRC_ARCIN))) {
+        if (out->is_tv_src_stream && !audio_is_linear_pcm(out->hal_format)) {
             out->hal_format = AUDIO_FORMAT_IEC61937;
         }
 
@@ -3170,7 +3158,6 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
             out->hal_internal_format = AUDIO_FORMAT_AAC;
             ALOGD("config hal_format %#x change to hal_internal_format(%#x)!", out->hal_format, out->hal_internal_format);
         }
-
         out->config = pcm_config_out_direct;
         out->config.channels = audio_channel_count_from_out_mask(config->channel_mask);
         out->config.rate = config->sample_rate;
@@ -3383,7 +3370,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         out->config.format = PCM_FORMAT_S32_LE;
     }
 
-    if (out->is_tv_src_stream) {
+    if (out->is_dtv_src_stream) {
         out->hwsync =  aml_audio_calloc(1, sizeof(audio_hwsync_t));
         aml_audio_hwsync_init(out->hwsync, out);
     }
@@ -3504,7 +3491,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
 #if ANDROID_PLATFORM_SDK_VERSION > 29
     if (dtv_tuner_framework(stream)) {
         /*enter into tuner framework case, we need to stop&release audio dtv patch*/
-        ALOGD("[audiohal_kpi] %s:patching %d, dev:%p, out->dev:%p, patch:%p", __func__, is_dev_patch_running(out->dev), dev, out->dev, get_dev_patch(((struct aml_audio_device *)dev)));
+        ALOGD("[audiohal_kpi] %s %d", __func__, __LINE__);
         out_stop_dtv_stream_for_tunerframework(stream);
         /*coverity[sleep]*/
         ret = disable_dtv_patch_for_tuner_framework(stream);
@@ -3770,7 +3757,7 @@ static int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices
     return 0;
 }
 
-static void aml_audio_output_routing(struct aml_audio_device *adev, audio_devices_t cur_output_device)
+void aml_audio_output_routing(struct aml_audio_device *adev, audio_devices_t cur_output_device)
 {
     audio_devices_t need_unmute_devices = ~adev->cur_out_devices & cur_output_device;
     audio_devices_t need_mute_devices = adev->cur_out_devices & ~cur_output_device;
@@ -4317,14 +4304,6 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     ret = str_parms_get_str(parms, "sound_track", value, sizeof(value));
     if (ret > 0) {
         int mode = atoi(value);
-        if (is_dev_patch_exist(adev)) {
-            ALOGI("%s()the audio patch is not NULL \n", __func__);
-            if (is_same_patch_src(adev, SRC_DTV)) {
-                ALOGI("DTV sound mode %d ",mode);
-                get_dev_patch(adev)->mode = mode;
-            }
-            goto exit;
-        }
         ALOGI("video player sound_track mode %d ",mode );
         adev->sound_track_mode = mode;
         goto exit;
@@ -4671,26 +4650,6 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
 
     if (!strcmp (keys, AUDIO_PARAMETER_HW_AV_SYNC) ) {
         ALOGI ("get hw_av_sync id\n");
-#ifdef ENABLE_DVB_PATCH
-        if (is_same_patch_src(adev, SRC_DTV) && is_dev_patch_running(adev)) {
-            unsigned int path_id = 0;
-            aml_dtv_audio_instances_t *dtv_audio_instances = get_dtv_audio_instance(adev);
-            if (get_dev_patch(adev)->cbs_patch) {
-                  path_id = dtv_audio_instances->last_path_id;
-            }
-            if (dtv_audio_instances) {
-                aml_dtvsync_t *dtvsync = &dtv_audio_instances->dtvsync[path_id];
-                if (dtvsync) {
-                    int32_t id = dtvsync->mediasync_id;
-                    ALOGI ("%s,id:%d\n", __func__, id);
-                    if (id != 0) {
-                        sprintf (temp_buf, "hw_av_sync=%d", id);
-                        return strdup (temp_buf);
-                    }
-                }
-            }
-        } else
-#endif
         {
             void *pMediaSync = aml_audio_hwsync_create();
             if (pMediaSync != NULL) {
@@ -4771,17 +4730,20 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         sprintf(temp_buf, "dolby_decode_enable=%d", dolby_decode_enable);
         return  strdup(temp_buf);
     } else if (strstr (keys, "stream_dra_channel") ) {
+#ifdef ENABLE_DVB_PATCH
        if (is_dev_patch_exist(adev) && is_same_patch_src(adev, SRC_DTV)) {
-          if (get_dev_patch(adev)->dtv_NchOriginal > 8 || get_dev_patch(adev)->dtv_NchOriginal < 1) {
+          struct aml_dtv_audio_instance *dtv_audio_instance = (struct aml_dtv_audio_instance *)get_dev_patch(adev);
+          if (dtv_audio_instance->dtv_NchOriginal > 8 || dtv_audio_instance->dtv_NchOriginal < 1) {
               sprintf (temp_buf, "0.0");
             } else {
-              sprintf(temp_buf, "channel_num=%d.%d", get_dev_patch(adev)->dtv_NchOriginal,get_dev_patch(adev)->dtv_lfepresent);
+              sprintf(temp_buf, "channel_num=%d.%d", dtv_audio_instance->dtv_NchOriginal,dtv_audio_instance->dtv_lfepresent);
               ALOGD ("temp_buf=%s\n", temp_buf);
             }
        } else {
           sprintf (temp_buf, "0.0");
        }
-        return strdup(temp_buf);
+#endif
+       return strdup(temp_buf);
     } else if (strstr(keys, "HDMI Switch")) {
         sprintf(temp_buf, "HDMI Switch=%d", (AUDIO_DEVICE_OUT_HDMI & adev->cur_out_devices || is_HDMI_connected(adev)));
         ALOGD("temp_buf %s", temp_buf);
@@ -5709,7 +5671,6 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
         bool is_mmap_pcm = is_mmap_stream_and_pcm_format(aml_out);
         bool is_ms12_pcm_volume_control = (is_direct_pcm && !is_mmap_pcm);
         bool is_a2dp_device = (aml_out->out_device & AUDIO_DEVICE_OUT_ALL_A2DP);
-        bool is_dtv = (is_dev_patch_exist(adev) && is_same_patch_src(adev, SRC_DTV));
 
         //ALOGI("%s is_ms12_pcm_volume_control:%d, is_a2dp_device:%d, out_device:0x%x, volume_l:%f",
         //        __func__, is_ms12_pcm_volume_control, is_a2dp_device, aml_out->out_device, aml_out->volume_l);
@@ -5790,7 +5751,7 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
                  is_same_patch_src(adev, SRC_ATV) ||
                  is_same_patch_src(adev, SRC_LINEIN))) {
                 get_dev_patch(adev)->need_do_avsync = true;
-                adev->mute_start = true;
+                tv_set_ease(aml_out, EaseIn);
                 ALOGI("set ms12, then do avsync!");
             }
         }
@@ -5992,10 +5953,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     int64_t enter_time_us = 0;
     int fadein_detect_time_ms = 0;
     bool amaster_mode = true;
-    bool digital_input_src = (aml_out->is_tv_src_stream && patch && \
-           (patch->input_src == AUDIO_DEVICE_IN_HDMI
-           || patch->input_src == AUDIO_DEVICE_IN_SPDIF
-           || patch->input_src == AUDIO_DEVICE_IN_TV_TUNER));
+    bool digital_input_src = aml_out->is_tv_src_stream;
 
     if (adev->debug_flag) {
         enter_time_us = aml_audio_get_systime();
@@ -6032,6 +5990,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
             aml_out->b_migrate_check = true;
         }
     }
+
     if (aml_out->standby && (eDolbyMS12Lib == adev->dolby_lib_type_last || adev->useAudioMixer)) {
         AM_LOGI("io %d: out:%p streamType:%s, standby to unstandby", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
 
@@ -6107,8 +6066,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         } else {
             need_reset_decoder = true;
         }
-        if (aml_out->is_tv_src_stream && patch && patch->is_dtv_src)
-            patch->need_reconfig_mediasync = need_reconfig_output;
+
         adev->digital_audio_mode_updated = 0;
 
         if (adev->cur_out_devices & AUDIO_DEVICE_OUT_SPEAKER) {
@@ -6127,17 +6085,6 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         }
     }
 
-#ifdef ENABLE_DVB_PATCH
-    bool dtv_stream_flag = patch && is_same_patch_src(adev, SRC_DTV) && aml_out->is_tv_src_stream;
-    //AM_LOGI("lxs dtv format patch audio format:%#x, cur format:%#x dtv_stream_flag %d", patch->aformat, aml_out->hal_internal_format, dtv_stream_flag);
-    if (dtv_stream_flag && is_aac_format(patch->aformat) && is_aac_format(aml_out->hal_internal_format) && (patch->aformat != aml_out->hal_internal_format)) {
-        AM_LOGI("dtv format changed, need reconfig output, patch audio format:%#x, cur format:%#x",
-            patch->aformat, aml_out->hal_internal_format);
-        patch->aformat = aml_out->hal_internal_format;
-        aml_out->is_heaac_changed = true;
-    }
-
-#endif
     /* here to check if the audio output routing changed. */
     if (adev->cur_out_devices != aml_out->out_device) {
         AM_LOGI("output routing changed, need reconfig output, adev_dev:%#x, out_dev:%#x",
@@ -6161,14 +6108,13 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
 
     /* PCM use the Tunnel mode */
     if (audio_is_linear_pcm(aml_out->hal_internal_format)) {
-        bool is_dtv_patch = (get_dev_patch(adev) && is_same_patch_src(adev, SRC_DTV));
-        bool is_local_out_bitstream = !get_dev_patch(adev) && (adev->sink_format > AUDIO_FORMAT_PCM_16_BIT);
+        bool is_local_out_bitstream = !is_tv_stream_out(aml_out) && (adev->sink_format > AUDIO_FORMAT_PCM_16_BIT);
 
         pcm_data_do_pre_attenuation(
             write_buf
             , write_bytes
             , adev->ms12.dolby_ms12_enable
-            , (is_dtv_patch || is_local_out_bitstream)
+            , (is_dtv_stream_out(stream) || is_local_out_bitstream)
             , (adev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE)
             , adev->ms12.system_sound_target
             , audio_bytes_per_sample(aml_out->hal_internal_format)
@@ -6199,7 +6145,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     }
 
     audio_format_t cur_aformat;
-    if (is_dev_patch_exist(adev) && aml_out->is_tv_src_stream && IS_DIGITAL_IN_HW(patch->input_src)) {
+    if (aml_out->is_tv_src_stream) {
         if (aml_out->digital_input_fmt_change) {
             ALOGI("%s(), hdmi input format changed", __func__);
             memset((void *)buffer, 0, bytes);
@@ -6284,7 +6230,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
          * sometimes dolby_ms12_enable is true(system stream config ms12), here should reconfig
          * ms12 when switching to HDMI stream source.(Jira:TV-46722)
          */
-        if (need_reconfig_output && adev->ms12.dolby_ms12_enable && aml_out->is_tv_src_stream && patch && patch->input_src == AUDIO_DEVICE_IN_HDMI) {
+        if (need_reconfig_output && adev->ms12.dolby_ms12_enable && aml_out->is_tv_src_stream) {
             need_reset_decoder = true;
             ALOGI ("%s() %d, HDMI input source, need reset decoder:%d", __func__, __LINE__, need_reset_decoder);
         }
@@ -6296,7 +6242,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     }
 
     aml_out->input_bytes_size += write_bytes;
-    if (aml_out->is_tv_src_stream && patch && (adev->dtslib_bypass_enable || adev->dcvlib_bypass_enable)) {
+    if (aml_out->is_tv_src_stream && (adev->dtslib_bypass_enable || adev->dcvlib_bypass_enable)) {
         int cur_samplerate = audio_parse_get_audio_samplerate(patch->audio_parse_para);
         if (cur_samplerate != patch->input_sample_rate || need_reconfig_samplerate) {
             ALOGI ("HDMI/SPDIF input samplerate from %d to %d, or need_reconfig_samplerate\n",
@@ -6351,6 +6297,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     } else {
         ret = aml_audio_nonms12_render(stream, abuffer);
     }
+
 
     if (write_bytes > 0 && aml_out->streamType == STREAM_PCM_HWSYNC && !aml_out->is_insert_zero_data) {
         if (eDolbyMS12Lib == adev->dolby_lib_type) {
@@ -6460,8 +6407,9 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
      * atmos_stickiness_usage_media_ddp_out-no_cfg-v241-HDMI (6581)
      * atmos_stickiness_usage_media_mat_out-no_cfg-v241-HDMI (6612)
      */
-    if (is_deep_buf && !adev->is_netflix && !aml_out->is_tv_src_stream && !is_dev_patch_exist(adev)) {
-        ALOGV("%s() line %d close ms12 main stream", __func__, __LINE__);
+
+    if (is_deep_buf && !adev->is_netflix && !is_tv_stream_out(aml_out)) {
+        ALOGI("%s() line %d close ms12 main stream", __func__, __LINE__);
         aml_check_close_ms12_output_main_stream(aml_out);
         aml_out->is_ms12_main_decoder_disable = true;
     }
@@ -6563,15 +6511,13 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
 
             const void *source = buffer;
             int source_bytes = bytes;
-
-            bool is_dtv_patch = (get_dev_patch(adev) && is_same_patch_src(adev, SRC_DTV));
             bool is_local_out_bitstream = !get_dev_patch(adev) && (adev->sink_format > AUDIO_FORMAT_PCM_16_BIT);
 
             pcm_data_do_pre_attenuation(
                 source
                 , source_bytes
                 , adev->ms12.dolby_ms12_enable
-                , (is_dtv_patch || is_local_out_bitstream)
+                , is_local_out_bitstream
                 , (adev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE)
                 , adev->ms12.system_sound_target
                 , audio_bytes_per_sample(aml_out->hal_internal_format)
@@ -6853,7 +6799,7 @@ ssize_t process_buffer_write(struct audio_stream_out *stream,
     return bytes;
 }
 
-static int _get_stream_write_func(struct aml_stream_out *aml_out)
+int _get_stream_write_func(struct aml_stream_out *aml_out)
 {
     R_CHECK_POINTER_LEGAL(0, aml_out,);
     struct aml_audio_device *adev = aml_out->dev;
@@ -6939,8 +6885,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     if ((aml_out->flags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) &&
         ((aml_out->hal_format == AUDIO_FORMAT_AC3) || (aml_out->hal_format == AUDIO_FORMAT_E_AC3) || (aml_out->hal_format == AUDIO_FORMAT_E_AC3_JOC)) &&
         !adev->is_netflix && !aml_out->hw_sync_mode &&
-        !aml_out->is_tv_src_stream &&
-        !is_dev_patch_exist(adev) &&
+        !is_tv_stream_out(aml_out) &&
         (eDolbyMS12Lib == adev->dolby_lib_type)) {
         if (adev->debug_flag > 1) {
             AM_LOGI("+++ io %d: out(%p) original bytes (%zu)", aml_out->io_handle, stream, bytes);
@@ -6983,31 +6928,6 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         adev->mlock_library_done = true;
     }
 
-#ifdef ENABLE_DVB_PATCH
-#if ANDROID_PLATFORM_SDK_VERSION > 29
-    if (is_same_patch_src(aml_out->dev, SRC_DTV) &&
-        is_dev_patch_running(adev) &&
-        (aml_out->flags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) &&
-        (aml_out->audioCfg.offload_info.content_id != 0)&&
-        (aml_out->audioCfg.offload_info.sync_id != 0)) {
-        /*enter into tuner framework case, this data is from framework.
-        we need to make its write dummy*/
-        if (adev->debug_flag > 1) {
-            ALOGD("%s:patching %d, adev:%p, out->dev:%p, patch:%p.finish write", __func__, is_dev_patch_running(adev), adev, aml_out->dev, get_dev_patch(adev));
-        }
-        ret = out_write_dtv_stream_for_tunerframework(stream, buffer, bytes);
-        if (aml_out->standby) {
-            out_start_dtv_stream_for_tunerframework(stream);
-            aml_out->standby = false;
-        }
-        if (getprop_bool("vendor.media.audiohal.cbs.dump")) {
-            aml_dump_audio_bitstreams("/data/audio/cbs_data.raw", buffer, ret);
-        }
-        return ret;
-    }
-#endif
-#endif
-
     if (aml_out->standby && adev->useAudioMixer) {
         if (!audio_is_linear_pcm(aml_out->hal_format)) {
             // need to close multi-pcm alsa handle, then npcm can use it
@@ -7025,24 +6945,6 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     aml_out->write_count++;
 
     check_write_time((struct audio_stream_out *)aml_out, bytes);
-
-    //this can be deleted later, multi instance has been finished.
-    if (!aml_out->is_tv_src_stream && (aml_out->flags & AUDIO_OUTPUT_FLAG_DIRECT) && is_dev_patch_exist(adev)) {
-        /*amlogic audio hal path only support one raw path, if dtv path exits, skip audiotrack raw data.
-        if raw direct output, apk use render position for  apts calc, that maybe effect the avsync*/
-        ALOGW("tv path exsits, need drop the stream data !!!");
-        return bytes;
-    }
-
-    /*for issue SWPL-169618, we need to determine whether local playback has exited*/
-    previous_stream = direct_active(adev);
-    if (aml_out->is_tv_src_stream && (aml_out->flags & AUDIO_OUTPUT_FLAG_DIRECT)) {
-        if (previous_stream && previous_stream != aml_out) {
-            /*if local playback has not exited, drop the stream data*/
-            ALOGW("The previous stream has not been closed yet, need drop the stream data.");
-            return bytes;
-        }
-    }
 
     /*when there is data writing in this stream, we can add it to active stream*/
     pthread_mutex_lock(&adev->lock);
@@ -7126,8 +7028,8 @@ ssize_t out_write_new(struct audio_stream_out *stream,
             ALOGI("HEAAC LOAS is different with HEAAC ADTS, HEAAC format is changed. Need to reset MS12 pipeline.");
             dolby_ms12_main_close(stream);
             aml_out->is_heaac_changed = false;
-            if (is_same_patch_src(adev, SRC_DTV)) {
-                ms12->dtv_decoder_offset_base = get_dev_patch(adev)->decoder_offset;
+            if (is_dtv_stream_out(&aml_out->stream)) {
+                ms12->dtv_decoder_offset_base = aml_out->hwsync->payload_offset;
                 AM_LOGI("set the base offset =%" PRId64 "", ms12->dtv_decoder_offset_base);
             }
         }
@@ -7151,8 +7053,6 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         }
     }
 
-    struct aml_audio_patch *patch = get_dev_patch(adev);
-    bool is_dtv_stream_flag = patch && is_same_patch_src(adev, SRC_DTV) && aml_out->is_tv_src_stream;
     bool is_raw_stream_flag = is_raw_stream(aml_out);
     /*local IEC61937 playback, goes into IEC passthrough, it doesn't need parer*/
     bool bypass_parser = (aml_out->hal_format == AUDIO_FORMAT_IEC61937 && !aml_out->is_tv_src_stream);
@@ -7396,20 +7296,6 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
                 aml_out->bypass_submix = true;
                 ALOGI("bypass submix");
             } else {
-
-#ifdef ENABLE_DVB_PATCH
-                int retry_count = 0;
-                /* when dvb switch to netflix,dvb send cmd stop and dtv decoder_state
-                    AUDIO_DTV_PATCH_DECODER_STATE_INIT, but when hdmi plug in and out dvb
-                    do not send cmd stop and only release audiopatch,dtv decoder_state AUDIO_DTV_PATCH_DECODER_STATE_RUNNING*/
-                while  (is_dev_patch_exist(adev) && is_dev_patch_running(adev)
-                    && is_same_patch_src(adev, SRC_DTV) && retry_count < 50
-                    && get_dev_patch(adev)->dtv_decoder_state == AUDIO_DTV_PATCH_DECODER_STATE_INIT) {
-                    usleep(20000);
-                    retry_count++;
-                    ALOGW("waiting dtv patch release before create submixing path %d\n",retry_count);
-                }
-#endif
                 // remove it for unifying code.
                 //ret = initSubMixingInput(aml_out, config);
                 aml_out->bypass_submix = false;
@@ -7455,7 +7341,9 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
 #if ENABLE_DVB_PATCH
 #if ANDROID_PLATFORM_SDK_VERSION > 29
     /*valid audio_config means enter in tuner framework case, then we need to create&start audio dtv patch*/
-    ALOGD("%s: dev:%p, fmt:%d, dmx fmt:%d, content id:%d,sync id %d,adev->patch_src %d, adev->audio_patching %d", __func__, dev, config->offload_info.format, android_fmt_convert_to_dmx_fmt(config->offload_info.format), config->offload_info.content_id, config->offload_info.sync_id, get_dev_patch_src(adev), is_dev_patch_running(adev));
+    ALOGD("%s: dev:%p, fmt:%d, dmx fmt:%d, content id:%d,sync id %d ",
+        __func__, dev, config->offload_info.format, android_fmt_convert_to_dmx_fmt(config->offload_info.format),
+        config->offload_info.content_id, config->offload_info.sync_id);
     enable_dtv_patch_for_tuner_framework(config, *stream_out);
     aml_out->audioCfg.offload_info.content_id = config->offload_info.content_id;
     aml_out->audioCfg.offload_info.sync_id = config->offload_info.sync_id;
@@ -7465,13 +7353,15 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
         aml_out->stream.pause = out_pause_dtv_stream_for_tunerframework;
         aml_out->stream.resume = out_resume_dtv_stream_for_tunerframework;
         aml_out->stream.flush = out_flush_dtv_stream_for_tunerframework;
-        aml_out->stream.write = out_write_new;
-        aml_out->stream.get_presentation_position = out_get_presentation_position;
+        aml_out->stream.write = out_write_dtv_stream_for_tunerframework;
+        aml_out->stream.get_presentation_position = out_get_presentation_position_for_tunerframework;
         aml_out->stream.set_audio_description_mix_level = out_set_audio_description_mix_level;
         aml_out->stream.get_audio_description_mix_level = out_get_audio_description_mix_level;
         aml_out->stream.set_dual_mono_mode = out_set_dual_mono_mode;
         aml_out->stream.get_dual_mono_mode = out_get_dual_mono_mode;
         aml_out->stream.set_volume = out_set_volume_for_tunerframework;
+        aml_out->stream.set_playback_rate_parameters = out_set_playback_rate_parameters_for_tunerframework;
+        aml_out->stream.get_playback_rate_parameters = out_get_playback_rate_parameters_for_tunerframework;
     }
 #endif
 #endif
@@ -7572,9 +7462,6 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
     if (aml_out->hw_sync_mode
         && aml_out->tsync_status != TSYNC_STATUS_STOP
         && !has_hwsync_stream_running(stream)
-#if ENABLE_DVB_PATCH
-        && aml_out->hwsync->hwsync_id != get_dtv_parameters(dev, "hal_param_media_sync_id")
-#endif
       ) {
         ALOGI("%s set AUDIO_PAUSE and AUDIO_STOP when close stream\n",__func__);
         aml_hwsync_wrap_set_pause(aml_out->hwsync);
@@ -7618,149 +7505,7 @@ static void dump_audio_patch_set (struct audio_patch_set *patch_set)
         dump_audio_port_config (&patch->sinks[i]);
 }
 
-int get_audio_patch_by_src_dev(struct audio_hw_device *dev, audio_devices_t dev_type, struct audio_patch **p_audio_patch)
-{
-    struct aml_audio_device *aml_dev = (struct aml_audio_device *) dev;
-    struct listnode *node = NULL;
-    struct audio_patch_set *patch_set_tmp = NULL;
-    struct audio_patch *patch_tmp = NULL;
 
-    list_for_each(node, &aml_dev->patch_list) {
-        patch_set_tmp = node_to_item(node, struct audio_patch_set, list);
-        patch_tmp = &patch_set_tmp->audio_patch;
-        if (patch_tmp->sources[0].ext.device.type == dev_type) {
-            ALOGI("%s, patch_tmp->id = %d, dev_type = %ud", __func__, patch_tmp->id, dev_type);
-            *p_audio_patch = patch_tmp;
-            break;
-        }
-    }
-    return 0;
-}
-
-/* remove audio patch from dev list */
-static int unregister_audio_patch(struct audio_hw_device *dev __unused,
-                                struct audio_patch_set *patch_set)
-{
-    R_CHECK_POINTER_LEGAL(-EINVAL, patch_set,);
-#ifdef DEBUG_PATCH_SET
-    dump_audio_patch_set(patch_set);
-#endif
-    AM_LOGI("delete the Patch: %d", patch_set->audio_patch.id);
-    list_remove(&patch_set->list);
-    aml_audio_free(patch_set);
-    return 0;
-}
-
-/* add new audio patch to dev list */
-static struct audio_patch_set *register_audio_patch(struct audio_hw_device *dev,
-                                                unsigned int num_sources,
-                                                const struct audio_port_config *sources,
-                                                unsigned int num_sinks,
-                                                const struct audio_port_config *sinks,
-                                                audio_patch_handle_t *handle)
-{
-    /* init audio patch */
-    struct aml_audio_device *aml_dev = (struct aml_audio_device *)dev;
-    struct audio_patch_set *patch_set_new = NULL;
-    struct audio_patch *patch_new = NULL;
-    struct audio_patch_set *patch_set_tmp = NULL;
-    struct audio_patch *patch_tmp = NULL;
-    struct listnode *node = NULL;
-
-    patch_set_new = aml_audio_calloc(1, sizeof(struct audio_patch_set));
-    R_CHECK_POINTER_LEGAL(NULL, patch_set_new, "no memory");
-
-    patch_new = &patch_set_new->audio_patch;
-
-    /* init audio patch new */
-    patch_new->num_sources = num_sources;
-    memcpy(patch_new->sources, sources, num_sources * sizeof(struct audio_port_config));
-    patch_new->num_sinks = num_sinks;
-    memcpy(patch_new->sinks, sinks, num_sinks * sizeof (struct audio_port_config));
-#ifdef DEBUG_PATCH_SET
-    ALOGD("%s(), patch set new to register:", __func__);
-    dump_audio_patch_set(patch_set_new);
-#endif
-
-    /* find if mix->dev / dev->mix exists and remove from list */
-    list_for_each(node, &aml_dev->patch_list) {
-        patch_set_tmp = node_to_item(node, struct audio_patch_set, list);
-        patch_tmp = &patch_set_tmp->audio_patch;
-        if (patch_tmp->sources[0].type == AUDIO_PORT_TYPE_MIX &&
-            patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE &&
-            sources[0].ext.mix.handle == patch_tmp->sources[0].ext.mix.handle) {
-            if (audio_patches_are_equal(patch_tmp, patch_new)) {
-#if !defined(AUDIOHAL_ENABLE_AIDL)// handle was created in module for aidl service
-                *handle = patch_tmp->id;
-#endif
-                AM_LOGI("Patch %d:id:%d mix(io:%d)->dev_0[%s(id:%d)] found, register the same patch, do nothing.",
-                    *handle, patch_tmp->id, patch_tmp->sources[0].ext.mix.handle,
-                    audioDevType2Str(patch_tmp->sinks[0].ext.device.type), patch_tmp->sinks[0].id);
-                aml_audio_free(patch_set_new);
-                return patch_set_tmp;
-            } else {
-                AM_LOGI("Patch %d:id:%d mix(io:%d)->dev_0[%s(id:%d)] found, remove it, and register new patch.", *handle,patch_tmp->id,
-                    patch_tmp->sources[0].ext.mix.handle, audioDevType2Str(patch_tmp->sinks[0].ext.device.type), patch_tmp->sinks[0].id);
-                unregister_audio_patch(dev, patch_set_tmp);
-                break;
-            }
-        } else if (patch_tmp->sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
-            patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_MIX &&
-            sinks[0].ext.mix.handle == patch_tmp->sinks[0].ext.mix.handle) {
-            AM_LOGI("Patch %d:id:%d dev_0[%s(id:%d)]->mix(io:%d) found, remove it, and register new patch.", *handle,patch_tmp->id,
-                 audioDevType2Str(patch_tmp->sources[0].ext.device.type), patch_tmp->sources[0].id, patch_tmp->sources[0].ext.mix.handle);
-            unregister_audio_patch(dev, patch_set_tmp);
-            break;
-        }
-    }
-#if !defined(AUDIOHAL_ENABLE_AIDL)// handle was created in module for aidl service
-    *handle = (audio_patch_handle_t) android_atomic_inc(&aml_dev->next_unique_ID);
-#endif
-    patch_new->id = *handle;
-    /* add new patch set to dev patch list */
-    list_add_head(&aml_dev->patch_list, &patch_set_new->list);
-
-    /* audio patch data of mix->dev is mixed in audio patch of dev->dev.
-       Routing devices is obtained by dev->dev sinks. */
-    if (sinks[0].type == AUDIO_PORT_TYPE_DEVICE &&
-        !(sources->type == AUDIO_PORT_TYPE_MIX && is_contain_d2d_patch(aml_dev, NULL))) {
-        audio_devices_t out_devices = 0;
-        for (int i = 0; i < num_sinks; i++) {
-            audio_devices_t sink = sinks[i].ext.device.type;
-            /* we think EARC is ARC device. */
-            if (sink == AUDIO_DEVICE_OUT_HDMI_EARC) {
-                sink = AUDIO_DEVICE_OUT_HDMI_ARC;
-            }
-            out_devices |= sink;
-        }
-
-        //No need to do routing when start dummy_output -> earpiece
-        if (sinks[0].ext.device.type != AUDIO_DEVICE_OUT_EARPIECE) {
-            aml_audio_output_routing(aml_dev, out_devices);
-        }
-    }
-    return patch_set_new;
-}
-
-static bool is_contain_d2d_patch(struct aml_audio_device *adev, struct audio_patch *unused_patch)
-{
-    struct listnode *node = NULL;
-    struct audio_patch_set *patch_set_tmp = NULL;
-    struct audio_patch *patch_tmp = NULL;
-    /* find if mix->dev / dev->mix exists and remove from list */
-    list_for_each(node, &adev->patch_list) {
-        patch_set_tmp = node_to_item(node, struct audio_patch_set, list);
-        patch_tmp = &patch_set_tmp->audio_patch;
-        if (unused_patch != NULL && unused_patch == patch_tmp) {
-            continue;
-        }
-        if (patch_tmp->sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
-            patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) {
-            return true;
-        }
-    }
-    return false;
-}
 
 int adev_create_audio_patch(struct audio_hw_device *dev,
                                 unsigned int num_sources,
@@ -7770,21 +7515,14 @@ int adev_create_audio_patch(struct audio_hw_device *dev,
                                 audio_patch_handle_t *handle)
 {
     struct aml_audio_device *aml_dev = (struct aml_audio_device *)dev;
-    struct audio_patch_set *patch_set;
     const struct audio_port_config *src_config = sources;
-    const struct audio_port_config *sink_config = sinks;
-    enum input_source input_src = HDMIIN;
-    uint32_t sample_rate = 48000, channel_cnt = 2;
-    enum IN_PORT inport = INPORT_HDMIIN;
-    unsigned int i = 0;
-    int ret = -1;
-    int patch_source = 0;
+    int ret = 0;
 
-    set_dtv_no_underrun_max(aml_dev, property_get_int32("vendor.media.audio_hal.nounderrunmax", 60));
-    set_dtv_start_mute_max(aml_dev, property_get_int32("vendor.media.audio_hal.startmutemax", 50));
-
-    if ((src_config->ext.device.type == AUDIO_DEVICE_IN_WIRED_HEADSET) || (src_config->ext.device.type == AUDIO_DEVICE_IN_BLUETOOTH_BLE)) {
-        ALOGD("bluetooth voice search is in use, bypass adev_create_audio_patch()!!\n");
+    if ((src_config->ext.device.type == AUDIO_DEVICE_IN_WIRED_HEADSET) ||
+        (src_config->ext.device.type == AUDIO_DEVICE_IN_BLUETOOTH_BLE) ||
+        (src_config->ext.device.type == AUDIO_DEVICE_IN_BUILTIN_MIC) ||
+        (src_config->ext.device.type == AUDIO_DEVICE_IN_ECHO_REFERENCE)) {
+        ALOGD("voice search is in use, bypass adev_create_audio_patch()!!\n");
         //we can't return error to application because it maybe process the error .
         return 0;
     }
@@ -7793,176 +7531,11 @@ int adev_create_audio_patch(struct audio_hw_device *dev,
     R_CHECK_POINTER_LEGAL(-EINVAL, handle,);
     R_CHECK_PARAM_LEGAL(-EINVAL, (int)num_sources, 0, 1,);
     R_CHECK_PARAM_LEGAL(-EINVAL, (int)num_sinks, 0, AUDIO_PATCH_PORTS_MAX - 1,);
-
-    patch_set = register_audio_patch(dev, num_sources, sources, num_sinks, sinks, handle);
-    R_CHECK_POINTER_LEGAL(-ENOMEM, patch_set, "create patch fail");
-
-    if (src_config->ext.device.type == AUDIO_DEVICE_IN_BUILTIN_MIC || src_config->ext.device.type == AUDIO_DEVICE_IN_ECHO_REFERENCE) {
-       return 0;
-    }
-
-    AM_LOGI("Patch %d: %s->%s, num_src:%d num_sink:%d patch_src:%s", *handle, audioPortType2Str(src_config->type),
-        audioPortType2Str(sink_config->type), num_sources, num_sinks, patchSrc2Str(get_dev_patch_src(aml_dev)));
-    if (sink_config->type == AUDIO_PORT_TYPE_DEVICE) /* sink config categorization -1 */
-    {
-        for (i = 0; i < num_sinks; i++) {
-            AM_LOGI("sink[%d]: %s(id:%d)", i, audioDevType2Str(sinks[i].ext.device.type), sinks[i].id);
-        }
-
-        /* 1.device to device audio patch. TODO: unify with the android device type */
-        if (src_config->type == AUDIO_PORT_TYPE_DEVICE) {
-            if (sink_config->config_mask & AUDIO_PORT_CONFIG_SAMPLE_RATE) {
-                sample_rate = sink_config->sample_rate;
-            }
-            if (sink_config->config_mask & AUDIO_PORT_CONFIG_CHANNEL_MASK) {
-                channel_cnt = audio_channel_count_from_out_mask(sink_config->channel_mask);
-            }
-
-            ret = android_dev_convert_to_hal_dev(src_config->ext.device.type, (int *)&inport);
-            if (ret != 0) {
-                ALOGE("[%s:%d] device->device patch: unsupport input dev:%#x.", __func__, __LINE__, src_config->ext.device.type);
-                ret = -EINVAL;
-                unregister_audio_patch(dev, patch_set);
-                patch_set = NULL;
-            }
-
-            patch_source = get_patch_source(aml_dev, src_config->ext.device.type, PATCH_ROUTE_DEV_DEV);
-            AM_LOGI("Patch %d: dev[%s(id:%d)] -> dev_0[%s(id:%d)], patch_src:%s", *handle,
-                audioDevType2Str(src_config->ext.device.type), src_config->id,
-                audioDevType2Str(sink_config->ext.device.type), sink_config->id, patchSrc2Str(patch_source));
-            AM_LOGI("hal input port:%s, all output dev:%#x", inputPort2Str(inport), aml_dev->out_device);
-            // ATV path goes to dev set_params which could
-            // tell atv or dtv source and decide to create or not.
-            // One more case is ATV->ATV, should recreate audio patch.
-            if ((inport != INPORT_TUNER) || ((inport == INPORT_TUNER) && (patch_source == SRC_ATV))) {
-                ret = patch_mgr_create_patch(aml_dev,
-                                            patch_source,
-                                            src_config->ext.device.type,
-                                            aml_dev->cur_out_devices,
-                                            PATCH_TYPE_TV);
-                if (ret != 0) {
-                    unregister_audio_patch(dev, patch_set);
-                    patch_set = NULL;
-                    ret = -EINVAL;
-                    ALOGE("[%s:%d] create tv patch failed, all_out_devices:%#x.", __func__, __LINE__, aml_dev->cur_out_devices);
-                }
-            } else if ((inport == INPORT_TUNER) && (patch_source == SRC_DTV)) {
-#ifdef ENABLE_DVB_PATCH
-                aml_dev->foreground_stream_type = FG_STREAM_TYPE_PATCH;
-                ret = patch_mgr_create_patch(aml_dev,
-                                        patch_source,
-                                        src_config->ext.device.type,
-                                        aml_dev->cur_out_devices,
-                                        PATCH_TYPE_DTV);
-                if (ret != 0) {
-                    ALOGE("[%s:%d] create dtv patch failed, all_out_devices:%#x.", __func__, __LINE__, aml_dev->cur_out_devices);
-                }
-#endif
-            } else {
-                ALOGE("[%s:%d] create patch failed, all_out_devices:%#x.", __func__, __LINE__, aml_dev->cur_out_devices);
-            }
-        } else if (src_config->type == AUDIO_PORT_TYPE_MIX) {  /* 2. mix to device audio patch */
-            AM_LOGI("Patch %d: mix(io:%d) -> dev[%s(id:%d)]", *handle, src_config->ext.mix.handle,
-                audioDevType2Str(sink_config->ext.device.type), sink_config->id);
-            ret = 0;
-        } else {
-            AM_LOGE("invalid patch, source error, source:%d(%s)->DEVICE", src_config->type, audioPortType2Str(src_config->type));
-            ret = -EINVAL;
-            unregister_audio_patch(dev, patch_set);
-        }
-    }
-    else if (sink_config->type == AUDIO_PORT_TYPE_MIX) /* sink config categorization -2 */
-    {
-        if (src_config->type == AUDIO_PORT_TYPE_DEVICE) { /* 3.device to mix audio patch */
-            ret = android_dev_convert_to_hal_dev(src_config->ext.device.type, (int *)&inport);
-            if (ret != 0) {
-                AM_LOGE("device->mix patch: unsupport input dev:%#x.", src_config->ext.device.type);
-                unregister_audio_patch(dev, patch_set);
-                patch_set = NULL;
-            }
-
-            patch_source = get_patch_source(aml_dev, src_config->ext.device.type, PATCH_ROUTE_DEV_MIX);
-            AM_LOGI("Patch %d: dev[%s(id:%d)] -> mix(io:%d), patch_src:%s", *handle, audioDevType2Str(src_config->ext.device.type),
-                src_config->id, sink_config->ext.mix.handle, patchSrc2Str(patch_source));
-            if (inport == INPORT_HDMIIN ||
-                inport == INPORT_ARCIN  ||
-                inport == INPORT_SPDIF  ||
-                inport == INPORT_LINEIN ||
-                ((inport == INPORT_TUNER) && (patch_source == SRC_ATV))) {
-                 aml_dev->dev2mix_patch = true;
-#if 0
-                aml_dev2mix_parser_create(dev, src_config->ext.device.type);
-#endif
-                ret = patch_mgr_create_patch(aml_dev,
-                                patch_source,
-                                src_config->ext.device.type,
-                                aml_dev->cur_out_devices,
-                                PATCH_TYPE_TV);
-                if (ret) {
-                    AM_LOGE("create patch failed, cur out dev:%#x.", aml_dev->cur_out_devices);
-                    unregister_audio_patch(dev, patch_set);
-                    patch_set = NULL;
-                }
-            } else if ((inport == INPORT_TUNER) && (patch_source == SRC_DTV)){///zzz
-                aml_dev->dev2mix_patch = true;
-#ifdef ENABLE_DVB_PATCH
-                if (/*is_TV(aml_dev)*/1) {
-                    ALOGI("%s, !!! now create the dtv patch now\n ", __func__);
-                    ret = patch_mgr_create_patch(aml_dev,
-                                patch_source,
-                                src_config->ext.device.type,
-                                aml_dev->cur_out_devices,
-                                PATCH_TYPE_DTV);
-                }
-#endif
-            }
-            ret = 0;
-        } else {
-            AM_LOGE("invalid patch, source error, source:%d(%s)->MIX", src_config->type, audioPortType2Str(src_config->type));
-            ret = -EINVAL;
-            unregister_audio_patch(dev, patch_set);
-        }
-    }
-    else /* sink config categorization -3 */
-    {
-        AM_LOGE("invalid patch, sink:%d(%s) error", sink_config->type, audioPortType2Str(sink_config->type));
-        ret = -EINVAL;
-        unregister_audio_patch(dev, patch_set);
-    }
+    ret = patch_mgr_create_patch(aml_dev, num_sources, sources, num_sinks, sinks, handle);
     aml_dev->audio_hal_info.update_cnt = 0;
     aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_PCM);
     AM_LOGI("dev=%p cur_out_device=0x%x",
             aml_dev, aml_dev->cur_out_devices);
-    return ret;
-}
-
-static int adev_release_patch_restore_resource(struct aml_audio_device *aml_dev)
-{
-    int ret = 0;
-    if (!aml_dev) {
-        ret = -EINVAL;
-    }
-
-#if 0
-    /* for no patch case, we need to restore it, especially note the multi-instance audio-patch */
-    if (eDolbyMS12Lib == aml_dev->dolby_lib_type && (aml_dev->continuous_audio_mode_default == 1))
-    {
-#ifdef ENABLE_DVB_PATCH
-        if (is_dtv_patch_alive(aml_dev)) {
-
-        } else
-#endif
-        {
-            get_dolby_ms12_cleanup(&aml_dev->ms12, false);
-            /*continuous mode is using in ms12 prepare, we should lock it*/
-            pthread_mutex_lock(&aml_dev->ms12.lock);
-            aml_dev->continuous_audio_mode = 1;
-            pthread_mutex_unlock(&aml_dev->ms12.lock);
-        }
-        ALOGI("%s restore continuous_audio_mode=%d", __func__, aml_dev->continuous_audio_mode);
-    }
-#endif
-
     return ret;
 }
 
@@ -7971,109 +7544,12 @@ static int adev_release_audio_patch(struct audio_hw_device *dev,
                                 audio_patch_handle_t handle)
 {
     struct aml_audio_device *aml_dev = (struct aml_audio_device *)dev;
-    struct audio_patch_set *patch_set = NULL;
-    struct audio_patch *patch = NULL;
-    struct listnode *node = NULL;
     int ret = 0;
-    if (list_empty(&aml_dev->patch_list)) {
-        AM_LOGE("No patch in list to release");
-#ifdef AUDIOHAL_ENABLE_AIDL
-        AM_LOGD("return -ENOSYS for aidl hal");
-        ret = -ENOSYS;//for aidl hal
-#else
-        ret = -EINVAL;
-#endif
-        goto exit;
+    AM_LOGI("++ handle(%d)", handle);
+    if (aml_dev) {
+        ret = patch_mgr_release_patch((struct aml_audio_device *)dev, handle);
     }
-
-    /* find audio_patch in patch_set list */
-    list_for_each(node, &aml_dev->patch_list) {
-        patch_set = node_to_item(node, struct audio_patch_set, list);
-        patch = &patch_set->audio_patch;
-        if (patch->id == handle) {
-            break;
-        } else {
-            patch_set = NULL;
-            patch = NULL;
-        }
-    }
-    R_CHECK_POINTER_LEGAL(-EINVAL, patch_set, "Can't get patch id:%d in list", handle);
-    R_CHECK_POINTER_LEGAL(-EINVAL, patch, "Can't get patch id:%d in list", handle);
-
-    AM_LOGI("Patch %d: %s->%s patch_src:%s", handle, audioPortType2Str(patch->sources[0].type),
-        audioPortType2Str(patch->sinks[0].type), patchSrc2Str(get_dev_patch_src(aml_dev)));
-    //1.Release device to device patch
-    if (patch->sources[0].type == AUDIO_PORT_TYPE_DEVICE) {
-        /* aml_dev patch doesn't match the released patch, go to exit */
-        audio_devices_t release_src_dev = patch->sources[0].ext.device.type;
-        struct aml_audio_patch *aml_patch = get_dev_patch(aml_dev);
-        if (aml_patch) {
-            if (aml_patch->is_dvi_signal && release_src_dev == AUDIO_DEVICE_IN_HDMI) {
-                release_src_dev = AUDIO_DEVICE_IN_LINE;
-            }
-            if (aml_patch->input_src != release_src_dev) {
-                AM_LOGW("src device:%s audio patch not found", audioDevType2Str(release_src_dev));
-                goto exit_unregister;
-            }
-        }
-        if (patch->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) {
-            AM_LOGI("Patch %d: dev[%s(id:%d)] -> dev_0[%s(id:%d)]", handle, audioDevType2Str(patch->sources[0].ext.device.type),
-                patch->sources[0].id, audioDevType2Str(patch->sinks[0].ext.device.type), patch->sinks[0].id);
-#ifdef ENABLE_DVB_PATCH
-            if (is_same_patch_src(aml_dev, SRC_DTV) &&
-                    patch->sources[0].ext.device.type == AUDIO_DEVICE_IN_TV_TUNER) {
-                ALOGI("patch src == DTV now line %d \n", __LINE__);
-                ret = patch_mgr_release_patch(aml_dev, PATCH_TYPE_DTV);
-            } else
-#endif
-            {
-                ret = patch_mgr_release_patch(aml_dev, PATCH_TYPE_TV);
-            }
-
-            /*for no patch case, we need to restore it*/
-            ret = adev_release_patch_restore_resource(aml_dev);
-        } else if (patch->sinks[0].type == AUDIO_PORT_TYPE_MIX) {
-            AM_LOGI("Patch %d: dev[%s(id:%d)] -> mix(io:%d)", handle, audioDevType2Str(patch->sources[0].ext.device.type),
-                patch->sources[0].id, patch->sinks[0].ext.mix.handle);
-        } else {
-            AM_LOGW("Unsupported patches");
-        }
-    } else if (patch->sources[0].type == AUDIO_PORT_TYPE_MIX) {
-        if (patch->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) {
-            AM_LOGI("Patch %d: mix(io:%d) -> dev_0[%s(id:%d)]", handle, patch->sources[0].ext.mix.handle,
-                audioDevType2Str(patch->sinks[0].ext.device.type), patch->sinks[0].id);
-        } else {
-            AM_LOGW("Unsupported patches");
-        }
-    } else {
-        AM_LOGW("Unsupported patches");
-    }
-
-    //2.Release device to Mix patch
-    if (patch->sources[0].type == AUDIO_PORT_TYPE_DEVICE
-        && patch->sinks[0].type == AUDIO_PORT_TYPE_MIX) {
-
-#ifdef ENABLE_DVB_PATCH
-        if (is_same_patch_src(aml_dev, SRC_DTV) &&
-                patch->sources[0].ext.device.type == AUDIO_DEVICE_IN_TV_TUNER) {
-            ALOGI("patch src == DTV now line %d \n", __LINE__);
-            ret = patch_mgr_release_patch(aml_dev, PATCH_TYPE_DTV);
-        } else
-#endif
-        {
-            ret = patch_mgr_release_patch(aml_dev, PATCH_TYPE_TV);
-        }
-
-        /*for no patch case, we need to restore it*/
-        ret = adev_release_patch_restore_resource(aml_dev);
-
-        if (!is_dev_patch_exist(aml_dev))  {
-            aml_dev->dev2mix_patch = false;
-        }
-    }
-
     aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_PCM);
-
 #ifdef ADD_AUDIO_DELAY_INTERFACE
     aml_audio_delay_clear(AML_DELAY_OUTPORT_SPEAKER);
     aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF);
@@ -8081,10 +7557,6 @@ static int adev_release_audio_patch(struct audio_hw_device *dev,
     aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_B_RAW);
     aml_audio_delay_clear(AML_DELAY_OUTPORT_ALL);
 #endif
-
-exit_unregister:
-    unregister_audio_patch(dev, patch_set);
-exit:
     return ret;
 }
 
@@ -8410,12 +7882,13 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
     struct listnode *node = NULL;
     bool found = false;
     audio_devices_t out_device = 0;
+    struct listnode *node_list = get_patch_list_from_mgr(aml_dev);
     if (config->type == AUDIO_PORT_TYPE_DEVICE) {
         out_device = config->ext.device.type;
         AM_LOGI("id:%d, dev:%s, role:%s, type:%s, gain:%d", config->id, audioDevType2Str(out_device),
             audioPortRole2Str(config->role), audioPortType2Str(config->type), config->gain.values[0]);
-        list_for_each(node, &aml_dev->patch_list) {
-            struct audio_patch_set *patch_set = node_to_item(node, struct audio_patch_set, list);
+        list_for_each(node, node_list) {
+            struct audio_patch_set *patch_set = node_to_item(node, struct audio_patch_set, list_node);
             struct audio_patch *patch = &patch_set->audio_patch;
             struct audio_port_config *ports = NULL;
             unsigned int num_ports = 0;
@@ -8863,8 +8336,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         adev->dac_value = dac_unmute[0];
         ALOGI("%s() audio dac gain: %d",__func__, adev->dac_value);
     }
-    adev->next_unique_ID = 1;
-    list_init(&adev->patch_list);
+
     adev->out_16_buf_size = buffer_size;
     adev->out_16_buf = aml_audio_calloc(1, buffer_size);
     if (adev->out_16_buf == NULL) {

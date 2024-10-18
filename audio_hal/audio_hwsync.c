@@ -41,7 +41,7 @@
 #include "audio_hw_ms12.h"
 #include "audio_mediasync_wrap.h"
 #include "audio_hwsync_wrap.h"
-#include "dtv_patch_hal_avsync.h"
+#include "audio_tsync_wrap.h"
 
 static int aml_audio_get_hwsync_flag()
 {
@@ -186,7 +186,7 @@ int aml_audio_hwsync_find_frame(audio_hwsync_t *p_hwsync,
             remain--;
             if (p_hwsync->hw_sync_header_cnt == HW_SYNC_VERSION_SIZE ) {
                 if (!hwsync_header_valid(&p_hwsync->hw_sync_header[0])) {
-                    ALOGE("!!!!!!hwsync header out of sync! Resync.should not happen????");
+                    ALOGV("!!!!!!hwsync header out of sync! Resync.should not happen????");
                     p_hwsync->hw_sync_state = HW_SYNC_STATE_HEADER;
                     memmove(p_hwsync->hw_sync_header, p_hwsync->hw_sync_header + 1, HW_SYNC_VERSION_SIZE - 1);
                     p_hwsync->hw_sync_header_cnt--;
@@ -289,7 +289,8 @@ int aml_audio_hwsync_find_frame(audio_hwsync_t *p_hwsync,
                     if (time_diff >= (TIME_DIFF_THRESHOLD * USEC_PER_SEC) ||
                         p_hwsync->pts_gap > 100 ||
                         pts <= p_hwsync->last_apts_from_header) {
-                        ALOGI("[hwsync:%p]tunnel time_diff[%"PRIu64"]us frame_body_size[%d]bytes pts_info[%"PRIu64" - %"PRIu64"]ms pts_gap[%"PRIu64"]ms", p_hwsync, time_diff, p_hwsync->hw_sync_frame_size, pts / 90, p_hwsync->last_apts_from_header / 90, p_hwsync->pts_gap);
+                        if (debug_enable)
+                            ALOGI("[hwsync:%p]tunnel time_diff[%"PRIu64"]us frame_body_size[%d]bytes pts_info[%"PRIu64" - %"PRIu64"]ms pts_gap[%"PRIu64"]ms", p_hwsync, time_diff, p_hwsync->hw_sync_frame_size, pts / 90, p_hwsync->last_apts_from_header / 90, p_hwsync->pts_gap);
                         p_hwsync->last_hwsync_timestamp = current_timestamp;
                     }
                 }
@@ -339,7 +340,7 @@ int aml_audio_hwsync_find_frame(audio_hwsync_t *p_hwsync,
                          ALOGV("hw_sync_encapsulation_mode %d ",p_hwsync->hw_sync_encapsulation_mode);
                          p_hwsync->hw_sync_payload_unit_cnt = p_hwsync->hw_sync_payload_unit_size - HW_AVSYNC_PAYLOAD_HEADER_SIZE;
                          if (p_hwsync->hw_sync_encapsulation_mode >  AUDIO_ENCAPSULATION_MODE_HANDLE) {
-                             ALOGE("!!!!!!hwsync header out of sync! Resync.should not happen????");
+                             ALOGV("!!!!!!hwsync header out of sync! Resync.should not happen????");
                              p_hwsync->hw_sync_state = HW_SYNC_STATE_HEADER;
                              continue;
                          } else {

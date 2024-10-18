@@ -548,7 +548,7 @@ void set_ms12_mc_enable(struct dolby_ms12_desc *ms12, int mc_enable)
         aml_ms12_update_runtime_params(ms12, parm);
 }
 
-void dtv_set_ms12_volume_on_non_TV_device(struct aml_stream_out *aml_out)
+float dtv_get_ms12_volume_on_non_TV_device(struct aml_stream_out *aml_out)
 {
     struct aml_audio_device *adev = aml_out->dev;
 
@@ -558,7 +558,7 @@ void dtv_set_ms12_volume_on_non_TV_device(struct aml_stream_out *aml_out)
     if (!adev->dev2mix_patch) {
         out_gain = adev->sink_gain[get_output_by_devices(adev->cur_out_devices)];
     }
-    if (adev->tv_mute && is_dev_patch_exist(adev)) {
+    if (aml_out->offload_mute && is_tv_stream_out(aml_out)) {
         out_gain = 0.0f;
     }
     /*
@@ -566,22 +566,23 @@ void dtv_set_ms12_volume_on_non_TV_device(struct aml_stream_out *aml_out)
     for non tv case, dtv stream vol control in dolby_ms12_set_main_volume
     */
     if (!is_TV(adev) && !adev->enable_soundbar_mode) {
-        if (is_dev_patch_exist(adev) && is_same_patch_src(adev, SRC_DTV)) {
+        if (is_dtv_stream_out(&aml_out->stream)) {
             //when Dolby MS12 use not 1.0 volume "-sys_prim_mixgain <3 int>
             //the PCM Render can not output at a same volume for both DDP and AC4.
             //AC4 should use the 1.0 volume and control the volume through the PCM output.
             //After add this patch, the Bitstream output volume will always 1.0,
             //its volume should be controled by the Sink Device.
             if (!is_AC4_stream_with_pcm_sink_on_stb(aml_out)) {
-                out_gain *= get_dtv_volume(adev);
+                out_gain *= aml_out->volume_l;
             }
             else {
                 out_gain = 1.0f;
             }
-            set_ms12_main_volume(&adev->ms12, out_gain);
+            //aml_out->stream.set_volume(&aml_out->stream, out_gain, out_gain);
             aml_out->ms12_vol_ctrl = true;
         }
     }
+    return out_gain;
 }
 
 void set_ms12_ext_pcm_acmod_lfe(struct dolby_ms12_desc *ms12, audio_channel_mask_t channel_mask)
@@ -740,8 +741,7 @@ void dynamic_get_dolby_ms12_drc_parameters(struct aml_audio_device *adev, struct
     int dolby_ms12_drc_mode = DOLBY_DRC_RF_MODE;
     int dolby_ms12_dap_drc_mode = DOLBY_DRC_RF_MODE;
 
-    struct aml_audio_patch *patch = get_dev_patch(adev);
-    bool is_dtv_patch = (get_dev_patch(adev) && is_same_patch_src(adev, SRC_DTV));
+    bool is_dtv_patch = is_dtv_patch_exist(adev);
     bool is_local_out_bitstream = !get_dev_patch(adev) && (adev->sink_format > AUDIO_FORMAT_PCM_16_BIT);
 
     if (!ms12) {

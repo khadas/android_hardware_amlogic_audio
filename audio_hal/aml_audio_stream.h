@@ -27,7 +27,10 @@
 #define AUDIO_FADEOUT_TV_DURATION_US 100 * 1000
 #define MS12_AUDIO_FADEOUT_TV_DURATION_US 30 * 1000
 #define MS12_AUDIO_FADEIN_TV_DURATION_US  200 * 1000
+#define NON_MS12_AUDIO_FADEIN_TV_DURATION_US  32 * 1000
 #define AUDIO_FADEOUT_STB_DURATION_US 40 * 1000
+#define AUDIO_FADEIN_STB_DURATION_US 40 * 1000
+
 
 #define KEY_SAMPLE_RATE     "sample-rate"
 #define KEY_AUDIO_ENCODING  "audio-encoding"
@@ -387,6 +390,7 @@ static inline bool is_digital_raw_format(audio_format_t format)
     case AUDIO_FORMAT_DTS_UHD_P2:
     case AUDIO_FORMAT_DOLBY_TRUEHD:
     case AUDIO_FORMAT_IEC61937:
+    case AUDIO_FORMAT_MP2:
     case AUDIO_FORMAT_MP3:
     case AUDIO_FORMAT_AAC:
     case AUDIO_FORMAT_HE_AAC_V1:
@@ -565,6 +569,8 @@ bool is_direct_stream_and_pcm_format(struct aml_stream_out *out);
 bool is_mmap_stream_and_pcm_format(struct aml_stream_out *out);
 void get_audio_indicator(struct aml_audio_device *dev, char *temp_buf);
 void update_audio_format(struct aml_audio_device *adev, audio_format_t format);
+bool is_dtv_stream_out(struct audio_stream_out *stream);
+bool is_tv_stream_out(struct aml_stream_out *aml_out);
 
 int aml_init_audio_buffer(struct aml_stream_out *out);
 int aml_deinit_audio_buffer(struct aml_stream_out *out);
@@ -577,8 +583,8 @@ int update_sink_format_after_hotplug(struct aml_audio_device *adev);
 
 uint32_t tv_in_write(struct audio_stream_out *stream, const void* buffer, size_t bytes);
 uint32_t tv_in_read(struct audio_stream_in *stream, void* buffer, size_t bytes);
-void tv_do_ease_out(struct aml_audio_device *adev);
-void tv_do_ease_in(struct audio_stream_out *stream, void *write_buf, size_t write_bytes);
+void tv_set_ease(struct aml_stream_out *out, int ease_mode);
+void tv_do_ease(struct aml_stream_out *out, void *write_buf, size_t write_bytes);
 
 const char *write_func_to_str(enum stream_write_func func);
 int aml_audio_earctx_get_type(struct aml_audio_device *adev);

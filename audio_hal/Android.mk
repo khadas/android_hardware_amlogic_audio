@@ -209,14 +209,10 @@ ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
                            ../input/dtv_patch_hal_avsync.c \
 
         LOCAL_C_INCLUDES += \
-                $(LOCAL_PATH)/../../LibAudio/amadec/include \
-                vendor/amlogic/common/prebuilt/dvb/include/am_adp \
                 hardware/amlogic/audio/dtv_audio_utils/sync \
                 hardware/amlogic/audio/dtv_audio_utils/audio_read_api \
 
         LOCAL_SHARED_LIBRARIES += \
-                libamadec \
-                libam_adp \
                 libdvbaudioutils
 endif
 

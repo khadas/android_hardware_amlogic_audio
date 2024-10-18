@@ -647,6 +647,7 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
     if (dec_pcm_data->data_len != ad_dec_pcm_data->data_len ) {
         ALOGV("dec_pcm_data->data_len %d ad_dec_pcm_data->data_len %d",dec_pcm_data->data_len ,ad_dec_pcm_data->data_len);
     }
+
     ALOGV("decode len %d buffer len %d used_size_return %d", dec_pcm_data->data_len, dec_pcm_data->buf_size,used_size_return);
     downmix_channel_layout_swap(dec_pcm_data->buf, dec_pcm_data->data_ch, dec_pcm_data->data_len / (int)(audio_bytes_per_sample(aml_dec->output_format) * dec_pcm_data->data_ch), aml_dec->output_format);
     dump_faad_data(dec_pcm_data->buf, dec_pcm_data->data_len, "/data/vendor/audiohal/faad_output.pcm");

@@ -676,14 +676,6 @@ int aml_audio_spdifout_process(void *phandle, void *buffer, size_t byte)
     if (is_dev_patch_exist(aml_dev)) {
         if (aml_dev->sink_gain[get_output_by_devices(aml_dev->cur_out_devices)] < FLOAT_ZERO && is_STB(aml_dev)) {
             b_mute = true;
-        } else {
-            if (is_same_patch_src(aml_dev, SRC_DTV) &&
-                (is_dtv_discontinue_mute(aml_dev) ||
-                is_dtv_start_mute(aml_dev) ||
-                aml_dev->tv_mute ||
-                is_dtv_insert_mute(aml_dev))) {
-                b_mute = true;
-            }
         }
     }
     // Mute spdif output is required after bt connection.

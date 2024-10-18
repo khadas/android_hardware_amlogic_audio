@@ -225,8 +225,9 @@ enum Result {
 #define SYSTEM_APP_SOUND_MIXING_OFF 0
 
 struct audio_patch_set {
-    struct listnode list;
+    struct listnode list_node;
     struct audio_patch audio_patch;
+	void *aml_audio_patch;
 };
 
 typedef enum stream_type {
@@ -412,9 +413,6 @@ struct aml_audio_device {
     audio_format_t optical_format;
     audio_format_t sink_capability;
     audio_format_t last_sink_capability;
-    volatile int32_t next_unique_ID;
-    /* list head for audio_patch */
-    struct listnode patch_list;
 
     bool dual_spdifenc_inited;
 
@@ -780,7 +778,11 @@ struct aml_stream_out {
     struct pcm *pcm2; /*used for dual bitstream output*/
     int pcm2_mute_cnt;
     bool is_tv_src_stream;
+
     bool is_netflix_src_stream;
+	bool is_dtv_src_stream;
+	bool is_eos;
+
     bool last_timestamp_valid;
     uint64_t  last_frame_reported;
     struct timespec  last_timestamp_reported;
@@ -815,6 +817,7 @@ struct aml_stream_out {
     uint32_t alsa_write_cnt;
     uint64_t alsa_write_frames;
     aml_audio_ease_t  *audio_stream_ease;
+	aml_audio_ease_config_t ease_config;
     audio_data_handle_state_t audio_data_handle_state;
     uint64_t audio_data_detected_bytes;
     int audio_data_max_detect_time_ms;
@@ -1199,6 +1202,7 @@ static inline audio_format_t get_primary_out_format(struct aml_audio_device *ade
 audio_format_t get_output_format(struct audio_stream_out *stream);
 
 bool dtv_tuner_framework(struct audio_stream_out *stream);
+void aml_audio_output_routing(struct aml_audio_device *adev, audio_devices_t cur_output_device);
 
 int do_output_standby_l(struct audio_stream *stream);
 
@@ -1222,6 +1226,7 @@ void *adev_get_handle();
  *@brief get primary adev handle.
  */
 void *aml_adev_get_handle(void);
+int _get_stream_write_func(struct aml_stream_out *aml_out);
 
 audio_format_t get_non_ms12_output_format(audio_format_t src_format, struct aml_audio_device *aml_dev);
 

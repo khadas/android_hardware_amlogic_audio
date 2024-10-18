@@ -1079,8 +1079,6 @@ static ssize_t output_port_write_alsa(output_port *port, void *buffer, int bytes
         }
     }
 
-    //aml_audio_switch_output_mode((int16_t *)buffer, bytes, port->sound_track_mode);
-
     if (port->pcm_restart) {
         pcm_stop(port->pcm_handle);
         AM_LOGI("restart pcm device for same src");

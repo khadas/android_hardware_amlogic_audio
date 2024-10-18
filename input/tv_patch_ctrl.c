@@ -400,6 +400,7 @@ bool check_tv_stream_signal(struct audio_stream_in *stream)
                 patch->need_do_avsync = true;
             patch->input_signal_stable = false;
             adev->mute_start = true;
+            //tv_set_ease(aml_out, EaseIn);
             ALOGV("%s: audio is unstable, adev->mute_start %d patch->need_do_avsync %d", __func__, adev->mute_start, patch->need_do_avsync);
         }
         return false;

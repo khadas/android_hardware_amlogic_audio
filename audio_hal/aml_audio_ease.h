@@ -57,6 +57,11 @@ typedef struct ease_setting{
     int ease_frames;        /*provide precise frames, compared with duration*/
 } ease_setting_t;
 
+typedef struct aml_audio_ease_config {
+    ease_status_t ease_mode;
+    int duration_ms;
+} aml_audio_ease_config_t;
+
 typedef struct aml_audio_ease {
     int ease_type;
     int ease_time;
@@ -91,7 +96,7 @@ int aml_audio_ease_process(aml_audio_ease_t * ease_handle, void * in_data, size_
 
 float aml_audio_ease_get_current_volume(aml_audio_ease_t * ease_handle);
 
-int start_ease_in(aml_audio_ease_t *audio_ease);
+int start_ease_in(aml_audio_ease_t *audio_ease, bool is_TV, int duration_ms);
 
 int start_ease_out(aml_audio_ease_t *audio_ease, bool is_TV, int duration_ms);
 

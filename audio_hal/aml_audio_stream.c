@@ -788,7 +788,7 @@ int aml_dev_dump_latency(struct aml_audio_device *aml_dev, int fd)
 
     dprintf(fd, "\n-------------[AML_HAL] audio patch Latency-----------------------\n");
 
-    if (patch) {
+    if (patch && patch->patch_src != SRC_DTV) {
         aml_dev_sample_audio_path_latency(aml_dev, NULL);
         dprintf(fd, "[AML_HAL]      audio patch latency         : %6d ms\n", patch->audio_latency.ringbuffer_latency);
         dprintf(fd, "[AML_HAL]      audio spk tuning latency    : %6d ms\n", patch->audio_latency.user_tune_latency);
@@ -1361,6 +1361,25 @@ int update_sink_format_after_hotplug(struct aml_audio_device *adev)
     return 0;
 }
 
+bool is_dtv_stream_out(struct audio_stream_out *stream)
+{
+    struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
+    aml_audio_buffer_info_t *pBuffer = (aml_audio_buffer_info_t *)aml_out->audio_buffer;
+    aml_audio_buffer_t *audioBuffer = NULL;
+    if (pBuffer) {
+        audioBuffer = pBuffer->inBuffer;
+    }
+    if (audioBuffer) {
+        return aml_out->is_dtv_src_stream && audioBuffer->isDtv;
+    }
+    return false;
+}
+
+bool is_tv_stream_out(struct aml_stream_out *aml_out)
+{
+   bool is_tv_source = aml_out->is_tv_src_stream || aml_out->is_dtv_src_stream;
+   return is_tv_source;
+}
 
 uint32_t tv_in_write(struct audio_stream_out *stream, const void* buffer, size_t bytes)
 {
@@ -1372,19 +1391,6 @@ uint32_t tv_in_write(struct audio_stream_out *stream, const void* buffer, size_t
     R_CHECK_POINTER_LEGAL(bytes, patch, "");
     if (bytes == 0 || patch->tvin_buffer_inited != 1) {
         return bytes;
-    }
-
-    if (patch->is_dtv_src && patch->tvin_buffer_inited && patch->first_apts_lookup_over) {
-        /* dtv case: process drop and mute policy */
-        if (patch->need_drop_size > 0) {
-            ALOGI("%s, dtv avsync drop %d bytes, need_drop_size %d\n", __func__, (int)bytes, patch->need_drop_size);
-            return bytes;
-        }
-        if (is_dtv_discontinue_mute(adev) || is_dtv_start_mute(adev) || !patch->dtv_first_apts_flag) {
-            ALOGI("%s, dtv avsync mute %d bytes, start_mute %d, discontinue_mute %d", __func__, (int)bytes,
-                is_dtv_start_mute(adev), is_dtv_discontinue_mute(adev));
-            memset((char *)buffer, 0, bytes);
-        }
     }
 
     uint32_t bytes_written = 0;
@@ -1550,22 +1556,24 @@ int aml_audio_earc_get_latency(struct aml_audio_device *adev)
 }
 
 #define AML_DETECT_VALUE 1500
-void tv_do_ease_in(struct audio_stream_out *stream, void *write_buf, size_t write_bytes)
+void tv_do_ease(struct aml_stream_out *out, void *write_buf, size_t write_bytes)
 {
-    struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *aml_dev = out->dev;
-    int fade_mode = property_get_int32("vendor.dtv.audio.fade_mode", DO_FADE_AT_HAL);
-    switch (fade_mode) {
+    int fade_at_where = property_get_int32("vendor.dtv.audio.fade_mode", DO_FADE_AT_HAL);
+    bool is_ms12_case = (eDolbyMS12Lib == aml_dev->dolby_lib_type);
+    switch (fade_at_where) {
         case DO_FADE_AT_ALSA:
-            if (aml_dev->mute_start) {
-                /* fade in start */
-                ALOGI("start fade in fade_mode %d", fade_mode);
-                set_output_device_mute(aml_dev, AUDIO_DEVICE_OUT_SPEAKER, false, true);
-                aml_dev->mute_start = false;
+            if (out->ease_config.ease_mode == EaseIn) {
+                 ALOGI("start fade in fade_mode %d", fade_at_where);
+                 set_output_device_mute(aml_dev, AUDIO_DEVICE_OUT_SPEAKER, false, true);
+            } else if (out->ease_config.ease_mode == EaseOut) {
+                 ALOGI("start fade out fade_mode %d", fade_at_where);
+                 set_output_device_mute(aml_dev, AUDIO_DEVICE_OUT_SPEAKER, true, true/*use fade*/);
             }
+            out->ease_config.ease_mode = Invalid;
             break;
         case DO_FADE_AT_HAL:
-            if (eDolbyMS12Lib == aml_dev->dolby_lib_type &&
+            if (is_ms12_case &&
                 is_dolby_ms12_support_compression_format(out->hal_internal_format)) {
                 ALOGV("dolby raw data, no need check ");
             } else {
@@ -1574,75 +1582,69 @@ void tv_do_ease_in(struct audio_stream_out *stream, void *write_buf, size_t writ
                     return;
                 }
             }
-            if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
-                struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
-                if (aml_dev->tv_mute) {
-                    if (!ms12->is_muted) {
-                        //set_ms12_main_audio_mute(ms12, true, 0);
-                    }
-                } else {
-                    if (aml_dev->mute_start) {
-                        if (!ms12->is_muted) {
-                            //set_ms12_main_audio_mute(ms12, true, 0);
-                        } else {
-                             int fade_duration = MS12_AUDIO_FADEIN_TV_DURATION_US / 1000;
-                             ALOGI("ms12 render easing in using %d ms ",fade_duration);
-                             //set_ms12_main_audio_mute(ms12, false, fade_duration);
-                             aml_dev->mute_start = false;
-                        }
-                    }
+            if (is_ms12_case) {
+                if (out->ease_config.ease_mode == EaseOut) {
+                    set_ms12_decoder_mute(&out->stream, true, out->ease_config.duration_ms);
+                } else if (out->ease_config.ease_mode == EaseIn) {
+                    set_ms12_decoder_mute(&out->stream, false, out->ease_config.duration_ms);
                 }
             } else {
-                if (aml_dev->mute_start)  {
-                    /* fade in start */
-                    ALOGI("start fade in");
-                    start_ease_in(aml_dev->audio_ease);
-                    aml_dev->mute_start = false;
+                if (out->ease_config.ease_mode == EaseOut) {
+                    ALOGI("start fade out fade_mode %d", fade_at_where);
+                    start_ease_out(out->audio_stream_ease, is_TV(aml_dev), out->ease_config.duration_ms);
+                } else if (out->ease_config.ease_mode == EaseIn) {
+                    ALOGI("start fade in fade_mode %d", fade_at_where);
+                    start_ease_in(out->audio_stream_ease, is_TV(aml_dev), out->ease_config.duration_ms);
                 }
-                if (is_dev_patch_running(aml_dev)) {
-                      /*ease in or ease out*/
-                     aml_audio_ease_process(aml_dev->audio_ease, write_buf, write_bytes, false);
-                }
+                aml_audio_ease_process(out->audio_stream_ease, write_buf, write_bytes, false);
             }
+            out->ease_config.ease_mode = Invalid;
             break;
         default:
-            ALOGW("invalid fade mode %d", fade_mode);
+            ALOGW("invalid fade mode %d", fade_at_where);
     }
 
 }
 
-void tv_do_ease_out(struct aml_audio_device *aml_dev)
+void tv_set_ease(struct aml_stream_out *out, int ease_mode)
 {
 
-    int fade_mode = property_get_int32("vendor.dtv.audio.fade_mode", DO_FADE_AT_HAL);
+   if (!out) {
+        ALOGE("out stream NULL ,return");
+        return;
+    }
+    struct aml_audio_device *aml_dev = out->dev;
+    int fade_at_where = property_get_int32("vendor.dtv.audio.fade_mode", DO_FADE_AT_HAL);
     int duration_ms = 0;
+    bool need_do_fade = false;
+    bool is_ms12_case = (eDolbyMS12Lib == aml_dev->dolby_lib_type);
 
-    switch (fade_mode) {
+
+    switch (fade_at_where) {
         case DO_FADE_AT_ALSA:
-            if (aml_dev->mute_start == false) {
-                set_output_device_mute(aml_dev, AUDIO_DEVICE_OUT_SPEAKER, true, true/*use fade*/);
-                // Need time to fedaout
+            if (ease_mode == EaseOut) {
+                out->ease_config.ease_mode = EaseOut;
                 aml_audio_sleep(15000);
-                aml_dev->mute_start = true;
+            } else if (ease_mode == EaseIn){
+                out->ease_config.ease_mode = EaseIn;
             }
             break;
         case DO_FADE_AT_HAL:
-            if (!aml_dev->mute_start) {
-                bool need_do_fade = false;
-                if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
+            if (ease_mode == EaseOut) {
+                if (is_ms12_case) {
                     need_do_fade = !aml_dev->ms12.is_muted;
                 } else {
                     if (aml_dev->audio_ease) {
-                        float vol_now = aml_audio_ease_get_current_volume(aml_dev->audio_ease);
+                        float vol_now = aml_audio_ease_get_current_volume(out->audio_stream_ease);
                         need_do_fade = (vol_now != 0.0f);
                     }
                 }
                 if (!need_do_fade) {
                     ALOGI("%s()skip fade out", __func__);
+                    break;
                 } else {
-                    ALOGI("%s()do fade out fade_mode %d", __func__, fade_mode);
                     if (is_TV(aml_dev)) {
-                        if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
+                        if (is_ms12_case) {
                             duration_ms = property_get_int32("vendor.media.audio.dtv.fadeout.us", MS12_AUDIO_FADEOUT_TV_DURATION_US) / 1000;
                         } else {
                             duration_ms = property_get_int32("vendor.media.audio.dtv.fadeout.us", AUDIO_FADEOUT_TV_DURATION_US) / 1000;
@@ -1650,25 +1652,38 @@ void tv_do_ease_out(struct aml_audio_device *aml_dev)
                     } else {
                         duration_ms = property_get_int32("vendor.media.audio.dtv.fadeout.us", AUDIO_FADEOUT_STB_DURATION_US) / 1000;
                     }
-                    if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
-                        aml_dev->ms12.do_easing = true;
-                        ALOGI("%s()  %d ms doing easing out", __func__, duration_ms);
-                        //set_ms12_main_audio_mute(&aml_dev->ms12, true, duration_ms);
-                        /*left 10ms for ms12 to do complete fade process*/
-                        usleep((duration_ms + 10) * 1000);
-                        aml_dev->ms12.do_easing = false;
-                    } else {
-                        if (aml_dev->audio_ease) {
-                            start_ease_out(aml_dev->audio_ease, is_TV(aml_dev), duration_ms / 2);
-                            usleep(duration_ms * 1000);
-                        }
+                    out->ease_config.ease_mode = EaseOut;
+                    out->ease_config.duration_ms = duration_ms;
+                    aml_audio_sleep((duration_ms + 10)* 1000);
+                }
+            } else if (ease_mode == EaseIn) {
+                if (is_ms12_case) {
+                    need_do_fade = aml_dev->ms12.is_muted;
+                } else {
+                    if (aml_dev->audio_ease) {
+                        float vol_now = aml_audio_ease_get_current_volume(out->audio_stream_ease);
+                        need_do_fade = (vol_now == 0.0f);
                     }
                 }
-                aml_dev->mute_start = true;
+                if (!need_do_fade) {
+                   ALOGI("%s()skip fade in", __func__);
+                } else {
+                     if (is_TV(aml_dev)) {
+                        if (is_ms12_case) {
+                            duration_ms = property_get_int32("vendor.media.audio.dtv.fadein.us", MS12_AUDIO_FADEOUT_TV_DURATION_US) / 1000;
+                        } else {
+                            duration_ms = property_get_int32("vendor.media.audio.dtv.fadein.us", NON_MS12_AUDIO_FADEIN_TV_DURATION_US) / 1000;
+                        }
+                    } else {
+                        duration_ms = property_get_int32("vendor.media.audio.dtv.fadein.us", AUDIO_FADEIN_STB_DURATION_US) / 1000;
+                    }
+                    out->ease_config.ease_mode = EaseIn;
+                    out->ease_config.duration_ms = duration_ms;
+                }
             }
             break;
         default:
-        ALOGW("invalid fade mode %d", fade_mode);
+        ALOGW("invalid fade mode %d", fade_at_where);
     }
 
 }

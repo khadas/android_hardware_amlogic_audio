@@ -26,7 +26,7 @@
 #include "audio_hw.h"
 #include "audio_hw_utils.h"
 #ifdef ENABLE_DVB_PATCH
-#include "dtv_patch_utils.h"
+#include "dtv_patch.h"
 #endif
 #include "dolby_lib_api.h"
 #include "aml_volume_utils.h"
@@ -39,7 +39,6 @@
 #include "audio_hwsync_wrap.h"
 #include "aml_audio_output.h"
 #include "tv_private_object.h"
-#include "dtv_private_object.h"
 #include "audio_hw_resource_mgr.h"
 #include <cutils/properties.h>
 #include <fcntl.h>
@@ -48,47 +47,6 @@
 #define AUDIO_IEC61937_FRAME_SIZE 4
 #define MS12_TRUNK_SIZE                                 (1024)
 #define SECOND_2_PTS (90000) // 1s = 90000 (pts)
-
-#ifdef ENABLE_DVB_PATCH
-extern unsigned long decoder_apts_lookup(unsigned int offset);
-extern int32_t PtsServ_ioctl(int32_t PServerDevId, int32_t PServerCmd, uint64_t param);
-
-/*now th latency api is just used for DTV doing avsync by using mediasync */
-int aml_audio_get_cur_ms12_latency(struct audio_stream_out *stream) {
-
-    struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
-    struct aml_audio_device *adev = aml_out->dev;
-    struct dolby_ms12_desc *ms12 = &(adev->ms12);
-    struct aml_audio_patch *patch = get_dev_patch(adev);
-    aml_demux_audiopara_t *demux_info = (aml_demux_audiopara_t *)patch->demux_info;
-    int ms12_latencyms = 0;
-
-    uint64_t inputnode_consumed = dolby_ms12_get_main_bytes_consumed(stream);
-    uint64_t frames_generated = dolby_ms12_get_main_pcm_generated(stream);
-    if (is_dolby_ms12_support_compression_format(aml_out->hal_internal_format)) {
-        /*for ms12 dual_decoder_support input node latency can not be calculated, AC4 and MAT frame is not 32ms*/
-        if ((demux_info && demux_info->dual_decoder_support) ||
-            aml_out->hal_internal_format == AUDIO_FORMAT_AC4 ||
-            aml_out->hal_internal_format == AUDIO_FORMAT_MAT) {
-            ms12_latencyms = (frames_generated - ms12->master_pcm_frames) / 48;
-       } else {
-            ms12_latencyms = (ms12->ms12_main_input_size - inputnode_consumed) / aml_out->ddp_frame_size * 32 + (frames_generated - ms12->master_pcm_frames) / 48;
-       }
-    } else {
-       if (aml_out->output_speed == 1.0f) {
-            ms12_latencyms = ((ms12->ms12_main_input_size - inputnode_consumed ) / 4  + frames_generated - ms12->master_pcm_frames) / 48;
-       } else {
-           ms12_latencyms = (ms12->ms12_main_input_size - inputnode_consumed ) / 4 / 48;
-       }
-    }
-    if (adev->debug_flag)
-        ALOGI("aml_out->output_speed %f ms12_latencyms %d  ms12_main_input_size %" PRId64 " inputnode_consumed %" PRId64 " frames_generated %" PRId64 " master_pcm_frames %" PRId64 "",
-        aml_out->output_speed, ms12_latencyms, ms12->ms12_main_input_size, inputnode_consumed,frames_generated, ms12->master_pcm_frames);
-    return ms12_latencyms;
-
-}
-#endif
-
 
 int aml_audio_ms12_process_wrapper(struct audio_stream_out *stream, const void *write_buf, size_t write_bytes)
 
@@ -115,19 +73,13 @@ int aml_audio_ms12_process_wrapper(struct audio_stream_out *stream, const void *
             __func__, __LINE__, aml_out->hal_format, output_format, adev->sink_format,ms12->do_easing);
     }
 
-    if ((is_same_patch_src(adev, SRC_HDMIIN)  ||
-         is_same_patch_src(adev, SRC_SPDIFIN) ||
-         is_same_patch_src(adev, SRC_LINEIN)  ||
-         is_same_patch_src(adev, SRC_ATV)     ||
-         is_same_patch_src(adev, SRC_DTV)     ||
-         is_same_patch_src(adev, SRC_ARCIN)) && patch) {
-
-        if ((patch->need_do_avsync || !patch->input_signal_stable) && !is_same_patch_src(adev, SRC_DTV)) {
+    if (is_tv_stream_out(aml_out)) {
+        if (aml_out->is_tv_src_stream && (patch->need_do_avsync || !patch->input_signal_stable)) {
             if (!ms12->is_muted) {
                 //set_ms12_main_audio_mute(ms12, true, 0);
             }
         } else {
-            tv_do_ease_in(stream, buffer, write_bytes);
+            tv_do_ease(aml_out, buffer, write_bytes);
         }
     }
 
@@ -141,14 +93,10 @@ int aml_audio_ms12_process_wrapper(struct audio_stream_out *stream, const void *
         ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, write_buf, write_bytes, &data_info);
 
     } else {
-        /*not continuous mode, we use sink gain control the volume*/
-        if (is_dev_patch_exist(adev) || is_dolby_truehd) {
-            /* non-TV device, here the dtv set the dolby ms12's volume*/
-            dtv_set_ms12_volume_on_non_TV_device(aml_out);
 
+        if (is_tv_stream_out(aml_out) || is_dolby_truehd) {
             /*when it is non continuous mode, we bypass data here*/
             dolby_ms12_bypass_process(stream, buffer, write_bytes);
-
             /* This code is the True Passthrough(MS12) method. */
             //if (is_ms12_passthrough(stream)) {
             //    ALOGD("%s only passthrough, do not goto dolbyms12!\n", __func__);
@@ -162,9 +110,9 @@ re_write:
             ALOGI("%s dolby_ms12_main_process before write_bytes %zu!\n", __func__, write_bytes);
         }
 #ifdef ENABLE_DVB_PATCH
-        bool dtv_stream_flag = patch && is_same_patch_src(adev, SRC_DTV) && aml_out->is_tv_src_stream;
+        bool dtv_stream_flag = is_dtv_stream_out(stream);
         if (dtv_stream_flag && is_ms12_passthrough(stream)) {
-            aml_dtvsync_t *aml_dtvsync = patch->dtvsync;
+            aml_dtvsync_t *aml_dtvsync = (aml_dtvsync_t *)aml_out->hwsync->mediasync;
             struct dtvsync_audio_policy *async_policy = NULL;
             if (aml_dtvsync != NULL) {
                 async_policy = &(aml_dtvsync->apolicy);
@@ -174,10 +122,6 @@ re_write:
                     return return_bytes;
                 }
             }
-
-        }
-        if (dtv_stream_flag && patch->output_thread_exit) {
-            return return_bytes;
         }
 #endif
         used_size = 0;
@@ -238,7 +182,6 @@ static int aml_audio_ms12_process(struct audio_stream_out *stream, const void *w
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
     int return_bytes = write_bytes;
-    struct aml_audio_patch *patch = get_dev_patch(adev);
     bool need_separate_frame  = false;
     int ret = 0;
 
@@ -254,9 +197,9 @@ static int aml_audio_ms12_process(struct audio_stream_out *stream, const void *w
      *
      * todo, we need add a parser for such case
      */
-    if (!adev->continuous_audio_mode && !patch && !audio_is_linear_pcm(aml_out->hal_format)) {
+    if (!adev->continuous_audio_mode && !is_tv_stream_out(aml_out) && !audio_is_linear_pcm(aml_out->hal_format)) {
         need_separate_frame = true;
-    } else if (patch && is_same_patch_src(adev, SRC_DTV) &&
+    } else if (is_dtv_stream_out(stream) &&
             (AML_DIGITAL_AUDIO_MODE_BYPASS == adev->digital_audio_mode)) {
         need_separate_frame = true;
     }
@@ -309,7 +252,6 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
     int return_bytes = bytes;
-    struct aml_audio_patch *patch = get_dev_patch(adev);
     void *output_buffer = NULL;
     size_t output_buffer_bytes = 0;
     int out_frames = 0;
@@ -318,10 +260,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
     int force_setting_delayms = 0;
     bool bypass_aml_dec = false;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
-#ifdef ENABLE_DVB_PATCH
-    bool dtv_stream_flag = patch && is_same_patch_src(adev, SRC_DTV) && aml_out->is_tv_src_stream;
-    bool do_sync_flag = dtv_stream_flag && patch && patch->skip_amadec_flag && patch->dtvsync->sync_type == DTVSYNC_MEDIASYNC;
-#endif
+    bool dtv_stream_flag = is_dtv_stream_out(stream);
 
     /*
      * define the bypass_aml_dec by audio format
@@ -359,71 +298,26 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
 
     if (bypass_aml_dec) {
 #ifdef ENABLE_DVB_PATCH
-        /*
-         * DTV instance, should get the APTS and send the APTS + Audio Data together.
-         */
-        if (do_sync_flag) {
-            if (patch->skip_amadec_flag) {
-                if (patch->cur_package) {
-                    get_dtv_checkin_pts(stream, &patch->cur_package->pts,0,0);
-                }
-            }
-        }
-
-        /* audio data/apts, we send the APTS at first*/
-        if (ms12 && patch && patch->cur_package) {
-            uint64_t  decoder_base = ms12->dtv_decoder_offset_base;
-            uint64_t  decoder_offset = patch->decoder_offset;
-
-            if (adev->debug_flag) {
-                ALOGI("%s dolby pts %" PRIu64 " decoder_base =%" PRIu64 " decoder_offset =%" PRIu64 "", __func__, patch->cur_package->pts, decoder_base, decoder_offset);
-            }
-            if (patch->cur_package->pts != ULLONG_MAX && patch->cur_package->pts != DTVSYNC_INVALID_PTS && patch->cur_package->pts != DTVSYNC_INIT_PTS) {
-                //set_ms12_main_audio_pts(ms12, patch->cur_package->pts, decoder_offset);
-                aml_audio_hwsync_checkin_apts(aml_out->hwsync, decoder_offset, patch->cur_package->pts);
-            }
-            /* to init the pts information */
-            if (patch->decoder_offset == 0) {
-                aml_audio_ms12_init_pts_param(ms12, patch->cur_package->pts);
-            }
+        if (dtv_stream_flag) {
+           dtv_audio_sync_ms12_raw_check_in(stream, abuffer);
         }
 #endif
-
         /* audio data/apts, then we send the audio data*/
         aml_audio_ms12_process(stream, buffer, bytes);
-#ifdef ENABLE_DVB_PATCH
-        if (patch && patch->decoder_offset == 0) {
-            aml_demux_audiopara_t *demux_info = (aml_demux_audiopara_t *)patch->demux_info;
-           /*after ms12 process one frame, set mix level and ad vol level */
-            if (demux_info && demux_info->dual_decoder_support) {
-                dolby_ms12_set_user_control_value_for_mixing_main_and_associated_audio(demux_info->mixing_level);
-                set_ms12_ad_mixing_level(stream, demux_info->mixing_level);
-                set_ms12_ad_vol(stream, demux_info->advol_level);
-            }
-        }
-#endif
-
     } else {
         if (aml_out->aml_dec == NULL) {
             config_output(stream, true);
         }
         aml_dec_t *aml_dec = aml_out->aml_dec;
 
-#ifdef ENABLE_DVB_PATCH
-        if (do_sync_flag && aml_dec) {
-            get_dtv_checkin_pts(stream, &aml_dec->in_frame_pts, aml_dec->out_frame_pts, &aml_dec->out_frames);
-        }
-#endif
         if (aml_dec) {
             dec_data_info_t * dec_pcm_data = &aml_dec->dec_pcm_data;
             dec_data_info_t * dec_raw_data = &aml_dec->dec_raw_data;
             dec_data_info_t * raw_in_data  = &aml_dec->raw_in_data;
-            aml_dec->output_format = choose_dtv_pcm_output_format(get_primary_out_format(adev));
-            aml_dec->dolby_lib_type = adev->dolby_lib_type;
             left_bytes = bytes;
             do {
                 if (adev->debug_flag)
-                    ALOGI("left_bytes %d dec_used_size %d", left_bytes, dec_used_size);
+                    ALOGD("left_bytes %d dec_used_size %d", left_bytes, dec_used_size);
                 pthread_mutex_lock(&aml_out->dec_MutexLock);
                 ret = aml_decoder_process(aml_dec, (unsigned char *)buffer + dec_used_size, left_bytes, &used_size);
                 pthread_mutex_unlock(&aml_out->dec_MutexLock);
@@ -444,20 +338,9 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                 }
                 if (dec_pcm_data->data_len > 0) {
                     void  *dec_data = (void *)dec_pcm_data->buf;
-#ifdef ENABLE_DVB_PATCH
-                    if (dtv_stream_flag) {
-                        aml_audio_switch_output_mode((int16_t *)dec_pcm_data->buf, dec_pcm_data->data_len, get_primary_out_format(adev), get_dev_patch(adev)->mode);
-                        if (is_dtv_start_mute(adev)) {
-                            memset(dec_pcm_data->buf, 0, dec_pcm_data->data_len);
-                        }
-                    }
-#endif
                     if (dec_pcm_data->data_sr > 0) {
                         aml_out->config.rate = dec_pcm_data->data_sr;
                         ms12->config_sample_rate = dec_pcm_data->data_sr;
-                    }
-                    if (patch) {
-                        patch->sample_rate = dec_pcm_data->data_sr;
                     }
 
                     int input_sr = dec_pcm_data->data_sr;
@@ -479,22 +362,8 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                         ms12->config_sample_rate = OUTPUT_ALSA_SAMPLERATE;
                     }
 #ifdef ENABLE_DVB_PATCH
-                    if (dtv_stream_flag)
-                        patch->dtv_pcm_wrote += dec_pcm_data->data_len;
-                    aml_dec->out_frame_pts = aml_dec->in_frame_pts + (90 * aml_dec->out_frames /(dec_pcm_data->data_sr / 1000));
-                    aml_dec->out_frames += dec_pcm_data->data_len / (int)(audio_bytes_per_sample(get_primary_out_format(adev)) * dec_pcm_data->data_ch);
-                    if (get_debug_value(AML_DEBUG_AUDIOHAL_AUT)) {
-                        ALOGI("pes_pts: %" PRIx64 ", frame_pts: %" PRIx64 ", pcm[len:%d, pcm_dur:%dms, total_dur:%dms].",\
-                            aml_dec->in_frame_pts, aml_dec->out_frame_pts, dec_pcm_data->data_len,\
-                            dec_pcm_data->data_len * 1000 / ((int)audio_bytes_per_sample(get_primary_out_format(adev)) * dec_pcm_data->data_ch * dec_pcm_data->data_sr),\
-                            aml_dec->out_frames /(dec_pcm_data->data_sr / 1000));
-                    }
-
-                    /* audio data/apts, we send the APTS at first*/
-                    if (ms12 && aml_dec) {
-                        /*Fixme, how to get the right apts(long long unsigned int) and bytes_offset*/
-                        //ALOGV("%s non-dolby pts %llu decoder_offset %llu", __func__, ms12->ms12_main_input_size/4/48, ms12->ms12_main_input_size);
-                        //set_ms12_main_audio_pts(ms12, ms12->ms12_main_input_size * 90000 / 192 /* bytes_per_sample(4) plus sr(48 kHz)*/, ms12->ms12_main_input_size);
+                    if (dtv_stream_flag) {
+                        dtv_audio_sync_nonms12_pts_update(stream, dec_pcm_data, raw_in_data->data_len);
                     }
 #endif
                     /* audio data/apts, then we send the audio data*/
@@ -516,81 +385,18 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                             dec_data
                             , dec_pcm_data->data_len
                             , adev->ms12.dolby_ms12_enable
-                            , (patch && is_same_patch_src(adev, SRC_DTV))
+                            , dtv_stream_flag
                             , (adev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE)
                             , adev->ms12.system_sound_target
                             , audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT) //decoded pcm's bps
                             );
                     }
                     aml_audio_ms12_process_wrapper(stream, dec_data, dec_pcm_data->data_len);
-#ifdef ENABLE_DVB_PATCH
-                    if (do_sync_flag) {
-                        if (patch->output_thread_exit) {
-                            break;
-                        }
-                        ms12_delayms = aml_audio_get_cur_ms12_latency(stream);
-                        alsa_latency = 90 *(out_get_alsa_latency_frames(stream)  * 1000) / aml_out->config.rate;
-                        int tune_latency = aml_audio_dtv_get_ms12_latency(stream) * SECOND_2_PTS / dec_pcm_data->data_sr;
-
-                        if (is_arc_connected(adev)) {
-                            force_setting_delayms = aml_getprop_int(PROPERTY_LOCAL_PASSTHROUGH_LATENCY);
-                        }
-
-                        if (patch->dtvsync->sync_type == DTVSYNC_MEDIASYNC) {
-                            if (aml_out->alsa_status_changed) {
-                                ALOGI("aml_out->alsa_running_status %d", aml_out->alsa_running_status);
-                                aml_dtvsync_setParameter(patch->dtvsync, MEDIASYNC_KEY_ALSAREADY, &aml_out->alsa_running_status);
-                                aml_out->alsa_status_changed = false;
-                            }
-                            #if 0
-                            patch->dtvsync->cur_outapts = aml_dec->out_frame_pts - ms12_delayms * 90 - alsa_latency + force_setting_delayms * 90 + tune_latency;
-                            if (get_debug_value(AML_DEBUG_AUDIOHAL_AUT)) {
-                                ALOGI("frame_pts:%" PRIx64 ", output_pts:%" PRIx64 ", latency:%" PRId64 " ms, tune_latency:%d ms.",\
-                                    aml_dec->out_frame_pts, patch->dtvsync->cur_outapts,\
-                                    (aml_dec->out_frame_pts - patch->dtvsync->cur_outapts) / 90, tune_latency / 90);
-                            }
-
-                            if (adev->debug_flag)
-                                ALOGI("patch->dtvsync->cur_outapts %" PRId64 ", ms12_delayms:%d ms, alsa_latency:%d ms, tune_latency:%d ms",\
-                                       patch->dtvsync->cur_outapts, ms12_delayms, alsa_latency/90, tune_latency / 90);
-                            if (aml_out->dtvsync_enable)
-                                aml_dtvsync_ms12_get_policy(stream);
-                            #endif
-                            aml_audio_hwsync_checkin_apts(aml_out->hwsync, patch->dtv_pcm_wrote, aml_dec->out_frame_pts);
-                        }
-                    }
-#endif
                 }
-
             } while ((left_bytes > 0) || aml_dec->fragment_left_size);
         }
-
     }
 
-#ifdef ENABLE_DVB_PATCH
-    /*
-     *if main&associate dolby input, decoder_offset should only add main data size.
-     *if main dolby input, decoder_offset should add main data size.
-     */
-    if (patch && patch->cur_package && patch->skip_amadec_flag && patch->demux_info) {
-        aml_demux_audiopara_t *demux_info = (aml_demux_audiopara_t *)patch->demux_info;
-        if (!demux_info->dual_decoder_support) {
-             /*we have separated the input data, then we need use input size to calculate pts*/
-             if (is_aac_format(patch->aformat)) {
-                patch->decoder_offset += bytes;
-             } else {
-                patch->decoder_offset += patch->cur_package->size;
-             }
-        } else {
-             /*when ad enable, dolby format need split the frame and non dolby format send the complete frame to  decoder*/
-             if (!is_dolby_ms12_support_compression_format(aml_out->hal_internal_format)) {
-                 patch->decoder_offset += patch->cur_package->size;
-             } else {
-                 patch->decoder_offset += patch->cur_package->split_frame_size;
-             }
-        }
-    }
-#endif
     return return_bytes;
 #else
     (void)(stream);

@@ -795,38 +795,15 @@ int dcv_decoder_process_patch(aml_dec_t * aml_dec, unsigned char *buffer, int by
     dec_raw_data->data_len = 0;
     raw_in_data->data_len  = 0;
 
-    /* dual input is from dtv, and it is similar with MS12,
-     * main and associate is packaged with IEC61937
-     */
     if (ddp_dec->decoding_mode == DDP_DECODE_MODE_AD_DUAL) {
-        int dual_decoder_used_bytes = 0;
-        int dual_input_ret = 0;
-        void *main_frame_buffer = NULL;
-        int main_frame_size = 0;
-        void *associate_frame_buffer = NULL;
-        int associate_frame_size = 0;
-        dual_input_ret = scan_dolby_main_associate_frame(buffer
-                 , bytes
-                 , &dual_decoder_used_bytes
-                 , &main_frame_buffer
-                 , &main_frame_size
-                 , &associate_frame_buffer
-                 , &associate_frame_size);
-        if (dual_input_ret) {
-            ALOGE("%s used size %d don't find the iec61937 format header, re-scan next time!\n", __FUNCTION__, dual_decoder_used_bytes);
-            goto EXIT;
-        }
-        ALOGV("main frame size =%d ad frame size =%d", main_frame_size, associate_frame_size);
-        if ((main_frame_size + associate_frame_size) > ddp_dec->inbuf_size) {
-            ALOGE("too big frame size =%d %d", main_frame_size, associate_frame_size);
-            goto EXIT;
-        }
+        void *associate_frame_buffer = aml_dec->ad_data;
+        int associate_frame_size = aml_dec->ad_size;
         /* copy main data */
-        memcpy((char *)ddp_dec->inbuf, main_frame_buffer, main_frame_size);
+        memcpy((char *)ddp_dec->inbuf, buffer, bytes);
         /* copy ad data */
-        memcpy((char *)ddp_dec->inbuf + main_frame_size, associate_frame_buffer, associate_frame_size);
-        ddp_dec->remain_size = main_frame_size + associate_frame_size;
-        mFrame_size = main_frame_size + associate_frame_size;
+        memcpy((char *)ddp_dec->inbuf + bytes, associate_frame_buffer, associate_frame_size);
+        ddp_dec->remain_size = bytes + associate_frame_size;
+        mFrame_size = bytes + associate_frame_size;
         n_bytes_frame = mFrame_size; // not used currently
         read_pointer = ddp_dec->inbuf;
         read_offset = 0;

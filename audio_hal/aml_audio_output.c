@@ -48,6 +48,7 @@
 #include "audio_hw_ms12.h"
 #include "audio_hw_ms12_common.h"
 #include "dtv_private_object.h"
+#include "dtv_patch.h"
 #include "audio_hw_resource_mgr.h"
 #include "aml_stream_manager.h"
 
@@ -307,16 +308,6 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
             }
         }
 
-        /* For local play or dtv input, analog audio output channel should be switched by User setting,
-            * T7 BDS HDMITX uses AML_AUDIO_OUT_DEV_TYPE_OTHER for output
-            */
-        if ((dev == AML_AUDIO_OUT_DEV_TYPE_SPEAKER ||
-            dev == AML_AUDIO_OUT_DEV_TYPE_HEADPHONE ||
-            dev == AML_AUDIO_OUT_DEV_TYPE_OTHER) &&
-                (!is_dev_patch_exist(adev) || is_same_patch_src(adev, SRC_DTV))) {
-            aml_audio_switch_output_mode(processing_buffer, bytes, format, adev->sound_track_mode);
-        }
-
 #ifdef ADD_AUDIO_DELAY_INTERFACE
         if (dev != AML_AUDIO_OUT_DEV_TYPE_OTHER) {
             aml_audio_delay_process(out_dev_convert_to_delay_type(dev), processing_buffer, bytes,
@@ -389,7 +380,6 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
     }
 
     out_frames = bytes / (ch * bytes_per_sample);
-
     /* raw data need packet to IEC61937 format by spdif encoder */
     if (output_format == AUDIO_FORMAT_IEC61937) {
         //ALOGI("IEC61937 Format");
@@ -478,15 +468,6 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                     gain_speaker *= aml_out->volume_l;
                 apply_volume(gain_speaker, tmp_buffer, sizeof(uint32_t), bytes);
             }
-
-            if (is_same_patch_src(adev, SRC_DTV) && is_dev_patch_exist(adev)) {
-                if (is_dolby_ms12_support_compression_format(aml_out->hal_internal_format))  {
-                    aml_audio_switch_output_mode((int16_t *)buffer, bytes, AUDIO_FORMAT_PCM_32_BIT, get_dev_patch(adev)->mode);
-                }
-            } else if (!is_dev_patch_exist(adev)) {
-                aml_audio_switch_output_mode((int16_t *)buffer, bytes, AUDIO_FORMAT_PCM_32_BIT, adev->sound_track_mode);
-            }
-
             *output_buffer = (void *) buffer;
             *output_buffer_bytes = bytes;
             out_data_info->audio_format = AUDIO_FORMAT_PCM_32_BIT;
@@ -597,17 +578,6 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                         (unsigned char*)adev->out_16_buf, bytes);
                     }
                 }
-
-                /* For local play or dtv input, analog audio output channel should be switched by User setting,
-                 * T7 BDS HDMITX uses AML_AUDIO_OUT_DEV_TYPE_OTHER for output
-                 */
-                if ((dev == AML_AUDIO_OUT_DEV_TYPE_SPEAKER ||
-                    dev == AML_AUDIO_OUT_DEV_TYPE_HEADPHONE ||
-                    dev == AML_AUDIO_OUT_DEV_TYPE_OTHER) &&
-                        (!is_dev_patch_exist(adev) || is_same_patch_src(adev, SRC_DTV))) {
-                    aml_audio_switch_output_mode((int16_t *)adev->out_16_buf, bytes, AUDIO_FORMAT_PCM_16_BIT, adev->sound_track_mode);
-                }
-
 #ifdef ADD_AUDIO_DELAY_INTERFACE
                 if (dev != AML_AUDIO_OUT_DEV_TYPE_OTHER) {
                     aml_audio_delay_process(out_dev_convert_to_delay_type(dev), adev->out_16_buf, bytes,
@@ -638,26 +608,13 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                 aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_volumed_processed.pcm", *output_buffer, *output_buffer_bytes);
             }
         } else {
-            if (is_same_patch_src(adev, SRC_DTV) && is_dev_patch_exist(adev)) {
-                if (is_dolby_ms12_support_compression_format(aml_out->hal_internal_format))  {
-                    aml_audio_switch_output_mode((int16_t *)buffer, bytes, AUDIO_FORMAT_PCM_16_BIT, adev->sound_track_mode);
-                }
-            } else if (!is_dev_patch_exist(adev)) {
-                aml_audio_switch_output_mode((int16_t *)buffer, bytes, AUDIO_FORMAT_PCM_16_BIT, adev->sound_track_mode);
-            }
-
             *output_buffer = (void *) buffer;
             *output_buffer_bytes = bytes;
             out_data_info->audio_format = AUDIO_FORMAT_PCM_16_BIT;
             out_data_info->channel_mask = AUDIO_CHANNEL_OUT_STEREO;
         }
     }
-    /*when REPORT_DECODED_INFO is added, we will enable it*/
-#ifdef ENABLE_DVB_PATCH
-    if (get_audio_info_enable(DUMP_AUDIO_INFO_DECODE)) {
-        get_dtv_amadec_audio_info(adev);
-    }
-#endif
+
     if (adev->dev2mix_patch) {
         if (patch && (patch->need_do_avsync == true) && (patch->input_signal_stable == false) &&
             ((adev->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) || (adev->out_device & AUDIO_DEVICE_OUT_ALL_USB)) &&
@@ -716,8 +673,6 @@ ssize_t hw_write (struct audio_stream_out *stream
     struct aml_audio_device *adev = aml_out->dev;
     const uint16_t *tmp_buffer = buffer;
     int16_t *effect_tmp_buf = NULL;
-    struct aml_audio_patch *patch = get_dev_patch(adev);
-    bool is_dtv = is_same_patch_src(adev, SRC_DTV);
     int ch = audio_channel_count_from_out_mask(data_info->channel_mask);
     int bytes_per_sample = audio_bytes_per_sample(data_info->audio_format);
     audio_format_t output_format = data_info->audio_format;
@@ -747,21 +702,6 @@ ssize_t hw_write (struct audio_stream_out *stream
     if (adev->debug_flag) {
         ALOGI("+%s() buffer %p bytes %zu, format %#x out %p hw_sync_mode %d\n",
             __func__, buffer, bytes, output_format, aml_out, aml_out->hw_sync_mode);
-    }
-    if (patch && !is_dtv_multi_demux(adev)) {
-        if (is_dtv && aml_get_is_need_hw_mix(aml_out)) {
-        if (patch->avsync_callback && aml_out->dtvsync_enable)
-            patch->avsync_callback(stream, bytes, output_format);
-        }
-        if (patch->skip_amadec_flag) {
-            if (patch->dtv_apts_lookup >= 0 && !patch->pcm_inserting)  {
-                if (is_TV(adev)) {
-                    patch->outlen_after_last_validpts += (bytes / 8);
-                } else {
-                    patch->outlen_after_last_validpts += bytes;
-                }
-            }
-        }
     }
 
     pthread_mutex_lock(&adev->alsa_pcm_lock);
@@ -804,11 +744,6 @@ ssize_t hw_write (struct audio_stream_out *stream
                 }
             }
         }
-#ifdef ENABLE_DVB_PATCH
-        if (is_dtv) {
-            audio_set_spdif_clock(aml_out, get_codec_type(output_format));
-        }
-#endif
         aml_out->stream_status = STREAM_HW_WRITING;
     }
 

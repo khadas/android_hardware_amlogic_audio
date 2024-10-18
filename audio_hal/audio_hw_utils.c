@@ -837,6 +837,7 @@ bool aml_audio_check_sbr_product()
 #endif
 }
 
+
 int aml_audio_debug_set_optical_format()
 {
     char buf[PROPERTY_VALUE_MAX] = {'\0'};
@@ -1196,7 +1197,7 @@ int aml_audio_get_arc_tuning_latency(audio_format_t arc_fmt)
     return latency_ms;
 }
 
-int aml_audio_get_src_tune_latency(enum patch_src_assortion patch_src) {
+int aml_audio_get_src_tune_latency(enum patch_src_assort patch_src) {
     char *prop_name = NULL;
     char buf[PROPERTY_VALUE_MAX] = {'\0'};
     int latency_ms = 0;
@@ -2108,7 +2109,7 @@ bool is_disable_ms12_continuous(struct audio_stream_out *stream) {
     return false;
 }
 
-float aml_audio_get_s_gain_by_src(struct aml_audio_device *adev, enum patch_src_assortion type)
+float aml_audio_get_s_gain_by_src(struct aml_audio_device *adev, enum patch_src_assort type)
 {
     switch(type) {
         case SRC_ATV:
@@ -2126,7 +2127,9 @@ float aml_audio_get_s_gain_by_src(struct aml_audio_device *adev, enum patch_src_
 
 int android_dev_convert_to_hal_dev(audio_devices_t android_dev, int *hal_dev_port)
 {
-    switch ((int)android_dev) {
+
+    uint32_t dev = android_dev;
+    switch (dev) {
     /* audio hal output device port */
     case AUDIO_DEVICE_OUT_FM:
         *hal_dev_port = OUTPORT_FM;
@@ -2188,6 +2191,7 @@ int android_dev_convert_to_hal_dev(audio_devices_t android_dev, int *hal_dev_por
     case AUDIO_DEVICE_IN_LINE:
         *hal_dev_port = INPORT_LINEIN;
         break;
+    case AUDIO_DEVICE_IN_TV_TUNER_DTV:
     case AUDIO_DEVICE_IN_TV_TUNER:
         *hal_dev_port = INPORT_TUNER;
         break;
@@ -2305,10 +2309,11 @@ audio_format_t tunerhal_fmt_to_native_fmt(int audioFormat) {
 }
 #endif
 
-enum patch_src_assortion android_input_dev_convert_to_hal_patch_src(audio_devices_t android_dev)
+enum patch_src_assort android_input_dev_convert_to_hal_patch_src(audio_devices_t android_dev)
 {
-    enum patch_src_assortion patch_src = SRC_INVAL;
-    switch (android_dev) {
+    enum patch_src_assort patch_src = SRC_INVAL;
+    uint32_t dev = android_dev;
+    switch (dev) {
     case AUDIO_DEVICE_IN_HDMI:
         patch_src = SRC_HDMIIN;
         break;
@@ -2323,6 +2328,9 @@ enum patch_src_assortion android_input_dev_convert_to_hal_patch_src(audio_device
         break;
     case AUDIO_DEVICE_IN_TV_TUNER:
         patch_src = SRC_ATV;
+        break;
+    case AUDIO_DEVICE_IN_TV_TUNER_DTV:
+        patch_src = SRC_DTV;
         break;
     case AUDIO_DEVICE_IN_REMOTE_SUBMIX:
         patch_src = SRC_REMOTE_SUBMIXIN;
@@ -2388,7 +2396,7 @@ enum input_source android_input_dev_convert_to_hal_input_src(audio_devices_t and
     return input_src;
 }
 
-const char* patchSrc2Str(enum patch_src_assortion type)
+const char* patchSrc2Str(enum patch_src_assort type)
 {
     ENUM_TYPE_TO_STR_START("SRC_");
     ENUM_TYPE_TO_STR(SRC_DTV)
@@ -2486,56 +2494,6 @@ const char* mixerOutputType2Str(MIXER_OUTPUT_PORT type)
     ENUM_TYPE_TO_STR(MIXER_OUTPUT_PORT_MULTI_PCM)
     ENUM_TYPE_TO_STR_END
 }
-
-#ifdef ENABLE_DVB_PATCH
-const char* mediasyncAudiopolicyType2Str(audio_policy type)
-{
-    ENUM_TYPE_TO_STR_START("MEDIASYNC_AUDIO_");
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_NORMAL_OUTPUT)
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_DROP_PCM)
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_INSERT)
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_HOLD)
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_MUTE)
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_RESAMPLE)
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_ADJUST_CLOCK)
-    ENUM_TYPE_TO_STR_END
-}
-
-const char* dtvAudioPatchCmd2Str(AUDIO_DTV_PATCH_CMD_TYPE type)
-{
-    ENUM_TYPE_TO_STR_START("AUDIO_DTV_PATCH_");
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_NULL)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_START)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_PAUSE)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_RESUME)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_STOP)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_AD_SUPPORT)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_VOLUME)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_MUTE)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_OUTPUT_MODE)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_PRE_GAIN)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_PRE_MUTE)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_OPEN)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_CLOSE)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_DEMUX_INFO)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_SECURITY_MEM_LEVEL)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_HAS_VIDEO)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_CONTROL)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_PID)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_FMT)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_AD_PID)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_AD_FMT)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_AD_ENABLE)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_AD_MIX_LEVEL)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_AD_VOL_LEVEL)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_MEDIA_SYNC_ID)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_MEDIA_PRESENTATION_ID)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_MEDIA_FIRST_LANG)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_SET_MEDIA_SECOND_LANG)
-    ENUM_TYPE_TO_STR(AUDIO_DTV_PATCH_CMD_NUM)
-    ENUM_TYPE_TO_STR_END
-}
-#endif
 
 const char* hdmiFormat2Str(AML_HDMI_FORMAT_E type)
 {
@@ -3076,7 +3034,7 @@ bool is_AC4_stream_with_pcm_sink_on_stb(struct aml_stream_out *aml_out)
         (!is_dtv_patch &&
         (aml_out->flags & (AUDIO_OUTPUT_FLAG_DIRECT|AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD)));
     if (adev->debug_flag > 1) {
-        ALOGI("%s line %d audio_patch %p flags %d\n", __func__, __LINE__, get_dev_patch(adev), aml_out->flags);
+        ALOGI("%s line %d flags %d\n", __func__, __LINE__, aml_out->flags);
     }
     bool is_ac4 = (aml_out->hal_internal_format == AUDIO_FORMAT_AC4);
     bool is_pcm_sink_format = (adev->sink_format == AUDIO_FORMAT_PCM_16_BIT);
@@ -3099,19 +3057,19 @@ float get_ac4_stream_volume(struct aml_stream_out *aml_out)
     struct aml_audio_device *adev = aml_out->dev;
     float ret = 1.0f;
 
-    bool is_dtv_patch = (is_dev_patch_exist(adev) && is_same_patch_src(adev, SRC_DTV));
+    bool is_dtv_stream = is_dtv_stream_out(&aml_out->stream) ;
     bool is_local_offload =
-        (!is_dev_patch_exist(adev) &&
+        (!is_tv_stream_out(aml_out) &&
         (aml_out->flags & (AUDIO_OUTPUT_FLAG_DIRECT|AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD)));
 
-    if (is_dtv_patch) {
+    if (is_dtv_stream) {
         if (!adev->dev2mix_patch) {
             ret = adev->sink_gain[get_output_by_devices(adev->cur_out_devices)];
         }
-        if (adev->tv_mute && get_dev_patch(adev)) {
+        if (aml_out->offload_mute) {
             ret = 0.0f;
         }
-        ret *= get_dtv_volume(adev);
+        ret *= aml_out->volume_l;
         if (adev->debug_flag > 1) {
             ALOGI("%s line %d target AC4 volume %f\n", __func__, __LINE__, ret);
         }

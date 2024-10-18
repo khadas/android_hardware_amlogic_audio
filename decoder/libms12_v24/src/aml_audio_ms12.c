@@ -270,6 +270,16 @@ int aml_ms12_main_decoder_write(struct dolby_ms12_desc *ms12_desc, struct dolby_
                                          , pcm_info);
 }
 
+int aml_ms12_associate_decoder_write(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle, void *buffer, int size, void *pcm_info) {
+    ALOGV("%s() %d, dec_handle %p, dec_handle->dec_id 0x%x\n", __FUNCTION__, __LINE__, dec_handle, dec_handle->dec_id);
+
+    return dolby_ms12_decoder_associate_write(ms12_desc->dolby_ms12_ptr
+                                         , dec_handle->dec_id
+                                         , buffer
+                                         , size
+                                         , pcm_info);
+}
+
 int aml_ms12_main_encoder_reconfig(struct dolby_ms12_desc *ms12_desc, int output_config) {
     ms12_desc->output_config = output_config;
 

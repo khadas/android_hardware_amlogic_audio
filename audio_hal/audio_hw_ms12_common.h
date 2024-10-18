@@ -105,7 +105,7 @@ int get_ms12_mat_dec_delay(void);
 /*
  *@brief on non-TV device, dtv to set ms12 volume
  */
-void dtv_set_ms12_volume_on_non_TV_device(struct aml_stream_out *aml_out);
+float dtv_get_ms12_volume_on_non_TV_device(struct aml_stream_out *aml_out);
 
 
 void set_ms12_ext_pcm_acmod_lfe(struct dolby_ms12_desc *ms12, audio_channel_mask_t channel_mask);
