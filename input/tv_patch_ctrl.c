@@ -592,7 +592,8 @@ int stream_check_reconfig_param(struct audio_stream_out *stream)
                 AUDIO_FORMAT_PCM_16_BIT,
                 bd_config->default_alsa_ch,
                 ms12->output_samplerate,
-                out->is_tv_platform, continuous_mode(adev),
+                out->is_tv_platform,
+                continuous_mode(adev),
                 is_game_mode(adev));
 
             reconfig_dev_pic_mode_ms12(adev, true);

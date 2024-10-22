@@ -197,16 +197,15 @@ static void get_pcm_hardware_config_parameters(
         if (channels <= 2) {
             hardware_config->channels = HARDWARE_CHANNEL_STEREO;
             hardware_config->format = PCM_FORMAT_S16_LE;
-        }
-        else {
+        } else {
             hardware_config->channels = channels;
             hardware_config->format = PCM_FORMAT_S32_LE;
         }
-    }
-    else {
+    } else {
         hardware_config->channels = channels;
         hardware_config->format = PCM_FORMAT_S32_LE;
     }
+
     hardware_config->rate = rate;//default sample rate = 48KHz
     if (!game_mode) {
         hardware_config->period_size = PERIOD_SIZE;  // Default is 48K
@@ -215,30 +214,28 @@ static void get_pcm_hardware_config_parameters(
         } else if (rate >= 88200) {
             hardware_config->period_size *= 2;
         }
-    } else {
-        hardware_config->period_size = LOW_LATENCY_PERIOD_SIZE;
-    }
-    /*
-    Currently, alsa buffer configured a limited buffer size max 32bit * 8 ch  1024 *8
-    the configuration will return fail when channel > 8 as need larger dma buffer size.
-    to save mem, we use low buffer memory when 8 ch + speaker product.
-   */
-    if (continuous_mode) {
-        if (channels <= 8) {
-            hardware_config->period_count = PLAYBACK_PERIOD_COUNT * 2;
+        /*
+        Currently, alsa buffer configured a limited buffer size max 32bit * 8 ch  1024 *8
+        the configuration will return fail when channel > 8 as need larger dma buffer size.
+        to save mem, we use low buffer memory when 8 ch + speaker product.
+       */
+        if (continuous_mode) {
+            if (channels <= 8) {
+                hardware_config->period_count = PLAYBACK_PERIOD_COUNT * 2;
+            } else {
+                hardware_config->period_count = PLAYBACK_PERIOD_COUNT;
+            }
+            hardware_config->start_threshold = hardware_config->period_size * hardware_config->period_count / 8;
         } else {
-            hardware_config->period_count = PLAYBACK_PERIOD_COUNT;
-        }
-        hardware_config->start_threshold = hardware_config->period_size * hardware_config->period_count / 8;
-    } else {
-        if (!game_mode) {
             hardware_config->period_count = PLAYBACK_PERIOD_COUNT;
             hardware_config->start_threshold = hardware_config->period_size * hardware_config->period_count / 2;
-        } else {
-            hardware_config->period_count = LOW_LATENCY_PLAYBACK_PERIOD_COUNT;
-            hardware_config->start_threshold = hardware_config->period_size * 2;
         }
+    } else {
+        hardware_config->period_size = LOW_LATENCY_PERIOD_SIZE;
+        hardware_config->period_count = LOW_LATENCY_PLAYBACK_PERIOD_COUNT;
+        hardware_config->start_threshold = hardware_config->period_size * 2;
     }
+
     hardware_config->avail_min = 0;
 
     if (is_netflix && is_aaudio_low_latency_mode()) {
@@ -305,9 +302,9 @@ int get_hardware_config_parameters(
         get_pcm_hardware_config_parameters(final_config, channels, rate,
                 platform_is_tv, continuous_mode, game_mode, adev->is_netflix);
     }
-    ALOGI("%s() channels %d format %d period_count %d period_size %d rate %d\n",
+    ALOGI("%s() channels %d format %d period_count %d period_size %d rate %d continuous_mode %d game_mode %d is_netflix %d\n",
             __FUNCTION__, final_config->channels, final_config->format, final_config->period_count,
-            final_config->period_size, final_config->rate);
+            final_config->period_size, final_config->rate, continuous_mode, game_mode, adev->is_netflix);
 
     return 0;
 }
