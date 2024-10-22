@@ -40,7 +40,9 @@ class AmlStream : public StreamCommonImpl {
     ::android::status_t standby() override;
      void shutdown() override;
     ndk::ScopedAStatus updateHwAvSyncId(int32_t in_hwAvSyncId) override;
-
+    ndk::ScopedAStatus setConnectedDevices(
+            const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices)
+            override;
     ndk::ScopedAStatus initInstance(
         const std::shared_ptr<StreamCommonInterface>& delegate) override;
 

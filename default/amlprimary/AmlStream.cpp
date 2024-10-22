@@ -205,6 +205,19 @@ ndk::ScopedAStatus AmlStream::updateHwAvSyncId(int32_t in_hwAvSyncId) {
     return ::android::OK;
 }
 
+ndk::ScopedAStatus AmlStream::setConnectedDevices(
+        const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices) {
+    audio_output_flags_t halflags =  AmlAidlConversion::get_audio_output_flags_t(getContext().getFlags());
+    bool isprimary = halflags == AUDIO_OUTPUT_FLAG_PRIMARY;
+    LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle()  << ":mIsInput:" << mIsInput << "isprimary:" << isprimary;
+    mWorker->setIsConnected(!devices.empty());
+    if (!mIsInput && isprimary) {
+        mWorker->setIsConnected(true);
+    }
+    mConnectedDevices = devices;
+    return ndk::ScopedAStatus::ok();
+}
+
 AmlStreamIn::AmlStreamIn(StreamContext&& context, const SinkMetadata& sinkMetadata,
                                  const std::vector<MicrophoneInfo>& microphones,audio_hw_device_t* HWDevice)
     : StreamIn(std::move(context), microphones),
