@@ -329,7 +329,6 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
 #ifdef ENABLE_DVB_PATCH
     bool dtv_stream_flag = patch && is_same_patch_src(adev, SRC_DTV) && aml_out->is_tv_src_stream;
     bool do_sync_flag = dtv_stream_flag && patch && patch->skip_amadec_flag && patch->dtvsync->sync_type == DTVSYNC_MEDIASYNC;
-    bool is_dtv_aac = (patch && patch->is_dtv_src && (patch->dtv_aformat == ACODEC_FMT_AAC || patch->dtv_aformat == ACODEC_FMT_AAC_LATM));
 #endif
 
     /*
@@ -535,12 +534,6 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                             , audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT) //decoded pcm's bps
                             );
                     }
-
-#ifdef ENABLE_DVB_PATCH
-                    if (is_dtv_aac && !bypass_aml_dec)
-                        downmix_channel_layout_swap(dec_data, aml_out->hal_ch, dec_pcm_data->data_len/(aml_out->hal_ch * 2), get_primary_out_format(adev));
-#endif
-
                     aml_audio_ms12_process_wrapper(stream, dec_data, dec_pcm_data->data_len);
 #ifdef ENABLE_DVB_PATCH
                     if (do_sync_flag) {
