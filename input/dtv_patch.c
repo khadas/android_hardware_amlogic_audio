@@ -2761,6 +2761,10 @@ int audio_dtv_patch_output_single_decoder(struct aml_audio_patch *patch,
             /*only the first frame has the correct pts*/
             if (used_size != 0) {
                 cur_package->pts = ULLONG_MAX;
+            } else {
+               if (cur_package->pts == DTVSYNC_INVALID_PTS) {
+                   cur_package->pts = patch->dtvsync->last_package_pts;
+               }
             }
             used_size += parser_used_size;
             patch->cur_package->split_frame_size = main_frame_size;
@@ -2923,6 +2927,15 @@ int audio_dtv_patch_output_dual_decoder(struct aml_audio_patch *patch,
                     ALOGD("do not get main dolby frames !!!");
                 break;
             }
+
+            if (used_size != 0) {
+                p_package->pts = ULLONG_MAX;
+            } else {
+               if (p_package->pts == DTVSYNC_INVALID_PTS) {
+                   p_package->pts = patch->dtvsync->last_package_pts;
+               }
+            }
+
             used_size += parser_used_size;
             main_size = main_frame_size;
             patch->in_read_frame_size = main_frame_size;
@@ -3050,6 +3063,13 @@ int audio_dtv_patch_output_dual_decoder(struct aml_audio_patch *patch,
                 if (aml_dev->debug_flag > 0)
                     ALOGW("do not get main aac frames !!!");
                 break;
+            }
+            if (used_size != 0) {
+                p_package->pts = ULLONG_MAX;
+            } else {
+               if (p_package->pts == DTVSYNC_INVALID_PTS) {
+                   p_package->pts = patch->dtvsync->last_package_pts;
+               }
             }
             used_size += parser_used_size;
             patch->cur_package->split_frame_size = main_frame_size;
