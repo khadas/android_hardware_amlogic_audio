@@ -67,6 +67,7 @@
 #include "tv_patch_ctrl.h"
 #include "dtv_private_object.h"
 #include "audio_hw_resource_mgr.h"
+#include "tv_patch_avsync.h"
 
 #define DDP_MAX_BUFFER_SIZE 2560//dolby ms12 input buffer threshold
 #define CONVERT_ONEDB_TO_GAIN  1.122018f
@@ -4027,6 +4028,75 @@ void ms12_do_dtv_sync(struct audio_stream_out *stream)
 }
 #endif
 
+Aml_MS12_SyncPolicy_t ms12_hdmi_sync_callback(void *priv_data, unsigned long long u64DecOutFrame __unused, Aml_MS12_Delay_t stDelay __unused, Aml_MS12_SyncPolicy_t syncpolicy_status) {
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
+    struct audio_stream_out *stream_out = (struct audio_stream_out *)aml_out;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct aml_audio_patch *patch = get_dev_patch(adev);
+    struct sync_audio_policy *async_policy = NULL;
+    Aml_MS12_SyncPolicy_t audio_sync_policy = {MS12_SYNC_AUDIO_NORMAL_OUTPUT, 0, 0};
+    int ret = 0;
+    audio_format_t audio_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
+    int delay_frame = 0;
+    bool do_sync_flag = is_same_patch_src(adev, SRC_HDMIIN) && patch;
+
+    if (do_sync_flag) {
+        if (patch->output_thread_exit) {
+            ALOGI("%s output_thread_exit", __func__);
+            return audio_sync_policy;
+        }
+
+        if (ms12->is_bypass_ms12) {
+            return audio_sync_policy;
+        }
+
+        async_policy = &(patch->async_policy);
+        if ((syncpolicy_status.eSyncPolicy == MS12_SYNC_AUDIO_DROP_PCM) ||
+            (syncpolicy_status.eSyncPolicy == MS12_SYNC_AUDIO_INSERT)) {
+            /*we still need to do drop or insert*/
+            if (syncpolicy_status.s32TagFrame > syncpolicy_status.s32CurFrame) {
+                audio_sync_policy.eSyncPolicy = syncpolicy_status.eSyncPolicy;
+                audio_sync_policy.s32TagFrame = syncpolicy_status.s32TagFrame;
+                audio_sync_policy.s32CurFrame = syncpolicy_status.s32CurFrame;
+                return audio_sync_policy;
+            } else if (syncpolicy_status.s32TagFrame == syncpolicy_status.s32CurFrame) {
+                audio_sync_policy.eSyncPolicy = MS12_SYNC_AUDIO_NORMAL_OUTPUT;
+                async_policy->audiopolicy = HDMI_SYNC_AUDIO_NORMAL_OUTPUT;
+                audio_sync_policy.s32TagFrame = 0;
+                audio_sync_policy.s32CurFrame = 0;
+                async_policy->insert_frames = 0;
+                async_policy->drop_frames = 0;
+                ALOGI("%s Insert data done", __func__);
+                return audio_sync_policy;
+            }
+        }
+
+        if (async_policy->audiopolicy == HDMI_SYNC_AUDIO_DROP_PCM) {
+            audio_sync_policy.eSyncPolicy = MS12_SYNC_AUDIO_DROP_PCM;
+            int drop_frames = async_policy->drop_frames;
+            audio_sync_policy.s32TagFrame = drop_frames;
+            audio_sync_policy.s32CurFrame = 0;
+            ALOGI("%s drop frames =%d tag frame =%d cur_frame=%d", __func__, async_policy->drop_frames, audio_sync_policy.s32TagFrame, audio_sync_policy.s32CurFrame);
+        } else if (async_policy->audiopolicy == HDMI_SYNC_AUDIO_INSERT) {
+            int insert_frames = async_policy->insert_frames;
+            audio_sync_policy.eSyncPolicy = MS12_SYNC_AUDIO_INSERT;
+            audio_sync_policy.s32TagFrame = insert_frames;
+            audio_sync_policy.s32CurFrame = 0;
+            ALOGI("%s insert frame =%d tag frame =%d cur_frame=%d ", __func__, async_policy->insert_frames, audio_sync_policy.s32TagFrame, audio_sync_policy.s32CurFrame);
+        }
+    }
+
+    if ((audio_sync_policy.eSyncPolicy == MS12_SYNC_AUDIO_DROP_PCM || audio_sync_policy.eSyncPolicy == MS12_SYNC_AUDIO_INSERT)
+        && (audio_sync_policy.s32TagFrame < 0 || audio_sync_policy.s32CurFrame < 0 || audio_sync_policy.s32CurFrame > audio_sync_policy.s32TagFrame)) {
+        ALOGE("%s, get error policy, policy=%d, tag frame =%d, cur_frame=%d, reset sync policy.", __func__, audio_sync_policy.eSyncPolicy, audio_sync_policy.s32TagFrame, audio_sync_policy.s32CurFrame);
+        audio_sync_policy.eSyncPolicy = MS12_SYNC_AUDIO_NORMAL_OUTPUT;
+        audio_sync_policy.s32TagFrame = 0;
+        audio_sync_policy.s32CurFrame = 0;
+    }
+    return audio_sync_policy;
+}
+
 int dolby_ms12_get_latency(struct dolby_ms12_desc *ms12, audio_format_t output_format)
 {
     int ms12_total_delay_frames = 0;
@@ -4566,7 +4636,9 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         ALOGI("%s set dtv sync callback %p", __func__, stream);
     } else
 #endif
-    if (aml_out->hw_sync_mode || (aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD)) {
+    if (is_same_patch_src(adev, SRC_HDMIIN) && patch) {
+        dolby_ms12_register_ms12sync_callback(ms12->dolby_ms12_ptr, ms12_hdmi_sync_callback, (void *)stream);
+    } else if (aml_out->hw_sync_mode || (aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD)) {
         dolby_ms12_register_ms12sync_callback(ms12->dolby_ms12_ptr, ms12_sync_callback, (void *)stream);
         aml_out->b_install_sync_callback = true;
     }

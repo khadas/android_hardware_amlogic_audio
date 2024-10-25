@@ -31,6 +31,7 @@
 #include "dtv_patch_hal_avsync.h"
 #include "dtv_patch_dtvsync.h"
 #endif
+#include "tv_patch_avsync.h"
 
 typedef void (*dtv_avsync_process_cb)(struct audio_stream_out *stream, size_t bytes, audio_format_t output_format);
 
@@ -314,6 +315,7 @@ struct aml_audio_patch
     bool is_dtscd;
     int ringbuffer_size;
     struct tv_param_config param_config;
+    struct sync_audio_policy async_policy;
 };
 
 void create_tvin_buffer(struct aml_audio_patch *patch);
