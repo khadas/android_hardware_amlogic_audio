@@ -192,6 +192,10 @@ static aml_dec_func_t *get_dynamic_decoder_function(aml_dec_t *aml_dec, audio_fo
         AM_LOGI("  aml_mpegh_func %p  pFunc:%p", (void *)&aml_mpegh_func, pFunc);
         return pFunc;
     }
+    case AUDIO_FORMAT_IEC61937: {
+        pFunc = get_iec_dec_func_handle();
+        return pFunc;
+    }
     default:
         if (format == AUDIO_FORMAT_DRA) {
             pFunc = get_dra_dec_func_handle();
