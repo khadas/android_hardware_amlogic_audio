@@ -21,6 +21,11 @@
 extern "C"  {
 #endif
 int setpar_eq(double G, double Q, unsigned int fc, unsigned int type, unsigned int band_id);
+int setpar_eq_post(double G, double Q, unsigned int fc, unsigned int type, unsigned int band_id);
+int setpar_eq_pa1(double G, double Q, unsigned int fc, unsigned int type, unsigned int band_id, int index);
+int setpar_eq_acc(double G, double Q, unsigned int fc, unsigned int type, unsigned int band_id, int ch);
+int setpar_3D_surround(unsigned int band_id, unsigned int fc, double gain);
+int setpar_3D_surround_pa1(unsigned int band_id, unsigned int fc, double gain, int index);
 #ifdef __cplusplus
 }
 #endif

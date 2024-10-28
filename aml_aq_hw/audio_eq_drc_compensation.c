@@ -689,11 +689,11 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
             if (parm) {
                 parm += 3;
                 int attack_time = 0, decay_time = 0;
-                float threshold = 0;
-                sscanf(parm, "%f -a %d -d %d", &threshold, &attack_time, &decay_time);
-                setfb_drc(0, attack_time, decay_time, 15, 0, threshold, 144);
-                ALOGI("%s() DRC: threshold:%fdB, attack_time:%dms, decay_time:%dms",
-                    __func__, threshold, attack_time, decay_time);
+                float threshold = 0, offset = 0;
+                sscanf(parm, "%f -a %d -d %d -o %f", &threshold, &attack_time, &decay_time, &offset);
+                ALOGI("%s() DRC: threshold:%f dB, attack_time:%dms, decay_time:%dms, offset:%f dB",
+                    __func__, threshold, attack_time, decay_time, offset);
+                setfb_drc(0, attack_time, decay_time, 15, 0, threshold, offset);
                 goto exit;
             }
             goto exit;

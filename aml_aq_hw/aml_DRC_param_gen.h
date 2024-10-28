@@ -21,10 +21,15 @@
 extern "C"  {
 #endif
 int setcsfilter_drc(unsigned int band_id, unsigned int fc);
+int setcsfilter_drc_pa1(unsigned int band_id, unsigned int fc, int index);
 int setmb_drc(unsigned int band_id, unsigned int attack_time, unsigned int release_time,
               unsigned int estimate_time, float K, float threshold);
 int setfb_drc(unsigned int band_id, unsigned int attack_time, unsigned int release_time,
-              unsigned int estimate_time, float K, float threshold, unsigned int delays);
+              unsigned int estimate_time, float K, float threshold, float offset);
+int setmb_drc_pa1(unsigned int band_id, unsigned int attack_time, unsigned int release_time,
+              unsigned int estimate_time, float K, float threshold, int index);
+int setfb_drc_pa1(unsigned int band_id, unsigned int attack_time, unsigned int release_time,
+              unsigned int estimate_time, float K, float threshold, float offset, int index);
 #ifdef __cplusplus
 }
 #endif
