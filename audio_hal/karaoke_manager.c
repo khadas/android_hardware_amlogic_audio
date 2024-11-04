@@ -31,6 +31,7 @@
 #include "audio_hw_ms12_common.h"
 #include "aml_reverb.h"
 #include "aml_config_data.h"
+#include "aml_config_parser.h"
 
 #define USB_DEFAULT_PERIOD_SIZE      512
 #define USB_DEFAULT_PERIOD_COUNT     4
@@ -237,7 +238,15 @@ static ssize_t mic_data_process(struct kara_manager *kara, size_t in_frames, siz
     if (kara->kara_mic_mute) {
         memset(kara->buf, 0, original_size); // mute mic data
     } else {
-        apply_volume(DbToAmpl(kara->kara_mic_gain), kara->buf, sample_size_in_bytes, original_size);
+        float volume = DbToAmpl(kara->kara_mic_gain); // source gain
+        if (KARA_OUTPUT_TYPE_HW_MIX == kara->kara_output_type) {
+            /* Volume need decrease to keep same level with main stream to speaker */
+            float vol_output = aml_get_output_volume_by_dev_type(AML_AUDIO_OUT_DEV_TYPE_SPEAKER); // sink gain
+            if (vol_output >= 0)
+                volume *= vol_output;
+        }
+        /* both sw&hw mixer use software volume process */
+        apply_volume(volume, kara->buf, sample_size_in_bytes, original_size);
     }
     if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) || in->debug) {
         if (KARA_INPUT_TYPE_USB_MIC == kara->kara_input_type) {
@@ -294,6 +303,8 @@ static ssize_t mic_data_output(struct kara_manager *kara, void *main_buffer, siz
     }
     enum pcm_format in_format = in->pcm_in_config.format;
     unsigned int in_sample_size = pcm_format_to_bits(in_format) / 8;
+    enum pcm_format out_format = aml_pcm_format_from_audio_format(kara->mixout_config.format);
+    unsigned int out_sample_size = pcm_format_to_bits(out_format) / 8;
 
     /* SW Mix Process Start */
     if (KARA_OUTPUT_TYPE_SW_MIX == kara->kara_output_type) {
@@ -387,11 +398,25 @@ static ssize_t mic_data_output(struct kara_manager *kara, void *main_buffer, siz
         /* 5.Provide data for recording data after mix process */
         provide_data_for_recorder(kara, KARA_RECORD_TYPE_MIC_AFTER_SW_MIX, main_buffer, kara->mixout_config, mixout_bytes);
         /* SW Mix Process End */
-    }else {
-        // add other output type here
+
+        return out_frames;
     }
 
-    return after_process_size;
+    /* HW Mix Process Start */
+    if (KARA_OUTPUT_TYPE_HW_MIX == kara->kara_output_type) {
+        /* all preprocess are handled by hal api of hw mixer */
+        if (aml_audio_mixer_write(&kara->hw_mixer, (void *)read_buff, original_size)) {
+            AM_LOGE("aml_audio_mixer_write error!");
+            return -1;
+        }
+        if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) || in->debug) {
+            aml_dump_audio_bitstreams("/data/audio/kara_send_to_hw_mixer.pcm", read_buff, original_size);
+        }
+        return out_frames;
+    }
+    /* HW Mix Process End */
+
+    return 0;
 }
 
 static int kara_mix_micphone(struct kara_manager *kara, void *buf, size_t bytes)
@@ -493,6 +518,54 @@ static int kara_open_aloop_handle(struct kara_manager *kara, struct audioCfg *cf
             kara->loopback_handle = NULL;
         }
     }
+    return 0;
+}
+
+/* karaoke init hw mixer */
+static int kara_init_hw_mixer(struct kara_manager *kara)
+{
+    if (!kara) {
+        AM_LOGE("Input null pointer");
+        return -EINVAL;
+    }
+
+    if (KARA_OUTPUT_TYPE_HW_MIX != kara->kara_output_type) {
+        AM_LOGI("kara_output_type(%d) do not need init hw mixer", kara->kara_output_type);
+        return 0;
+    }
+
+    /* init hw mixer */
+    // step1:init mixer type
+    kara->hw_mixer.mixer_type = AML_MIXER_TYPE_HW;
+    // step2:init original data config
+    memcpy(&kara->hw_mixer.sub_data.orig_cfg, &kara->in.cfg, sizeof(kara->in.cfg));
+    // step3:call aml_audio_mixer_init
+    if (aml_audio_mixer_init(&kara->hw_mixer)) {
+        AM_LOGE("aml_audio_mixer_init error!");
+        return -1;
+    }
+
+    return 0;
+}
+
+/* karaoke deinit hw mixer */
+static int kara_deinit_hw_mixer(struct kara_manager *kara)
+{
+    if (!kara) {
+        AM_LOGE("Input null pointer");
+        return -EINVAL;
+    }
+
+    if (KARA_OUTPUT_TYPE_HW_MIX != kara->kara_output_type) {
+        AM_LOGI("kara_output_type(%d) do not need deint hw mixer", kara->kara_output_type);
+        return 0;
+    }
+
+    if (aml_audio_mixer_deinit(&kara->hw_mixer)) {
+        AM_LOGE("aml_audio_mixer_deinit error!");
+        return -1;
+    }
+
     return 0;
 }
 
@@ -604,6 +677,15 @@ static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
     /* init ALOOP handle for recording */
     kara_open_aloop_handle(kara, cfg);
 
+    /* init for different type of mixer */
+    if (KARA_OUTPUT_TYPE_SW_MIX == kara->kara_output_type) {
+        // do nothing
+    } else if (KARA_OUTPUT_TYPE_HW_MIX == kara->kara_output_type) {
+        kara_init_hw_mixer(kara);
+    } else {
+        // add for other mixer type
+    }
+
     kara->karaoke_start = true;
     pthread_mutex_unlock(&kara->lock);
     AM_LOGI("success and exit");
@@ -713,6 +795,15 @@ static int kara_open_linein_micphone(struct kara_manager *kara, struct audioCfg 
     /* init ALOOP handle for recording */
     kara_open_aloop_handle(kara, cfg);
 
+    /* init for different type of mixer */
+    if (KARA_OUTPUT_TYPE_SW_MIX == kara->kara_output_type) {
+        // do nothing
+    } else if (KARA_OUTPUT_TYPE_HW_MIX == kara->kara_output_type) {
+        kara_init_hw_mixer(kara);
+    } else {
+        // add for other mixer type
+    }
+
     kara->karaoke_start = true;
     pthread_mutex_unlock(&kara->lock);
     AM_LOGI("success and exit");
@@ -765,14 +856,23 @@ static int kara_close_micphone(struct kara_manager *kara)
     if (kara->resample_handle) {
         aml_audio_resample_close(kara->resample_handle);
         kara->resample_handle = NULL;
+        ring_buffer_release(&kara->resample_buffer);
+        kara->resample_wait_count = 0;
     }
     kara->resample_wait_count = 0;
     /* close loopback handle */
     if (kara->loopback_handle) {
         pcm_close(kara->loopback_handle);
         kara->loopback_handle = NULL;
-        ring_buffer_release(&kara->resample_buffer);
-        kara->resample_wait_count = 0;
+    }
+
+    /* deinit for different type of mixer */
+    if (KARA_OUTPUT_TYPE_SW_MIX == kara->kara_output_type) {
+        // do nothing
+    } else if (KARA_OUTPUT_TYPE_HW_MIX == kara->kara_output_type) {
+        kara_deinit_hw_mixer(kara);
+    } else {
+        // add for other mixer type
     }
 
     pthread_mutex_unlock(&kara->lock);

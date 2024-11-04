@@ -125,10 +125,6 @@ struct audio_board_config {
     int builtinmic_alsa_dev_id;
 };
 
-int aml_audio_config_parser();
-int aml_get_jason_int_value(char* key,int defvalue);
-const char *aml_get_jason_str_value(const char* key, const char* defvalue);
-bool aml_get_codec_support(char* aformat);
 void aml_audio_board_config_init(struct audio_board_config *config);
 char * get_parameters_from_json_config(struct audio_board_config *board_config, const char *keys);
 

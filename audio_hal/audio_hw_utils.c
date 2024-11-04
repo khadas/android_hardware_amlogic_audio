@@ -4129,3 +4129,30 @@ audio_format_t aml_audio_format_from_pcm_format(enum pcm_format format)
     }
 }
 
+/* get output volume according to output_port_post_process & audio_hal_data_processing */
+float aml_get_output_volume_by_dev_type(aml_audio_out_dev_type_e device) {
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    if (!adev)
+        return -1.0;
+
+    float volume = 1.0;
+    switch (device) {
+        case AML_AUDIO_OUT_DEV_TYPE_SPEAKER:
+            volume *= adev->eq_data.p_gain.speaker * adev->sink_gain[OUTPORT_SPEAKER];
+            break;
+        case AML_AUDIO_OUT_DEV_TYPE_SPDIF:
+            volume *= adev->eq_data.p_gain.spdif_arc;
+            break;
+        case AML_AUDIO_OUT_DEV_TYPE_HEADPHONE:
+            volume *= adev->eq_data.p_gain.headphone * adev->sink_gain[OUTPORT_HEADPHONE];
+            break;
+        case AML_AUDIO_OUT_DEV_TYPE_OTHER:
+            volume *= adev->sink_gain[OUTPORT_SPEAKER];
+            break;
+        default:
+            volume *= adev->sink_gain[OUTPORT_SPEAKER];
+            break;
+    }
+
+    return volume;
+}

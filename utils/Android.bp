@@ -78,6 +78,7 @@ cc_library_shared {
         "aml_peq.c",
         "aml_reverb.c",
         "aml_audio_uevent.c",
+        "aml_config_parser.c",
     ],
 
     shared_libs: [
@@ -89,6 +90,10 @@ cc_library_shared {
         "libaudioutils",
         "libdroidaudiospdif",
         "android.hardware.audio.common-util",
+    ],
+
+    local_include_dirs: [
+        "cJSON",
     ],
 
     cflags: [

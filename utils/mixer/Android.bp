@@ -1,0 +1,46 @@
+package {
+    // See: http://go/android-license-faq
+    // A large-scale-change added 'default_applicable_licenses' to import
+    // all of the 'license_kinds' from "hardware_amlogic_license"
+    // to get the below license kinds:
+    //   SPDX-license-identifier-Apache-2.0
+    default_applicable_licenses: ["hardware_amlogic_license"],
+}
+
+cc_library_shared {
+    name: "libamlaudiomixer",
+    vendor: true,
+    proprietary: true,
+    srcs: [
+        "aml_audio_mixer.c",
+    ],
+
+    header_libs: [
+        "libaudioclient_headers",
+        "libaudioutils_headers",
+        "libaudio_system_headers",
+        "libamaudioutils_headers",
+        "libhardware_headers",
+    ],
+    shared_libs: [
+        "libamaudioutils",
+        "libaudioutils",
+        "libcutils",
+        "liblog",
+        "libutils",
+        "libamlresampler",
+        "libtinyalsa",
+    ],
+
+    include_dirs: [
+        "hardware/amlogic/audio/utils/cJSON",
+    ],
+
+    cflags: [
+        "-Werror",
+        "-Wno-unused-label",
+        "-Wno-unused-parameter",
+    ],
+
+    export_include_dirs: ["include"],
+}

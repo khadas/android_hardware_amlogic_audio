@@ -42,6 +42,7 @@
 #define PORT_ECHO_REFERENCE 13
 #define PORT_I2S4HDMIRX    14
 #define PORT_I2S4PARSER    15
+#define PORT_HW_MIXER      16
 
 #define PLAYBACK           0
 #define CAPTURE            1

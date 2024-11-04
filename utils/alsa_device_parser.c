@@ -65,7 +65,7 @@
 #define ALSAPORT_EARC             "alsaPORT-earc"
 #define ALSAPORT_I2S4HDMIRX       "i2s4hdmirx"
 #define ALSAPORT_I2S4PARSER       "alsaPORT-i2s4parser"
-
+#define ALSAPORT_HW_MIXER         "alsaPORT-mixer"       /* hw mixer */
 
 struct AudioDeviceDescriptor {
 	char name[NAME_LEN];
@@ -99,6 +99,7 @@ struct alsa_info {
 	struct AudioDeviceDescriptor *earc_descrpt;
 	struct AudioDeviceDescriptor *i2s4hdmirx_descrpt;
 	struct AudioDeviceDescriptor *i2s4parser_descrpt;
+	struct AudioDeviceDescriptor *hw_mixer_descrpt;
 };
 
 static struct alsa_info *p_aml_alsa_info;
@@ -299,6 +300,9 @@ void alsa_device_parser_pcm_string(struct alsa_info *p_info, char *InputBuffer)
 				} else if (!strncmp(PortName, ALSAPORT_EARC, strlen(ALSAPORT_EARC)) &&
 					p_info->earc_descrpt == NULL) {
 					p_info->earc_descrpt = mAudioDeviceDescriptor;
+				} else if (!strncmp(PortName, ALSAPORT_HW_MIXER, strlen(ALSAPORT_HW_MIXER)) &&
+					p_info->hw_mixer_descrpt == NULL) {
+					p_info->hw_mixer_descrpt = mAudioDeviceDescriptor;
 				} else {
 					ALOGD("%s(), port:%s, not used for any desc", __func__, PortName);
 					aml_audio_free(mAudioDeviceDescriptor);
@@ -440,6 +444,9 @@ int alsa_device_update_pcm_index(int alsaPORT, int stream)
 		break;
 	case PORT_I2S4PARSER:
 		pADD = p_info->i2s4parser_descrpt;
+		break;
+	case PORT_HW_MIXER:
+		pADD = p_info->hw_mixer_descrpt;
 		break;
 	default:
 		pADD = p_info->i2s_descrpt;

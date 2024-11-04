@@ -347,4 +347,7 @@ void aml_unlock_lib_address(void);
 
 bool is_aml_chip_support_feature(const char *path);
 
+/* get volume of output device ignore src gain according to dev type */
+float aml_get_output_volume_by_dev_type(aml_audio_out_dev_type_e device);
+
 #endif

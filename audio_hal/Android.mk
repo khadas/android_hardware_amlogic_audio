@@ -108,7 +108,6 @@ include $(BUILD_PREBUILT)
         aml_audio_nonms12_render.c \
         karaoke_manager.c \
         audio_usb_hal.c \
-        aml_config_parser.c \
         aml_config_data.c \
         aml_audio_scaletempo.c \
         aml_audio_output.c \
@@ -171,7 +170,8 @@ include $(BUILD_PREBUILT)
         libbluetooth_audio_session_aidl \
         libbinder_ndk \
         libbase \
-        libfmq
+        libfmq \
+        libamlaudiomixer
 
     LOCAL_STATIC_LIBRARIES += \
         libAudioSignalProcess

@@ -128,6 +128,7 @@ static struct aml_mixer_list gAmlMixerList[] = {
     {AML_MIXER_ID_AED_MASTER_VOLUME, "AED master volume"},
     {AML_MIXER_ID_AED_LCH_VOLUME, "AED Lch volume"},
     {AML_MIXER_ID_AED_RCH_VOLUME, "AED Rch volume"},
+    {AML_MIXER_ID_HW_MIXER_VOLUME, "mixer vol"},
 };
 
 static char *get_mixer_name_by_id(int mixer_id)

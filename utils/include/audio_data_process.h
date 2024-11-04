@@ -123,4 +123,7 @@ void deinit_aml_pcm_downmix(aml_pcm_downmix_st *p_downmix);
 int do_downmix_to_2ch(aml_pcm_downmix_st *p_downmix, void *data_in, size_t in_frames, struct audioCfg *p_in_cfg);
 void Downmix_foldFrom7Point1(float *pSrc, float *pDst, size_t numFrames, bool accumulate);
 
+int aml_convert_audio_format(unsigned int samples, void *in_buffer, void *out_buffer,
+                              audio_format_t in_format, audio_format_t out_format);
+
 #endif

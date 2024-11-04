@@ -997,3 +997,57 @@ void Downmix_foldFrom7Point1(float *pSrc, float *pDst, size_t numFrames, bool ac
     }
 }
 
+/* audio format convert */
+int aml_convert_audio_format(unsigned int samples, void *in_buffer, void *out_buffer,
+                              audio_format_t in_format, audio_format_t out_format)
+{
+    if (0 == samples || !in_buffer || !out_buffer ) {
+        return -EINVAL;
+    }
+
+    switch (out_format) {
+        case AUDIO_FORMAT_PCM_16_BIT:
+            switch (in_format) {
+                case AUDIO_FORMAT_PCM_16_BIT:
+                    break;
+                case AUDIO_FORMAT_PCM_32_BIT:
+                {
+                    int32_t *input32 = (int32_t *)in_buffer;
+                    int16_t *output16 = (int16_t *)out_buffer;
+                    for (int i = samples - 1; i >= 0; i--) {
+                        int32_t samp = ((int32_t)input32[i]);
+                        output16[i] = CLIPSHORT((int32_t)(samp));
+                    }
+                    break;
+                }
+                default:
+                    goto err;
+            }
+            break;
+        case AUDIO_FORMAT_PCM_32_BIT:
+            switch (in_format) {
+                case AUDIO_FORMAT_PCM_16_BIT:
+                {
+                    int16_t *input16 = (int16_t *)in_buffer;
+                    int32_t *output32 = (int32_t *)out_buffer;
+                    for (int i = samples - 1; i >= 0; i--) {
+                        int32_t samp = ((int32_t)input16[i]) << 16;
+                        output32[i] = CLIPINT((int64_t)(samp));
+                    }
+                    break;
+                }
+                case AUDIO_FORMAT_PCM_32_BIT:
+                    break;
+                default:
+                    goto err;
+            }
+            break;
+        default:
+            goto err;
+    }
+
+    return 0;
+err:
+    AM_LOGE("out_format:%#x in_format:%#x not supported", out_format, in_format);
+    return -EINVAL;
+}
