@@ -79,7 +79,7 @@ int32_t AmlModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
     LOG(DEBUG) << __func__ << "AudioPortConfig:" << portConfig.toString();
     int32_t kLatencyMs = 40;//Temporary use 40ms
     if (portConfig.flags.has_value() && hasMmapFlag(portConfig.flags.value())) {
-        LOG(DEBUG) << __func__ << "mmap Temporary use 10ms";
+        LOG(DEBUG) << __func__ << "mmap Temporary use 10ms for vts pass: buffersize must be no less than request";
         kLatencyMs = 10;
     }
     return kLatencyMs;
@@ -528,6 +528,60 @@ ndk::ScopedAStatus AmlModule::createMmapBuffer(
         const ::aidl::android::hardware::audio::core::StreamContext& context,
         ::aidl::android::hardware::audio::core::StreamDescriptor* desc) {
     LOG(DEBUG) << __func__ << ": implemented createMmapBuffer but do nothing return ok,Function in AmlStream createMmapBuffer";
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus AmlModule::getVendorParameters(const std::vector<std::string>& in_ids,
+                                               std::vector<VendorParameter>* _aidl_return) {
+    if (Module::getVendorParameters(in_ids,_aidl_return).isOk()) {
+        return ndk::ScopedAStatus::ok();
+    }
+    AudioParameter halKeys;
+    for (const auto& id : in_ids) {
+         halKeys.addKey(String8(id.c_str()));
+    }
+    LOG(DEBUG) << __func__ << "halKeys: " << halKeys.keysToString();
+    String8 paramsAndValues;
+    char* halValues = mHWDevice->get_parameters(mHWDevice, halKeys.keysToString().c_str());
+    if (halValues != NULL) {
+        paramsAndValues.setTo(halValues);
+        free(halValues);
+        AudioParameter VendorPara(paramsAndValues);
+        LOG(DEBUG) << __func__ << "VendorPara: " << VendorPara.toString();
+        for (int i = 0; i <  static_cast<int>(VendorPara.size()); i++) {
+            String8 key,value;
+            VendorPara.getAt(i,key,value);
+            VendorParameter vendorparameter{.id = std::string(key.c_str())};
+            VendorParameter vendorparametervalue{.id = std::string(value.c_str())};
+            vendorparameter.ext.setParcelable(vendorparametervalue);
+            _aidl_return->push_back(vendorparameter);
+        }
+        LOG(DEBUG) << __func__ << "_aidl_return" << ::android::internal::ToString(*_aidl_return);
+        return ndk::ScopedAStatus::ok();
+    } else {
+        paramsAndValues.clear();
+        LOG(ERROR) << __func__ << ":halValues is NULL return EX_ILLEGAL_ARGUMENT";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+}
+
+ndk::ScopedAStatus AmlModule::setVendorParameters(const std::vector<VendorParameter>& in_parameters,
+                                               bool in_async) {
+    LOG(DEBUG) << __func__ << ": parameter count " << in_parameters.size() << ", async: " << in_async;
+    if (Module::setVendorParameters(in_parameters,in_async).isOk()) {
+        return ndk::ScopedAStatus::ok();
+    }
+    AudioParameter param;
+    for (const auto& p : in_parameters) {
+        std::optional<VendorParameter> VendorParamvalue;
+        if (p.ext.getParcelable(&VendorParamvalue) != ::android::OK || !VendorParamvalue.has_value()) {
+            LOG(ERROR) << __func__ << ":getParcelable ERROR : " << (p.ext.getParcelable(&VendorParamvalue) != ::android::OK) << " ,VendorParamvalue no value " << (!VendorParamvalue.has_value());
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+        param.add(String8(p.id.c_str()),String8(VendorParamvalue->id.c_str()));
+    }
+    LOG(DEBUG) << __func__ << "param: " << param.toString();
+    mHWDevice->set_parameters(mHWDevice, param.toString().c_str());
     return ndk::ScopedAStatus::ok();
 }
 

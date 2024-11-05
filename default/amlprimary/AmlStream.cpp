@@ -217,14 +217,70 @@ ndk::ScopedAStatus AmlStream::updateHwAvSyncId(int32_t in_hwAvSyncId) {
 
 ndk::ScopedAStatus AmlStream::setConnectedDevices(
         const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices) {
-    audio_output_flags_t halflags =  AmlAidlConversion::get_audio_output_flags_t(getContext().getFlags());
-    bool isprimary = halflags == AUDIO_OUTPUT_FLAG_PRIMARY;
-    LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle()  << ":mIsInput:" << mIsInput << "isprimary:" << isprimary;
+    LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle()  << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput << "!devices.empty():" << !devices.empty();
     mWorker->setIsConnected(!devices.empty());
-    if (!mIsInput && isprimary) {
+    if (!mIsInput && mIsPrimaryOutput) {
         mWorker->setIsConnected(true);
     }
     mConnectedDevices = devices;
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus AmlStream::getVendorParameters(
+        const std::vector<std::string>& in_ids, std::vector<VendorParameter>* _aidl_return) {
+    LOG(DEBUG) << __func__ << ": id count: " << in_ids.size();
+    AudioParameter halKeys;
+    for (const auto& id : in_ids) {
+         halKeys.addKey(String8(id.c_str()));
+    }
+    LOG(DEBUG) << __func__ << "halKeys: " << halKeys.keysToString();
+    String8 paramsAndValues;
+    char* halValues;
+    if (mIsInput) {
+        halValues = mHWStreamIn->common.get_parameters(&mHWStreamIn->common,halKeys.keysToString().c_str());
+    } else {
+        halValues = mHWStreamOut->common.get_parameters(&mHWStreamOut->common, halKeys.keysToString().c_str());
+    }
+    if (halValues != NULL) {
+        paramsAndValues.setTo(halValues);
+        free(halValues);
+        AudioParameter VendorPara(paramsAndValues);
+        LOG(DEBUG) << __func__ << "VendorPara: " << VendorPara.toString();
+        for (int i = 0; i <  static_cast<int>(VendorPara.size()); i++) {
+            String8 key,value;
+            VendorPara.getAt(i,key,value);
+            VendorParameter vendorparameter{.id = std::string(key.c_str())};
+            VendorParameter vendorparametervalue{.id = std::string(value.c_str())};
+            vendorparameter.ext.setParcelable(vendorparametervalue);
+            _aidl_return->push_back(vendorparameter);
+        }
+        LOG(DEBUG) << __func__ << "_aidl_return" << ::android::internal::ToString(*_aidl_return);
+        return ndk::ScopedAStatus::ok();
+    } else {
+        paramsAndValues.clear();
+        LOG(ERROR) << __func__ << ":halValues is NULL return EX_ILLEGAL_ARGUMENT";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+}
+
+ndk::ScopedAStatus AmlStream::setVendorParameters(
+        const std::vector<VendorParameter>& in_parameters, bool in_async) {
+    LOG(DEBUG) << __func__ << ":mIsInput:" << mIsInput <<", parameters count " << in_parameters.size() << ", async: " << in_async;
+    AudioParameter param;
+    for (const auto& p : in_parameters) {
+        std::optional<VendorParameter> VendorParamvalue;
+        if (p.ext.getParcelable(&VendorParamvalue) != ::android::OK || !VendorParamvalue.has_value()) {
+            LOG(ERROR) << __func__ << ":getParcelable ERROR : " << (p.ext.getParcelable(&VendorParamvalue) != ::android::OK) << " ,VendorParamvalue no value " << (!VendorParamvalue.has_value());
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+        param.add(String8(p.id.c_str()),String8(VendorParamvalue->id.c_str()));
+    }
+    LOG(DEBUG) << __func__ << "param: " << param.toString();
+    if (mIsInput) {
+        mHWStreamIn->common.set_parameters(&mHWStreamIn->common, param.toString().c_str());
+    } else {
+        mHWStreamOut->common.set_parameters(&mHWStreamOut->common, param.toString().c_str());
+    }
     return ndk::ScopedAStatus::ok();
 }
 
@@ -436,7 +492,7 @@ std::unique_ptr<StreamCommonInterfaceEx> AmlStreamOut::createNewStream(
     halConfig.format = AmlAidlConversion::get_audio_format_t(mContextInstance.getFormat());
     audio_offload_info_t offload_info = AUDIO_INFO_INITIALIZER ;
     if (mOffloadInfo.has_value()) {
-        LOG(DEBUG) << __func__ << " mOffloadInfo.has_value ";
+        LOG(DEBUG) << __func__ << " mOffloadInfo.has_value :" << mOffloadInfo->toString();
         offload_info =  AmlAidlConversion::get_audio_offload_info_t(mOffloadInfo.value());
     }
     halConfig.offload_info = offload_info;

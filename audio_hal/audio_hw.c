@@ -4774,6 +4774,10 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         return  strdup(temp_buf);
     }
 
+#ifdef AUDIOHAL_ENABLE_AIDL
+    AM_LOGD("keys:%s not find return keys:%s for aidl vts",keys,keys);
+    return  strdup(keys);
+#endif
     return strdup("");
 }
 

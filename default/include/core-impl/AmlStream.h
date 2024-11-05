@@ -46,7 +46,10 @@ class AmlStream : public StreamCommonImpl {
             override;
     ndk::ScopedAStatus initInstance(
         const std::shared_ptr<StreamCommonInterface>& delegate) override;
-
+    ndk::ScopedAStatus getVendorParameters(const std::vector<std::string>& in_ids,
+                                           std::vector<VendorParameter>* _aidl_return) override;
+    ndk::ScopedAStatus setVendorParameters(const std::vector<VendorParameter>& in_parameters,
+                                           bool in_async) override;
   protected:
     const bool mIsAsynchronous;
     const size_t mBufferSizeFrames;
