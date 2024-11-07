@@ -480,9 +480,11 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 
                         patch->dtvsync->cur_outapts = aml_dec->out_frame_pts - decoder_latency - alsa_latency + ddp_tuning_latency + force_setting_delay;
                         if (get_debug_value(AML_DEBUG_AUDIOHAL_AUT)) {
-                            ALOGI("frame_pts:%" PRIx64 ", output_pts:%" PRIx64 ", latency:%" PRId64 " ms.",\
-                                aml_dec->out_frame_pts, patch->dtvsync->cur_outapts,\
+                            ALOGI("frame_pts:%" PRIx64 ", output_pts:%" PRIx64 ", latency:%" PRId64 " ms ",\
+                                aml_dec->out_frame_pts, patch->dtvsync->cur_outapts,
                                 (aml_dec->out_frame_pts - patch->dtvsync->cur_outapts) / 90);
+                            ALOGI("alsa_latency %d ms decoder_latency %d ms ddp_tuning_latency %d ms force_setting_delay %d ms ",
+                                alsa_latency / 90,decoder_latency /90, ddp_tuning_latency /90,  force_setting_delay/90);
                         }
                     }
                     //sync process here
@@ -608,6 +610,12 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     if (adev->useAudioMixer) {
                         init_mixer_input_port(adev->mixerData, &aml_out->audioCfg, aml_out->flags,
                             on_notify_cbk, aml_out, on_input_avail_cbk, aml_out, NULL, NULL, 1.0);
+#ifdef ENABLE_DVB_PATCH
+                        if (do_sync_flag) {
+                            int start_threshold = 3 * MIXER_FRAME_COUNT * audio_bytes_per_sample(output_format) * pcmDataFormat.channelCount;//24ms
+                            mixer_set_inport_start_threshold(adev->mixerData, aml_out->inputPortID, start_threshold );
+                        }
+#endif
                         AM_LOGI("direct port:%s", mixerInputType2Str(get_input_port_type(&aml_out->audioCfg, aml_out->flags)));
                     }
                     if (!adev->useAudioMixer && is_dts_format(aml_out->hal_internal_format) && eDolbyMS12Lib != adev->dolby_lib_type_last) {

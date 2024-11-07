@@ -3271,7 +3271,7 @@ void *audio_dtv_patch_input_threadloop(void *data)
           __FUNCTION__, patch->input_thread_exit);
 
     prctl(PR_SET_NAME, (unsigned long)"dtv_input_patch");
-    aml_set_thread_sched_priority("dtv_input_patch", patch->audio_input_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 1);
+    aml_set_thread_sched_priority("dtv_input_patch", patch->audio_input_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 2);
     /*affinity the thread to cpu/apu which has few IRQ*/
     aml_audio_set_cpu_affinity(false);
     dtv_package_list_init(list);
@@ -3804,12 +3804,16 @@ void update_dtv_audio_patch_format_info(struct aml_stream_out *aml_out) {
             } else {
                 patch->in_format = aml_dec->format;
             }
-            patch->chanmask = audio_channel_out_mask_from_count(dec_info.dec_info.stream_ch);
-            patch->sample_rate = dec_info.dec_info.stream_sr;
+            if (dec_info.dec_info.stream_ch != 0) {
+                patch->in_chanmask = audio_channel_out_mask_from_count(dec_info.dec_info.stream_ch);
+            }
+            if (dec_info.dec_info.stream_sr != 0) {
+                patch->in_sample_rate = dec_info.dec_info.stream_sr;
+            }
         }
     }
     if (aml_dev->debug_flag > 0)
-        ALOGI("patch->in_format %0x patch->chanmask %0x patch->sample_rate %d",patch->in_format, patch->chanmask, patch->sample_rate);
+        ALOGI("patch->in_format %0x patch->chanmask %0x patch->sample_rate %d",patch->in_format, patch->in_chanmask, patch->in_sample_rate);
 }
 
 void aml_audio_flush_dtv_output(struct aml_stream_out *aml_out) {
@@ -3975,7 +3979,7 @@ void *audio_dtv_patch_output_threadloop_v2(void *data)
           __FUNCTION__, patch->output_thread_exit);
 
     prctl(PR_SET_NAME, (unsigned long)"dtv_output_patch");
-    aml_set_thread_sched_priority("dtv_output_patch", patch->audio_output_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 2);
+    aml_set_thread_sched_priority("dtv_output_patch", patch->audio_output_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 1);
     /*affinity the thread to cpu/apu which has few IRQ*/
     aml_audio_set_cpu_affinity(true);
     aml_out->output_speed = 1.0f;
@@ -5577,13 +5581,13 @@ bool on_stream_format_changed(struct aml_stream_out *aml_out) {
         ret = true;
     }
 
-    if (aml_out->hal_channel_mask != audio_patch->chanmask) {
-        aml_out->hal_channel_mask = audio_patch->chanmask;
+    if (aml_out->hal_channel_mask != audio_patch->in_chanmask) {
+        aml_out->hal_channel_mask = audio_patch->in_chanmask;
         ret = true;
     }
 
-    if (aml_out->hal_rate != audio_patch->sample_rate) {
-        aml_out->hal_rate = audio_patch->sample_rate;
+    if (aml_out->hal_rate != audio_patch->in_sample_rate) {
+        aml_out->hal_rate = audio_patch->in_sample_rate;
         ret = true;
     }
 
