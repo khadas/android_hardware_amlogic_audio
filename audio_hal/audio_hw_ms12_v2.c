@@ -1190,6 +1190,10 @@ int get_the_dolby_ms12_prepared(
     ms12->sys_audio_base_pos = adev->sys_audio_frame_written;
     ms12->deep_buf_audio_base_pos = adev->deep_buf_audio_frame_written;
     ms12->sys_audio_skip     = 0;
+    ms12->sys_audio_bytes_send    = 0;
+    ms12->sys_audio_bytes_cost    = 0;
+    ms12->sys_audio_frame_next_timestamp = 0;
+    pthread_mutex_init(&ms12->sys_timestamp_lock, NULL);
     ms12->deep_buf_audio_skip = 0;
     ms12->dap_pcm_frames     = 0;
     ms12->stereo_pcm_frames  = 0;
@@ -2034,6 +2038,7 @@ int dolby_ms12_system_process(
                 , mixer_default_samplerate);
         if (dolby_ms12_input_bytes > 0) {
             *use_size = dolby_ms12_input_bytes;
+            ms12->sys_audio_bytes_send += dolby_ms12_input_bytes;
             ret = 0;
         }else {
             *use_size = 0;
@@ -3334,6 +3339,8 @@ int bitstream_output(void *buffer, void *priv_data, size_t size)
     bitstream_delay_ms = aml_audio_spdifout_get_delay(bitstream_out->spdifout_handle);
     ALOGV("%s delay=%d", __func__, bitstream_delay_ms);
 
+    ms12_update_system_current_write_timestamp((struct audio_stream_out *)aml_out);
+
     if (adev->debug_flag > 1) {
         ALOGI("-%s() ret %d", __FUNCTION__, ret);
     }
@@ -3413,6 +3420,9 @@ int spdif_bitstream_output(void *buffer, void *priv_data, size_t size)
     ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, output_format, output_format, DDP_OUTPUT_SAMPLE_RATE, 2, AUDIO_CHANNEL_OUT_STEREO, buffer, size);
     aml_audio_trace_int("spdif_bitstream_output", 0);
 
+    // Todo for dual spdif case
+    //ms12_update_system_current_write_timestamp((struct audio_stream_out *)aml_out);
+
     return ret;
 }
 
@@ -3430,6 +3440,8 @@ int mat_bitstream_output(void *buffer, void *priv_data, size_t size)
     bool is_earc = is_earc_connected(adev);
     int ret = 0;
     int bitstream_delay_ms = 0;
+    char * buf_data = (char *) buffer;
+    bool bmat_sync = 0;
 
     if (adev->debug_flag > 1) {
         ALOGI("+%s() size %zu,dual_output = %d, optical_format = 0x%x, sink_format = 0x%x out total=%d main in=%d",
@@ -3468,10 +3480,19 @@ int mat_bitstream_output(void *buffer, void *priv_data, size_t size)
         dump_ms12_output_data(buffer, size, MS12_OUTPUT_BITSTREAM_MAT_FILE);
     }
 
+    if (buf_data && size > 4)
+        /* if it is the sync word of MAT, it means the beginning of MAT*/
+        if ((buf_data[0] == 0x7) && (buf_data[1] == 0x9e) && (buf_data[2] == 0x0) && (buf_data[3] == 0x4)) {
+            bmat_sync = 1;
+        }
+
     aml_audio_trace_int("aml_mat_bitstream_output", size);
     ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, output_format, output_format, DDP_OUTPUT_SAMPLE_RATE, 8, AUDIO_CHANNEL_OUT_7POINT1, buffer, size);
     aml_audio_trace_int("aml_mat_bitstream_output", 0);
 
+    /*if it is the mat sync header, it is half of the frame, it will be cached in spdif encoder*/
+    if (bmat_sync == 0)
+        ms12_update_system_current_write_timestamp((struct audio_stream_out *)aml_out);
 
     bitstream_delay_ms = aml_audio_spdifout_get_delay(bitstream_out->spdifout_handle);
     ALOGV("%s delay=%d", __func__, bitstream_delay_ms);

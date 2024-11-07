@@ -171,11 +171,19 @@ struct dolby_ms12_desc {
     int ms12_digital_audio_format;
     audio_format_t optical_format;
     audio_format_t sink_format;
+    /*ms12 system input parameters*/
     struct timespec  sys_audio_timestamp;
     uint64_t sys_audio_frame_pos;
     uint64_t sys_audio_base_pos;
     uint64_t sys_audio_skip;
     uint64_t last_sys_audio_cost_pos;
+    pthread_mutex_t sys_timestamp_lock;  /*used to lock the update timestamp*/
+    uint64_t sys_audio_bytes_send;       /*the system data bytes send to ms12 */
+    uint64_t sys_audio_bytes_cost;       /*the system data bytes cost by ms12 */
+    uint64_t last_sys_audio_bytes_cost;
+    int64_t  sys_audio_frame_next_timestamp;   /*the next_timestamp for sys_audio_bytes_cost*/
+    int64_t  last_sys_audio_frame_next_timestamp;
+
     /*ms12 main input information */
     audio_format_t main_input_fmt;
     unsigned int main_input_sr;

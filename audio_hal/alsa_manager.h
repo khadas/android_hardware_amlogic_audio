@@ -111,9 +111,11 @@ int aml_alsa_output_stop_new(void *handle);
 int aml_alsa_output_data_handle(void *handle, void *output_buffer, size_t size, int value, bool is_mute);
 
 void alsa_out_reconfig_params(struct audio_stream_out *stream);
-enum pcm_format convert_audio_format_2_alsa_format(audio_format_t format);
 /*
 * get struct pcm* instance from alsa_handle
 */
 void *get_internal_pcm(void *handle);
+
+int get_alsa_next_write_timestamp(const struct audio_stream_out *stream, int64_t *timestamp);
+
 #endif // _ALSA_MANAGER_H_

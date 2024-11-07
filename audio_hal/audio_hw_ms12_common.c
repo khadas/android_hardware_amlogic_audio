@@ -994,3 +994,88 @@ void pcm_data_do_pre_attenuation(const void *buffer
     }
 }
 
+
+int ms12_get_system_next_write_timestamp(const struct audio_stream_out *stream, int64_t *timestamp) {
+    struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    int64_t ms12_hal_latencyInHrt = 0;
+    int64_t  ms12_frame_latency = 0;
+    size_t frame_size = audio_stream_out_frame_size(stream);
+    int debug = get_debug_value(AML_DEBUG_AUDIOHAL_MRM);
+
+    if (!adev->ms12.dolby_ms12_enable) {
+        return INVALID_STATE;
+    }
+
+    if (adev->ms12.sys_data_write2alsa_status == 0) {
+        ALOGE("ms12 system sound is not ready to write");
+        return INVALID_STATE;
+    }
+
+    pthread_mutex_lock (&adev->ms12.sys_timestamp_lock);
+    if (frame_size != 0) {
+        ms12_frame_latency = (adev->ms12.sys_audio_bytes_send - adev->ms12.sys_audio_bytes_cost) / frame_size;
+        if (ms12_frame_latency < 0) {
+            ms12_frame_latency = 0;
+            ALOGE("wrong ms12 latency send=%" PRId64 " cost=%" PRId64 "  ", adev->ms12.sys_audio_bytes_send, adev->ms12.sys_audio_bytes_cost);
+        }
+    }
+
+    ms12_hal_latencyInHrt = (ms12_frame_latency * NSEC_PER_SEC / aml_out->hal_rate);  //nanosecond precision, Local HRT clock on POP1 SOC
+    if (debug)
+        ALOGI("%s send =%" PRId64 " cost =%" PRId64 " ms12_frame_latency=%" PRId64 " ms12 hal latency %" PRId64 " ",
+        __func__, adev->ms12.sys_audio_bytes_send, adev->ms12.sys_audio_bytes_cost, ms12_frame_latency, ms12_hal_latencyInHrt);
+    *timestamp = adev->ms12.sys_audio_frame_next_timestamp + ms12_hal_latencyInHrt;
+    pthread_mutex_unlock (&adev->ms12.sys_timestamp_lock);
+
+    if (aml_out->last_timestamp > (long long)(*timestamp)) {
+        ALOGE("%s(), wrong get Next buffer last timestamp=%" PRId64 " now =%" PRId64 " ", __FUNCTION__, aml_out->last_timestamp, *timestamp);
+        return INVALID_STATE;
+    }
+    if (debug)
+        ALOGI("%s(), get Next buffer timestamp=%" PRId64 " diff=%" PRId64 " ", __FUNCTION__, *timestamp, *timestamp - aml_out->last_timestamp);
+    aml_out->last_timestamp = (long long)(*timestamp);
+
+    return 0;
+}
+
+int ms12_update_system_current_write_timestamp(const struct audio_stream_out *stream) {
+    struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    uint64_t  sys_total_cost = 0;
+    int debug = get_debug_value(AML_DEBUG_AUDIOHAL_MRM);
+    int delay  = 0;
+    if (!adev->ms12.dolby_ms12_enable) {
+        return INVALID_STATE;
+    }
+
+    pthread_mutex_lock (&adev->ms12.sys_timestamp_lock);
+    //dolby_ms12_get_decoder_nframes_pcm_output(adev->ms12.dolby_ms12_ptr, AUDIO_SYSTEM_MIXER_NODE_SYSTEM, MAIN_INPUT_STREAM);
+    sys_total_cost = dolby_ms12_get_consumed_sys_audio();
+
+#ifndef AUDIO_HAL_DISABLE_MS12
+    if ((adev->sink_format == AUDIO_FORMAT_E_AC3) || (adev->sink_format == AUDIO_FORMAT_E_AC3_JOC)) {
+        dolby_ms12_get_latency_for_ddp_out(&delay);
+    } else if (adev->sink_format == AUDIO_FORMAT_MAT) {
+        dolby_ms12_get_latency_for_mat_out(&delay);
+    } else {
+        dolby_ms12_get_latency_for_stereo_out(&delay);
+    }
+#endif
+    if (delay > 0 && sys_total_cost >= (delay)) {
+        sys_total_cost -= delay;
+    }
+    adev->ms12.sys_audio_bytes_cost = sys_total_cost * audio_stream_out_frame_size(stream);
+    //ALOGI("%s cost diff =%lld", __func__, sys_total_cost / 4 - dolby_ms12_get_decoder_nframes_pcm_output(adev->ms12.dolby_ms12_ptr, AUDIO_SYSTEM_MIXER_NODE_SYSTEM, MAIN_INPUT_STREAM));
+    get_alsa_next_write_timestamp((struct audio_stream_out *)aml_out, &adev->ms12.sys_audio_frame_next_timestamp);
+    pthread_mutex_unlock (&adev->ms12.sys_timestamp_lock);
+    if (debug)
+        ALOGI("delay =%d sys_total_cost=%" PRId64 " diff =%" PRId64 " time diff =%" PRId64 "ms timestamp=%" PRId64 " diff =%" PRId64 "",
+            delay, sys_total_cost, (sys_total_cost - adev->ms12.last_sys_audio_bytes_cost), (sys_total_cost - adev->ms12.last_sys_audio_bytes_cost) / (48),
+            adev->ms12.sys_audio_frame_next_timestamp, adev->ms12.sys_audio_frame_next_timestamp - adev->ms12.last_sys_audio_frame_next_timestamp);
+
+    adev->ms12.last_sys_audio_bytes_cost = sys_total_cost;
+    adev->ms12.last_sys_audio_frame_next_timestamp = adev->ms12.sys_audio_frame_next_timestamp;
+    return 0;
+}
+

@@ -93,7 +93,7 @@ static int provide_data_for_recorder(struct kara_manager *kara,
                     }
                 }
                 /* adjust to channel supported by echo_reference */
-                enum pcm_format format = convert_audio_format_2_alsa_format(config.format);
+                enum pcm_format format = aml_pcm_format_from_audio_format(config.format);
                 unsigned int sample_size_in_bytes = pcm_format_to_bits(format) / 8;
                 after_process_size = adjust_channels(buffer, config.channelCnt,
                                         in->conversion_buffer, channel_support,
@@ -356,7 +356,7 @@ static ssize_t mic_data_output(struct kara_manager *kara, void *main_buffer, siz
                     return 0;
                 }
                 // copy resample data to out buffer
-                enum pcm_format out_format = convert_audio_format_2_alsa_format(kara->mixout_config.format);
+                enum pcm_format out_format = aml_pcm_format_from_audio_format(kara->mixout_config.format);
                 int out_sample_size = pcm_format_to_bits(out_format) / 8;
                 int single_bytes = mixout_bytes * in_sample_size / out_sample_size;
                 if (get_buffer_read_space(&kara->resample_buffer) >= single_bytes) {
@@ -482,7 +482,7 @@ static int kara_open_aloop_handle(struct kara_manager *kara, struct audioCfg *cf
         memset(&pcm_mixout_config, 0, sizeof(pcm_mixout_config));
         pcm_mixout_config.channels = cfg->channelCnt;
         pcm_mixout_config.rate = cfg->sampleRate;
-        pcm_mixout_config.format = convert_audio_format_2_alsa_format(cfg->format);
+        pcm_mixout_config.format = aml_pcm_format_from_audio_format(cfg->format);
         pcm_mixout_config.period_size = ALOOP_DEFAULT_PERIOD_SIZE;
         pcm_mixout_config.period_count = ALOOP_DEFAULT_PERIOD_COUNT;
         pcm_mixout_config.start_threshold = pcm_mixout_config.period_size *
@@ -534,7 +534,7 @@ static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
     in->cfg.channelCnt = proxy_config.channels;
     in->cfg.channelMask = audio_channel_in_mask_from_count(in->cfg.channelCnt);
     in->cfg.sampleRate = proxy_config.rate;
-    in->cfg.format = audio_format_from_pcm_format(proxy_config.format);
+    in->cfg.format = aml_audio_format_from_pcm_format(proxy_config.format);
     in->cfg.frame_size = in->cfg.channelCnt * pcm_format_to_bits(proxy_config.format) / 8;
     in->debug = 0;
     in->pcm_in_config = proxy_config;
@@ -650,7 +650,7 @@ static int kara_open_linein_micphone(struct kara_manager *kara, struct audioCfg 
     in->cfg.channelCnt = pcm_linein_config.channels;
     in->cfg.channelMask = AUDIO_CHANNEL_IN_STEREO;
     in->cfg.sampleRate = pcm_linein_config.rate;
-    in->cfg.format = audio_format_from_pcm_format(pcm_linein_config.format);
+    in->cfg.format = aml_audio_format_from_pcm_format(pcm_linein_config.format);
     in->cfg.frame_size = in->cfg.channelCnt * pcm_format_to_bits(pcm_linein_config.format) / 8;
     in->debug = 0;
     in->pcm_in_config = pcm_linein_config;
@@ -884,7 +884,7 @@ int karaoke_get_audioCfg_from_ms12_info(struct audioCfg *cfg, struct aml_ms12_de
     cfg->channelCnt = ms12_info->output_ch;
     cfg->sampleRate = ms12_info->output_sr;
     cfg->frame_size = cfg->channelCnt *
-                      pcm_format_to_bits(convert_audio_format_2_alsa_format(cfg->format)) / 8;
+                      pcm_format_to_bits(aml_pcm_format_from_audio_format(cfg->format)) / 8;
 
     AM_LOGI("format=%d, channel=%d, sampleRate=%d", cfg->format, cfg->channelCnt, cfg->sampleRate);
     return ret;
@@ -900,7 +900,7 @@ int karaoke_get_audioCfg_from_pcm_config(struct audioCfg *cfg, struct pcm_config
     }
     cfg->channelCnt = pcm_cfg->channels;
     cfg->sampleRate = pcm_cfg->rate;
-    cfg->format = audio_format_from_pcm_format(pcm_cfg->format);
+    cfg->format = aml_audio_format_from_pcm_format(pcm_cfg->format);
     cfg->frame_size = cfg->channelCnt * pcm_format_to_bits(pcm_cfg->format) / 8;
 
     AM_LOGI("format=%d, channel=%d, sampleRate=%d, frame_size=%d",

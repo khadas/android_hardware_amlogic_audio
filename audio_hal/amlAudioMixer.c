@@ -2825,7 +2825,10 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
         bytes = audioBuffer->size;
         uint64_t apts = audioBuffer->apts;
 
-        //AM_LOGI("pData:%p size:%zu apts:%"PRIu64" ms", buffer, bytes, apts/90);
+        AM_LOGV("pData:%p size:%zu apts:%"PRIu64" ms", buffer, bytes, apts/90);
+        if (out->hw_sync_mode && out->hwsync && out->hwsync->mediasync) {
+            aml_do_hwsync_action(stream, abuffer);
+        }
     }
     if (out->audiomixer_standby) {
         start_active = true;

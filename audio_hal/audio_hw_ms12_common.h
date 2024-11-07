@@ -169,4 +169,14 @@ void pcm_data_do_pre_attenuation(
     , int syss_target
     , int bytes_per_sample
     );
+
+/*
+ *@brief get the next system sound write timestamp
+ */
+int ms12_get_system_next_write_timestamp(const struct audio_stream_out *stream, int64_t *timestamp);
+/*
+ *@brief update the current system sound write timestamp
+ */
+int ms12_update_system_current_write_timestamp(const struct audio_stream_out *stream);
+
 #endif //end of _AUDIO_HW_MS12_COMMON_H_

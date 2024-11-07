@@ -677,7 +677,7 @@ ssize_t usb_check_write(struct aml_audio_device *adev, const void *buffer, size_
         struct pcm_config pcm_config = {
             .rate = cfg->sample_rate,
             .channels = audio_channel_count_from_out_mask(cfg->channel_mask),
-            .format = pcm_format_from_audio_format(cfg->format),
+            .format = aml_pcm_format_from_audio_format(cfg->format),
             .period_count = 4,
             .period_size = 1536,
         };
@@ -1066,6 +1066,10 @@ ssize_t hw_write (struct audio_stream_out *stream
                 adev->ms12.sys_audio_frame_pos = 0;
             }
             adev->ms12.sys_data_write2alsa_status = true;
+            /*if it is pcm output, we need update its timestamp here*/
+            if (audio_is_linear_pcm(adev->sink_format)) {
+                ms12_update_system_current_write_timestamp(stream);
+            }
         }
 
         /* check deep buffer audio position */

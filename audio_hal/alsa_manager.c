@@ -274,7 +274,7 @@ int aml_alsa_output_open(struct audio_stream_out *stream) {
         AM_LOGI("alsa_dev=%d/%s port=%d/%s card=%d dev=%d cfg=%s",
                 device, show_alsa_device(device), alsa_port, show_alsa_port(alsa_port),
                 card, device_index, show_pcm_config(config, s, PCM_CONFIG_STR_LEN));
-        pcm = pcm_open(card, device_index, PCM_OUT, config);
+        pcm = pcm_open(card, device_index, PCM_OUT | PCM_MONOTONIC, config);
         if (!pcm || !pcm_is_ready(pcm)) {
             if (pcm) {
                 ALOGE("%s, pcm %p open [ready %d] failed", __func__, pcm, pcm_is_ready(pcm));
@@ -1042,7 +1042,7 @@ int aml_alsa_output_open_new(void **handle, aml_stream_config_t * stream_config,
         goto exit;
     }
 
-    config->format = convert_audio_format_2_alsa_format(format);
+    config->format = aml_pcm_format_from_audio_format(format);
     config->avail_min = 0;
     card = alsa_device_get_card_index();
     pcm_index = alsa_get_device_index(device_config);
@@ -1430,25 +1430,6 @@ void alsa_out_reconfig_params(struct audio_stream_out *stream)
 
 }
 
-enum pcm_format convert_audio_format_2_alsa_format(audio_format_t format)
-{
-    switch (format) {
-    case AUDIO_FORMAT_PCM_16_BIT:
-        return PCM_FORMAT_S16_LE;
-    case AUDIO_FORMAT_PCM_32_BIT:
-        return PCM_FORMAT_S32_LE;
-    case AUDIO_FORMAT_PCM_8_BIT:
-        return PCM_FORMAT_S8;
-    case AUDIO_FORMAT_PCM_8_24_BIT:
-        return PCM_FORMAT_S24_LE;
-    case AUDIO_FORMAT_PCM_24_BIT_PACKED:
-        return PCM_FORMAT_S24_3LE;
-    default:
-        AM_LOGE("invalid format:%#x, return 16bit format.", format);
-        return PCM_FORMAT_S16_LE;
-    }
-}
-
 char *show_pcm_config(struct pcm_config *cfg, char *s, size_t len)
 {
     if (cfg == NULL) {
@@ -1463,5 +1444,49 @@ char *show_pcm_config(struct pcm_config *cfg, char *s, size_t len)
                  cfg->avail_min);
     }
     return s; // return pointer for nest-calling
+}
+
+int get_alsa_next_write_timestamp(const struct audio_stream_out *stream, int64_t *timestamp) {
+    struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    int64_t system_time = aml_audio_get_systime_ns();
+    int debug = get_debug_value(AML_DEBUG_AUDIOHAL_MRM);
+    int latency_size_bytes = 0;
+    struct timespec htimestamp;
+    unsigned int avail = 0;
+    int64_t htimevalue = 0;
+
+    if (pcm_get_htimestamp(aml_out->pcm, &avail, &htimestamp) == 0) {
+        htimevalue = htimestamp.tv_sec * 1000000000LL + htimestamp.tv_nsec;
+        latency_size_bytes = (((pcm_get_buffer_size(aml_out->pcm)  - avail)) * (aml_out->config.channels * audio_bytes_per_sample(aml_audio_format_from_pcm_format(aml_out->config.format))));
+
+        *timestamp = htimevalue;
+        aml_out->last_htime_value = htimevalue;
+
+        //convert remaining kernel buffer in byte to HRT domain with 10GHZ (nanosecond)
+        int64_t buff_time_counter = (((int64_t)latency_size_bytes * NSEC_PER_SEC) / (aml_out->config.rate * aml_out->config.channels * audio_bytes_per_sample(aml_audio_format_from_pcm_format(aml_out->config.format))));
+        if ((adev->sink_format == AUDIO_FORMAT_E_AC3) || (adev->sink_format == AUDIO_FORMAT_E_AC3_JOC)) {
+            buff_time_counter >>= 2;
+        } else if (adev->sink_format == AUDIO_FORMAT_MAT) {
+            // MAT output is 192Khz 8ch
+            buff_time_counter >>= 4;
+        }
+        if (debug) {
+            ALOGI("%s() time=%" PRId64 " sys time=%" PRId64 " alsa time diff =%" PRId64 "  sys diff=%" PRId64 " total diff=%" PRId64 " ",
+                __func__, *timestamp, system_time, *timestamp - aml_out->last_alsa_timestamp, system_time - aml_out->last_systime, *timestamp - system_time);
+            ALOGI("%s  latency=%d buff_time_counter=%" PRId64 " ", __func__, latency_size_bytes, buff_time_counter);
+        }
+
+        aml_out->last_alsa_timestamp = (long long)(*timestamp);
+        *timestamp = *timestamp + buff_time_counter;
+    } else {
+        *timestamp = -1;
+        ALOGE("WHA timestamp reading error");
+    }
+    if (debug)
+        ALOGI("%s(), sink =0x%x get Next buffer timestamp=%" PRId64 " diff=%" PRId64 " ", __FUNCTION__, adev->sink_format, *timestamp, *timestamp - aml_out->last_alsa_timestamp);
+    aml_out->last_systime = system_time;
+
+    return 0;
 }
 

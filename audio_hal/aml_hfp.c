@@ -549,7 +549,7 @@ static int32_t start_hfp(struct aml_audio_device *adev,
              aml_audio_sleep(1000);
     }
     pcm_config_hfp.channels = 1;
-    pcm_config_hfp.format = convert_audio_format_2_alsa_format(format);
+    pcm_config_hfp.format = aml_pcm_format_from_audio_format(format);
     pcm_config_hfp.period_count = HFP_PLAYBACK_PERIOD_COUNT;
     pcm_config_hfp.period_size = HFP_PERIOD_SIZE;
     pcm_config_hfp.start_threshold = pcm_config_hfp.period_size * pcm_config_hfp.period_count / 2;

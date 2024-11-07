@@ -927,7 +927,7 @@ static char *usb_hal_out_get_parameters(const struct audio_stream *stream, const
             struct pcm_config pcm_config = {
                 .rate = data_config.sample_rate,
                 .channels = audio_channel_count_from_out_mask(data_config.channel_mask),
-                .format = pcm_format_from_audio_format(get_primary_out_format(adev)),
+                .format = aml_pcm_format_from_audio_format(get_primary_out_format(adev)),
                 .period_count = 4,
                 .period_size = 1536,
             };
@@ -1607,15 +1607,33 @@ static int out_remove_audio_effect(const struct audio_stream *stream __unused, e
     return status;
 }
 
-static int out_get_next_write_timestamp (const struct audio_stream_out *stream __unused,
-        int64_t *timestamp __unused)
+static int out_get_next_write_timestamp (const struct audio_stream_out *stream,
+        int64_t *timestamp)
 {
-    // return -EINVAL;
+    struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    uint64_t frames_written_hw = 0;
+    uint64_t dsp_frame_uint64 = aml_out->last_frames_position;
+    int ret = 0;
 
-    // VTS can only recognizes Result:OK or Result:INVALID_STATE, which is 0 or 3.
-    // So we return ESRCH (3) in order to pass VTS.
-    ALOGI ("Amlogic_HAL - %s: return ESRCH (3) instead of -EINVAL (-22)", __FUNCTION__);
-    return ESRCH;
+    if (dsp_frame_uint64 == 0) {
+        ALOGI("Amlogic_HAL - %s:%d: return Result::INVALID_STATE (3) instead of other error code. dsp_frames==0", __func__, __LINE__);
+        return INVALID_STATE;
+    }
+    //HDMI output for WHA
+    if (adev->out_device & AUDIO_DEVICE_OUT_HDMI || adev->out_device & AUDIO_DEVICE_OUT_SPEAKER) {
+        if (aml_out->is_normal_pcm && adev->ms12.dolby_ms12_enable) {
+            ret = ms12_get_system_next_write_timestamp(stream, timestamp);
+        } else {
+            ret = INVALID_STATE;
+        }
+    } else {
+        // VTS can only recognizes Result:OK or Result:INVALID_STATE, which is 0 or 3.
+        // So we return ESRCH (3) in order to pass VTS.
+        ALOGW("Amlogic_HAL - %s: return ESRCH (3) instead of -EINVAL (-22)", __FUNCTION__);
+        ret = ESRCH;
+    }
+    return ret;
 }
 
 /* Update Android Audio Attribute usage and content_type
@@ -6387,7 +6405,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
      * atmos_stickiness_usage_media_mat_out-no_cfg-v241-HDMI (6612)
      */
     if (is_deep_buf && !adev->is_netflix && !aml_out->is_tv_src_stream && !is_dev_patch_exist(adev)) {
-        ALOGI("%s() line %d close ms12 main stream", __func__, __LINE__);
+        ALOGV("%s() line %d close ms12 main stream", __func__, __LINE__);
         aml_check_close_ms12_output_main_stream(aml_out);
         aml_out->is_ms12_main_decoder_disable = true;
     }
@@ -7782,6 +7800,7 @@ int adev_create_audio_patch(struct audio_hw_device *dev,
                 unregister_audio_patch(dev, patch_set);
                 patch_set = NULL;
             }
+
             patch_source = get_patch_source(aml_dev, src_config->ext.device.type, PATCH_ROUTE_DEV_MIX);
             AM_LOGI("Patch %d: dev[%s(id:%d)] -> mix(io:%d), patch_src:%s", *handle, audioDevType2Str(src_config->ext.device.type),
                 src_config->id, sink_config->ext.mix.handle, patchSrc2Str(patch_source));
@@ -8173,6 +8192,7 @@ void adev_ms12_cleanup(struct audio_hw_device *dev) {
     if (stream_out) {
         aml_out->hw_sync_mode = 0;
         aml_out->hwsync = NULL;
+
         adev_close_output_stream_new(dev, stream_out);
     }
     adev->ms12_out = NULL;
@@ -8358,6 +8378,7 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
         AM_LOGW("no available patch was found.");
         return -EINVAL;
     }
+
     if (config->type == AUDIO_PORT_TYPE_DEVICE && config->role == AUDIO_PORT_ROLE_SOURCE) {
         android_dev_convert_to_hal_dev(config->ext.device.type, (int *)&inport);
         set_inport_gain(aml_dev, inport, DbToAmpl(config->gain.values[0] / 100.0));

@@ -1176,7 +1176,7 @@ static struct pcm *output_open_alsa(struct audioCfg *config, int alsa_port)
     struct pcm_config alsa_config = {};
     alsa_config.rate = config->sampleRate;
     alsa_config.channels = config->channelCnt;
-    alsa_config.format = convert_audio_format_2_alsa_format(config->format);
+    alsa_config.format = aml_pcm_format_from_audio_format(config->format);
     alsa_config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
     alsa_config.period_count = DEFAULT_PLAYBACK_PERIOD_CNT;
     alsa_config.start_threshold = alsa_config.period_size * alsa_config.period_count / 2;
@@ -1254,7 +1254,7 @@ int output_get_alsa_config(output_port *out_port, struct pcm_config *alsa_config
     R_CHECK_POINTER_LEGAL(-1, alsa_config, "");
     alsa_config->rate = out_port->cfg.sampleRate;
     alsa_config->channels = out_port->cfg.channelCnt;
-    alsa_config->format = convert_audio_format_2_alsa_format(out_port->cfg.format);
+    alsa_config->format = aml_pcm_format_from_audio_format(out_port->cfg.format);
     alsa_config->period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
     alsa_config->period_count = DEFAULT_PLAYBACK_PERIOD_CNT;
     alsa_config->start_threshold = alsa_config->period_size * alsa_config->period_count / 2;

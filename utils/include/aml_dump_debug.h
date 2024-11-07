@@ -36,6 +36,7 @@ typedef enum AML_DUMP_DEBUG_INFO {
     AML_DEBUG_AUDIOHAL_DECODED_INFO,
     AML_DEBUG_AUDIOHAL_AUT,
     AML_DEBUG_AUDIOHAL_EDID,
+    AML_DEBUG_AUDIOHAL_MRM,
 
     /*dump enum items*/
     AML_DUMP_AUDIOHAL_IN,
@@ -100,6 +101,8 @@ void DoDumpData(const void *data_buf, int size, int aud_src_type);
 #define AML_DEBUG_AUDIOINFO_REPORT_PROPERTY         "vendor.media.audiohal.decoded.info.debug"
 #define AML_DEBUG_AUDIOHAL_AUT_PROPERTY             "vendor.media.audiohal.aut"
 #define AML_DEBUG_AUDIOHAL_EDID_PROPERTY            "vendor.media.audiohal.edid"
+#define AML_DEBUG_AUDIOHAL_MRM_PROPERTY             "vendor.media.audiohal.mrm.debug"
+
 /*define dump enum string*/
 #define AML_DUMP_AUDIOHAL_IN_PROPERTY               "vendor.media.audiohal.in.dump"
 #define AML_DUMP_AUDIOHAL_OUT_PROPERTY              "vendor.media.audiohal.out.dump"
