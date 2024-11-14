@@ -4635,6 +4635,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     aml_out->is_ms12_main_decoder = true;
     ms12->is_bypass_ms12 = is_ms12_passthrough(stream);
     ms12->ms12_main_consume_bytes = 0;
+    ms12->main_input_bytes_offset = 0;
     if (adev->continuous_audio_mode && (aml_out->virtual_buf_handle == NULL)) {
         uint64_t buf_ns_begin  = MS12_MAIN_INPUT_BUF_NONEPCM_NS;
         uint64_t buf_ns_target = MS12_MAIN_INPUT_BUF_NONEPCM_NS;

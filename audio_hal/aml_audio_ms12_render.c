@@ -175,8 +175,9 @@ re_write:
             if (aml_dtvsync != NULL) {
                 async_policy = &(aml_dtvsync->apolicy);
                 if (async_policy->audiopolicy == DTVSYNC_AUDIO_DROP_PCM) {
-                   ALOGI("%s %s", __func__, "DROP_PCM");
-                   return return_bytes;
+                    ALOGI("%s %s", __func__, "DROP_PCM");
+                    ms12->main_input_bytes_offset += return_bytes;
+                    return return_bytes;
                 }
             }
 
