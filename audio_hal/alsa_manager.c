@@ -891,10 +891,12 @@ int aml_alsa_input_flush(struct audio_stream_in *stream)
     struct pcm *pcm_handle = in->pcm;
     int ret = 0;
 
-    ret = pcm_ioctl(pcm_handle, SNDRV_PCM_IOCTL_RESET, 0);
-    if (ret < 0) {
-        ALOGE("cannot reset pcm!");
-        return ret;
+    if (in->pcm && pcm_is_ready (in->pcm)) {
+        ret = pcm_ioctl(pcm_handle, SNDRV_PCM_IOCTL_RESET, 0);
+        if (ret < 0) {
+            ALOGE("cannot reset pcm!");
+            return ret;
+        }
     }
 
     return 0;
