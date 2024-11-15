@@ -3096,10 +3096,16 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         config->sample_rate = 48000;
     if (config->format == AUDIO_FORMAT_DEFAULT)
         config->format = AUDIO_FORMAT_PCM_16_BIT;
+    /*temp usb out solution for ms12 case, it should be removed after ms12 implement multi-pcm input*/
+    if (devices & AUDIO_DEVICE_OUT_ALL_USB &&
+        eDolbyMS12Lib == adev->dolby_lib_type &&
+        flags == AUDIO_OUTPUT_FLAG_PRIMARY &&
+        is_TV(adev) &&
+        !out->is_tv_src_stream) {
+        flags = AUDIO_OUTPUT_FLAG_DEEP_BUFFER;
+    }
 
     if (flags & AUDIO_OUTPUT_FLAG_PRIMARY) {
-
-
         out->stream.common.get_channels = out_get_channels;
         out->stream.common.get_format = out_get_format;
         out->stream.write = out_write_new;
