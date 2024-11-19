@@ -75,8 +75,9 @@ int main() {
     // Guaranteed log for b/210919187 and logd_integration_test
     LOG(INFO) << "Init for Audio AIDL HAL";
 
-    AudioPolicyConfigXmlConverter audioPolicyConverter{
-            ::android::audio_get_audio_policy_config_file()};
+    std::string configFilePath = ::android::audio_get_audio_policy_config_file();
+    LOG(INFO) << "Init AudioPolicyConfig from: " << configFilePath << " for Audio AIDL HAL ";
+    AudioPolicyConfigXmlConverter audioPolicyConverter{configFilePath};
 
     // Make the default config service
     auto config = ndk::SharedRefBase::make<Config>(audioPolicyConverter);

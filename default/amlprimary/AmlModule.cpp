@@ -585,4 +585,13 @@ ndk::ScopedAStatus AmlModule::setVendorParameters(const std::vector<VendorParame
     return ndk::ScopedAStatus::ok();
 }
 
+binder_status_t AmlModule::dump(int fd, const char** args, uint32_t numArgs) {
+    LOG(DEBUG) << __func__ <<" dump fd :" << fd;
+    for (uint32_t i = 0; i < numArgs; i++) {
+        LOG(DEBUG) << __func__ << "args[" << i << "]:"  << args[i];
+    }
+    mHWDevice->dump(mHWDevice, fd);
+    return STATUS_OK;
+}
+
 }  // namespace aidl::android::hardware::audio::core

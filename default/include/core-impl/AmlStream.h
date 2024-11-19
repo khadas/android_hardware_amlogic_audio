@@ -50,6 +50,7 @@ class AmlStream : public StreamCommonImpl {
                                            std::vector<VendorParameter>* _aidl_return) override;
     ndk::ScopedAStatus setVendorParameters(const std::vector<VendorParameter>& in_parameters,
                                            bool in_async) override;
+
   protected:
     const bool mIsAsynchronous;
     const size_t mBufferSizeFrames;
@@ -90,6 +91,7 @@ class AmlStreamIn final : public StreamIn, public StreamSwitcher, public StreamI
     ndk::ScopedAStatus setConnectedDevices(
             const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices)
             override;
+    binder_status_t amldump(int fd, const char** args, uint32_t numArgs) override;
 };
 
 class AmlStreamOut final : public StreamOut,
@@ -124,6 +126,7 @@ class AmlStreamOut final : public StreamOut,
     ndk::ScopedAStatus setConnectedDevices(
             const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices)
             override;
+    binder_status_t amldump(int fd, const char** args, uint32_t numArgs) override;
 };
 
 }  // namespace aidl::android::hardware::audio::core

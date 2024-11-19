@@ -83,6 +83,7 @@ class AmlModule final : public Module  {
                                            std::vector<VendorParameter>* _aidl_return) override;
     ndk::ScopedAStatus setVendorParameters(const std::vector<VendorParameter>& in_parameters,
                                            bool in_async) override;
+    binder_status_t dump(int fd, const char** args, uint32_t numArgs) override;
 
   private:
     ChildInterface<ITelephony> mTelephony;

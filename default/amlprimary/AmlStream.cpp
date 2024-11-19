@@ -427,6 +427,12 @@ ndk::ScopedAStatus AmlStreamIn::setConnectedDevices(
     return result;
 }
 
+binder_status_t AmlStreamIn::amldump(int fd, const char** args, uint32_t numArgs) {
+    LOG(DEBUG) << __func__ <<" iohand:";
+    mHWStreamIn->common.dump(&mHWStreamIn->common,fd);
+    return STATUS_OK;
+}
+
 void AmlStreamIn::onClose(StreamDescriptor::State state){
     LOG(DEBUG) << __func__ <<" iohand:" << mContextInstance.getMixPortHandle();
     if (mHWDevice == nullptr || mHWStreamIn == nullptr) {
@@ -609,8 +615,14 @@ ndk::ScopedAStatus AmlStreamOut::setConnectedDevices(
     return result;
 }
 
+binder_status_t AmlStreamOut::amldump(int fd, const char** args, uint32_t numArgs) {
+    LOG(DEBUG) << __func__ <<" iohand:" << mContextInstance.getMixPortHandle();
+    mHWStreamOut->common.dump(&mHWStreamOut->common,fd);
+    return STATUS_OK;
+}
+
 void AmlStreamOut::onClose(StreamDescriptor::State state){
-     LOG(DEBUG) << __func__ <<" iohand:" << mContextInstance.getMixPortHandle();
+    LOG(DEBUG) << __func__ <<" iohand:" << mContextInstance.getMixPortHandle();
     if (mHWDevice == nullptr || mHWStreamOut == nullptr) {
         LOG(DEBUG) << __func__ << ": unexpected: " << (mHWDevice == nullptr) << "mHWStreamIn :" << (mHWStreamOut == nullptr);
     } else {

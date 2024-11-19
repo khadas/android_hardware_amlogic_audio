@@ -328,6 +328,7 @@ struct StreamCommonInterface {
     virtual ndk::ScopedAStatus removeEffect(
             const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>&
                     in_effect) = 0;
+    virtual binder_status_t amldump(int fd, const char** args, uint32_t numArgs) { return STATUS_OK; }
     // Methods below are common for both 'IStreamIn' and 'IStreamOut'. Note that
     // 'updateMetadata' in them uses an individual structure which is wrapped here.
     // The 'Common' suffix is added to distinguish them from the methods from 'IStreamIn/Out'.
@@ -397,6 +398,11 @@ class StreamCommonDelegator : public BnStreamCommon {
         auto delegate = mDelegate.lock();
         return delegate != nullptr ? delegate->removeEffect(in_effect)
                                    : ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    }
+    binder_status_t dump(int fd, const char** args, uint32_t numArgs) override{
+        auto delegate = mDelegate.lock();
+        return delegate != nullptr ? delegate->amldump(fd, args, numArgs)
+                                   :  STATUS_OK;
     }
     // It is possible that on the client side the proxy for IStreamCommon will outlive
     // the IStream* instance, and the server side IStream* instance will get destroyed
