@@ -761,6 +761,7 @@ struct aml_stream_out {
     struct pcm *pcm2; /*used for dual bitstream output*/
     int pcm2_mute_cnt;
     bool is_tv_src_stream;
+    bool is_netflix_src_stream;
     bool last_timestamp_valid;
     uint64_t  last_frame_reported;
     struct timespec  last_timestamp_reported;

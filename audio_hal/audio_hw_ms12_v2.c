@@ -3872,7 +3872,8 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
     /*pts is bigger than pts, we need wait some time*/
     // SWPL-171731 : netflix stream playing --> press HOME key, then video/pcr slowly stop.
     // but audio don't receive in time pause signal due to poor system performance.
-    if (adjust_ms > 0 && !adev->is_netflix && !disable_adjust) {
+    // sometime netflix service java don't adev_set_parameters(is_netflix) in time.
+    if (adjust_ms > 0 && !adev->is_netflix && !aml_out->is_netflix_src_stream && !disable_adjust) {
         uint64_t target_time = aml_audio_get_systime() + adjust_ms * 1000 + stDelay.u32DelayFrame / 48 * 1000;
         uint64_t current_time = 0;
         uint64_t time_left = 0;

@@ -2945,6 +2945,10 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     } else {
         adev->foreground_stream_type = FG_STREAM_TYPE_AUDIOFLINGER;
     }
+    if (!out->is_tv_src_stream && adev->is_netflix) {
+        out->is_netflix_src_stream = true;
+        ALOGI("%s(): aml Netflix output stream(%p)", __func__, out);
+    }
 
     if (flags == AUDIO_OUTPUT_FLAG_NONE)
         flags = AUDIO_OUTPUT_FLAG_PRIMARY;
