@@ -361,4 +361,6 @@ void aml_load_lock_lib_address(void);
 void aml_lock_lib_address(void);
 void aml_unlock_lib_address(void);
 
+bool is_aml_chip_support_feature(const char *path);
+
 #endif

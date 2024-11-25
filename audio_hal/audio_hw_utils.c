@@ -61,6 +61,7 @@
 #include "aml_audio_spdifout.h"
 #include "dolby_lib_api.h"
 #include <ctype.h>
+#include "aml_audio_sysfs.h"
 
 
 #ifdef LOG_NDEBUG_FUNCTION
@@ -4111,3 +4112,17 @@ void aml_unlock_lib_address(void)
 {
     _aml_lock_lib_address(false);
 }
+
+
+bool is_aml_chip_support_feature(const char *path)
+{
+    char buf[4096] = {0};
+    int is_support = false;
+    sysfs_get_sysfs_str(path, buf, sizeof(buf));
+
+    is_support = strtol (buf, NULL, 0);
+    ALOGI("read %s states=%s is_support_feature %d\n",path, buf, is_support);
+
+    return is_support;
+}
+

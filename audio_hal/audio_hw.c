@@ -8800,6 +8800,10 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         spdif_tuning_latency = 0;
     }
 
+    // try to detect the chip support dolby/dts feature or not.
+    adev->is_chip_support_dlb = is_aml_chip_support_feature(DOLBY_ENABLE);
+    adev->is_chip_support_dts = is_aml_chip_support_feature(DTS_ENABLE);
+
     // try to detect which dolby lib is readable
     adev->dolby_lib_type = detect_dolby_lib_type();
     /* if MS12 is inside, here adev->dolby_lib_type_last will be always eDolbyMS12Lib(2). */

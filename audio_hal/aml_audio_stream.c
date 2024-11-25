@@ -1110,6 +1110,15 @@ void get_audio_indicator(struct aml_audio_device *dev, char *temp_buf) {
     else if (adev->audio_hal_info.update_type == TYPE_AAC)
         sprintf (temp_buf, "audioindicator=AAC");
 
+    if (!adev->is_chip_support_dlb) {
+        //TXHD2 case, only add ddp-passthrough lib inside the chip
+        sprintf (temp_buf, "-CHIP NOT SUPPORTED DOLBY");
+    }
+    if (!adev->is_chip_support_dts) {
+        //only add dts-passthrough lib inside the chip
+        sprintf (temp_buf, "-CHIP NOT SUPPORTED DTS");
+    }
+
     ALOGI("%s(), [%s]", __func__, temp_buf);
 }
 
@@ -1225,6 +1234,18 @@ static int update_audio_hal_info(struct aml_audio_device *adev, audio_format_t f
                 __FUNCTION__, adev->enable_soundbar_mode, update_type);
             return 0;
         }*/
+
+        if (!adev->is_chip_support_dlb && is_dolby_ms12_support_compression_format(format)) {
+            ALOGI("%s() is_chip_support_dlb %d  dolby support format %#x ", __func__, adev->is_chip_support_dlb, format);
+            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_NOT_SUPPORT);
+            return 0;
+        }
+
+        if (!adev->is_chip_support_dts && is_dts_format(format)) {
+            ALOGI("%s() is_chip_support_dts %d  dts support format %#x ", __func__, adev->is_chip_support_dts, format);
+            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_NOT_SUPPORT);
+            return 0;
+        }
 
         aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, update_type);
     }

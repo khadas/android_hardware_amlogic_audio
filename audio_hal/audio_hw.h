@@ -162,6 +162,9 @@ static unsigned int DEFAULT_OUT_SAMPLING_RATE = 48000;
 #endif
 #endif
 
+#define DOLBY_ENABLE "/sys/class/amaudio/dolby_enable"
+#define DTS_ENABLE "/sys/class/amaudio/dts_enable"
+
 /*the same as "AUDIO HAL FORMAT" in kernel*/
 enum audio_hal_format {
     TYPE_PCM = 0,
@@ -188,6 +191,7 @@ enum audio_hal_format {
     TYPE_AAC  = 21,
     TYPE_HEAAC = 22,
     TYPE_DTSX = 23,
+    TYPE_NOT_SUPPORT = 24,
 };
 #define FRAMESIZE_16BIT_STEREO 4
 #define FRAMESIZE_32BIT_STEREO 8
@@ -622,6 +626,8 @@ struct aml_audio_device {
     uint32_t streamCount;
     bool reset_hdmitx_audio;
     bool mlock_library_done;  /* mlock the necessary library map address, avoid library page fault(stuck a while) */
+    int is_chip_support_dlb;//true if /sys/class/amaudio/dolby_enable (0x1)
+    int is_chip_support_dts;//true if /sys/class/amaudio/dts_enable (0x1)
 };
 
 struct meta_data {
