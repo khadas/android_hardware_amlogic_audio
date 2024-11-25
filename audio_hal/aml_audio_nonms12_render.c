@@ -487,7 +487,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                             aml_dtvsync_setParameter(patch->dtvsync, MEDIASYNC_KEY_ALSAREADY, &aml_out->alsa_running_status);
                             aml_out->alsa_status_changed = false;
                         }
-
+                        update_dtv_audio_patch_format_info(aml_out);
                         process_result = aml_dtvsync_nonms12_process(stream, duration, &speed_enabled);
                         if (process_result == DTVSYNC_AUDIO_DROP)
                             continue;

@@ -317,7 +317,6 @@ void  clean_dtv_demux_info(aml_demux_audiopara_t *demux_info) {
     demux_info->ad_fade = 0;
     demux_info->ad_pan = 0;
 }
-
 static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val) {
 
     struct aml_audio_device *adev = (struct aml_audio_device *) dev;
@@ -819,6 +818,25 @@ int dtv_patch_get_cmd_close_status(struct aml_audio_device *aml_dev)
     }
     ALOGI("%s cmd_close_status %d", __FUNCTION__, cmd_close_status);
     return cmd_close_status;
+}
+int dtv_patch_get_decoder_fmt(struct aml_audio_device *aml_dev)
+{
+    struct aml_audio_patch *audio_patch = get_dev_patch(aml_dev);
+    int decoder_fmt = ACODEC_FMT_NULL;
+    if (audio_patch) {
+        if (is_aac_format(audio_patch->aformat)) {
+            if (audio_patch->in_format == AUDIO_FORMAT_AAC_HE_V1) {
+                decoder_fmt = ACODEC_FMT_HEAAC_V1;
+            } else if (audio_patch->in_format == AUDIO_FORMAT_AAC_HE_V2) {
+                decoder_fmt = ACODEC_FMT_HEAAC_V2;
+            } else {
+                decoder_fmt = audio_patch->dtv_aformat;
+            }
+        }
+    }
+    ALOGI("%s decoder_fmt %d", __FUNCTION__, decoder_fmt);
+
+    return decoder_fmt;
 }
 
 static int dtv_patch_audio_info(void *args,unsigned char ori_channum,unsigned char lfepresent)

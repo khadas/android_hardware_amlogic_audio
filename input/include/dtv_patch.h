@@ -118,7 +118,7 @@ int out_set_volume_for_tunerframework(struct audio_stream_out *stream, float lef
 void save_latest_dtv_aformat(int afmt);
 int audio_set_spdif_clock(struct aml_stream_out *stream,int type);
 int dtv_get_syncmode(void);
-
+void update_dtv_audio_patch_format_info(struct aml_stream_out *aml_out);
 void clean_dtv_patch_pts(struct aml_audio_patch *patch);
 int audio_decoder_status(unsigned int *perror_count);
 extern size_t aml_alsa_output_write(struct audio_stream_out *stream, void *buffer, size_t bytes);
@@ -143,5 +143,5 @@ int dtv_patch_get_es_pts_dts_flag(struct aml_audio_device *aml_dev);
 int audio_get_sample_rate_channels(int *sample_rate, int *channels, int *lfepresent);
 void get_dtv_amadec_audio_info (struct aml_audio_device *dev );
 int dtv_patch_get_cmd_close_status(struct aml_audio_device *aml_dev);
-
+int dtv_patch_get_decoder_fmt(struct aml_audio_device *aml_dev);
 #endif /* _DTV_PATCH_H_ */

@@ -4750,6 +4750,13 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
 #endif
         ALOGV("temp_buf %s", temp_buf);
         return strdup(temp_buf);
+    } else if (strstr (keys, "hal_param_dtv_decoder_fmt")) {
+#ifdef ENABLE_DVB_PATCH
+        int decoder_fmt = dtv_patch_get_decoder_fmt(adev);
+        sprintf(temp_buf, "hal_param_dtv_decoder_fmt=%d", decoder_fmt);
+#endif
+        ALOGV("temp_buf %s", temp_buf);
+        return strdup(temp_buf);
     } else if (strstr(keys, "cmd_aed_lr_ch_volume_mute")) {
         int mute_val = (aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_AED_LCH_VOLUME) == 0) ? 1 : 0;
         sprintf(temp_buf, "cmd_aed_lr_ch_volume_mute=%d", mute_val);

@@ -4026,6 +4026,7 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
 
                 if (!skip_update_pts)
                     aml_dtvsync->cur_outapts = new_apts + ms12_tuning_delay_pts + force_setting_delay_pts;
+                update_dtv_audio_patch_format_info(aml_out);
                 ms12_do_dtv_sync(stream_out);
                 if (!skip_update_pts)
                     aml_dtvsync->cur_outapts = new_apts;
