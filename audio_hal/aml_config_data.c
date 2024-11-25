@@ -184,7 +184,10 @@ char * get_parameters_from_json_config(struct audio_board_config *board_config, 
         return strdup(temp_buf);
     } else if (!strcmp(keys, "Effect_EQ_Audio_Config")) {
         sprintf(temp_buf, "Effect_EQ_Audio_Config=%s",
-            (board_config->effect_EQ_Audio_Config == 1 ? "1" : "0"));
+            (board_config->effect_EQ_Audio_Config == 1 ? "1" :\
+            (board_config->effect_EQ_Audio_Config == 5 ? "5" :\
+            (board_config->effect_EQ_Audio_Config == 7 ? "7" :\
+            (board_config->effect_EQ_Audio_Config == 9 ? "9" : "0")))));
         return strdup(temp_buf);
     } else if (!strcmp(keys, "Effect_Balance_Audio_Config")) {
         sprintf(temp_buf, "Effect_Balance_Audio_Config=%s",

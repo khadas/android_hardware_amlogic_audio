@@ -64,6 +64,7 @@ extern "C" {
 #define MAX_AEQ_VX_PARAM_COUNT          ( 100 )
 #define MAX_AEQ_BAND_NUM                ( 5   )
 #define AM_ARRAY_SIZE(_a)    (sizeof(_a)/sizeof((_a)[0]))
+#define DC_MODE_NUM_MAX                   4
 
 #if defined(__LP64__)
 #define LIBVX_PATH_A "/vendor/lib64/soundfx/libvxv4.so"
@@ -118,6 +119,22 @@ typedef enum vx_sub_module_level_mode{
     LEVEL_MODE_HIGH = 3,
 } level_mode_t;
 
+const char* level_mode_to_str(int mode) {
+    switch (mode) {
+        case LEVEL_MODE_OFF:
+            return "Off";
+        case LEVEL_MODE_LOW:
+            return "Low";
+        case LEVEL_MODE_MID:
+            return "Medium";
+        case LEVEL_MODE_HIGH:
+            return "High";
+        default: {
+            return "Unknown";
+        }
+    }
+}
+
 typedef struct Virtualx_V4_high_api_s {
     int (*vx_v4_init)(void **ppInstance, void *pInitData, int argc, char **argv);
     int (*vx_v4_process)(int **ppMappedInCh, int **ppMappedOutCh);
@@ -137,6 +154,8 @@ typedef struct cmd_param_str {
     const char *param; //key name defined by VX V4 lib
     char *value;
     char value_store[VX_INNER_MODE_MAX][MAX_PARAM_VALUE_LEN];
+    //advanced settings
+    char value_ad[MAX_PARAM_VALUE_LEN];
     //already stored value count
     int count;
 } VX_Cmd_Param;
@@ -152,6 +171,16 @@ typedef struct aeq_cmd_param_str {
     //already stored value count
     int count;
 } AEQ_VX_Cmd_Param;
+
+typedef struct dialog_clarity_param_s {
+    int32_t    enable;
+    float      level;
+} DC_param;
+
+typedef struct advanced_cfg_s {
+   DC_param        DC_usr_cfg[DC_MODE_NUM_MAX];
+   int             dialog_clarity_mode;
+} Advanced_cfg;
 
 typedef struct vxdata_s {
     int enable;
@@ -172,6 +201,9 @@ typedef struct vxdata_s {
     //which module ini is loaded
     int ini_type_num;
     int cert_prop;
+
+    //advanced settings
+    Advanced_cfg advancedUserCfg;
 } vxdata;
 
 
@@ -414,6 +446,26 @@ char **make_cmd_list_from_VX_CMDs(VX_Cmd_Param **table, int table_size, int *arg
     return (char**)gVxParamList;
 }
 
+char **make_cmd_list_from_VX_CMDs_for_user(VX_Cmd_Param **table, int table_size, int *argc)
+{
+    if (!table || !table_size || !argc) {
+        ALOGE("%s Invalid table:%p table_size:%d argc:%p", __func__,
+                table, table_size, argc);
+        return NULL;
+    }
+
+    clear_cache_param_list();
+    for (int i=0; i < table_size; i++) {
+        VX_Cmd_Param *temp = table[i];
+        if (!temp) {
+            ALOGW("table[i=%d] is NULL\n", i);
+        }
+        gVxParamList[gReadyParamCount++] = (const char*)temp->param;
+        gVxParamList[gReadyParamCount++] = (const char*)temp->value_ad;
+    }
+    *argc = gReadyParamCount;
+    return (char**)gVxParamList;
+}
 
 VX_Cmd_Param * get_vx_cmd_from_key(VX_Cmd_Param *vxCmds, int count, int key)
 {
@@ -1237,25 +1289,22 @@ int  get_SurroundModeOff_CMDs(VX_Cmd_Param **table) {
     return pos;
 }
 
-int get_DialogClarityOff_CMDs(VX_Cmd_Param **table) {
+int get_DialogClarity_setting_for_mode(VX_Cmd_Param **table, DC_param *dialogCfgs, int mode) {
     int pos = 0;
-    table[pos++] = SET_PARAM_BY_KEY(virtualx_truSurroundX_DC_params, VIRTUALX_dialogclarity_en, "0");
-    return pos;
-}
+    VX_Cmd_Param *tempVxCmd = NULL;
+    DC_param *curDCParam = &dialogCfgs[mode];
 
-int get_DialogClarityLow_CMDs(VX_Cmd_Param **table)
-{
-    int pos = 0;
-    table[pos++] = SET_PARAM_BY_KEY(virtualx_truSurroundX_DC_params, VIRTUALX_dialogclarity_en, "1");
-    table[pos++] = SET_PARAM_BY_KEY(virtualx_truSurroundX_DC_params, VIRTUALX_dialogclarity_level, "0.4");
-    return pos;
-}
+    tempVxCmd = param_index_to_vx_cmd(PARAM_VX_DC_ENABLE_I32);
+    memset(tempVxCmd->value_ad, 0, MAX_PARAM_VALUE_LEN);
+    snprintf(tempVxCmd->value_ad, MAX_PARAM_VALUE_LEN, "%d",  curDCParam->enable);
+    table[pos++] = tempVxCmd;
+    //ALOGD("%s: %s = %s", __func__, tempVxCmd->param, tempVxCmd->value_ad);
 
-int get_DialogClarityHigh_CMDs(VX_Cmd_Param **table)
-{
-    int pos = 0;
-    table[pos++] = SET_PARAM_BY_KEY(virtualx_truSurroundX_DC_params, VIRTUALX_dialogclarity_en, "1");
-    table[pos++] = SET_PARAM_BY_KEY(virtualx_truSurroundX_DC_params, VIRTUALX_dialogclarity_level, "1.0");
+    tempVxCmd = param_index_to_vx_cmd(PARAM_VX_DC_CONTROL_I32);
+    memset(tempVxCmd->value_ad, 0, MAX_PARAM_VALUE_LEN);
+    snprintf(tempVxCmd->value_ad, MAX_PARAM_VALUE_LEN, "%.4f",  curDCParam->level);
+    table[pos++] = tempVxCmd;
+    //ALOGD("%s: %s = %s", __func__, tempVxCmd->param, tempVxCmd->value_ad);
     return pos;
 }
 
@@ -1400,6 +1449,25 @@ static int set_vx_param_by_cmd_ptrs(vxContext *pContext, VX_Cmd_Param **cmd_tabl
     int ret = -EINVAL;
 
     param_argv = make_cmd_list_from_VX_CMDs(cmd_table, count, &param_argc);
+
+    if (param_argv && param_argc) {
+        ret = (pContext->gVirtualxapi.vx_v4_set_param)(pContext->vxInst, param_argc, param_argv);
+    }
+
+    ALOGD("set_vx_params() argc = %d  argv:", param_argc);
+    for (int i = 0; i < param_argc; i++) {
+        ALOGD("set_vx_params() argv[%d] = %s", i, param_argv[i]);
+    }
+    return ret;
+}
+
+static int set_vx_param_by_cmd_ptrs_for_user(vxContext *pContext, VX_Cmd_Param **cmd_table, int count)
+{
+    char **param_argv = NULL;
+    int param_argc = 0;
+    int ret = -EINVAL;
+
+    param_argv = make_cmd_list_from_VX_CMDs_for_user(cmd_table, count, &param_argc);
 
     if (param_argv && param_argc) {
         ret = (pContext->gVirtualxapi.vx_v4_set_param)(pContext->vxInst, param_argc, param_argv);
@@ -2033,6 +2101,63 @@ error:
 
 #endif
 
+static int Virtualx_parse_dialogclarity(DC_param *dc_parm, const char *buffer, int mode)
+{
+    char *Rch = (char *)buffer;
+
+    Rch = strtok(Rch, ",");
+    if (Rch == NULL)
+        goto error;
+    dc_parm->enable = atoi(Rch);
+    //ALOGD("%s: Dialog Clarity enable = %d", __FUNCTION__, dc_parm->enable);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dc_parm->level = atof(Rch);
+    //ALOGD("%s: Dialog Clarity Gain = %f", __FUNCTION__, dc_parm->level);
+    return 0;
+error:
+    ALOGE("%s: Level Mode: %s, failed", __FUNCTION__, level_mode_to_str(mode));
+    return -1;
+}
+
+int parse_user_DC_Cfg_from_ini(IniParser *pIniParser, DC_param *dialogCfgs) {
+    const char *ini_value = NULL;
+
+    if (!pIniParser) {
+        return -1;
+    }
+
+    ini_value =  pIniParser->GetString("Virtualx", "dialogclarity_mode_off", "");
+    if (ini_value == NULL)
+        goto _error;
+    if (Virtualx_parse_dialogclarity(&dialogCfgs[LEVEL_MODE_OFF], ini_value, LEVEL_MODE_OFF) < 0)
+        goto _error;
+
+    ini_value =  pIniParser->GetString("Virtualx", "dialogclarity_mode_low", "");
+    if (ini_value == NULL)
+        goto _error;
+    if (Virtualx_parse_dialogclarity(&dialogCfgs[LEVEL_MODE_LOW], ini_value, LEVEL_MODE_LOW) < 0)
+        goto _error;
+
+    ini_value =  pIniParser->GetString("Virtualx", "dialogclarity_mode_high", "");
+    if (ini_value == NULL)
+        goto _error;
+    if (Virtualx_parse_dialogclarity(&dialogCfgs[LEVEL_MODE_HIGH], ini_value, LEVEL_MODE_HIGH) < 0)
+        goto _error;
+
+    ini_value =  pIniParser->GetString("Virtualx", "dialogclarity_mode_medium", "");
+    if (ini_value == NULL)
+        goto _error;
+    if (Virtualx_parse_dialogclarity(&dialogCfgs[LEVEL_MODE_MID], ini_value, LEVEL_MODE_MID) < 0)
+        goto _error;
+
+    return 0;
+
+_error:
+    return -1;
+}
+
 static const char *Test_module_ini[] = {
     "DtsVx_Test_VirtualX.ini",
     "DtsVx_Test_MBHL.ini",
@@ -2105,6 +2230,11 @@ static int Virtualx_load_ini_file(vxContext *pContext)
     }
     data->enable = atoi(ini_value);
     ALOGD("%s: enable -> %d", __FUNCTION__, data->enable);
+
+    result = parse_user_DC_Cfg_from_ini(pIniParser, data->advancedUserCfg.DC_usr_cfg);
+    if (result < 0) {
+        ALOGE("%s: parse Dialog parameters Failed!", __FUNCTION__);
+    }
 
     clear_all_VX_Cmd_Params();
 
@@ -2628,22 +2758,15 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
             }
             set_done = true;
             value = *(int32_t *)pValue;
-            if (value == 0) {
+
+            if (value <= LEVEL_MODE_HIGH && value >= LEVEL_MODE_OFF) {
                 VX_Cmd_Param *pDialogClarityOff[5] = {NULL};
-                int count = get_DialogClarityOff_CMDs(pDialogClarityOff);
-                ret = set_vx_param_by_cmd_ptrs(pContext, pDialogClarityOff, count);
-            } else if (value == 1) {
-                VX_Cmd_Param *pDialogClarityLow[5] = {NULL};
-                int count = get_DialogClarityLow_CMDs(pDialogClarityLow);
-                ret = set_vx_param_by_cmd_ptrs(pContext, pDialogClarityLow, count);
-            } else if (value == 2) {
-                VX_Cmd_Param *pDialogClarityHigh[5] = {NULL};
-                int count = get_DialogClarityHigh_CMDs(pDialogClarityHigh);
-                ret = set_vx_param_by_cmd_ptrs(pContext, pDialogClarityHigh, count);
+                int count = get_DialogClarity_setting_for_mode(pDialogClarityOff, pData->advancedUserCfg.DC_usr_cfg, value);
+                ret = set_vx_param_by_cmd_ptrs_for_user(pContext, pDialogClarityOff, count);
+                pData->advancedUserCfg.dialog_clarity_mode = value;
             } else {
                 ALOGI("-Unsupport Dialog Clarity mode:%d\n", value);
             }
-
             ALOGI("Set Dialog Clarity mode:%d ret:%d\n", value, ret);
             break;
         }
@@ -2797,8 +2920,6 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
     int32_t value = 0;
     vxdata *data = &pContext->gvxdata;
     const char *valueStr = NULL;
-    char *endptr;
-    float fValue = 0.0;
     int ret = 0;
 
     if (*pValueSize < sizeof(uint32_t)) {
@@ -2827,35 +2948,9 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
             ret = 0;
             break;
         }
-
-        valueStr = get_vx_cmd_value_for_param(PARAM_VX_DC_ENABLE_I32, data->mode);
-        if (!valueStr) {
-            ALOGW("%s() Warning! Not find VxCmd for param:%d", __func__, PARAM_VX_DC_CONTROL_I32);
-            ret = -EINVAL;
-            break;
-        }
-        value = atoi(valueStr);
-        if (value == 0) {
-            value = LEVEL_MODE_OFF;
-            break;
-        }
-
-        valueStr = get_vx_cmd_value_for_param(PARAM_VX_DC_CONTROL_I32, data->mode);
-        if (!valueStr) {
-            ALOGW("%s() Warning! Not find VxCmd for param:%d", __func__, PARAM_VX_DC_CONTROL_I32);
-            ret = -EINVAL;
-            break;
-        }
-        fValue = strtof(valueStr, &endptr);
-        if (fValue < 0.001 && fValue > -0.001) {
-            value = LEVEL_MODE_OFF;
-        } else if (fValue < 1.001 && fValue > 0.999) {
-            value = LEVEL_MODE_HIGH;
-        } else {
-            value = LEVEL_MODE_MID;
-        }
+        value = data->advancedUserCfg.dialog_clarity_mode;
         *(uint32_t *) pValue = value;
-        ALOGD("%s: Get dialogclarity mode:%d", __func__, value);
+        ALOGD("%s: Get dialogclarity  mode: %s", __func__, level_mode_to_str(value));
         break;
     case VIRTUALX_PARAM_SURROUND_MODE:
         if (!pContext->gVXLibHandler) {
