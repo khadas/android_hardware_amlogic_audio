@@ -4490,7 +4490,11 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
 
         if (dts_decoder_output_mode == 2) {
             adev->native_postprocess.vx_force_stereo = 1;
-            adev->native_postprocess.libvx_running = 0;
+            if (!Check_VX_lib() || (adev->effect_ctrl.vx_enable = 0)) {
+                adev->native_postprocess.libvx_running = 0;
+            } else {
+                adev->native_postprocess.libvx_running = 1;
+            }
         } else {
             adev->native_postprocess.libvx_running = 1;
             adev->native_postprocess.vx_force_stereo = 0;
