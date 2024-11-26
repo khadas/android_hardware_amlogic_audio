@@ -68,6 +68,7 @@ void aml_add_mediasync_info(void *pSyncHandle, void *pItem, int32_t id)
         if (pMediaSyncTable[index].handle == NULL) {
             pMediaSyncTable[index].handle = pItem;
             pMediaSyncTable[index].id = id;
+            pMediaSyncTable[index].ref_count = 0;
             break;
         }
     }
@@ -76,14 +77,35 @@ void aml_add_mediasync_info(void *pSyncHandle, void *pItem, int32_t id)
     }
 }
 
-void aml_remove_mediasync_info(void *pSyncHandle, void *pItem)
+// should be used with adev->mediasync_lock
+// return the media sync item ref_count
+int aml_remove_mediasync_info(void *pSyncHandle, void *pItem)
+{
+    media_sync_info_t *pMediaSyncTable = (media_sync_info_t *)pSyncHandle;
+    int index = 0;
+    int ref_count = 0;
+    for (index = 0; index < HW_SYNC_MAX; ++index) {
+        if (pMediaSyncTable[index].handle == pItem) {
+            pMediaSyncTable[index].ref_count--;
+            ref_count = pMediaSyncTable[index].ref_count;
+            if (ref_count <= 0) {
+                pMediaSyncTable[index].handle = NULL;
+                pMediaSyncTable[index].id = -1;
+            }
+            break;
+        }
+    }
+    return ref_count;
+}
+
+// should be used with adev->mediasync_lock
+void aml_add_mediasync_ref_count(void *pSyncHandle, int32_t id)
 {
     media_sync_info_t *pMediaSyncTable = (media_sync_info_t *)pSyncHandle;
     int index = 0;
     for (index = 0; index < HW_SYNC_MAX; ++index) {
-        if (pMediaSyncTable[index].handle == pItem) {
-            pMediaSyncTable[index].handle = NULL;
-            pMediaSyncTable[index].id = -1;
+        if (pMediaSyncTable[index].id == id) {
+            pMediaSyncTable[index].ref_count++;
             break;
         }
     }

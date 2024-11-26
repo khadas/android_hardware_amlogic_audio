@@ -2961,8 +2961,13 @@ int output_stream_hwsync_prepare(struct aml_stream_out *out, int hw_sync_id)
         ALOGI("[%s] is_mediasync:%d, hw_sync_id:%d\n", __FUNCTION__, is_mediasync, adev->hw_sync_id);
         {
             void *pMediaSyncHandle = NULL;
+
+            pthread_mutex_lock(&adev->mediasync_lock);
             if (hw_sync_id != -1)  {
                 pMediaSyncHandle = aml_lookup_mediasync_handle(adev->mediasync, hw_sync_id);
+                if (pMediaSyncHandle != NULL) {
+                    aml_add_mediasync_ref_count(adev->mediasync, hw_sync_id);
+                }
                 int retryCount = 0;
                 while (pMediaSyncHandle == NULL) {
                     pMediaSyncHandle = aml_audio_hwsync_create();
@@ -2973,6 +2978,7 @@ int output_stream_hwsync_prepare(struct aml_stream_out *out, int hw_sync_id)
                     retryCount++;
                 }
             }
+            pthread_mutex_unlock(&adev->mediasync_lock);
 
             if (pMediaSyncHandle != NULL) {
                 out->hwsync->use_mediasync = true;
@@ -3558,9 +3564,14 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
 
     if (out->hwsync) {
         if (out->hwsync->mediasync) {
-            aml_remove_mediasync_info(adev->mediasync, out->hwsync->mediasync);
-            aml_audio_hwsync_release(out->hwsync);//this interface is also release mediasync
+            int ref_count = 0;
+            pthread_mutex_lock(&adev->mediasync_lock);
+            ref_count = aml_remove_mediasync_info(adev->mediasync, out->hwsync->mediasync);
+            if (ref_count <= 0) {
+                aml_audio_hwsync_release(out->hwsync);//this interface is also release mediasync
+            }
             out->hwsync->mediasync = NULL;
+            pthread_mutex_unlock(&adev->mediasync_lock);
         }
         // aml_stream_timer_pause_callback will use out->hwsync, free it at final time.
         // aml_audio_free(out->hwsync);
@@ -4704,7 +4715,9 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
                 bool ret = aml_hwsync_wrap_get_id(pMediaSync, &id);
                 ALOGI ("ret: %d, id:%d\n", ret, id);
                 if (ret && id != -1) {
+                    pthread_mutex_lock(&adev->mediasync_lock);
                     aml_add_mediasync_info(adev->mediasync, pMediaSync, id);
+                    pthread_mutex_unlock(&adev->mediasync_lock);
                     adev->hw_sync_id = id;
                     sprintf (temp_buf, "hw_av_sync=%d", id);
                     return strdup (temp_buf);

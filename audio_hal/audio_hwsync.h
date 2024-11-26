@@ -343,8 +343,9 @@ int aml_audio_hwsync_close(void);
 
 void aml_mediasync_init(void *adev);
 void aml_add_mediasync_info(void *pSyncHandle, void *pItem, int32_t id);
-void aml_remove_mediasync_info(void *pSyncHandle, void *pItem);
+int aml_remove_mediasync_info(void *pSyncHandle, void *pItem);
 void *aml_lookup_mediasync_handle(void *pSyncHandle, int32_t id);
+void aml_add_mediasync_ref_count(void *pSyncHandle, int32_t id);
 
 
 int aml_audio_hwsync_data_parser(audio_hwsync_t *pHwsync,

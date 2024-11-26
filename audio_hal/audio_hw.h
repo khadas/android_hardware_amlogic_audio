@@ -339,6 +339,10 @@ struct sys_resource_manager_handler;
 typedef struct media_sync_info{
     void *handle;
     int32_t id;
+
+    // Sometimes NTS(fly audio) two output streams use same mediasync id,
+    // Can not simply release mediasync instance when close output stream.
+    int ref_count;
 } media_sync_info_t;
 
 
@@ -517,6 +521,7 @@ struct aml_audio_device {
     uint64_t  deep_buf_audio_frame_written;
     void* hw_mediasync;
     media_sync_info_t mediasync[HW_SYNC_MAX];
+    pthread_mutex_t mediasync_lock; // used for create/release
     struct aec_t *aec;
     bool bt_wbs;
     int security_mem_level;
