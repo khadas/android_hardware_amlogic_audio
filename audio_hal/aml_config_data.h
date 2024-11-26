@@ -109,6 +109,12 @@ struct audio_board_config {
       1: display engineer Mode UI
     */
     int engineer_Mode_Audio_Config;
+    /*
+      0: Soundbar, Speaker(8ch-PCM) vs HDMI(MAT), HBR do not use a same TDM.
+      1: Soundbar, Speaker(8ch-PCM) vs HDMI(MAT), HBR use a same TDM.
+    */
+    int sbr_spk_ott_hbr_same_tdm;
+
 };
 
 int aml_audio_config_parser();

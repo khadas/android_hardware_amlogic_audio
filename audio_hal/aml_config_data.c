@@ -160,6 +160,7 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         config->audio_Latency_Config = aml_get_jason_int_value("Audio_Latency_Config", 0);
         config->force_DDP_Config = aml_get_jason_int_value("Force_DDP_Config", 0);
         config->engineer_Mode_Audio_Config = aml_get_jason_int_value("Engineer_Mode_Audio_Config", 0);
+        config->sbr_spk_ott_hbr_same_tdm = aml_get_jason_int_value("SBR_Speaker_OTT_HBR_Same_TDM", 0);
         /* End: Audio Setting UI/Core relevant configurations */
     } else {
         ALOGW("%s() Fail!", __func__);
