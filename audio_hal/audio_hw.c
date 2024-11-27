@@ -5525,10 +5525,10 @@ int out_standby_new(struct audio_stream *stream)
         aml_out->inputPortID = -1;
     }
 
-    if (!aml_get_is_exist_active_stream() && need_schedule) {
+    if (!aml_get_is_exist_active_stream()) {
         // send the SCHEDULER_STANDBY to ms12.
         aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_STANDBY);
-        if (aml_dev->useAudioMixer) {
+        if (aml_dev->useAudioMixer && need_schedule) {
             ALOGI("send STANDBY msg to submix");
             aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_STANDBY);
         }

@@ -108,7 +108,8 @@ include $(BUILD_PREBUILT)
         aml_audio_output.c \
         audio_dummy_streamout.c \
         aml_stream_manager.c \
-        aml_parser_manager.c
+        aml_parser_manager.c \
+        audio_ms12_continuous_standby.c
 
     LOCAL_C_INCLUDES += \
         system/media/audio_utils/include \

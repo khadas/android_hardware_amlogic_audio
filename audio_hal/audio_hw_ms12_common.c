@@ -500,7 +500,7 @@ int aml_set_ms12_scheduler_state(struct dolby_ms12_desc *ms12)
 
     if (sch_state == MS12_SCHEDULER_STANDBY) {
         /*If there are other streams present, the ms12 status to running*/
-        if (aml_get_is_exist_active_stream() || !need_schedule || mmap_audio_has_active_client(adev->mmap_audio_manager)) {
+        if (aml_get_is_exist_active_stream() || !(!is_TV(adev) || need_schedule) || mmap_audio_has_active_client(adev->mmap_audio_manager)) {
             sch_state = MS12_SCHEDULER_RUNNING;
         }
     }
@@ -518,7 +518,7 @@ int aml_set_ms12_scheduler_state(struct dolby_ms12_desc *ms12)
             is_karaoke_on = true;
         }
 #endif
-    if (need_schedule && !is_netflix && !is_karaoke_on) {
+    if ((!is_TV(adev) || need_schedule) && !is_netflix && !is_karaoke_on) {
         remaining_time = audio_timer_remaining_time(ms12->ms12_timer_id);
         if (remaining_time > 0) {
             audio_timer_stop(ms12->ms12_timer_id);
