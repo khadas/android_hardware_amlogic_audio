@@ -577,3 +577,7 @@ int set_ms12_fadein_max_detect_time_ms(int time_ms __unused)
     // now not implement
     return 0;
 }
+
+bool get_ms12_dap_virtual_bass_enable(void) {
+    return false;
+}
