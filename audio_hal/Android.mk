@@ -53,6 +53,12 @@ include $(BUILD_PREBUILT)
     ifeq ($(AUDIOHAL_ENABLE_AIDL), true)
         LOCAL_CFLAGS += -DAUDIOHAL_ENABLE_AIDL
     endif
+
+    ifeq ($(TARGET_BUILD_TYPE_SOUNDBAR), true)
+        $(info "--- build product type soundbar ---")
+        LOCAL_CFLAGS += -DPRODUCT_SOUNDBAR
+    endif  #end TARGET_BUILD_TYPE_SOUNDBAR
+
     LOCAL_MODULE_RELATIVE_PATH := hw
     LOCAL_SRC_FILES := \
         audio_hw.c \
