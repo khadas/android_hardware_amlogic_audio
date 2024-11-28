@@ -559,6 +559,7 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
     struct aml_audio_device *adev = NULL;
     int latency_frames = 0;
     struct audio_stream_out *stream = NULL;
+    struct dolby_ms12_dec_desc *ms12_dec = NULL;
     int latency_pts = 0;
 
     // add protection to avoid NULL pointer.
@@ -581,6 +582,7 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
         return 0;
     } else {
         adev = p_hwsync->aout->dev;
+        ms12_dec = out->ms12_dec_handle;
         if (adev == NULL) {
             ALOGE("%s,adev == NULL", __func__);
             return 0;
@@ -650,8 +652,8 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
             pcr_pts_gap = ((int)(apts64 - pcr)) / 90;
             gap = pcr_pts_gap * 90;
             /*resume from pause status, we can sync it exactly*/
-            if (adev->ms12.need_resync) {
-                adev->ms12.need_resync = 0;
+            if (ms12_dec && ms12_dec->need_resync) {
+                ms12_dec->need_resync = false;
                 aml_audio_hwsync_set_first_pts(out->hwsync, apts64);
                 ALOGI("%s resync pcr_pts_gap %d ms\n", __func__, pcr_pts_gap);
             }

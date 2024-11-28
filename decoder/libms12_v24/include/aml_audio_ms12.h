@@ -251,7 +251,6 @@ struct dolby_ms12_desc {
     void * ms12_bypass_handle;
     bool is_bypass_ms12;
     int atmos_info_change_cnt;
-    int need_resync; /*handle from pause to resume sync*/
     bool dual_bitstream_support;
     struct bitstream_out_desc bitstream_out[BITSTREAM_OUTPUT_CNT];
     int dap_bypass_enable;
@@ -293,8 +292,6 @@ struct dolby_ms12_desc {
     bool tv_tuning_flag;
     int ms12_scheduler_state;
     int last_scheduler_state;
-    int ms12_resume_state;
-    bool need_ms12_resume;
     uint32_t ms12_timer_id;
     bool sys_data_write2alsa_status;
     void * scaletempo;
@@ -357,6 +354,10 @@ struct dolby_ms12_dec_desc {
     int is_dolby_atmos;
     int is_focus;
     bool is_muted;
+
+    int resume_state;
+    bool need_resume;
+    bool need_resync; /*handle from pause to resume sync*/
 };
 
 /*

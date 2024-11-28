@@ -1279,6 +1279,7 @@ static int out_resume_new (struct audio_stream_out *stream)
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *aml_dev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     int ret = 0;
 
     AM_LOGI("io %d: out:%p standby:%d, pause_status:%d", aml_out->io_handle, stream, aml_out->standby, aml_out->pause_status);
@@ -1301,7 +1302,7 @@ static int out_resume_new (struct audio_stream_out *stream)
                 if (audio_is_linear_pcm(aml_out->hal_internal_format)) {
                     /*pcm data case, directly send resume message*/
                     pthread_mutex_lock(&ms12->lock);
-                    ms12->ms12_resume_state = MS12_RESUME_FROM_RESUME;
+                    ms12_dec->resume_state = MS12_RESUME_FROM_RESUME;
                     dolby_ms12_main_resume(stream);
                     pthread_mutex_unlock(&ms12->lock);
                 } else {
@@ -1312,14 +1313,14 @@ static int out_resume_new (struct audio_stream_out *stream)
                     **This is for fixing the almond NTS underflow cases TV-45739.
                     */
                     ALOGI("%s resume raw data later", __func__);
-                    aml_dev->ms12.need_ms12_resume = true;
+                    ms12_dec->need_resume = true;
                 }
                 if (aml_out->hwsync && aml_out->hw_sync_mode) {
                     aml_out->hwsync->wait_video_done = false;
                 }
             } else {
                 ALOGI("%s : ms12 is not ready, resume it later", __func__);
-                aml_dev->ms12.need_ms12_resume = true;
+                ms12_dec->need_resume = true;
             }
         } else {
             pthread_mutex_lock(&ms12->lock);
@@ -1372,6 +1373,7 @@ static int out_flush_new (struct audio_stream_out *stream)
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = out->ms12_dec_handle;
     AM_LOGI("io %d: out:%p", out->io_handle, stream);
     out->frame_write_sum  = 0;
     out->frame_offset = 0;
@@ -1424,7 +1426,7 @@ static int out_flush_new (struct audio_stream_out *stream)
              *It may causes problem for normal pause/flush/resume
              */
             if (out->pause_status && adev->ms12.dolby_ms12_enable) {
-                ms12->ms12_resume_state = MS12_RESUME_FROM_FLUSH;
+                ms12_dec->resume_state = MS12_RESUME_FROM_FLUSH;
                 dolby_ms12_main_resume(stream);
             }
             pthread_mutex_unlock(&ms12->lock);
@@ -3421,6 +3423,7 @@ static void close_ms12_output_main_stream(struct audio_stream_out *stream) {
     struct aml_stream_out *out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = out->dev;
     struct aml_stream_out *ms12_out = (struct aml_stream_out *)adev->ms12_out;
+    struct dolby_ms12_dec_desc *ms12_dec = out->ms12_dec_handle;
 
     /*main stream is closed, close the ms12 main decoder*/
     if (out->is_ms12_main_decoder) {
@@ -3428,12 +3431,11 @@ static void close_ms12_output_main_stream(struct audio_stream_out *stream) {
         /*after ms12 lock, dolby_ms12_enable may be cleared with clean up function*/
         if (adev->ms12.dolby_ms12_enable) {
             audio_format_t hal_internal_format = ms12_get_audio_hal_format(out->hal_internal_format);
-            adev->ms12.need_ms12_resume = false;
-            adev->ms12.need_resync = 0;
-            adev->ms12_out->hw_sync_mode = false;
+            ms12_dec->need_resume = false;
+            ms12_dec->need_resync = false;
             dolby_ms12_main_flush(stream);
             /*coverity[missing_lock]*/
-            adev->ms12.ms12_resume_state = MS12_RESUME_FROM_CLOSE;
+            ms12_dec->resume_state = MS12_RESUME_FROM_CLOSE;
             dolby_ms12_main_resume(stream);
         }
         /*coverity[double_unlock]*/
@@ -3450,16 +3452,6 @@ static void close_ms12_output_main_stream(struct audio_stream_out *stream) {
                 }
             }
             ALOGI("main stream message is processed cost =%d ms", wait_cnt * 5);
-        }
-        if (out->hwsync && continuous_mode(adev)) {
-            /*we only support one stream hw sync and MS12 always attach with it.
-            So when it is released, ms12 also need set hwsync to NULL*/
-            struct aml_stream_out *ms12_out = (struct aml_stream_out *)adev->ms12_out;
-            out->hw_sync_mode = 0;
-            if (ms12_out != NULL) {
-                ms12_out->hw_sync_mode = 0;
-                ms12_out->hwsync = NULL;
-            }
         }
         dolby_ms12_main_close(stream);
         out->is_ms12_main_decoder = false;
@@ -5495,6 +5487,8 @@ int do_output_standby_l(struct audio_stream *stream)
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = out->ms12_dec_handle;
+    bool last_pause_status = false;
 
     AM_LOGI("io %d: out:%p, stream streamType:%s, continuous:%d", out->io_handle, out,
         streamType2Str(out->streamType), adev->continuous_audio_mode);
@@ -5545,7 +5539,16 @@ int do_output_standby_l(struct audio_stream *stream)
         }
     }
     pthread_mutex_unlock(&adev->alsa_pcm_lock);
+
+    last_pause_status = out->pause_status;
     out->pause_status = false;//clear pause status
+    pthread_mutex_lock(&ms12->lock);
+    // ms12 decoder pause status also should be cleared
+    if (last_pause_status && adev->ms12.dolby_ms12_enable) {
+        ms12_dec->resume_state = MS12_RESUME_FROM_FLUSH;
+        dolby_ms12_main_resume((struct audio_stream_out *)stream);
+    }
+    pthread_mutex_unlock(&ms12->lock);
 
 #ifdef ENABLE_AEC_APP
     aec_set_spk_running(adev->aec, false);
@@ -5565,6 +5568,9 @@ int out_standby_new(struct audio_stream *stream)
     /*when it is speaker output, we need support standby function*/
     bool need_schedule = !is_hdmi_connecting || aml_dev->low_power;
 
+    if (aml_dev->is_netflix) {
+        need_schedule = false;
+    }
     AM_LOGD("io %d: out:%p streamType:%s", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
 
     aml_audio_trace_int("out_standby_new", 1);
@@ -5973,8 +5979,8 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     size_t bytes = audioBuffer->size;
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
-    struct aml_stream_out *ms12_out = (struct aml_stream_out *)adev->ms12_out;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     struct aml_audio_patch *patch = get_dev_patch(adev);
     int case_cnt;
     int ret = -1;
@@ -6186,18 +6192,18 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
             /*SWPL-11531 resume the timer here, because we have data now*/
             /*resume ms12/hwsync here, as we receive the first data*/
             pthread_mutex_lock(&ms12->lock);
-            if (adev->ms12.need_ms12_resume) {
+            if (ms12_dec->need_resume) {
                 dolby_ms12_main_resume_prepare(stream);
                 ALOGI("%s resume the ms12 and hwsync", __func__);
-                ms12->ms12_resume_state = MS12_RESUME_FROM_RESUME;
+                ms12_dec->resume_state = MS12_RESUME_FROM_RESUME;
                 dolby_ms12_main_resume(stream);
-                adev->ms12.need_resync = 1;
-                adev->ms12.need_ms12_resume = false;
+                ms12_dec->need_resync = true;
+                ms12_dec->need_resume = false;
             } else if (aml_out->tsync_status == TSYNC_STATUS_STOP && aml_out->hw_sync_mode) {
                 dolby_ms12_main_resume(stream);
                 aml_hwsync_wrap_set_resume(aml_out->hwsync);
                 aml_out->tsync_status = TSYNC_STATUS_RUNNING;
-                adev->ms12.need_resync = 1;
+                ms12_dec->need_resync = true;
                 ALOGI("resume ms12 and the timer");
             }
             pthread_mutex_unlock(&ms12->lock);
@@ -6301,25 +6307,6 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         need_reconfig_output = false;
     }
 
-    if ((eDolbyMS12Lib == adev->dolby_lib_type) && !is_bypass_dolbyms12(stream) && !is_dts_format(aml_out->hal_internal_format)) {
-        // in NETFLIX movie select screen, switch between movies, adev->ms12_out will change.
-        // so we need to update to latest status just before use.zzz
-        ms12_out = (struct aml_stream_out *)adev->ms12_out;
-        audio_format_t hal_internal_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
-        R_CHECK_POINTER_LEGAL(return_bytes, ms12_out, "adev->ms12_out: %p", adev->ms12_out);
-        /*
-        //continuous mode,available aml_dolby format coming,need set main aml_dolby dummy to false
-        */
-        if (!aml_out->is_ms12_main_decoder) {
-            pthread_mutex_lock(&adev->trans_lock);
-            ms12_out->hal_internal_format = hal_internal_format;
-            ms12_out->hw_sync_mode = aml_out->hw_sync_mode;
-            ms12_out->hwsync = aml_out->hwsync;
-            ms12_out->hal_ch = aml_out->hal_ch;
-            ms12_out->hal_rate = aml_out->hal_rate;
-            pthread_mutex_unlock(&adev->trans_lock);
-        }
-    }
     aml_out->input_bytes_size += write_bytes;
     if (aml_out->is_tv_src_stream && patch && (adev->dtslib_bypass_enable || adev->dcvlib_bypass_enable)) {
         int cur_samplerate = audio_parse_get_audio_samplerate(patch->audio_parse_para);
@@ -6947,6 +6934,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     size_t frame_size = audio_stream_out_frame_size(stream);
     struct aml_audio_device *adev = aml_out->dev;
     int64_t enter_time_us = 0;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
 
     // cts ,in insert 0 state, the write will be blocked,so return
     if (aml_out->is_insert_zero_data) {
@@ -6983,7 +6971,6 @@ ssize_t out_write_new(struct audio_stream_out *stream,
 
     size_t in_frames = bytes / frame_size;
 
-    struct dolby_ms12_desc *ms12 = &(adev->ms12);
     bool is_dolby_truehd = (aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD);
     struct aml_stream_out *previous_stream = NULL;
     R_CHECK_POINTER_LEGAL(-1, aml_out,);
@@ -6995,7 +6982,8 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     //cts tunnel underrun case failed, depond on pause/resume invoked from AudioFlinger.
     //sometimes AudioFlinger always invoke the pause to Hal during 800ms for track retry count.
     //so add this code to control pause/resume MediaSync and video in Hal.
-    if (aml_out->streamType == STREAM_PCM_HWSYNC && aml_out->pause_status == true) {
+    // Fix case : pause -> standby/flush -> write data again
+    if (aml_out->pause_status == true) {
         out_resume_new(stream);
     }
 
@@ -8805,7 +8793,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->ms12.ms12_scheduler_state = MS12_SCHEDULER_NONE;
     adev->ms12.last_scheduler_state = MS12_SCHEDULER_NONE;
     adev->audio_patch_2_af_stream = false;
-    adev->ms12.ms12_resume_state = MS12_RESUME_NONE;
     adev->foreground_stream_type = FG_STREAM_TYPE_NONE;
     card = alsa_device_get_card_index();
     if ((card < 0) || (card > 7)) {

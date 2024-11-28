@@ -2287,7 +2287,6 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
     }
     ms12->ms12_scheduler_state = MS12_SCHEDULER_NONE;
     ms12->last_scheduler_state = MS12_SCHEDULER_NONE;
-    ms12->ms12_resume_state = MS12_RESUME_NONE;
     ms12_close_all_spdifout(ms12);
     if (ms12->iec61937_ddp_buf) {
         aml_audio_free(ms12->iec61937_ddp_buf);
@@ -4661,6 +4660,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     aml_out->last_dec_out_frame = 0;
 
     ms12_dec->is_bypass_ms12 = is_ms12_passthrough(stream);
+    ms12_dec->resume_state = MS12_RESUME_NONE;
 
     codec_info.u32AudioFormat = hal_internal_format;
     if (aml_out->virtual_buf_handle == NULL) {
@@ -4940,7 +4940,7 @@ int dolby_ms12_main_resume(struct audio_stream_out *stream)
     */
     /*coverity[missing_lock]*/
     if (aml_out->hw_sync_mode
-        && (ms12->ms12_resume_state == MS12_RESUME_FROM_RESUME)) {
+        && (ms12_dec->resume_state == MS12_RESUME_FROM_RESUME)) {
         aml_hwsync_wrap_set_resume(aml_out->hwsync);
         aml_out->tsync_status = TSYNC_STATUS_RUNNING;
         ALOGV("%s(), tsync resume finished", __func__);
@@ -5783,7 +5783,7 @@ int aml_dap_close(struct dolby_ms12_desc *ms12)
     ring_buffer_release(&ms12->spdif_ring_buffer);
     ms12->ms12_scheduler_state = MS12_SCHEDULER_NONE;
     ms12->last_scheduler_state = MS12_SCHEDULER_NONE;
-    ms12->ms12_resume_state = MS12_RESUME_NONE;
+    //ms12->ms12_resume_state = MS12_RESUME_NONE;  // dap single node require hwsync processing ?
     ms12_close_all_spdifout(ms12);
 
 exit:
