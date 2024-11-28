@@ -1289,6 +1289,20 @@ int  get_SurroundModeOff_CMDs(VX_Cmd_Param **table) {
     return pos;
 }
 
+int get_TruBassModeOn_CMDS(VX_Cmd_Param **table)
+{
+    int pos = 0;
+    table[pos++] = SET_PARAM_BY_KEY(virtualx_TBHDX_params, tbhdx_front_en, "1");
+    return pos;
+}
+
+int  get_TruBassModeOff_CMDS(VX_Cmd_Param **table) {
+    int pos = 0;
+    table[pos++] = SET_PARAM_BY_KEY(virtualx_TBHDX_params, tbhdx_front_en, "0");
+    return pos;
+}
+
+
 int get_DialogClarity_setting_for_mode(VX_Cmd_Param **table, DC_param *dialogCfgs, int mode) {
     int pos = 0;
     VX_Cmd_Param *tempVxCmd = NULL;
@@ -1527,7 +1541,7 @@ int do_vx_setting_for_mode(vxContext *pContext, int mode)
 
     if (mode == old_mode) {
         ALOGW("%s() mode:%d not changed, do nothing!", __func__, mode);
-        return -1;
+        return 0;
     }
 
     //whether system has loaded request ini by mode
@@ -2147,10 +2161,16 @@ int parse_user_DC_Cfg_from_ini(IniParser *pIniParser, DC_param *dialogCfgs) {
         goto _error;
 
     ini_value =  pIniParser->GetString("Virtualx", "dialogclarity_mode_medium", "");
-    if (ini_value == NULL)
+    if (ini_value == NULL) {
+        dialogCfgs[LEVEL_MODE_MID].enable = dialogCfgs[LEVEL_MODE_HIGH].enable;
+        dialogCfgs[LEVEL_MODE_MID].level = dialogCfgs[LEVEL_MODE_HIGH].level;
         goto _error;
-    if (Virtualx_parse_dialogclarity(&dialogCfgs[LEVEL_MODE_MID], ini_value, LEVEL_MODE_MID) < 0)
+    }
+    if (Virtualx_parse_dialogclarity(&dialogCfgs[LEVEL_MODE_MID], ini_value, LEVEL_MODE_MID) < 0) {
+        dialogCfgs[LEVEL_MODE_MID].enable = dialogCfgs[LEVEL_MODE_HIGH].enable;
+        dialogCfgs[LEVEL_MODE_MID].level = dialogCfgs[LEVEL_MODE_HIGH].level;
         goto _error;
+    }
 
     return 0;
 
@@ -2749,6 +2769,27 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
             ALOGI("Set VX surround mode %s ret:%d", value ? "Enable" : "Disable", ret);
             break;
         }
+        case PARAM_TBHDX_PROCESS_DISCARD_I32:
+        {
+            if (!pContext->gVXLibHandler) {
+                ALOGW("%s() gVXLibHandler = NULL", __func__);
+                pthread_mutex_unlock(&virtualx_mutex);
+                return 0;
+            }
+            set_done = true;
+            value = *(int32_t *)pValue;
+            if (value) {
+                VX_Cmd_Param *pTruBassModeOn[5] = {NULL};
+                int count = get_TruBassModeOn_CMDS(pTruBassModeOn);
+                ret = set_vx_param_by_cmd_ptrs(pContext, pTruBassModeOn, count);
+            } else {
+                VX_Cmd_Param *pTruBassModeOff[5] = {NULL};
+                int count = get_TruBassModeOff_CMDS(pTruBassModeOff);
+                ret = set_vx_param_by_cmd_ptrs(pContext, pTruBassModeOff, count);
+            }
+            ALOGI("Set VX TruBass mode %s ret:%d", value ? "Enable" : "Disable", ret);
+            break;
+        }
         case VIRTUALX_PARAM_DIALOGCLARITY_MODE:
         {
             if (!pContext->gVXLibHandler) {
@@ -2992,6 +3033,26 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
         *(uint32_t *) pValue = value;
         ALOGD("%s: Get True volume:%d", __func__, value);
         break;
+    case PARAM_TBHDX_PROCESS_DISCARD_I32:
+        if (!pContext->gVXLibHandler) {
+            ret = 0;
+            break;
+        }
+        valueStr = get_vx_cmd_value_for_param(PARAM_TBHDX_PROCESS_DISCARD_I32, data->mode);
+        if (!valueStr) {
+            ALOGW("%s() Warning! Not find VxCmd for param:%d", __func__, PARAM_TBHDX_PROCESS_DISCARD_I32);
+            ret = -EINVAL;
+            break;
+        }
+        value = atoi(valueStr);
+        if (value) {
+            value = 1;
+        } else {
+            value = 0;
+        }
+        *(uint32_t *) pValue = (value == 1 ? 0 : 1);
+        ALOGD("%s: Get TruBass Enable:%d", __func__, value);
+    break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
         ret = -EINVAL;
