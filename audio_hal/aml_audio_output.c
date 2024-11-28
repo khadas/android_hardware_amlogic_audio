@@ -22,7 +22,6 @@
 #include <cutils/log.h>
 #include <system/audio.h>
 #include <hardware/audio.h>
-#include <hardware/audio_alsaops.h>
 #include <tinyalsa/asoundlib.h>
 #include <audio_utils/channels.h>
 #include <aml_android_utils.h>

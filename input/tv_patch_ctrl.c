@@ -35,7 +35,6 @@
 #include <aml_data_utils.h>
 #include <audio_utils/channels.h>
 #include <audio_utils/format.h>
-#include <hardware/audio_alsaops.h>
 #if ANDROID_PLATFORM_SDK_VERSION >= 25 // 8.0
 #include <system/audio-base.h>
 #endif

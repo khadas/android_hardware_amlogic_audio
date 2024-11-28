@@ -43,7 +43,6 @@
 #endif
 
 #include <hardware/audio.h>
-#include <hardware/audio_alsaops.h>
 #include <sound/asound.h>
 #include <tinyalsa/asoundlib.h>
 #include <audio_route/audio_route.h>

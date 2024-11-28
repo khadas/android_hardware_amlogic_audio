@@ -33,6 +33,7 @@
 #include <cutils/str_parms.h>
 #include <cutils/properties.h>
 #include <linux/ioctl.h>
+#include <hardware/audio_alsaops.h>
 #include <hardware/hardware.h>
 #include <system/audio.h>
 #include <hardware/audio.h>
@@ -4113,7 +4114,6 @@ void aml_unlock_lib_address(void)
     _aml_lock_lib_address(false);
 }
 
-
 bool is_aml_chip_support_feature(const char *path)
 {
     char buf[4096] = {0};
@@ -4126,3 +4126,34 @@ bool is_aml_chip_support_feature(const char *path)
     return is_support;
 }
 
+enum pcm_format aml_pcm_format_from_audio_format(audio_format_t format)
+{
+    switch (format) {
+    case AUDIO_FORMAT_PCM_16_BIT:
+    case AUDIO_FORMAT_PCM_32_BIT:
+    case AUDIO_FORMAT_PCM_8_24_BIT:
+    case AUDIO_FORMAT_PCM_24_BIT_PACKED:
+        return pcm_format_from_audio_format(format);
+    case AUDIO_FORMAT_PCM_8_BIT:
+        return PCM_FORMAT_S8;
+    default:
+        ALOGW("invalid format:%#x, return 16bit format.", format);
+        return PCM_FORMAT_S16_LE;
+    }
+}
+
+audio_format_t aml_audio_format_from_pcm_format(enum pcm_format format)
+{
+    switch (format) {
+    case PCM_FORMAT_S16_LE:
+    case PCM_FORMAT_S24_3LE:
+    case PCM_FORMAT_S24_LE:
+    case PCM_FORMAT_S32_LE:
+        return audio_format_from_pcm_format(format);
+    case PCM_FORMAT_S8:
+        return AUDIO_FORMAT_PCM_8_BIT;
+    default:
+        ALOGW("invalid pcm format %#x", format);
+        return AUDIO_FORMAT_DEFAULT;
+    }
+}

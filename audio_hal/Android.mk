@@ -192,6 +192,7 @@ else
     LOCAL_CFLAGS += -DDTS_VX_V4_ENABLE
 endif
 
+
 ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
         LOCAL_CFLAGS += -DENABLE_DVB_PATCH
         LOCAL_SRC_FILES += ../input/dtv_patch.c \

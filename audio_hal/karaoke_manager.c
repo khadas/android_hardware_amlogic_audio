@@ -29,7 +29,6 @@
 #include "aml_malloc_debug.h"
 #include "audio_hw_ms12.h"
 #include "audio_hw_ms12_common.h"
-#include <hardware/audio_alsaops.h>
 #include "aml_reverb.h"
 #include "aml_config_data.h"
 
