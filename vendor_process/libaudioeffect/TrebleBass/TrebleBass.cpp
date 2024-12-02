@@ -275,7 +275,7 @@ int TrebleBass_setParameter(TREBLEBASSContext *pContext, void *pParam, void *pVa
     case TREBLEBASS_PARAM_BASS_LEVEL:
         value = *(int32_t *)pValue;
         if (value < 0 || value > 100) {
-            ALOGE("wrong parameter %d\n", value);
+            ALOGE("invalid parameter %d\n", value);
             return -EINVAL;
         }
         tbcfg->bass_level = value;
@@ -287,7 +287,7 @@ int TrebleBass_setParameter(TREBLEBASSContext *pContext, void *pParam, void *pVa
     case TREBLEBASS_PARAM_TREBLE_LEVEL:
         value = *(int32_t *)pValue;
         if (value < 0 || value > 100) {
-            ALOGE("wrong parameter %d\n", value);
+            ALOGE("invalid parameter %d\n", value);
             return -EINVAL;
         }
         tbcfg->treble_level = value;
@@ -343,7 +343,7 @@ int TrebleBass_process(effect_handle_t self, audio_buffer_t *inBuffer, audio_buf
             }
         }
     } else {
-        audio_Treble_Bass_process(in, in, inBuffer->frameCount);
+        audio_Treble_Bass_process(in, out, inBuffer->frameCount);
     }
     return 0;
 }
