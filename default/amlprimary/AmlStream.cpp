@@ -69,7 +69,8 @@ ndk::ScopedAStatus AmlStream::initInstance(
 
 ::android::status_t AmlStream::init() {
     AudioIoFlags primary_outputflags =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::PRIMARY));
-    mIsPrimaryOutput = primary_outputflags == getContext().getFlags();
+    AudioIoFlags deepbuffer_outputflags =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::DEEP_BUFFER));
+    mIsPrimaryOutput = (primary_outputflags == getContext().getFlags() || deepbuffer_outputflags ==  getContext().getFlags());
     LOG(DEBUG) << __func__ <<" iohand:" << getContext().getMixPortHandle() << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
     return ::android::OK ;
 }
