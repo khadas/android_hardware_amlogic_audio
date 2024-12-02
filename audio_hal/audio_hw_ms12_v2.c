@@ -2042,6 +2042,25 @@ int dolby_ms12_system_process(
     }
 
     pthread_mutex_lock(&ms12->lock);
+    /*not deep buffer case and not netflix case */
+    if ((aml_out->flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER) == 0 && !adev->is_netflix)
+    {
+        int max = 0;
+        int avail_data_size = 0;
+        size_t frame_size = audio_stream_out_frame_size(stream);
+        avail_data_size = dolby_ms12_get_system_buffer_avail(&max);
+        if (adev->debug_flag)
+            ALOGI("%s avail =%d max=%d", __func__, avail_data_size, max);
+        /*there is too much data in system */
+        if (avail_data_size / frame_size > 2048) {
+            ALOGI("%s there is enough data =%d frame size=%zu", __func__, avail_data_size, frame_size);
+            pthread_mutex_unlock(&ms12->lock);
+            *use_size = 0;
+            return ret;
+        }
+
+    }
+
     if (ms12->dolby_ms12_enable) {
 
         if (ms12->tv_tuning_flag && ms12->input_config_format == AUDIO_FORMAT_MAT) {
