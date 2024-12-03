@@ -1567,10 +1567,16 @@ void * aml_audio_get_muteframe(audio_format_t output_format, int * frame_size, i
 
 void aml_audio_switch_output_mode(void *in, size_t bytes, audio_format_t format, AM_AOUT_OutputMode_t mode)
 {
+    size_t sample_size = audio_bytes_per_sample(format);
+    if (sample_size == 0) {
+        ALOGE("%s wrong audio format =0x%x", __func__, format);
+        return;
+    }
+
     if (format == AUDIO_FORMAT_PCM_16_BIT) {
         int16_t tmp,tmp2;
         int16_t *buf = (int16_t *)in;
-        for (unsigned int i= 0; i < bytes / 2; i = i + 2) {
+        for (unsigned int i= 0; i < bytes / sample_size; i = i + 2) {
             switch (mode) {
                 case AM_AOUT_OUTPUT_DUAL_LEFT:
                     buf[i + 1] = buf[i];
@@ -1600,7 +1606,7 @@ void aml_audio_switch_output_mode(void *in, size_t bytes, audio_format_t format,
     } else if (format == AUDIO_FORMAT_PCM_32_BIT) {
         int32_t tmp,tmp2;
         int32_t *buf = (int32_t *)in;
-        for (unsigned int i= 0; i < bytes / 2; i = i + 2) {
+        for (unsigned int i= 0; i < bytes / sample_size; i = i + 2) {
             switch (mode) {
                 case AM_AOUT_OUTPUT_DUAL_LEFT:
                     buf[i + 1] = buf[i];
