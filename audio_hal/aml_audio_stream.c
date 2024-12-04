@@ -1045,7 +1045,7 @@ bool is_use_spdifb(struct aml_stream_out *out) {
             out->dual_spdif = true;
         }
         if (out->dual_spdif && ((adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_AUTO) &&
-            adev->optical_format == AUDIO_FORMAT_E_AC3) &&
+            adev->sink_format == AUDIO_FORMAT_E_AC3) &&
             out->hal_rate != 32000) {
             return true;
         }

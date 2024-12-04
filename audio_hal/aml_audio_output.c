@@ -757,7 +757,7 @@ ssize_t hw_write (struct audio_stream_out *stream
                 if (aml_out->pcm == NULL) {
                     ALOGE("%s() get pcm handle failed", __func__);
                 }
-                if (adev->raw_to_pcm_flag && aml_out->pcm) {
+                if (aml_is_audio_samesource_enable() && adev->raw_to_pcm_flag && aml_out->pcm) {
                     int stop_now = true;
 
                     if (aml_audio_device_contains_out_arc(adev->cur_out_devices) &&

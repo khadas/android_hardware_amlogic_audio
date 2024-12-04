@@ -31,6 +31,42 @@ enum {
     AML_SPDIFOUT_PROCESS_MAX
 };
 
+
+/*
+ * Define enum to indicate data type(pcm or digital raw)
+ * and the data should be written wo which alsa device(tdm/spdifa or spdifb/earc).
+ *
+ * This is used for no hw same source,
+ * AudioHal should write multi pcm/raw data to different alsa device.
+ */
+typedef enum {
+    AML_AUDIO_FLAG_DEFAULT = -1,
+
+    AML_AUDIO_FLAG_PCM_TO_TDM = 0,
+    AML_AUDIO_FLAG_PCM_TO_SPDIF1,//indicating pcm for optical.
+    AML_AUDIO_FLAG_PCM_TO_SPDIF2,//indicating pcm for hdmitx or arc.
+    AML_AUDIO_FLAG_PCM_TO_EARC,  //indicating pcm data for earc.
+    AML_AUDIO_FLAG_DIGITAL_RAW_TO_SPDIF1,//indicating AC3,DTS for optical.
+    AML_AUDIO_FLAG_DIGITAL_RAW_TO_SPDIF2,//indicating AC3,EAC3,DTS,DTSHD for hdmitx or arc.
+    AML_AUDIO_FLAG_DIGITAL_RAW_TO_EARC,//indicating AC3,EAC3,MAT,DTS,DTSHD,DTS_UHD for earc.
+
+    AML_AUDIO_FLAG_MAX
+} aml_audio_flag_t;
+
+
+typedef enum {
+    AML_AUDIO_USAGE_INVALID = -1,
+
+    AML_AUDIO_USAGE_STEREO_PCM,
+    AML_AUDIO_USAGE_MULTICH_PCM,
+    AML_AUDIO_USAGE_BITSTREAM_DD,
+    AML_AUDIO_USAGE_BITSTREAM_DDP,
+    AML_AUDIO_USAGE_BITSTREAM_MAT,
+
+    AML_AUDIO_USAGE_MAX
+} aml_audio_usage_t;
+
+
 typedef struct {
     audio_format_t audio_format;
     audio_format_t sub_format;
@@ -39,6 +75,7 @@ typedef struct {
     audio_channel_mask_t channel_mask;  /*exactly audio channel in the data*/
     bool          mute;
     bool is_dtscd;
+    aml_audio_flag_t output_flag;
 } spdif_config_t;
 
 int aml_audio_get_spdif_port(eMixerSpdif_Format spdif_format);

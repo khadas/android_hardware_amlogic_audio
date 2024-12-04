@@ -843,6 +843,7 @@ struct aml_stream_out {
 
     /*spdif output related info start*/
     audio_format_t optical_format;
+    audio_format_t sink_format;
     //audio_format_t spdif_audio_format;
     void *spdifout_handle;
     //audio_format_t spdif2_audio_format;
@@ -950,6 +951,8 @@ struct aml_stream_out {
     bool check_preempt_done;
     bool is_preempted;
     int64_t trace_last_write_time_ms;
+    //downmix use for multi ch pcm.
+    aml_pcm_downmix_st data_downmix;
 };
 
 #ifdef LOWPOWER_DSP_FFV

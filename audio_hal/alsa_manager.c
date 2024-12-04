@@ -118,7 +118,7 @@ static void alsa_write_rate_control(struct audio_stream_out *stream, size_t byte
         }
 
         delay_threshold_ms = ALSA_DELAY_THRESHOLD_MS;
-        b_output_ac3 = ((adev->optical_format == AUDIO_FORMAT_AC3) || (adev->optical_format == AUDIO_FORMAT_E_AC3));
+        b_output_ac3 = ((adev->optical_format == AUDIO_FORMAT_AC3) || (adev->sink_format == AUDIO_FORMAT_E_AC3));
         if (b_output_ac3 && !adev->continuous_enable_mixer_max_size && (delay_threshold_ms <= 32)) {
             /*
              * MS12 mixer(256 sample) + dap processing, sometimes pcm will output delay,
@@ -604,7 +604,7 @@ write:
     * Here need to restart pcm/tdm device when select audio source tdm to HDMITx.
     * Or the sink device will no sound when it just only support pcm.
     **/
-    if (adev->raw_to_pcm_flag) {
+    if (aml_is_audio_samesource_enable() && adev->raw_to_pcm_flag) {
         int stop_now = true;
 
         if (aml_audio_device_contains_out_arc(adev->cur_out_devices) &&

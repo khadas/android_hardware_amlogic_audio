@@ -1900,6 +1900,7 @@ static int ms12_output_master(void *buffer, void *priv_data, size_t size, audio_
     if (ms12->optical_format != adev->optical_format) {
          ALOGI("ms12 optical format change from 0x%x to  0x%x\n",adev->ms12.optical_format,adev->optical_format);
          ms12->optical_format= adev->optical_format;
+         ms12->sink_format    = adev->sink_format;
          for (i = 0; i < BITSTREAM_OUTPUT_CNT; i++) {
              struct bitstream_out_desc * bitstream_out = &ms12->bitstream_out[i];
              if (bitstream_out->spdifout_handle) {
@@ -2846,7 +2847,7 @@ int dolby_ms12_output_insert_oneframe(struct audio_stream_out *stream) {
         goto exit;
     }
 
-    if (ms12->optical_format == AUDIO_FORMAT_AC3 || ms12->optical_format == AUDIO_FORMAT_E_AC3) {
+    if (ms12->optical_format == AUDIO_FORMAT_AC3 || ms12->sink_format == AUDIO_FORMAT_E_AC3) {
         output_format = ms12->optical_format;
         b_raw_out = true;
         if (output_format == AUDIO_FORMAT_AC3) {

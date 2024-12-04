@@ -666,6 +666,40 @@ int check_chip_name(char *chip_name, unsigned int length,
     return false;
 }
 
+/*t5,t5d and t6d don't have independent arc/earc ip and use spdifb as arc/earc.
+**The other chip have independent arc/earc ip.
+**Here add a function to get this arc infos.
+*/
+bool aml_chip_is_independent_arc(void)
+{
+    bool ret_value = false;
+    struct aml_audio_device *adev = adev_get_handle();
+
+    //t5, t5d, t6d, spdif use as arc.
+    if (check_chip_name("t5", 3, &adev->alsa_mixer)
+        || check_chip_name("t5d", 3, &adev->alsa_mixer)
+        || check_chip_name("t6d", 3, &adev->alsa_mixer)
+        || check_chip_name("txhd2", 5, &adev->alsa_mixer)) {
+        ret_value = false;
+    } else {
+        ret_value = true;
+    }
+
+    return ret_value;
+}
+
+/*get audio driver same source enable or not from json config
+**return value: true --> hw samesource was enable;
+**              false --> sw multi data write to alsa device,
+**                        and hw samesource was disable.
+**default value is true, which support samesource in driver/HW.
+*/
+bool aml_is_audio_samesource_enable(void)
+{
+    struct aml_audio_device *adev = adev_get_handle();
+    return (adev->board_config.audio_hw_samesource_enable == 1) ? true : false;
+}
+
 /*
 convert audio formats to supported audio format
 8 ch goes to 32 bit
@@ -1118,7 +1152,7 @@ uint32_t out_get_alsa_latency_frames(const struct audio_stream_out *stream)
         if (out->standby)
             return whole_latency_frames;
 
-        if (adev->optical_format == AUDIO_FORMAT_E_AC3
+        if (adev->sink_format == AUDIO_FORMAT_E_AC3
             && !audio_is_linear_pcm(out->hal_format)
             && out->spdifout_handle) {
             // npcm data will not enter submmix process, only npcm decoded data will.
@@ -3695,7 +3729,7 @@ bool netflix_request_dd_output()
     struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
 
     if ((eDolbyMS12Lib == adev->dolby_lib_type) && adev->dual_spdif_support && adev->is_netflix) {
-        if (adev->optical_format == AUDIO_FORMAT_E_AC3) {
+        if (adev->sink_format == AUDIO_FORMAT_E_AC3) {
             if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS) {
                 // Request ms12 output dd bitstream for SPDIF.
                 ret = true;
@@ -3703,8 +3737,8 @@ bool netflix_request_dd_output()
         }
     }
 
-    ALOGI("%s : ret %d, dolby_lib %d, dual_spdif %d, netflix %d, optical_format 0x%x, digital_audio_mode %d", __func__, ret,
-        adev->dolby_lib_type, adev->dual_spdif_support, adev->is_netflix, adev->optical_format, adev->digital_audio_mode);
+    ALOGI("%s : ret %d, dolby_lib %d, dual_spdif %d, netflix %d, sink_format 0x%x, digital_audio_mode %d", __func__, ret,
+        adev->dolby_lib_type, adev->dual_spdif_support, adev->is_netflix, adev->sink_format, adev->digital_audio_mode);
     return ret;
 }
 

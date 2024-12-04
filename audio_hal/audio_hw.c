@@ -7645,6 +7645,12 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
         dolby_ms12_create_dec_handle(*stream_out);
     }
 
+    if (eDolbyDcvLib == adev->dolby_lib_type &&
+        (audio_is_linear_pcm(aml_out->hal_internal_format) && (aml_out->config.channels > 2))) {
+        //multi ch pcm, need to init downmix
+        init_aml_pcm_downmix(&aml_out->data_downmix);
+    }
+
     if (pthread_mutex_init(&aml_out->dec_MutexLock, NULL)) {
         ALOGE("%s pthread_mutex_init(dec_MutexLock) failed", __func__);
         goto AUDIO_EASE_INIT_FAIL;
@@ -7683,6 +7689,11 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
     ALOGD("%s: enter streamType = %s", __func__, streamType2Str(aml_out->streamType));
     aml_out->is_closing = true;
     aml_out->switch_nonms12_check = false;
+
+    if (eDolbyDcvLib == adev->dolby_lib_type &&
+        (audio_is_linear_pcm(aml_out->hal_internal_format) && (aml_out->config.channels > 2))) {
+        deinit_aml_pcm_downmix(&aml_out->data_downmix);
+    }
 
     /* free stream ease resource  */
     aml_audio_ease_close(aml_out->audio_stream_ease);
@@ -7855,6 +7866,8 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
     dprintf(fd, "[AML_HAL]      PCM(AAC/HEAAC/MPEG-L1~L3) data only do pre attenuation for DTV-patch&System PCM on DRC-RF mode\n");
     dprintf(fd, "[AML_HAL]      system sound target: %2d dB\n", aml_dev->ms12.system_sound_target);
     dprintf(fd, "[AML_HAL]      DRC mode: %s\n", (aml_dev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE) ? "RF MODE" : "LINE MODE");
+    dprintf(fd, "[AML_HAL]      HW SameSource status: %s\n", aml_is_audio_samesource_enable() ? "enable" : "disable");
+    dprintf(fd, "[AML_HAL]      tv_mute: %s\n", get_tv_mute_flag(aml_dev) ? "enable" : "disable");
 
     aml_audio_ease_t *audio_ease = aml_dev->audio_ease;
     if (!audio_ease) {

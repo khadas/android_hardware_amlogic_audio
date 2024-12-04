@@ -1628,7 +1628,7 @@ bool is_ms12_passthrough(struct audio_stream_out *stream) {
 
     is_truehd = (aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD);
     is_mat = (aml_out->hal_internal_format == AUDIO_FORMAT_MAT);
-    is_truehd_supported = ((adev->optical_format == AUDIO_FORMAT_MAT) || (adev->optical_format == AUDIO_FORMAT_DOLBY_TRUEHD));
+    is_truehd_supported = ((adev->sink_format == AUDIO_FORMAT_MAT) || (adev->sink_format == AUDIO_FORMAT_DOLBY_TRUEHD));
 
     /* source is HDMI-IN, the mat can do passthrough when MAT is supported in sink*/
     if (is_hdmiin_source_for_audio_patch(adev)) {
@@ -1650,7 +1650,7 @@ bool is_ms12_passthrough(struct audio_stream_out *stream) {
          * only the optical_format >= hal_internal_format, we can do passthrough,
          * otherwise we need do some convert
          */
-        && ((adev->optical_format >= aml_out->hal_internal_format) || is_bypass_truehd)) {
+        && ((adev->sink_format >= aml_out->hal_internal_format) || is_bypass_truehd)) {
         if (aml_out->hal_internal_format == AUDIO_FORMAT_E_AC3 ||
             aml_out->hal_internal_format == AUDIO_FORMAT_AC3) {
             /*current we only support 48k ddp/dd bypass*/
@@ -1667,9 +1667,9 @@ bool is_ms12_passthrough(struct audio_stream_out *stream) {
         }
     }
     if (adev->debug_flag & AUDIO_HAL_DEBUG_PASSTHROUGH) {
-        ALOGD("%s line %d bypass_ms12 =%d digital mode =%s optical format =0x%x internal format 0x%x  hal_rate:%d",
+        ALOGD("%s line %d bypass_ms12 =%d digital mode =%s sink_format =0x%x internal format 0x%x  hal_rate:%d",
             __FUNCTION__, __LINE__, bypass_ms12, digitalAudioModeType2Str(adev->digital_audio_mode),
-            adev->optical_format, aml_out->hal_internal_format, aml_out->hal_rate);
+            adev->sink_format, aml_out->hal_internal_format, aml_out->hal_rate);
     }
     return bypass_ms12;
 }
@@ -2625,14 +2625,14 @@ static ssize_t aml_ms12_spdif_output_new (struct audio_stream_out *stream,
                                 int data_ch,
                                 int ch_mask,
                                 void *buffer,
-                                size_t byte)
+                                size_t byte,
+                                aml_audio_flag_t output_flag)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
     spdif_config_t spdif_config = { 0 };
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
-
-    int ret = 0;
+    int ret = 0, retry_count = 0;
 
     pthread_mutex_lock(&adev->bitstream_lock);
     /*some switch happen*/
@@ -2643,7 +2643,7 @@ static ssize_t aml_ms12_spdif_output_new (struct audio_stream_out *stream,
         bitstream_desc->spdifout_handle = NULL;
     }
 
-
+write_again:
     if (bitstream_desc->spdifout_handle == NULL) {
         /*we need update ms12 optical_format in the master pcm output*/
         if (ms12->optical_format != adev->optical_format) {
@@ -2666,6 +2666,7 @@ static ssize_t aml_ms12_spdif_output_new (struct audio_stream_out *stream,
         }
         spdif_config.channel_mask = ch_mask;
         spdif_config.data_ch      = data_ch;
+        spdif_config.output_flag = output_flag;
         bitstream_desc->sample_rate = spdif_config.rate;
         ret = aml_audio_spdifout_open(&bitstream_desc->spdifout_handle, &spdif_config);
         if (ret != 0) {
@@ -2685,6 +2686,24 @@ static ssize_t aml_ms12_spdif_output_new (struct audio_stream_out *stream,
     bitstream_desc->sub_format = sub_format;
 
     ret = aml_audio_spdifout_process(bitstream_desc->spdifout_handle, buffer, byte);
+    if (!aml_is_audio_samesource_enable()) {
+        /*multi channel pcm and raw(dd/ddp/mat) stream are all invoked this function.
+         *It would appear alsa_handle was null, but spdifout_handle had been instantiated.
+         *That leads to no sound.
+         *So add logigc protection,reopen spdifout if alsa is null.
+        */
+        if (ret == AML_SPDIFOUT_PROCESS_ALSA_IS_NULL) {
+            AM_LOGW("%s: close spdifout %p, auto reopen it next call", __func__,bitstream_desc->spdifout_handle);
+            aml_audio_spdifout_close(bitstream_desc->spdifout_handle);
+            bitstream_desc->spdifout_handle = NULL;
+
+            /*retry write to avoid missing data*/
+            if (retry_count < 3) {
+                retry_count++;
+                goto write_again;
+            }
+        }
+    }
 
     /*it is earc output*/
     if (aml_audio_device_contains_out_arc(adev->cur_out_devices)) {
@@ -3324,13 +3343,90 @@ int ms12_passthrough_output(struct aml_stream_out *aml_out) {
 
         if (out_size != 0 && output_buf != NULL) {
             struct audio_stream_out *stream_out = (struct audio_stream_out *)aml_out;
-            ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, output_format, aml_out->hal_internal_format, aml_out->hal_rate, 2, AUDIO_CHANNEL_OUT_STEREO, output_buf, out_size);
+            ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, output_format, aml_out->hal_internal_format, aml_out->hal_rate, 2, AUDIO_CHANNEL_OUT_STEREO, output_buf, out_size, AML_DATA_TYPE_DEFAULT);
         }
         passthrough_delay_ms = aml_audio_spdifout_get_delay(bitstream_out->spdifout_handle);
         ALOGV("passthrough_delay_ms =%d", passthrough_delay_ms);
     }
 #endif
     return ret;
+}
+
+static inline bool _get_mc_active_state(struct dolby_ms12_desc *ms12)
+{
+    if (ms12 != NULL) {
+        return ms12->is_mc_active;
+    } else {
+        AM_LOGW(" ms12 is null !!!");
+        return false;
+    }
+}
+
+static inline void _update_mc_active_state(struct dolby_ms12_desc *ms12, bool current_state)
+{
+    if (ms12 && (ms12->is_mc_active != current_state)) {
+        ms12->is_mc_active = current_state;
+    }
+    return;
+}
+
+/*
+ *when hw samesource disabled,
+ *optical_output is used to transfer pcm data.
+ */
+static int optical_output(struct aml_stream_out *aml_out, void *buffer, size_t size, audio_format_t data_format)
+{
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+
+    return spdif_bitstream_output(buffer, (void *)aml_out, size, data_format);
+}
+
+/*
+ *when hw samesource disabled,
+ *hdmi_output is used to transfer pcm/ac3 data.
+ */
+static int hdmi_output(struct aml_stream_out *aml_out, void *buffer, size_t size, audio_format_t data_format)
+{
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+
+    if (is_earc_connected(adev) || is_arc_connected(adev)) {
+        switch (data_format) {
+        case AUDIO_FORMAT_PCM_16_BIT:
+        case AUDIO_FORMAT_PCM_32_BIT:
+            //OTT/tv pcm to hdmitx or earc/arc
+            if (!aml_chip_is_independent_arc()) {
+                bitstream_output(buffer, (void *)aml_out, size, data_format);
+            } else {
+                //multi ch pcm not active,then write stereo pcm to earc.
+                if (!_get_mc_active_state(ms12)) {
+                    hbr_bitstream_output(buffer, (void *)aml_out, size, data_format);
+                } else {
+                    struct bitstream_out_desc *bitstream_out2 = &ms12->bitstream_out[BITSTREAM_OUTPUT_A];
+                    //mat use BITSTREAM_OUTPUT_A, so need to reopen it.
+                    if (ms12->dual_bitstream_support && bitstream_out2->spdifout_handle) {
+                        ALOGI("%s close bitstreamA spdif handle =%p", __func__, bitstream_out2->spdifout_handle);
+                        aml_audio_spdifout_close(bitstream_out2->spdifout_handle);
+                        bitstream_out2->spdifout_handle = NULL;
+                    }
+                }
+            }
+            break;
+        case AUDIO_FORMAT_AC3:
+            //OTT/TV ac3 to hdmitx or earc/arc
+            if (!aml_chip_is_independent_arc()) {
+                bitstream_output(buffer, (void *)aml_out, size, data_format);
+            } else {
+                hbr_bitstream_output(buffer, (void *)aml_out, size, data_format);
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
+    return 0;
 }
 
 /*this is the master output, it will do position calculate and av sync*/
@@ -3340,20 +3436,20 @@ static int ms12_output_master(void *buffer, void *priv_data, size_t size, audio_
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     audio_data_info_t data_info = { 0 };
     bool netflix_llp_mode = (adev->is_netflix && adev->aaudio_low_latency);
-
     int ret = 0;
     int i;
 
     /*we update the optical format in pcm, because it is always output*/
     /*In netflix llp aaudio, always output pcm. Close spdifout will affect stereo pcm output*/
-    if (ms12->optical_format != adev->optical_format ||
+    if ((ms12->optical_format != adev->optical_format || ms12->sink_format != adev->sink_format) ||
         (ms12->b_encoder_reset && !netflix_llp_mode)) {
         if (ms12->optical_format != adev->optical_format) {
             ALOGI("ms12 optical format change from 0x%x to  0x%x\n",adev->ms12.optical_format,adev->optical_format);
         } else {
             ALOGI("%s", __func__);
         }
-        ms12->optical_format= adev->optical_format;
+        ms12->optical_format = adev->optical_format;
+        ms12->sink_format = adev->sink_format;
         ms12_close_all_spdifout(ms12);
         ms12->b_encoder_reset = false;
 
@@ -3379,10 +3475,51 @@ static int ms12_output_master(void *buffer, void *priv_data, size_t size, audio_
     }
 #endif
 
+    AM_LOGV(" data_info.audio_format:0x%x data_info.channel_mask:0x%x  size:%zu", data_info.audio_format, data_info.channel_mask, size);
     ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, buffer, size, &data_info);
 
-    return ret;
+    /*dtsx + dap enable, it shouldn't run this code.
+     *so add "eDolbyMS12Lib == adev->dolby_lib_type" to distinguish.
+     */
+    if (!aml_is_audio_samesource_enable() && eDolbyMS12Lib == adev->dolby_lib_type) {
+        if (is_dolbyms12_dap_enable(aml_out)) {
+            //if dap is enable, we should replace this buff with stereo pcm from ringbuf which was not handled by any effect.
+            if (adev->ms12.spdif_ring_buffer.size && get_buffer_read_space(&adev->ms12.spdif_ring_buffer) >= (int)size) {
+                ring_buffer_read(&adev->ms12.spdif_ring_buffer, (unsigned char*)buffer, size);
+            } else {
+                //do nothing
+            }
+        }
 
+        switch (ms12->optical_format) {
+        case AUDIO_FORMAT_PCM_16_BIT:
+        case AUDIO_FORMAT_PCM_32_BIT:
+            //OTT/TV pcm to spdif/optical
+            optical_output(aml_out, buffer, size, output_format);
+            break;
+        default:
+            break;
+        }
+
+        switch (ms12->sink_format) {
+        case AUDIO_FORMAT_PCM_16_BIT:
+        case AUDIO_FORMAT_PCM_32_BIT:
+            /* write pcm to arc/earc */
+            hdmi_output(aml_out, buffer, size, output_format);
+            break;
+
+        /*Audio setting is auto mode, and OTT/TV connect to earc.
+         *pcm data should be written to spdif, otherwise optical would be no sound.
+         */
+        case AUDIO_FORMAT_MAT:
+            /* write pcm to spdif/optical when connecting earc */
+            optical_output(aml_out, buffer, size, output_format);
+            break;
+        default:
+            break;
+        }
+    }
+    return ret;
 }
 
 #define ALSA_MAX_US 8//us
@@ -3472,7 +3609,6 @@ int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_i
         if (get_buffer_write_space (&ms12->spdif_ring_buffer) >= (int) size) {
             ring_buffer_write(&ms12->spdif_ring_buffer, buffer, size, UNCOVER_WRITE);
         }
-
     } else {
         //when Dolby MS12 use not 1.0 volume "-sys_prim_mixgain <3 int>
         //the PCM Render can not output at a same volume for both DDP and AC4.
@@ -3497,14 +3633,75 @@ int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_i
 }
 
 
-int bitstream_output(void *buffer, void *priv_data, size_t size)
+//use usage flag to solve function multiplex for same source.
+static aml_audio_flag_t
+aml_get_audio_output_flag(aml_audio_usage_t audio_usage, audio_format_t data_format)
+{
+
+    alsa_device_t alsa_device = I2S_DEVICE;
+    aml_audio_flag_t output_flag = AML_AUDIO_FLAG_DEFAULT;
+
+    //covert to alsa device from audio usage.
+    switch (audio_usage) {
+    case AML_AUDIO_USAGE_MULTICH_PCM:
+        alsa_device = EARC_DEVICE;
+        break;
+    case AML_AUDIO_USAGE_BITSTREAM_DD:
+        alsa_device = DIGITAL_DEVICE;
+        break;
+    case AML_AUDIO_USAGE_BITSTREAM_DDP:
+        alsa_device = DIGITAL_DEVICE2;
+        break;
+    case AML_AUDIO_USAGE_BITSTREAM_MAT:
+        alsa_device = EARC_DEVICE;
+        break;
+    default:
+        break;
+    }
+
+    //get output flag from format and alsa device.
+    if (data_format == AUDIO_FORMAT_PCM_16_BIT || data_format == AUDIO_FORMAT_PCM_32_BIT) {
+        switch (alsa_device) {
+        case DIGITAL_DEVICE:
+            output_flag = AML_AUDIO_FLAG_PCM_TO_SPDIF1;
+            break;
+        case DIGITAL_DEVICE2:
+            output_flag = AML_AUDIO_FLAG_PCM_TO_SPDIF2;
+            break;
+        case EARC_DEVICE:
+            output_flag = AML_AUDIO_FLAG_PCM_TO_EARC;
+            break;
+        default:
+            break;
+       }
+    } else {
+        switch (alsa_device) {
+        case DIGITAL_DEVICE:
+            output_flag = AML_AUDIO_FLAG_DIGITAL_RAW_TO_SPDIF1;
+            break;
+        case DIGITAL_DEVICE2:
+            output_flag = AML_AUDIO_FLAG_DIGITAL_RAW_TO_SPDIF2;
+            break;
+        case EARC_DEVICE:
+            output_flag = AML_AUDIO_FLAG_DIGITAL_RAW_TO_EARC;
+            break;
+        default:
+            break;
+        }
+    }
+
+    return output_flag;
+}
+
+int bitstream_output(void *buffer, void *priv_data, size_t size, audio_format_t data_format)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     void *output_buffer = NULL;
     size_t output_buffer_bytes = 0;
-    audio_format_t output_format = AUDIO_FORMAT_AC3;
+    audio_format_t output_format = data_format;
+    aml_audio_flag_t output_flag = aml_get_audio_output_flag(AML_AUDIO_USAGE_BITSTREAM_DDP, data_format);
     struct bitstream_out_desc *bitstream_out = &ms12->bitstream_out[BITSTREAM_OUTPUT_A];
     struct audio_stream_out *stream_out = (struct audio_stream_out *)aml_out;
     int ret = 0;
@@ -3524,12 +3721,20 @@ int bitstream_output(void *buffer, void *priv_data, size_t size)
         return 0;
     }
 
-    if (adev->optical_format == AUDIO_FORMAT_PCM_16_BIT) {
-        return 0;
+    if (!aml_is_audio_samesource_enable()) {
+        //stereo pcm data should write to spdif/arc device,
+        //when arc/spdif format of output strategy was pcm.
+        if (adev->sink_format == AUDIO_FORMAT_PCM_16_BIT && !audio_is_linear_pcm(data_format)) {
+            return 0;
+        }
+    } else {
+        if (adev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
+            return 0;
+        }
     }
 
     /*
-     * Old version:(ms12->optical_format != AUDIO_FORMAT_E_AC3)
+     * Old version:(ms12->sink_format != AUDIO_FORMAT_E_AC3)
      *
      * reason:
      *      1. AVR(only MAT1.0 - TrueHD, not MAT2.0/MAT2.1)
@@ -3545,10 +3750,15 @@ int bitstream_output(void *buffer, void *priv_data, size_t size)
      *      C. Passthrough:
      *         AC3/EAC3/MLP can passthrough, others should under ms12 processing.
      */
-    if (ms12->optical_format < AUDIO_FORMAT_E_AC3) {
-        return 0;
+    if (!aml_is_audio_samesource_enable()) {
+        if (ms12->sink_format < AUDIO_FORMAT_E_AC3 && data_format == AUDIO_FORMAT_E_AC3) {
+            return 0;
+        }
+    } else {
+        if (ms12->sink_format < AUDIO_FORMAT_E_AC3) {
+            return 0;
+        }
     }
-
     if (is_SBR_active(adev)) {
         return 0;
     }
@@ -3558,12 +3768,16 @@ int bitstream_output(void *buffer, void *priv_data, size_t size)
         dump_ms12_output_data(buffer, size, MS12_OUTPUT_BITSTREAM_FILE);
     }
 
-    output_format = AUDIO_FORMAT_E_AC3;
-
-    ms12_spdif_encoder(buffer, size, output_format, ms12->iec61937_ddp_buf, &out_size);
+    if (output_format == AUDIO_FORMAT_E_AC3) {
+        ms12_spdif_encoder(buffer, size, output_format, ms12->iec61937_ddp_buf, &out_size);
+    }
 
     aml_audio_trace_int("bitstream_output", out_size);
-    ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, AUDIO_FORMAT_IEC61937, AUDIO_FORMAT_E_AC3, DDP_OUTPUT_SAMPLE_RATE, 2, AUDIO_CHANNEL_OUT_STEREO, ms12->iec61937_ddp_buf, out_size);
+    if (output_format == AUDIO_FORMAT_E_AC3) {
+        ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, AUDIO_FORMAT_IEC61937, AUDIO_FORMAT_E_AC3, DDP_OUTPUT_SAMPLE_RATE, 2, AUDIO_CHANNEL_OUT_STEREO, ms12->iec61937_ddp_buf, out_size, output_flag);
+    } else {
+        ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, output_format, output_format, DDP_OUTPUT_SAMPLE_RATE, 2, AUDIO_CHANNEL_OUT_STEREO, ms12->iec61937_ddp_buf, out_size, output_flag);
+    }
     aml_audio_trace_int("bitstream_output", 0);
 
     bitstream_delay_ms = aml_audio_spdifout_get_delay(bitstream_out->spdifout_handle);
@@ -3578,7 +3792,7 @@ int bitstream_output(void *buffer, void *priv_data, size_t size)
     return ret;
 }
 
-int spdif_bitstream_output(void *buffer, void *priv_data, size_t size)
+int spdif_bitstream_output(void *buffer, void *priv_data, size_t size, audio_format_t data_format)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
     struct aml_audio_device *adev = aml_out->dev;
@@ -3588,7 +3802,8 @@ int spdif_bitstream_output(void *buffer, void *priv_data, size_t size)
     struct audio_stream_out *stream_out = (struct audio_stream_out *)aml_out;
     void *output_buffer = NULL;
     size_t output_buffer_bytes = 0;
-    audio_format_t output_format = AUDIO_FORMAT_AC3;
+    audio_format_t output_format = data_format;
+    aml_audio_flag_t output_flag = aml_get_audio_output_flag(AML_AUDIO_USAGE_BITSTREAM_DD, data_format);
     int ret = 0;
 
     if (adev->debug_flag > 1) {
@@ -3630,8 +3845,16 @@ int spdif_bitstream_output(void *buffer, void *priv_data, size_t size)
 
     bitstream_out = &ms12->bitstream_out[bitstream_id];
 
-    if (adev->optical_format == AUDIO_FORMAT_PCM_16_BIT) {
-        return 0;
+    if (!aml_is_audio_samesource_enable()) {
+        //stereo pcm data should write to spdif device,
+        //when optical format of output strategy was pcm.
+        if (adev->optical_format == AUDIO_FORMAT_PCM_16_BIT && !audio_is_linear_pcm(data_format)) {
+            return 0;
+        }
+    } else {
+        if (adev->optical_format == AUDIO_FORMAT_PCM_16_BIT) {
+            return 0;
+        }
     }
 
     if (ms12->optical_format != AUDIO_FORMAT_AC3 && !ms12->dual_bitstream_support) {
@@ -3644,16 +3867,18 @@ int spdif_bitstream_output(void *buffer, void *priv_data, size_t size)
     }
 
     aml_audio_trace_int("spdif_bitstream_output", size);
-    ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, output_format, output_format, DDP_OUTPUT_SAMPLE_RATE, 2, AUDIO_CHANNEL_OUT_STEREO, buffer, size);
+    ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, output_format, output_format, DDP_OUTPUT_SAMPLE_RATE, 2, AUDIO_CHANNEL_OUT_STEREO, buffer, size, output_flag);
     aml_audio_trace_int("spdif_bitstream_output", 0);
 
-    // Todo for dual spdif case
-    //ms12_update_system_current_write_timestamp((struct audio_stream_out *)aml_out);
+    if (!aml_is_audio_samesource_enable()) {
+        if (ms12->optical_format == AUDIO_FORMAT_AC3 && ms12->dual_bitstream_support)
+            hdmi_output(aml_out, buffer, size, output_format);
+    }
 
     return ret;
 }
 
-int mat_bitstream_output(void *buffer, void *priv_data, size_t size)
+int hbr_bitstream_output(void *buffer, void *priv_data, size_t size, audio_format_t data_format)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
     struct aml_audio_device *adev = aml_out->dev;
@@ -3664,11 +3889,14 @@ int mat_bitstream_output(void *buffer, void *priv_data, size_t size)
     void *output_buffer = NULL;
     size_t output_buffer_bytes = 0;
     audio_format_t output_format = AUDIO_FORMAT_MAT;
+    aml_audio_flag_t output_flag = aml_get_audio_output_flag(AML_AUDIO_USAGE_BITSTREAM_MAT, data_format);
     bool is_earc = is_earc_connected(adev);
     int ret = 0;
     int bitstream_delay_ms = 0;
     char * buf_data = (char *) buffer;
     bool bmat_sync = 0;
+    int data_ch = 8;
+    int data_ch_mask = AUDIO_CHANNEL_OUT_7POINT1;
 
     if (adev->debug_flag > 1) {
         ALOGI("+%s() size %zu,dual_output = %d, optical_format = 0x%x, sink_format = 0x%x out total=%d main in=%d",
@@ -3688,8 +3916,20 @@ int mat_bitstream_output(void *buffer, void *priv_data, size_t size)
 
     bitstream_out = &ms12->bitstream_out[bitstream_id];
 
-    if (adev->optical_format == AUDIO_FORMAT_PCM_16_BIT || adev->optical_format == AUDIO_FORMAT_AC3) {
-        return 0;
+    if (!aml_is_audio_samesource_enable()) {
+        /* case1:stereo pcm data should write to spdif/arc device,
+         *       when arc/sink format of output strategy was pcm.
+         * case2:dd/raw data should write to spdif/arc device,
+         *       when arc/sink format of output strategy was AC3.
+         */
+        if ((adev->sink_format == AUDIO_FORMAT_PCM_16_BIT && !audio_is_linear_pcm(data_format))
+            || (adev->sink_format == AUDIO_FORMAT_AC3 && data_format != AUDIO_FORMAT_AC3)) {
+            return 0;
+        }
+    } else {
+        if (adev->sink_format == AUDIO_FORMAT_PCM_16_BIT || adev->sink_format == AUDIO_FORMAT_AC3) {
+            return 0;
+        }
     }
 #if 0
     /* amazon special audio strategy requirements, trunk doesn't need it*/
@@ -3711,8 +3951,15 @@ int mat_bitstream_output(void *buffer, void *priv_data, size_t size)
             bmat_sync = 1;
         }
 
+    if (!aml_is_audio_samesource_enable()) {
+        /*stereo pcm need to use this function to transfer.*/
+        if (audio_is_linear_pcm(data_format)) {
+            data_ch = 2;
+            data_ch_mask = AUDIO_CHANNEL_OUT_STEREO;
+        }
+    }
     aml_audio_trace_int("aml_mat_bitstream_output", size);
-    ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, output_format, output_format, DDP_OUTPUT_SAMPLE_RATE, 8, AUDIO_CHANNEL_OUT_7POINT1, buffer, size);
+    ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, data_format, data_format, DDP_OUTPUT_SAMPLE_RATE, data_ch, data_ch_mask, buffer, size, output_flag);
     aml_audio_trace_int("aml_mat_bitstream_output", 0);
 
     /*if it is the mat sync header, it is half of the frame, it will be cached in spdif encoder*/
@@ -3721,7 +3968,6 @@ int mat_bitstream_output(void *buffer, void *priv_data, size_t size)
 
     bitstream_delay_ms = aml_audio_spdifout_get_delay(bitstream_out->spdifout_handle);
     ALOGV("%s delay=%d", __func__, bitstream_delay_ms);
-
     return ret;
 }
 
@@ -3804,6 +4050,7 @@ int mc_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_
     void *output_buffer = NULL;
     size_t output_buffer_bytes = 0;
     audio_format_t output_format = ms12_info->data_type;
+    aml_audio_flag_t output_flag = aml_get_audio_output_flag(AML_AUDIO_USAGE_MULTICH_PCM, output_format);
     int ret = 0;
     int mc_delay_ms = 0;
     int ch_mask = AUDIO_CHANNEL_OUT_STEREO;
@@ -3833,6 +4080,7 @@ int mc_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_
         if (adev->debug_flag > 1) {
             ALOGI("%s : isn't netflix, drop data\n", __FUNCTION__);
         }
+        _update_mc_active_state(ms12, false);
         return 0;
     }
 
@@ -3854,6 +4102,8 @@ int mc_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_
             aml_audio_spdifout_close(bitstream_out->spdifout_handle);
             bitstream_out->spdifout_handle = NULL;
         }
+        _update_mc_active_state(ms12, false);
+        AM_LOGV("  ch_mask:0x%x   is_mc_active:%d  bitstream_out:%p spdifout_handle:%p return...", ch_mask, ms12->is_mc_active, bitstream_out, bitstream_out->spdifout_handle);
         return 0;
     }
 
@@ -3871,7 +4121,8 @@ int mc_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_
         dump_ms12_output_data(buffer, size, MS12_OUTPUT_MC_PCM_FILE);
     }
 
-    ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, output_format, output_format, DDP_OUTPUT_SAMPLE_RATE, data_ch, ch_mask, buffer, size);
+    _update_mc_active_state(ms12, true);
+    ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, output_format, output_format, DDP_OUTPUT_SAMPLE_RATE, data_ch, ch_mask, buffer, size, output_flag);
 
     mc_delay_ms = aml_audio_spdifout_get_delay(bitstream_out->spdifout_handle);
     ALOGV("%s delay=%d", __func__, mc_delay_ms);
@@ -4714,17 +4965,17 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
     } else {
         if (output_format == AUDIO_FORMAT_E_AC3) {
             audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_DDP, ms12_info);
-            bitstream_output(buffer, priv_data, size);
+            bitstream_output(buffer, priv_data, size, AUDIO_FORMAT_E_AC3);
         } else if (output_format == AUDIO_FORMAT_AC3) {
             audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_DD, ms12_info);
-            spdif_bitstream_output(buffer, priv_data, size);
+            spdif_bitstream_output(buffer, priv_data, size, AUDIO_FORMAT_AC3);
         } else if (output_format == AUDIO_FORMAT_MAT) {
             if (correct_the_duration_by_align_the_mat_frame_header(buffer, size)) {
                 audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_MAT_UPPER, ms12_info);
             } else {
                 audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_MAT_LOWER, ms12_info);
             }
-            mat_bitstream_output(buffer, priv_data, size);
+            hbr_bitstream_output(buffer, priv_data, size, AUDIO_FORMAT_MAT);
         } else {
             ALOGE("%s  abnormal output_format:0x%x", __func__, output_format);
         }
@@ -5870,6 +6121,7 @@ int dolby_ms12_output_insert_oneframe(struct audio_stream_out *stream) {
     audio_data_info_t data_info = { 0 };
     size_t raw_size = 0;
     audio_format_t output_format = AUDIO_FORMAT_PCM_16_BIT;
+    aml_audio_flag_t output_flag = AML_AUDIO_FLAG_DEFAULT;
 
     struct bitstream_out_desc *bitstream_out = &ms12->bitstream_out[BITSTREAM_OUTPUT_A];
     bool b_raw_out = false;
@@ -5883,15 +6135,17 @@ int dolby_ms12_output_insert_oneframe(struct audio_stream_out *stream) {
         goto exit;
     }
 
-    if (ms12->optical_format == AUDIO_FORMAT_AC3 || ms12->optical_format == AUDIO_FORMAT_E_AC3) {
-        output_format = ms12->optical_format;
+    if (ms12->optical_format == AUDIO_FORMAT_AC3 || ms12->sink_format == AUDIO_FORMAT_E_AC3) {
+        output_format = ms12->sink_format;
         b_raw_out = true;
         if (output_format == AUDIO_FORMAT_AC3) {
             raw_size = sizeof(ms12_muted_dd_raw);
             memcpy(mute_raw_buffer, ms12_muted_dd_raw, raw_size);
+            output_flag = AML_AUDIO_FLAG_DIGITAL_RAW_TO_SPDIF1;
         } else {
             raw_size = sizeof(ms12_muted_ddp_raw);
             memcpy(mute_raw_buffer, ms12_muted_ddp_raw, raw_size);
+            output_flag = AML_AUDIO_FLAG_DIGITAL_RAW_TO_SPDIF2;
         }
     }
 
@@ -5903,7 +6157,7 @@ int dolby_ms12_output_insert_oneframe(struct audio_stream_out *stream) {
 
     /*insert raw data*/
     if (b_raw_out) {
-        ret = aml_ms12_spdif_output_new(stream, bitstream_out, output_format, output_format, DDP_OUTPUT_SAMPLE_RATE, 2, AUDIO_CHANNEL_OUT_STEREO, mute_raw_buffer, raw_size);
+        ret = aml_ms12_spdif_output_new(stream, bitstream_out, output_format, output_format, DDP_OUTPUT_SAMPLE_RATE, 2, AUDIO_CHANNEL_OUT_STEREO, mute_raw_buffer, raw_size, output_flag);
     }
 
 exit:

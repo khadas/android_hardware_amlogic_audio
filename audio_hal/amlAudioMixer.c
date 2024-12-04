@@ -2448,7 +2448,7 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
     }
 
     if (hw_sync->first_apts_flag == false) {
-        if (audio_is_linear_pcm(adev->optical_format)) {
+        if (audio_is_linear_pcm(adev->sink_format)) {
             alsa_running_status = aml_out->alsa_running_status;
         } else if (aml_out->spdifout_handle){
             alsa_running_status = aml_audio_spdifout_get_status(aml_out->spdifout_handle);

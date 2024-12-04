@@ -59,7 +59,7 @@ typedef struct spdifout_handle {
 } spdifout_handle_t;
 
 
-static int select_digital_device(struct spdifout_handle *phandle) {
+static int select_digital_device(struct spdifout_handle *phandle, aml_audio_flag_t output_flag) {
     int device_id = DIGITAL_DEVICE;
     struct aml_audio_device *aml_dev = (struct aml_audio_device *)adev_get_handle();
     /*
@@ -69,7 +69,7 @@ static int select_digital_device(struct spdifout_handle *phandle) {
      *
      */
 
-    ALOGI("%s  dual_spdif_support:%d", __func__, aml_dev->dual_spdif_support);
+    ALOGI("%s  dual_spdif_support:%d  output_flag:%d", __func__, aml_dev->dual_spdif_support, output_flag);
     if (!is_TV(aml_dev)) {
         struct audio_board_config *bd_config = &aml_dev->board_config;
         if (aml_dev->dual_spdif_support) {
@@ -104,57 +104,69 @@ static int select_digital_device(struct spdifout_handle *phandle) {
     } else {
         if (aml_dev->dual_spdif_support) {
             int device_index = alsa_device_update_pcm_index(PORT_EARC, PLAYBACK);
-            ALOGI("%s  device_index:%d, audio_format:0x%x, in_data_ch:%d optical_format:0x%x", __func__, device_index, phandle->audio_format, phandle->in_data_ch, aml_dev->optical_format);
-            /*we have arc/earc port*/
+            ALOGI("%s  device_index:%d, audio_format:0x%x, in_data_ch:%d sink_format:0x%x", __func__, device_index, phandle->audio_format, phandle->in_data_ch, aml_dev->sink_format);
             if (device_index != -1) {
-                /*TV spdif_a support arc/spdif, spdif_b only support spdif
-                 *ddp always used spdif_a
+                /*use arc/earc device to transfer multich pcm/dd/dts/ddp/hbr data,
+                 *when soc have arc/earc ip and audio driver have arc/earc device.
                  */
                 if (phandle->audio_format == AUDIO_FORMAT_E_AC3 ||
                     phandle->audio_format == AUDIO_FORMAT_MAT ||
                     phandle->audio_format == AUDIO_FORMAT_DTS_HD ||
-                    (audio_is_linear_pcm(phandle->audio_format) && (phandle->in_data_ch == 8 || phandle->in_data_ch == 6))) {
+                    ((phandle->audio_format == AUDIO_FORMAT_DTS || phandle->audio_format == AUDIO_FORMAT_AC3) &&
+                     (output_flag == AML_AUDIO_FLAG_DIGITAL_RAW_TO_EARC)) ||
+                    (audio_is_linear_pcm(phandle->audio_format) &&
+                        (phandle->in_data_ch == 8 || phandle->in_data_ch == 6 || phandle->in_data_ch == 2) &&
+                        (output_flag == AML_AUDIO_FLAG_PCM_TO_EARC))) {
                     device_id = EARC_DEVICE;
+                } else {
+                    /*dual output, dd data use spdifa for optical*/
+                    device_id = DIGITAL_DEVICE;
+                }
+            } else {
+                /*TV:T5/T5D/T6D(Soc don't have arc ip, and use spdif to connect arc pad.)
+                 *spdifa support arc/spdif, spdifb only support optical/spdif
+                 *
+                 *TV:TXHD2
+                 *spdifb connect to arc, spdifa connect optical port.
+                 *
+                 *TV:others chip(Soc include arc ip)
+                 *spdifa connect to optical, arc ip/device connect to arc port.
+                 */
+                bool is_txhd2 = check_chip_name("txhd2", 5, &aml_dev->alsa_mixer);
+                if (phandle->audio_format == AUDIO_FORMAT_E_AC3) {
+                    device_id = DIGITAL_DEVICE;
+                    if (is_txhd2) {
+                        /*txhd2 ddp use spdifb for arc*/
+                        device_id = DIGITAL_DEVICE2;
+                    }
                 } else if (phandle->audio_format == AUDIO_FORMAT_AC3) {
-                    if (aml_dev->optical_format == AUDIO_FORMAT_E_AC3) {
+                    if (aml_dev->sink_format == AUDIO_FORMAT_E_AC3) {
                         /*it has dual output, then dd use spdif_b for spdif only*/
-                        if (check_chip_name("t5", 3, &aml_dev->alsa_mixer) ||
-                             check_chip_name("t5d", 3, &aml_dev->alsa_mixer)) {
+                        device_id = DIGITAL_DEVICE2;
+                        if (is_txhd2) {
+                            /*txhd2 dd use spdifa for optical*/
+                            device_id = DIGITAL_DEVICE;
+                        }
+                    } else {
+                        /*it doesn't have dual output, then dd use spdif_a for arc/spdif*/
+                        if (output_flag == AML_AUDIO_FLAG_DIGITAL_RAW_TO_SPDIF2) {
                             device_id = DIGITAL_DEVICE2;
                         } else {
                             device_id = DIGITAL_DEVICE;
                         }
-
-                    } else {
-                        /*it doesn't have dual output, then dd use spdif_a for arc/spdif*/
-                        device_id = DIGITAL_DEVICE;
                     }
+                    AM_LOGI("%s  device_id:%d, device_index:%d", __func__, device_id, device_index);
                 } else {
-                    device_id = DIGITAL_DEVICE;
-                }
-            } else {
-                /*TV spdif_a support arc/spdif, spdif_b only support spdif
-                 *ddp always used spdif_a
-                 */
-                if (phandle->audio_format == AUDIO_FORMAT_E_AC3) {
-                    if (check_chip_name("txhd2", 3, &aml_dev->alsa_mixer))
+                    if (output_flag == AML_AUDIO_FLAG_PCM_TO_SPDIF2) {
                         device_id = DIGITAL_DEVICE2;
-                    else
-                        device_id = DIGITAL_DEVICE;
-                } else if (phandle->audio_format == AUDIO_FORMAT_AC3) {
-                    if (aml_dev->optical_format == AUDIO_FORMAT_E_AC3) {
-                        /*it has dual output, then dd use spdif_b for spdif only*/
-                        /*for txhd2 dd use spdif a*/
-                        if (check_chip_name("txhd2", 3, &aml_dev->alsa_mixer))
-                            device_id = DIGITAL_DEVICE;
-                        else
-                            device_id = DIGITAL_DEVICE2;
                     } else {
-                        /*it doesn't have dual output, then dd use spdif_a for arc/spdif*/
-                        device_id = DIGITAL_DEVICE;
+                        if (output_flag == AML_AUDIO_FLAG_DIGITAL_RAW_TO_SPDIF2) {
+                            device_id = DIGITAL_DEVICE2;
+                        } else {
+                            device_id = DIGITAL_DEVICE;
+                        }
                     }
-                } else {
-                    device_id = DIGITAL_DEVICE;
+                    AM_LOGI("%s  device_id:%d, output_flag:%d", __func__, device_id, output_flag);
                 }
             }
 
@@ -358,6 +370,7 @@ int aml_audio_spdifout_open(void **pphandle, spdif_config_t *spdif_config)
     audio_format_t audio_format = AUDIO_FORMAT_PCM_16_BIT;
     int aml_arc_format = AML_AUDIO_CODING_TYPE_STEREO_LPCM;
     bool is_hbr_audio = false;
+    aml_audio_flag_t output_flag = AML_AUDIO_FLAG_DEFAULT;
 
     if (spdif_config == NULL) {
         ALOGE("%s spdif_config is NULL", __func__);
@@ -390,6 +403,7 @@ int aml_audio_spdifout_open(void **pphandle, spdif_config_t *spdif_config)
     phandle->b_mute = spdif_config->mute;
     phandle->out_data_ch = spdif_config->data_ch;
     phandle->in_data_ch  = spdif_config->data_ch;
+    output_flag = spdif_config->output_flag;
 
     phandle->consumed_sample_num = 0;
     phandle->consumed_duration = 0;
@@ -403,7 +417,7 @@ int aml_audio_spdifout_open(void **pphandle, spdif_config_t *spdif_config)
         phandle->spdif_enc_init = true;
     }
 
-    device_id = select_digital_device(phandle);
+    device_id = select_digital_device(phandle, output_flag);
 
     // ms12 mc pcm output : out_data is 8ch, while the valid channel mask maybe 5.1ch
     if (audio_is_linear_pcm(spdif_config->audio_format) && (EARC_DEVICE != device_id)) {
@@ -416,7 +430,7 @@ int aml_audio_spdifout_open(void **pphandle, spdif_config_t *spdif_config)
             phandle->channel_mask = out_channel_mask;
             spdif_config->channel_mask = out_channel_mask;
 
-            device_id = select_digital_device(phandle);
+            device_id = select_digital_device(phandle, output_flag);
             if (device_id != last_device_id) {
                 AM_LOGI("device_id change from %d to %d", last_device_id, device_id);
             }

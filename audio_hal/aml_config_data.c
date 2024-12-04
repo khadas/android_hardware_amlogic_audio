@@ -56,6 +56,7 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         config->DTS_output_ch = aml_get_jason_int_value("DTS_Output_Channels", 0);
         config->cpux_affinity_support = aml_get_jason_int_value("CPUX_Affinity_Support", -1);
         config->audio_process_bitwidth    = aml_get_jason_int_value("Audio_Process_BitWidth", 32);
+        config->audio_hw_samesource_enable    = aml_get_jason_int_value("Audio_HW_SameSource_Enable", 1);
         config->low_power = aml_get_jason_int_value("Audio_Low_Power", 0);
 #ifdef SUPPORT_KARAOKE
         /* get project config of karaoke */

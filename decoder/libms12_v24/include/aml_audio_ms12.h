@@ -361,6 +361,7 @@ struct dolby_ms12_desc {
     bool last_focus_is_bypass_ms12;
     bool mch_output_enable;
     pthread_mutex_t bypass_lock;
+    bool is_mc_active;//is multi ch stream active.
 };
 
 struct dolby_ms12_dec_desc {

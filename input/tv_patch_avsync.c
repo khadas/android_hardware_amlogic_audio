@@ -480,15 +480,11 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
         if (aml_dev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
             ms12_latency_pipeline = dolby_ms12_get_latency(ms12, latency_format);
         } else if (aml_dev->sink_format == AUDIO_FORMAT_AC3 ||
-            aml_dev->sink_format == AUDIO_FORMAT_E_AC3 ||
-            aml_dev->sink_format == AUDIO_FORMAT_MAT) {
-            if ((aml_dev->optical_format == AUDIO_FORMAT_AC3) ||
-                (aml_dev->optical_format == AUDIO_FORMAT_E_AC3)) {
-                /* For dd/ddp output of AVR, add more 80ms latency */
-                ms12_latency_pipeline = dolby_ms12_get_latency(ms12, AUDIO_FORMAT_AC3);
-            } else if (aml_dev->optical_format == AUDIO_FORMAT_MAT) {
-                ms12_latency_pipeline = dolby_ms12_get_latency(ms12, AUDIO_FORMAT_MAT);
-            }
+            aml_dev->sink_format == AUDIO_FORMAT_E_AC3) {
+            /* For dd/ddp output of AVR, add more 80ms latency */
+            ms12_latency_pipeline = dolby_ms12_get_latency(ms12, AUDIO_FORMAT_AC3);
+        } else if (aml_dev->sink_format == AUDIO_FORMAT_MAT) {
+            ms12_latency_pipeline = dolby_ms12_get_latency(ms12, AUDIO_FORMAT_MAT);
         }
 
         ms12_latency_pipeline = calc_frame_to_latency(ms12_latency_pipeline, latency_format);
@@ -558,22 +554,19 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
             alsa_output_latency += AVR_LATENCY_PCM;
         }
     } else if (aml_dev->sink_format == AUDIO_FORMAT_AC3 ||
-            aml_dev->sink_format == AUDIO_FORMAT_E_AC3 ||
-            aml_dev->sink_format == AUDIO_FORMAT_MAT) {
-        if ((aml_dev->optical_format == AUDIO_FORMAT_AC3) ||
-            (aml_dev->optical_format == AUDIO_FORMAT_E_AC3)) {
+            aml_dev->sink_format == AUDIO_FORMAT_E_AC3) {
             /* For dd/ddp output of AVR, add more 80ms latency */
             out_path_ltcy = alsa_out_spdif_ltcy + AVR_LATENCY;
             alsa_output_latency = alsa_out_spdif_ltcy;
-        } else if (aml_dev->optical_format == AUDIO_FORMAT_MAT) {
-            /* For mat output of AVR, add more 20ms latency */
-            out_path_ltcy = alsa_out_spdif_ltcy + AVR_RAW_PCM_LATENCY;
-            alsa_output_latency = alsa_out_spdif_ltcy;
-        } else {
-            out_path_ltcy = alsa_out_spdif_ltcy;
-            alsa_output_latency = alsa_out_spdif_ltcy;
-        }
+    } else if (aml_dev->sink_format == AUDIO_FORMAT_MAT) {
+        /* For mat output of AVR, add more 20ms latency */
+        out_path_ltcy = alsa_out_spdif_ltcy + AVR_RAW_PCM_LATENCY;
+        alsa_output_latency = alsa_out_spdif_ltcy;
+    } else {
+        out_path_ltcy = alsa_out_spdif_ltcy;
+        alsa_output_latency = alsa_out_spdif_ltcy;
     }
+
     if (aml_audio_device_contains_out_a2dp(aml_dev->out_device) || aml_audio_device_contains_out_usb(aml_dev->out_device)) {
         out_path_ltcy += BT_PATH_EXTRA_LATENCY;
     }

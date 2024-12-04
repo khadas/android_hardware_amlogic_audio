@@ -1492,6 +1492,7 @@ static int multich_output_port_start(output_port *mc_port)
     spdif_config.rate = mc_port->cfg.sampleRate;
     spdif_config.channel_mask = mc_port->cfg.channelMask;
     spdif_config.data_ch = mc_port->cfg.channelCnt;
+    spdif_config.output_flag = AML_AUDIO_FLAG_PCM_TO_EARC;
     ret = aml_audio_spdifout_open(&mc_port->spdifout_handle, &spdif_config);
     if (ret == 0) {
         mc_port->port_status = ACTIVE;

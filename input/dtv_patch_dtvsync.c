@@ -392,7 +392,7 @@ int aml_dtvsync_nonms12_process_insert(struct audio_stream_out *stream,
                 if (adev->dual_spdif_support) {
                     /*output raw ddp to hdmi*/
                     if (aml_dec->format == AUDIO_FORMAT_E_AC3 &&
-                        aml_out->optical_format == AUDIO_FORMAT_E_AC3) {
+                        aml_out->sink_format == AUDIO_FORMAT_E_AC3) {
 
                         aml_dtvsync_spdif_insertraw(stream,  &aml_out->spdifout_handle,
                                                 32, 0);//insert non-IEC packet
@@ -403,7 +403,7 @@ int aml_dtvsync_nonms12_process_insert(struct audio_stream_out *stream,
                                             32, 1);
                 } else {
                     if (aml_dec->format == AUDIO_FORMAT_E_AC3 &&
-                        aml_out->optical_format == AUDIO_FORMAT_E_AC3) {
+                        aml_out->sink_format == AUDIO_FORMAT_E_AC3) {
 
                         aml_dtvsync_spdif_insertraw(stream,  &aml_out->spdifout_handle,
                                                 32, 0);//insert non-IEC packet
@@ -488,7 +488,7 @@ int aml_dtvsync_ms12_process_insert(void *priv_data, int insert_time_ms,
             if (is_mat) {
                 size = sizeof(ms12_muted_mat_raw);
                 memcpy(buffer, ms12_muted_mat_raw, size);
-                mat_bitstream_output(buffer, priv_data, size);
+                hbr_bitstream_output(buffer, priv_data, size, AUDIO_FORMAT_MAT);
             } else {
                 for (i = 0; i < BITSTREAM_OUTPUT_CNT; i++) {
 
@@ -498,11 +498,11 @@ int aml_dtvsync_ms12_process_insert(void *priv_data, int insert_time_ms,
                         if (bitstream_out->audio_format == AUDIO_FORMAT_E_AC3) {
                             size = sizeof(m_mute_ddp_frame);
                             memcpy(buffer,  m_mute_ddp_frame, size);
-                            bitstream_output(buffer, priv_data, size);
+                            bitstream_output(buffer, priv_data, size, AUDIO_FORMAT_E_AC3);
                         } else if (bitstream_out->audio_format == AUDIO_FORMAT_AC3) {
                             size = sizeof(m_mute_dd_frame);
                             memcpy(buffer,  m_mute_dd_frame, size);
-                            spdif_bitstream_output(buffer, priv_data, size);
+                            spdif_bitstream_output(buffer, priv_data, size, AUDIO_FORMAT_AC3);
                         }
                     }
                 }
@@ -524,7 +524,7 @@ int aml_dtvsync_process_resample(struct audio_stream_out *stream,
 
     if (!audio_is_linear_pcm(adev->sink_format) &&
         is_dolby_ddp_support_compression_format(aml_out->hal_internal_format)) {
-        ALOGW("sink_format %0x non ms12 raw output do not support raw speed output !!!",adev->optical_format);
+        ALOGW("sink_format %0x non ms12 raw output do not support raw speed output !!!",adev->sink_format);
         return 0;
     }
 

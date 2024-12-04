@@ -1911,7 +1911,7 @@ int aml_audio_dtv_get_ms12_latency(struct audio_stream_out *stream)
     int32_t tuning_frame_delay = 0;
 
     tuning_frame_delay = 48 * dtv_get_ms12_latency_offset(
-        stream, aml_audio_device_get_single_device(adev->cur_out_devices), out->hal_internal_format, adev->ms12.optical_format);
+        stream, aml_audio_device_get_single_device(adev->cur_out_devices), out->hal_internal_format, adev->ms12.sink_format);
 
     latency_frames = tuning_frame_delay;
     if (is_TV(adev)) {
