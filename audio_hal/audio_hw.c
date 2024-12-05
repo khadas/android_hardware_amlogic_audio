@@ -6313,6 +6313,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     } else {
         ret = aml_audio_nonms12_render(stream, abuffer);
     }
+
     if (write_bytes > 0 && aml_out->streamType == STREAM_PCM_HWSYNC && !aml_out->is_insert_zero_data) {
         if (eDolbyMS12Lib == adev->dolby_lib_type) {
             audio_one_shot_timer_start(aml_out->timer_id, AML_HWSYNC_STREAM_TIMER_RENDER_DELAY);
