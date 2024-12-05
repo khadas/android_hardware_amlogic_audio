@@ -1254,12 +1254,12 @@ static int update_audio_hal_info(struct aml_audio_device *adev, audio_format_t f
             aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_DTS_HP);
         }
         aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, update_type);
-        ALOGD("%s() audio hal format change to %x, atmos flag = %d, is_dolby_atmos = %d, dts_hp_x = %d, update_type = %d is_dolby_atmos_off = %d virtual_bass_enable %d\n",
+        ALOGI("%s() audio hal format change to %x, atmos flag = %d, is_dolby_atmos = %d, dts_hp_x = %d, update_type = %d is_dolby_atmos_off = %d virtual_bass_enable %d\n",
             __FUNCTION__, adev->audio_hal_info.format, adev->audio_hal_info.is_dolby_atmos, adev->ms12.focus_is_dolby_atmos,
             is_headphone_x, adev->audio_hal_info.update_type, is_dolby_atmos_off, get_ms12_dap_virtual_bass_enable());
 
         char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
-        ALOGD("%s() cur_out_devices %s, dap_bypass_enable = %d, is_ms12_tuning_dat = %d, dolby_ms12_enable = %d, output_config = %#x\n",
+        ALOGI("%s() cur_out_devices %s, dap_bypass_enable = %d, is_ms12_tuning_dat = %d, dolby_ms12_enable = %d, output_config = %#x\n",
             __FUNCTION__, aml_audio_device_to_string(adev->cur_out_devices, str1Buf), adev->ms12.dap_bypass_enable,
             adev->is_ms12_tuning_dat, ms12->dolby_ms12_enable, ms12->output_config);
 

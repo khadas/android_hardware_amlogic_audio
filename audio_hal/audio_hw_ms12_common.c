@@ -65,6 +65,13 @@
 #define DOLBY_DRC_LINE_MODE 0
 #define DOLBY_DRC_RF_MODE   1
 
+/* Delay samples in different nodes,
+ * get these value from dolby spec.
+ */
+#define SYSTEM_APPLICATION_AUDIO_MIXER_DELAY    (32)
+#define PCM_RENDER_DELAY                        (256)
+#define DAP_EXCLUDING_VIRTUAL_BASS              (512)
+#define DAP_INCLUDING_VIRTUAL_BASS              (1536)
 
 
 /*
@@ -976,5 +983,51 @@ int ms12_update_system_current_write_timestamp(const struct audio_stream_out *st
     adev->ms12.last_sys_audio_bytes_cost = sys_total_cost;
     adev->ms12.last_sys_audio_frame_next_timestamp = adev->ms12.sys_audio_frame_next_timestamp;
     return 0;
+}
+
+//return delay time unit ms.
+//this function should be put in ms12 code, this project implement here.
+static unsigned int dolby_ms12_get_pipeline_delay(int pipeline_type, bool is_dap_enable)
+{
+    unsigned int delay_time = 0, delay_samples = 0;
+    int sample_rate = 48;//sample rate per millisecond
+
+    switch (pipeline_type) {
+    case AML_MS12_PIPELINE_MAIN1:
+    case AML_MS12_PIPELINE_MAIN2:
+    case AML_MS12_PIPELINE_UI_AUDIO:
+        break;
+    case AML_MS12_PIPELINE_SYSTEM_SOUND:
+    case AML_MS12_PIPELINE_APPLICATION_AUDIO:
+        if (is_dap_enable) {
+            delay_samples = (SYSTEM_APPLICATION_AUDIO_MIXER_DELAY + PCM_RENDER_DELAY + DAP_EXCLUDING_VIRTUAL_BASS);
+        } else {
+            delay_samples = (SYSTEM_APPLICATION_AUDIO_MIXER_DELAY + PCM_RENDER_DELAY);
+        }
+        break;
+    default:
+        break;
+    };
+    //not loss delay frames.
+    if (delay_samples % sample_rate > 0) {
+        delay_time = delay_samples / sample_rate + 1;
+    } else {
+        delay_time = delay_samples / sample_rate;
+    }
+    ALOGV("%s() delay_time:%u, delay_samples:%u\n", __FUNCTION__, delay_time, delay_samples);
+
+    return delay_time;
+}
+
+//this is delay of ms12 algorithm.
+unsigned int aml_get_ms12_pipeline_delay(AML_MS12_PIPELENE_TYPE pipeline_type)
+{
+    unsigned int ret_value = 0;
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    bool is_dap_enable = is_audio_postprocessing_add_dolbyms12_dap(adev);
+    ret_value = dolby_ms12_get_pipeline_delay(pipeline_type, is_dap_enable);
+    ALOGV("func:%s  is_dap_enable:%d, ret_value:%u",__func__, is_dap_enable, ret_value);
+
+    return ret_value;
 }
 

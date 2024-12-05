@@ -47,6 +47,22 @@ typedef enum ms12_mesg_type {
 }ms12_mesg_type_t;
 
 /*
+ *@brief define enum for MS12 pipeline type
+ */
+typedef enum {
+    AML_MS12_PIPELINE_NONE,
+    AML_MS12_PIPELINE_MAIN1,
+    AML_MS12_PIPELINE_MAIN2,
+    AML_MS12_PIPELINE_UI_AUDIO,
+    AML_MS12_PIPELINE_SYSTEM_SOUND,
+    AML_MS12_PIPELINE_APPLICATION_AUDIO,
+
+    AML_MS12_PIPELINE_MAX = 0xF
+
+} AML_MS12_PIPELENE_TYPE;
+
+
+/*
  *@brief define ms12 message struct.
  */
 struct ms12_mesg_desc {
@@ -89,6 +105,7 @@ int aml_send_ms12_scheduler_state_2_ms12(void);
 void ms12_timer_callback_handler(union sigval sigv);
 
 bool is_ad_data_available(int digital_audio_mode);
+unsigned int aml_get_ms12_pipeline_delay(AML_MS12_PIPELENE_TYPE pipeline_type);
 void set_continuous_audio_mode(struct aml_audio_device *adev, int enable, int is_suspend);
 
 /* @brief set ms12 full dap disable as full_dap_disable [0/1] */

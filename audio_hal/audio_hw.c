@@ -183,6 +183,9 @@
 #define HAL_MS12_PIPELINE_LATENCY (10)
 #define VX_BUFFER_CLEAR_COUNT 5
 
+#define AUDIO_STREAM_PARAM_LATENCY "compensate_latency"
+
+
 static const struct pcm_config pcm_config_out = {
     .channels = 2,
     .rate = MM_FULL_POWER_SAMPLING_RATE,
@@ -1011,6 +1014,26 @@ static char *usb_hal_out_get_parameters(const struct audio_stream *stream, const
 
 static char *out_get_parameters(const struct audio_stream *stream, const char *keys)
 {
+    char *cap = NULL;
+    char *para = NULL;
+    struct aml_stream_out *out = (struct aml_stream_out *) stream;
+    struct str_parms *parms = str_parms_create_str (keys);
+    ALOGV ("out_get_parameters %s,out %p\n", keys, out);
+    if (strstr(keys, AUDIO_STREAM_PARAM_LATENCY)) {
+        char temp_str[64] = {'\0'};
+        snprintf(temp_str, 64, "compensate_latency=%d", out->stream_compensate_latency);
+        cap = strdup(temp_str);
+        if (cap) {
+            para = strdup (cap);
+            free (cap);
+        } else {
+            para = strdup ("");
+        }
+
+        ALOGI ("%s para:%s, stream_compensate_latency:%d\n",__func__, para,out->stream_compensate_latency);
+        return para;
+    }
+
     if (strstr(keys, AUDIO_PARAMETER_STREAM_SUP_SAMPLING_RATES) || \
         strstr(keys, AUDIO_PARAMETER_STREAM_SUP_CHANNELS) || \
         strstr(keys, AUDIO_PARAMETER_STREAM_SUP_FORMATS)) {
@@ -1979,6 +2002,15 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
         }
 
         *frames += video_delay_frames;
+
+        int tuning_latency_ms = out->tuning_latency_ms;
+        unsigned int delay_time = aml_get_ms12_pipeline_delay(AML_MS12_PIPELINE_SYSTEM_SOUND);
+        //this is hard to understand for negative value, it is for the logic of apk compatibility.
+        out->stream_compensate_latency = -(tuning_latency_ms + (-(video_delay_frames/48)) + (-delay_time));
+        if ((adev->debug_flag)) {
+            AM_LOGI("tunnning latency =%d ms ms12 pipe =%u video delay=%d compensate_latency=%d", tuning_latency_ms, delay_time, (-(video_delay_frames/48)), out->stream_compensate_latency);
+        }
+
         if (*frames > max_report_frames) {
             int offset_frames = *frames - max_report_frames;
             int offset_us = -(offset_frames * 1000 / (out->hal_rate/1000));
@@ -3455,6 +3487,9 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     speed_info->mFallbackMode = 2;
     speed_info->last_speed = 1.0f;
     speed_info->hwsync_force_update = true;
+    out->tuning_latency_ms = 0;
+    out->stream_compensate_latency = 0;
+
 
     clock_gettime(CLOCK_MONOTONIC, &out->last_info_timestamp);
     clock_gettime(CLOCK_MONOTONIC, &out->last_avsync_timestamp);

@@ -1552,6 +1552,8 @@ int aml_audio_get_ms12_presentation_position(const struct audio_stream_out *stre
         ALOGI("[%s]  *frames:%"PRIu64"  frame_latency %d\n",__func__, *frames, frame_latency);
     }
 
+    out->tuning_latency_ms = frame_latency/48;
+
     if (frame_latency < 0) {
         *frames -= frame_latency;
     } else if (*frames >= (uint64_t)abs(frame_latency)) {

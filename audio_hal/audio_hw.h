@@ -967,6 +967,7 @@ struct aml_stream_out {
     char nickname[32];
     bool is_ms12_main_decoder_disable;
     bool nts_volume_correction;
+
     stream_event_callback_t stream_event_callback;
     void *stream_cookie;
 
@@ -975,6 +976,9 @@ struct aml_stream_out {
     int64_t last_alsa_timestamp;
     int64_t last_systime;
     int64_t last_htime_value;
+
+    int tuning_latency_ms;
+    int stream_compensate_latency;
 
     //speed
     aml_stream_speed_info_t speed_info;
