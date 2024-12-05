@@ -22,8 +22,10 @@ extern "C" {
 #include <hardware/audio.h>
 #include <hardware/hardware.h>
 }
+#include <mutex>
 #include <media/AudioParameter.h>
 #include <media/TypeConverter.h>
+#include <set>
 
 namespace aidl::android::hardware::audio::core {
 
@@ -32,7 +34,11 @@ class AmlModule final : public Module  {
     AmlModule(std::unique_ptr<Configuration>&& config)
         : Module(Type::DEFAULT, std::move(config)) {
                 loadAmlAudiohal();}
+    void closeOutputStream(audio_stream_out_t* stream,int ioHandle);
+    void closeInputStream(audio_stream_in_t* stream,int ioHandle);
 
+    static std::shared_ptr<Module> createInstance(Type type,
+                                                  std::unique_ptr<Configuration>&& config);
   protected:
     ndk::ScopedAStatus getTelephony(std::shared_ptr<ITelephony>* _aidl_return) override;
 
@@ -50,6 +56,16 @@ class AmlModule final : public Module  {
     int32_t getNominalLatencyMs(
             const ::aidl::android::media::audio::common::AudioPortConfig& portConfig) override;
 
+    ndk::ScopedAStatus openOutputStream(
+            const ::aidl::android::hardware::audio::core::IModule::OpenOutputStreamArguments&
+                    in_args,
+            ::aidl::android::hardware::audio::core::IModule::OpenOutputStreamReturn* _aidl_return)
+            override;
+    ndk::ScopedAStatus openInputStream(
+            const ::aidl::android::hardware::audio::core::IModule::OpenInputStreamArguments&
+                    in_args,
+            ::aidl::android::hardware::audio::core::IModule::OpenInputStreamReturn* _aidl_return)
+            override;
     ndk::ScopedAStatus setMasterVolume(float in_volume) override;
     ndk::ScopedAStatus getMasterVolume(float* _aidl_return) override;
     ndk::ScopedAStatus setMasterMute(bool in_mute) override;
@@ -83,13 +99,19 @@ class AmlModule final : public Module  {
                                            std::vector<VendorParameter>* _aidl_return) override;
     ndk::ScopedAStatus setVendorParameters(const std::vector<VendorParameter>& in_parameters,
                                            bool in_async) override;
+
     binder_status_t dump(int fd, const char** args, uint32_t numArgs) override;
 
   private:
+    std::mutex mOpenOutputMutex;
+    std::mutex mOpenInputMutex;
     ChildInterface<ITelephony> mTelephony;
     void loadAmlAudiohal();
     int loadAudioInterface(const char* if_name, audio_hw_device_t** dev);
     audio_hw_device_t* mHWDevice;
+    std::multimap<int, audio_stream_out_t*> mAmlOutStreams;
+    std::multimap<int, audio_stream_in_t*> mAmlInStreams;
+    std::set<int32_t> mRetryportIds;
 };
 
 

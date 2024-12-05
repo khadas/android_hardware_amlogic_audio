@@ -519,9 +519,6 @@ class StreamInHwGainHelper {
 };
 
 class StreamOut : virtual public StreamCommonInterface, public BnStreamOut {
-  public:
-    virtual ndk::ScopedAStatus createMmapBuffer(::aidl::android::hardware::audio::core::StreamDescriptor* desc);
-
   protected:
     void defaultOnClose();
 

@@ -18,8 +18,7 @@
 
 #include <vector>
 
-#include "StreamAlsa.h"
-#include "StreamSwitcher.h"
+#include "core-impl/AmlModule.h"
 #include <hardware/audio.h>
 #include "core-impl/Stream.h"
 #include <media/AudioParameter.h>
@@ -28,7 +27,7 @@ namespace aidl::android::hardware::audio::core {
 
 class AmlStream : public StreamCommonImpl {
   public:
-    AmlStream(StreamContext* context, const Metadata& metadata,audio_stream_out_t* HWStreamOut,audio_stream_in_t* HWStreamIn);
+    AmlStream(StreamContext* context, const Metadata& metadata,audio_stream_out_t* HWStreamOut,audio_stream_in_t* HWStreamIn,AmlModule* amlModule);
     ::android::status_t init() override;
     ::android::status_t drain(StreamDescriptor::DrainMode) override;
     ::android::status_t start() override;
@@ -40,12 +39,10 @@ class AmlStream : public StreamCommonImpl {
     ::android::status_t flush() override;
     ::android::status_t standby() override;
     void shutdown() override;
+    // Overridden methods of 'StreamCommonImpl', called on a Binder thread.
+    ndk::ScopedAStatus setConnectedDevices(const ConnectedDevices& devices) override;
+
     ndk::ScopedAStatus updateHwAvSyncId(int32_t in_hwAvSyncId) override;
-    ndk::ScopedAStatus setConnectedDevices(
-            const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices)
-            override;
-    ndk::ScopedAStatus initInstance(
-        const std::shared_ptr<StreamCommonInterface>& delegate) override;
     ndk::ScopedAStatus getVendorParameters(const std::vector<std::string>& in_ids,
                                            std::vector<VendorParameter>* _aidl_return) override;
     ndk::ScopedAStatus setVendorParameters(const std::vector<VendorParameter>& in_parameters,
@@ -57,76 +54,47 @@ class AmlStream : public StreamCommonImpl {
     const size_t mFrameSizeBytes;
     const int mSampleRate;
     const bool mIsInput;
-    bool mIsPrimaryOutput = false;
-    std::atomic<StreamDescriptor::State> AmlState = StreamDescriptor::State::STANDBY;
+    const int mIoHandle;
+    AmlModule* mAmlModule;
     audio_stream_out_t* mHWStreamOut;
     audio_stream_in_t* mHWStreamIn;
+    bool mIsPrimaryOutput = false;
+    std::atomic<StreamDescriptor::State> AmlState = StreamDescriptor::State::STANDBY;
 };
 
-class AmlStreamIn final : public StreamIn, public StreamSwitcher, public StreamInHwGainHelper {
+class AmlStreamIn final : public StreamIn, public AmlStream, public StreamInHwGainHelper {
   public:
     friend class ndk::SharedRefBase;
     AmlStreamIn(
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SinkMetadata& sinkMetadata,
-            const std::vector<::aidl::android::media::audio::common::MicrophoneInfo>& microphones,audio_hw_device_t* HWDevice);
+            const std::vector<::aidl::android::media::audio::common::MicrophoneInfo>& microphones,audio_stream_in_t* HWStreamIn,AmlModule* amlModule);
 
   private:
-    audio_hw_device_t* mHWDevice;
-    audio_stream_in_t* mHWStreamIn;
-
-    static bool useStubStream(const ::aidl::android::media::audio::common::AudioDevice& device);
-    DeviceSwitchBehavior switchCurrentStream(
-            const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices)
-            override;
-    std::unique_ptr<StreamCommonInterfaceEx> createNewStream(
-            const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices,
-            StreamContext* context, const Metadata& metadata) override;
-    void onClose(StreamDescriptor::State) override ;
+    void onClose(StreamDescriptor::State) override { defaultOnClose(); }
     ndk::ScopedAStatus getHwGain(std::vector<float>* _aidl_return) override;
     ndk::ScopedAStatus setHwGain(const std::vector<float>& in_channelGains) override;
     ndk::ScopedAStatus getActiveMicrophones(
             std::vector<::aidl::android::media::audio::common::MicrophoneDynamicInfo>* _aidl_return)
             override;
-    ndk::ScopedAStatus setConnectedDevices(
-            const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices)
-            override;
-    binder_status_t amldump(int fd, const char** args, uint32_t numArgs) override;
 };
 
 class AmlStreamOut final : public StreamOut,
-                               public StreamSwitcher,
+                               public AmlStream,
                                public StreamOutHwVolumeHelper {
   public:
     friend class ndk::SharedRefBase;
     AmlStreamOut(StreamContext&& context,
                      const ::aidl::android::hardware::audio::common::SourceMetadata& sourceMetadata,
                      const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
-                             offloadInfo,audio_hw_device_t* HWDevice);
+                             offloadInfo,audio_stream_out_t* HWStreamOut, AmlModule* amlModule);
 
     ndk::ScopedAStatus updateMetadataCommon(const Metadata& metadata) override;
-    ndk::ScopedAStatus createMmapBuffer(::aidl::android::hardware::audio::core::StreamDescriptor* desc) override;
 
   private:
-    audio_hw_device_t* mHWDevice;
-    audio_stream_out_t* mHWStreamOut;
-    static bool useStubStream(const ::aidl::android::media::audio::common::AudioDevice& device);
-
-    DeviceSwitchBehavior switchCurrentStream(
-            const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices)
-            override;
-    std::unique_ptr<StreamCommonInterfaceEx> createNewStream(
-            const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices,
-            StreamContext* context, const Metadata& metadata) override;
-    void onClose(StreamDescriptor::State) override;
-
+    void onClose(StreamDescriptor::State) override { defaultOnClose(); }
     ndk::ScopedAStatus getHwVolume(std::vector<float>* _aidl_return) override;
     ndk::ScopedAStatus setHwVolume(const std::vector<float>& in_channelVolumes) override;
-
-    ndk::ScopedAStatus setConnectedDevices(
-            const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices)
-            override;
-    binder_status_t amldump(int fd, const char** args, uint32_t numArgs) override;
 };
 
 }  // namespace aidl::android::hardware::audio::core

@@ -934,9 +934,6 @@ ndk::ScopedAStatus Module::openOutputStream(const OpenOutputStreamArguments& in_
         RETURN_STATUS_IF_ERROR(
                 streamWrapper.setConnectedDevices(findConnectedDevices(in_args.portConfigId)));
     }
-    if (hasMmapFlag(context.getFlags()) && mType == Type::DEFAULT) {
-        stream->createMmapBuffer(&_aidl_return->desc);
-    }
     auto streamBinder = streamWrapper.getBinder();
     AIBinder_setMinSchedulerPolicy(streamBinder.get(), SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
     AIBinder_setInheritRt(streamBinder.get(), true);
@@ -1246,18 +1243,6 @@ ndk::ScopedAStatus Module::setAudioPortConfigImpl(
                    << (existing != configs.end()) << "; requested is valid? " << requestedIsValid
                    << ", fully specified? " << requestedIsFullySpecified;
         *applied = false;
-        /*Amlogic add for support tunnel direct output or direct output*/
-        if (mType == Type::DEFAULT && requestedIsValid) {
-            AudioIoFlags tunnel_direct_outputflags =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask({AudioOutputFlags::DIRECT,AudioOutputFlags::HW_AV_SYNC}));
-            AudioIoFlags direct_outputflags =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::DIRECT));
-            if (portFlags == tunnel_direct_outputflags || portFlags == direct_outputflags) {
-                out_suggested->id = getConfig().nextPortId++;
-                configs.push_back(*out_suggested);
-                *applied = true;
-                LOG(DEBUG) << __func__ << ": " << mType << ":amlogic created new port config for tunnel direct output or direct output"
-                   << out_suggested->toString()  << "portIt:" << portIt->toString();
-            }
-        }
     }
     return ndk::ScopedAStatus::ok();
 }

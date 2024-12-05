@@ -46,9 +46,52 @@ using aidl::android::media::audio::common::AudioDeviceType;
 using aidl::android::media::audio::common::AudioIoFlags;
 using aidl::android::media::audio::common::AudioOutputFlags;
 using aidl::android::hardware::audio::common::isBitPositionFlagSet;
-
+using aidl::android::media::audio::common::Int;
+using aidl::android::hardware::audio::common::getFrameSizeInBytes;
 
 namespace aidl::android::hardware::audio::core {
+
+namespace {
+
+inline bool hasDynamicChannelMasks(const std::vector<AudioChannelLayout>& channelMasks) {
+    return channelMasks.empty() ||
+           std::all_of(channelMasks.begin(), channelMasks.end(),
+                       [](const auto& channelMask) { return channelMask == AudioChannelLayout{}; });
+}
+
+inline bool hasDynamicFormat(const AudioFormatDescription& format) {
+    return format == AudioFormatDescription{};
+}
+
+inline bool hasDynamicSampleRates(const std::vector<int32_t>& sampleRates) {
+    return sampleRates.empty() ||
+           std::all_of(sampleRates.begin(), sampleRates.end(),
+                       [](const auto& sampleRate) { return sampleRate == 0; });
+}
+
+inline bool isDynamicProfile(const AudioProfile& profile) {
+    return hasDynamicFormat(profile.format) || hasDynamicChannelMasks(profile.channelMasks) ||
+           hasDynamicSampleRates(profile.sampleRates);
+}
+
+bool hasDynamicProfilesOnly(const std::vector<AudioProfile>& profiles) {
+    if (profiles.empty()) return true;
+    return std::all_of(profiles.begin(), profiles.end(), isDynamicProfile);
+}
+
+bool findAudioProfile(const AudioPort& port, const AudioFormatDescription& format,
+                      AudioProfile* profile) {
+    if (auto profilesIt =
+                find_if(port.profiles.begin(), port.profiles.end(),
+                        [&format](const auto& profile) { return profile.format == format; });
+        profilesIt != port.profiles.end()) {
+        *profile = *profilesIt;
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
 
 //Telephony use google default Telephony
 ndk::ScopedAStatus AmlModule::getTelephony(std::shared_ptr<ITelephony>* _aidl_return) {
@@ -61,19 +104,193 @@ ndk::ScopedAStatus AmlModule::getTelephony(std::shared_ptr<ITelephony>* _aidl_re
     return ndk::ScopedAStatus::ok();
 }
 
+ndk::ScopedAStatus AmlModule::openOutputStream(const OpenOutputStreamArguments& in_args,
+                                            OpenOutputStreamReturn* _aidl_return) {
+    LOG(DEBUG) << __func__ << ": port config id " << in_args.portConfigId
+               << ", has offload info? " << (in_args.offloadInfo.has_value()) << ", buffer size "
+               << in_args.bufferSizeFrames << " frames";
+    if (in_args.bufferSizeFrames <= 0) {
+        LOG(ERROR) << __func__ << ": non-positive buffer size " << in_args.bufferSizeFrames;
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    AudioPort* port = nullptr;
+    RETURN_STATUS_IF_ERROR(findPortIdForNewStream(in_args.portConfigId, &port));
+    if (port->flags.getTag() != AudioIoFlags::Tag::output) {
+         LOG(ERROR) << __func__ <<  ": port config id " << in_args.portConfigId
+                  << " does not correspond to an output mix port";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
+    auto& configs = getConfig().portConfigs;
+    auto portConfigIt = findById<AudioPortConfig>(configs, in_args.portConfigId);
+
+    /*structure hal config*/
+    int32_t ioHandle = portConfigIt->ext.get<AudioPortExt::mix>().handle;
+
+    audio_devices_t halDevice = AUDIO_DEVICE_NONE;
+    char halDeviceAddress[AUDIO_DEVICE_MAX_ADDRESS_LEN] = "";
+    std::vector<::aidl::android::media::audio::common::AudioDevice> devices = Module::findConnectedDevices(in_args.portConfigId);
+    if (!devices.empty()) {
+        aidl2legacy_AudioDevice_audio_device(devices[0], &halDevice,halDeviceAddress);
+    }
+    audio_output_flags_t halflags =  AmlAidlConversion::get_audio_output_flags_t(portConfigIt->flags.value());
+    audio_config_t halConfig;
+    halConfig.sample_rate = portConfigIt->sampleRate.value().value;
+    halConfig.channel_mask = AmlAidlConversion::get_audio_channel_mask_t(portConfigIt->channelMask.value(),false);
+    halConfig.format = AmlAidlConversion::get_audio_format_t(portConfigIt->format.value());
+
+    const std::optional<AudioOffloadInfo>& mOffloadInfo = in_args.offloadInfo;
+    audio_offload_info_t offload_info = AUDIO_INFO_INITIALIZER ;
+    if (mOffloadInfo.has_value()) {
+        LOG(DEBUG) << __func__ << " mOffloadInfo.has_value :" << mOffloadInfo->toString();
+        offload_info =  AmlAidlConversion::get_audio_offload_info_t(mOffloadInfo.value());
+    }
+    halConfig.offload_info = offload_info;
+    halConfig.frame_count = in_args.bufferSizeFrames;
+    LOG(DEBUG) << __func__ << ": sample_rate " <<halConfig.sample_rate << "channel_mask:" <<  halConfig.channel_mask << "ioHandle:"
+                           << ioHandle << " format:" << halConfig.format  << "halflags:" << halflags << "halDevice:" << halDevice;
+
+    audio_stream_out_t* HWStreamOut;
+    ::android::status_t halstatus = mHWDevice->open_output_stream(mHWDevice, ioHandle, halDevice, halflags, &halConfig,  &HWStreamOut, halDeviceAddress);
+    if (halstatus != 0 && halstatus != -ENOSYS) {
+        LOG(ERROR) << __func__ <<  ": mHWDevice open_output_stream return status_t:" << halstatus;
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
+    //Add lock operation mAmlOutStreams
+    std::lock_guard guard(mOpenOutputMutex);
+    if (mAmlOutStreams.count(ioHandle) != 0) {
+        HWStreamOut = nullptr;
+        LOG(ERROR) << __func__ << ":ioHandle: " << ioHandle << " has a stream opened on it";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    mAmlOutStreams.insert(std::pair{ioHandle, HWStreamOut});
+
+    OpenOutputStreamArguments aml_in_args = in_args;
+    size_t out_buffer_size = HWStreamOut->common.get_buffer_size(&HWStreamOut->common);
+    const size_t frameSize = getFrameSizeInBytes(portConfigIt->format.value(), portConfigIt->channelMask.value());
+    size_t AmlbufferSizeFrames = out_buffer_size/frameSize ;
+    if (AmlbufferSizeFrames > aml_in_args.bufferSizeFrames) {
+        aml_in_args.bufferSizeFrames = AmlbufferSizeFrames;
+    }
+    LOG(DEBUG) << __func__ <<  ": mHWDevice open_output_stream succeed ioHandle:" << ioHandle << "out_buffer_size:" << out_buffer_size
+                           << "AmlbufferSizeFrames:" << AmlbufferSizeFrames << "in_args.bufferSizeFrames:" << in_args.bufferSizeFrames;
+    auto result = Module::openOutputStream(aml_in_args,_aidl_return);
+    erase_if(mAmlOutStreams, [ioHandle](const auto& pair) { return pair.first == ioHandle; });
+    if (!result.isOk()) {
+        LOG(ERROR) << __func__ << "Module::openOutputStream fail,closeOutputStream ioHandle: " << ioHandle;
+        closeOutputStream(HWStreamOut,ioHandle);
+    }
+    return result;
+}
+
+ndk::ScopedAStatus AmlModule::openInputStream(const OpenInputStreamArguments& in_args,
+                                           OpenInputStreamReturn* _aidl_return) {
+    LOG(DEBUG) << __func__ << ": port config id " << in_args.portConfigId
+               << ", buffer size " << in_args.bufferSizeFrames << " frames";
+    if (in_args.bufferSizeFrames <= 0) {
+        LOG(ERROR) << __func__ << ": non-positive buffer size " << in_args.bufferSizeFrames;
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    AudioPort* port = nullptr;
+    RETURN_STATUS_IF_ERROR(findPortIdForNewStream(in_args.portConfigId, &port));
+    if (port->flags.getTag() != AudioIoFlags::Tag::input) {
+        LOG(ERROR) << __func__ << ": port config id " << in_args.portConfigId
+                    << " does not correspond to an input mix port";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    auto& configs = getConfig().portConfigs;
+    auto portConfigIt = findById<AudioPortConfig>(configs, in_args.portConfigId);
+    //structure hal config
+    int32_t ioHandle = portConfigIt->ext.get<AudioPortExt::mix>().handle;
+    char halDeviceAddress[AUDIO_DEVICE_MAX_ADDRESS_LEN] = "";
+    audio_devices_t halDevice = AUDIO_DEVICE_NONE;
+    std::vector<::aidl::android::media::audio::common::AudioDevice> devices = Module::findConnectedDevices(in_args.portConfigId);
+    if (!devices.empty()) {
+        aidl2legacy_AudioDevice_audio_device(devices[0], &halDevice,halDeviceAddress);
+    }
+    audio_input_flags_t halflags =  AmlAidlConversion::get_audio_input_flags_t(portConfigIt->flags.value());
+    audio_config_t halConfig;
+    halConfig.sample_rate = portConfigIt->sampleRate.value().value;
+    halConfig.channel_mask = AmlAidlConversion::get_audio_channel_mask_t(portConfigIt->channelMask.value(),true);
+    halConfig.format = AmlAidlConversion::get_audio_format_t(portConfigIt->format.value());
+    halConfig.frame_count = in_args.bufferSizeFrames;
+
+    audio_source_t halSource = AmlAidlConversion::get_audio_source_t(in_args.sinkMetadata.tracks[0].source);
+
+    LOG(DEBUG) << __func__ << ": sample_rate " <<halConfig.sample_rate << "channel_mask:" << halConfig.channel_mask << "ioHandle" << ioHandle << " format" << halConfig.format << "halflags" << halflags << "halDevice:" << halDevice ;
+
+     audio_stream_in_t* HWStreamIn;
+    ::android::status_t halstatus = mHWDevice->open_input_stream(mHWDevice, ioHandle, halDevice, &halConfig,  &HWStreamIn, halflags,halDeviceAddress,halSource);
+    if (halstatus != 0 && halstatus != -ENOSYS) {
+        LOG(ERROR) << __func__ <<  ": mHWDevice open_input_stream return status_t:" << halstatus;
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
+    //Add lock operation mAmlInStreams
+    std::lock_guard guard(mOpenInputMutex);
+    if (mAmlInStreams.count(ioHandle) != 0) {
+        HWStreamIn = nullptr;
+        LOG(ERROR) << __func__ << ":ioHandle: " << ioHandle << " has a stream opened on it";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    mAmlInStreams.insert(std::pair{ioHandle, HWStreamIn});
+
+    OpenInputStreamArguments aml_in_args = in_args;
+    size_t in_buffer_size = HWStreamIn->common.get_buffer_size(&HWStreamIn->common);
+    const size_t frameSize = getFrameSizeInBytes(portConfigIt->format.value(), portConfigIt->channelMask.value());
+    size_t AmlbufferSizeFrames = in_buffer_size/frameSize ;
+    if (AmlbufferSizeFrames > aml_in_args.bufferSizeFrames) {
+        aml_in_args.bufferSizeFrames = AmlbufferSizeFrames;
+    }
+    LOG(DEBUG) << __func__ <<  ": mHWDevice open_input_stream succeed ioHandle:" << ioHandle << "in_buffer_size:" << in_buffer_size
+                           << "AmlbufferSizeFrames:" << AmlbufferSizeFrames << "in_args.bufferSizeFrames:" << in_args.bufferSizeFrames;
+    auto result = Module::openInputStream(in_args,_aidl_return);
+    erase_if(mAmlInStreams, [ioHandle](const auto& pair) { return pair.first == ioHandle; });
+    if (!result.isOk()) {
+        LOG(ERROR) << __func__ << "Module::openInputStream fail,closeOutputStream ioHandle: " << ioHandle;
+        closeInputStream(HWStreamIn,ioHandle);
+    }
+    return result;
+}
+
 ndk::ScopedAStatus AmlModule::createInputStream(StreamContext&& context,
                                                     const SinkMetadata& sinkMetadata,
                                                     const std::vector<MicrophoneInfo>& microphones,
                                                     std::shared_ptr<StreamIn>* result) {
-    return createStreamInstance<AmlStreamIn>(result, std::move(context), sinkMetadata,
-                                                 microphones,mHWDevice);
+    int ioHandle = context.getMixPortHandle();
+    if (auto it = mAmlInStreams.find(ioHandle); it != mAmlInStreams.end()) {
+        LOG(DEBUG) << __func__ << ":ioHandle: " << ioHandle;
+        audio_stream_in_t* HWStreamIn = it->second;
+        return createStreamInstance<AmlStreamIn>(result, std::move(context), sinkMetadata, microphones,HWStreamIn,this);
+    } else {
+        LOG(ERROR) << __func__ << ":ioHandle: " << ioHandle << "mAmlInStreams not find return EX_ILLEGAL_ARGUMENT";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
 }
 
 ndk::ScopedAStatus AmlModule::createOutputStream(
         StreamContext&& context, const SourceMetadata& sourceMetadata,
         const std::optional<AudioOffloadInfo>& offloadInfo, std::shared_ptr<StreamOut>* result) {
-    return createStreamInstance<AmlStreamOut>(result, std::move(context), sourceMetadata,
-                                                  offloadInfo,mHWDevice);
+    int ioHandle = context.getMixPortHandle();
+    if (auto it = mAmlOutStreams.find(ioHandle); it != mAmlOutStreams.end()) {
+        LOG(DEBUG) << __func__ << ":ioHandle: " << ioHandle;
+        audio_stream_out_t* HWStreamOut = it->second;
+        return createStreamInstance<AmlStreamOut>(result, std::move(context), sourceMetadata,offloadInfo,HWStreamOut,this);
+    } else {
+        LOG(ERROR) << __func__ << ":ioHandle: " << ioHandle << "mAmlOutStreams not find return EX_ILLEGAL_ARGUMENT";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+}
+
+void AmlModule::closeOutputStream(audio_stream_out_t* stream,int ioHandle){
+    LOG(DEBUG) << __func__ << ":  ioHandle:"<< ioHandle ;
+    mHWDevice->close_output_stream(mHWDevice, stream);
+}
+
+void AmlModule::closeInputStream(audio_stream_in_t* stream,int ioHandle){
+    LOG(DEBUG) << __func__ << ":  ioHandle:"<< ioHandle ;
+    mHWDevice->close_input_stream(mHWDevice, stream);
 }
 
 int32_t AmlModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
@@ -86,22 +303,10 @@ int32_t AmlModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
         LOG(DEBUG) << __func__ << "mmap Temporary use 10ms for vts pass: buffersize must be no less than request";
         kLatencyMs = 10;
     }
-
-    bool isOffload = (portConfig.flags.has_value()) && (portConfig.flags->getTag() == AudioIoFlags::Tag::output) && (isBitPositionFlagSet(portConfig.flags->get<AudioIoFlags::Tag::output>(),AudioOutputFlags::COMPRESS_OFFLOAD));
-    if (isOffload) {
-        audio_format_t format = AmlAidlConversion::get_audio_format_t(portConfig.format.value());
-        if (format == AUDIO_FORMAT_DOLBY_TRUEHD) {
-            kLatencyMs = 341; //buffer size 16384
-        }
-        if (format == AUDIO_FORMAT_E_AC3) {
-            kLatencyMs = 85; //buffer size 4096
-        }
-        if (format == AUDIO_FORMAT_DTS_HD || format == AUDIO_FORMAT_DTS) {
-            kLatencyMs = 682; //buffer size 32768
-        }
-        LOG(DEBUG) << __func__ << "isOffload   format: " << format << "kLatencyMs: " << kLatencyMs;
+    if (portConfig.flags.has_value() && (portConfig.flags.value().getTag() == ::aidl::android::media::audio::common::AudioIoFlags::input)) {
+        LOG(DEBUG) << __func__ << "input use 20ms ";
+        kLatencyMs = 20;
     }
-
     return kLatencyMs;
 }
 
@@ -271,9 +476,9 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
 
         auto sinks = selectByIds<AudioPortConfig>(configs, in_requested.sinkPortConfigIds, &missingIds);
         if (!missingIds.empty()) {
-        LOG(ERROR) << __func__ << ": following sink port config ids not found: "
+            LOG(ERROR) << __func__ << ": following sink port config ids not found: "
                    << ::android::internal::ToString(missingIds);
-        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
         }
         std::unique_ptr<audio_port_config[]> halSinks;
         if (::android::status_t status = AmlAidlConversion::audioPortConfigsToHal(sinks,&halSinks,false); status != ::android::OK) {
@@ -294,7 +499,9 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
         // }
 
         ::android::status_t halstatus = mHWDevice->create_audio_patch(mHWDevice, sources.size(), &halSources[0], sinks.size(), &halSinks[0], &halPatch);
+        LOG(DEBUG) << __func__ << ": mHWDevice->create_audio_patchl  halstatus:" << halstatus;
         if (halstatus != 0) {
+            LOG(ERROR) << __func__ << ": mHWDevice->create_audio_patchl fail halstatus: Module::resetAudioPatch _aidl_return->id" << _aidl_return->id;
             Module::resetAudioPatch(_aidl_return->id);
         }
         return AmlAidlConversion::analyzeScopedAStatus("mHWDevice","create_audio_patch",halstatus);
@@ -303,6 +510,7 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
 }
 
 ndk::ScopedAStatus AmlModule::resetAudioPatch(int32_t in_patchId) {
+    LOG(DEBUG) << __func__ << ": resetAudioPatch in_patchId" << in_patchId;
     auto result = Module::resetAudioPatch(in_patchId);
     if (result.isOk()) {
         ::android::status_t halstatus = mHWDevice->release_audio_patch(mHWDevice, static_cast<audio_patch_handle_t>(in_patchId));
@@ -326,9 +534,46 @@ ndk::ScopedAStatus AmlModule::updateAudioMode(AudioMode in_mode) {
     return result;
 }
 
+
 ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_requested,
                                               AudioPortConfig* out_suggested, bool* _aidl_return) {
-    auto result = Module::setAudioPortConfig(in_requested,out_suggested,_aidl_return);
+    AudioPortConfig aml_suggested = in_requested;
+    LOG(DEBUG) << __func__ << " in_requested AudioPortConfig :" << in_requested.toString();
+    if (!in_requested.format.has_value() && !in_requested.channelMask.has_value()
+        && !in_requested.sampleRate.has_value() && in_requested.ext.getTag() == AudioPortExt::Tag::mix
+        && in_requested.flags.has_value() && in_requested.id == 0) {
+        if (in_requested.portId == 0) {
+            LOG(ERROR) << __func__ << ": requested port config does not specify portId";
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+        if (mRetryportIds.find(in_requested.portId) != mRetryportIds.end()) {
+            mRetryportIds.erase(in_requested.portId);
+            auto& ports = getConfig().ports;
+            auto portIt = findById<AudioPort>(ports, in_requested.portId);
+            if (portIt == ports.end()) {
+                LOG(ERROR) << __func__ << ": requested port config points to non-existent portId " << in_requested.portId;
+                return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+            }
+            for (const auto& profile : portIt->profiles) {
+                if (isDynamicProfile(profile)) continue;
+                aml_suggested.format = profile.format;
+                aml_suggested.channelMask = *profile.channelMasks.begin();
+                aml_suggested.sampleRate = Int{.value = *profile.sampleRates.begin()};
+                break;
+            }
+            LOG(DEBUG) << __func__ << " use aml_suggested AudioPortConfig :" << aml_suggested.toString();
+        } else {
+            mRetryportIds.insert(in_requested.portId);
+            aml_suggested.format = AudioFormatDescription{};
+            aml_suggested.channelMask = AudioChannelLayout{};
+            aml_suggested.sampleRate = Int{.value = 0};
+            *out_suggested = aml_suggested;
+            *_aidl_return = false;
+            LOG(DEBUG) << __func__ << "Waiting for fw to retry, in_requested:" << in_requested.toString() << " out_suggested:" << out_suggested->toString();
+            return ndk::ScopedAStatus::ok();
+        }
+    }
+    auto result = Module::setAudioPortConfig(aml_suggested,out_suggested,_aidl_return);
 
     // ALOGW("%s:  in_requested: %s out_suggested:%s",
     //         __func__, in_requested.toString().c_str(),out_suggested->toString().c_str());
@@ -547,8 +792,39 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
 ndk::ScopedAStatus AmlModule::createMmapBuffer(
         const ::aidl::android::hardware::audio::core::StreamContext& context,
         ::aidl::android::hardware::audio::core::StreamDescriptor* desc) {
-    LOG(DEBUG) << __func__ << ": implemented createMmapBuffer but do nothing return ok,Function in AmlStream createMmapBuffer";
-    return ndk::ScopedAStatus::ok();
+    if (context.getFlags().getTag() == ::aidl::android::media::audio::common::AudioIoFlags::input) {
+        LOG(DEBUG) << __func__ << " Stream is input return ok";
+        return ndk::ScopedAStatus::ok();
+    }
+    if (auto it = mAmlOutStreams.find(context.getMixPortHandle()); it != mAmlOutStreams.end()) {
+        audio_stream_out_t* HWStreamOut = it->second;
+        LOG(DEBUG) << __func__ << " iohand:" << context.getMixPortHandle();
+        struct audio_mmap_buffer_info halInfo;
+        ::android::status_t halstatus = HWStreamOut->create_mmap_buffer(HWStreamOut, context.getBufferSizeInFrames(), &halInfo);
+        if (halstatus == ::android::OK) {
+            LOG(DEBUG) << __func__ << " iohand:" << context.getMixPortHandle() << "frame size:" << context.getFrameSize()
+                       << "fd:"<< halInfo.shared_memory_fd << "buffer_size_frames:" << halInfo.buffer_size_frames << "burst_size_frames:" <<  halInfo.burst_size_frames << "BufferSizeInFrames:" << context.getBufferSizeInFrames();
+            bool applicationShareable = halInfo.flags & AUDIO_MMAP_APPLICATION_SHAREABLE || halInfo.buffer_size_frames < 0;
+            halInfo.buffer_size_frames = abs(halInfo.buffer_size_frames);
+            int flags  = halInfo.flags | (applicationShareable ?  AUDIO_MMAP_APPLICATION_SHAREABLE : NONE);
+            MmapBufferDescriptor mmap = {.sharedMemory.fd = ndk::ScopedFileDescriptor(std::move(halInfo.shared_memory_fd)),
+                                     .sharedMemory.size = context.getFrameSize() * halInfo.buffer_size_frames,
+                                     .burstSizeFrames = halInfo.burst_size_frames,
+                                     .flags = flags};
+            desc->audio.set<StreamDescriptor::AudioBuffer::Tag::mmap>(std::move(mmap));
+            desc->frameSizeBytes = context.getFrameSize();
+            desc->bufferSizeFrames = halInfo.buffer_size_frames;
+            LOG(DEBUG) << __func__ << ": StreamDescriptor:" <<  desc->toString();
+            return ndk::ScopedAStatus::ok();
+        } else {
+            LOG(ERROR) << __func__ << ": halstatus:" << halstatus;
+            return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->createMmapBuffer",halstatus, {ENOSYS});
+        }
+        return ndk::ScopedAStatus::ok();
+    } else {
+        LOG(ERROR) << __func__ << ":ioHandle: " << context.getMixPortHandle() << "mAmlOutStreams not find return EX_ILLEGAL_ARGUMENT";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
 }
 
 ndk::ScopedAStatus AmlModule::getVendorParameters(const std::vector<std::string>& in_ids,
