@@ -1040,8 +1040,8 @@ ssize_t hw_write (struct audio_stream_out *stream
     }
 
 #ifndef AUDIO_HAL_DISABLE_MS12
-    if (eDolbyMS12Lib == adev->dolby_lib_type && (aml_out->hal_internal_format != AUDIO_FORMAT_DOLBY_TRUEHD)) {
-        if (continuous_mode(adev)) {
+    if (eDolbyMS12Lib == adev->dolby_lib_type) {
+        if (continuous_mode(adev) && (aml_out->hal_internal_format != AUDIO_FORMAT_DOLBY_TRUEHD)) {
             if (adev->ms12.is_continuous_paused) {
                 if (total_frame == adev->ms12.last_ms12_pcm_out_position) {
                     adev->ms12.ms12_position_update = false;
