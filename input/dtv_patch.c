@@ -829,6 +829,8 @@ int dtv_patch_get_decoder_fmt(struct aml_audio_device *aml_dev)
                 decoder_fmt = ACODEC_FMT_HEAAC_V1;
             } else if (audio_patch->in_format == AUDIO_FORMAT_AAC_HE_V2) {
                 decoder_fmt = ACODEC_FMT_HEAAC_V2;
+            } else if (audio_patch->in_format == AUDIO_FORMAT_AAC_LC) {
+                decoder_fmt = ACODEC_FMT_AAC;
             } else {
                 decoder_fmt = audio_patch->dtv_aformat;
             }
