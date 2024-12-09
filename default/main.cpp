@@ -26,14 +26,18 @@
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
 
+#include <hardware/audio.h>
 #include "core-impl/AudioPolicyConfigXmlConverter.h"
 #include "core-impl/ChildInterface.h"
 #include "core-impl/Config.h"
 #include "core-impl/Module.h"
+#include "core-impl/AmlModule.h"
+
 
 using aidl::android::hardware::audio::core::ChildInterface;
 using aidl::android::hardware::audio::core::Config;
 using aidl::android::hardware::audio::core::Module;
+using aidl::android::hardware::audio::core::AmlModule;
 using aidl::android::hardware::audio::core::internal::AudioPolicyConfigXmlConverter;
 
 namespace {
@@ -47,7 +51,7 @@ ChildInterface<Module> createModule(const std::string& name,
             LOG(ERROR) << __func__ << ": module type \"" << name << "\" is not supported";
             return result;
         }
-        auto module = Module::createInstance(*moduleType, std::move(config));
+        auto module = AmlModule::createInstance(*moduleType, std::move(config));
         if (module == nullptr) return result;
         result = std::move(module);
     }

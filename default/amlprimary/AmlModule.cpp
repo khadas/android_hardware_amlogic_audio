@@ -93,6 +93,17 @@ bool findAudioProfile(const AudioPort& port, const AudioFormatDescription& forma
 
 }  // namespace
 
+// static
+std::shared_ptr<Module> AmlModule::createInstance(Type type, std::unique_ptr<Configuration>&& config) {
+    switch (type) {
+        case Type::DEFAULT:
+            //return ndk::SharedRefBase::make<ModulePrimary>(std::move(config));
+            return ndk::SharedRefBase::make<AmlModule>(std::move(config));
+        default:
+            return Module::createInstance(type,std::move(config));
+    }
+}
+
 //Telephony use google default Telephony
 ndk::ScopedAStatus AmlModule::getTelephony(std::shared_ptr<ITelephony>* _aidl_return) {
     if (!mTelephony) {

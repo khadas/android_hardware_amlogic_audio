@@ -106,12 +106,13 @@ class AmlModule final : public Module  {
     std::mutex mOpenOutputMutex;
     std::mutex mOpenInputMutex;
     ChildInterface<ITelephony> mTelephony;
-    void loadAmlAudiohal();
-    int loadAudioInterface(const char* if_name, audio_hw_device_t** dev);
     audio_hw_device_t* mHWDevice;
     std::multimap<int, audio_stream_out_t*> mAmlOutStreams;
     std::multimap<int, audio_stream_in_t*> mAmlInStreams;
     std::set<int32_t> mRetryportIds;
+
+    void loadAmlAudiohal();
+    int loadAudioInterface(const char* if_name, audio_hw_device_t** dev);
 };
 
 
