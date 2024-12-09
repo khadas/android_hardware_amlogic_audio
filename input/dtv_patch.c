@@ -5558,26 +5558,10 @@ int out_set_volume_for_tunerframework(struct audio_stream_out *stream, float lef
 
     if (is_cbs_dtv_audio) {
         AM_LOGI("out:%p left:%f cbs_dtv_audio", stream, left);
-        /*
-            for none-ms12 case, as tuner framework passthrough mode will use this stream to
-            control the dtv status such as volume,pause,resume,we need check if this direct stream
-            is used in this case.in current design, dtv audio patch is maintained inside HAL,
-            it will use a separate output stream to store all the input information,
-            such as format,ch,sr and pts info.
-        */
-        if (is_STB(adev)) {
-            set_dtv_volume(adev, left);
-        } else if (is_TV(adev)) {
-           /*
-            * for tv , in tuner hal audio case, 0 and 1 sent to audio hal when
-            * tv mute or unmute
-            */
-            val = (left == 1.0f) ? 0:1;
-            val = (path_id << DVB_DEMUX_ID_BASE | val);
-            dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_MUTE, val);
-        }
+        val = left * 100;
+        val = (path_id << DVB_DEMUX_ID_BASE | val);
+        ret = dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_VOLUME, val);
     }
-
     return ret;
 }
 bool on_stream_format_changed(struct aml_stream_out *aml_out) {
