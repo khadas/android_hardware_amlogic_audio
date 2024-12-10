@@ -328,6 +328,7 @@ struct dolby_ms12_desc {
     int focus_is_dolby_atmos;
     bool focus_is_paused;
     bool focus_is_bypass_ms12;
+    pthread_mutex_t bypass_lock;
 };
 
 struct dolby_ms12_dec_desc {

@@ -1666,16 +1666,8 @@ int dolby_ms12_main_process(
                 ALOGV("Input size =%zu used_size =%d output size=%d rate=%d internal format=0x%x rate=%d",
                     input_bytes, spdif_dec_used_size, main_frame_size, aml_out->hal_rate, aml_out->hal_internal_format, sample_rate);
 
-                if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS && main_frame_size != 0 && adev->continuous_audio_mode && !is_dev_patch_exist(adev)) {
-                    struct bypass_frame_info frame_info = { 0 };
-                    aml_out->ddp_frame_size    = main_frame_size;
-                    if (adev && is_same_patch_src(adev,SRC_DTV) && is_dev_patch_running(adev))
-                        patch->in_read_frame_size = main_frame_size;
-                    frame_info.audio_format    = ms12_hal_format;
-                    frame_info.samplerate      = ac3_info.sample_rate;
-                    frame_info.dependency_frame = ac3_info.frame_dependent;
-                    frame_info.numblks         = ac3_info.numblks;
-                    aml_ms12_bypass_checkin_data(ms12_dec->ms12_bypass_handle, main_frame_buffer, main_frame_size, &frame_info);
+                if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS && main_frame_size != 0 && !is_dev_patch_exist(adev)) {
+                    dolby_ms12_bypass_process(stream, main_frame_buffer, main_frame_size);
                 }
             }
 
@@ -1701,7 +1693,7 @@ int dolby_ms12_main_process(
         /*
          *continuous output with dolby atmos input, the ddp frame size is variable.
          */
-        else if (adev->continuous_audio_mode == 1 && !patch) {
+        else if (!patch) {
             if ((ms12_hal_format == AUDIO_FORMAT_AC3) ||
                 (ms12_hal_format == AUDIO_FORMAT_E_AC3)) {
                 struct ac3_parser_info ac3_info = { 0 };
@@ -1728,15 +1720,7 @@ int dolby_ms12_main_process(
                     }
                 }
                 if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS && main_frame_size != 0) {
-                    struct bypass_frame_info frame_info = { 0 };
-                    aml_out->ddp_frame_size    = main_frame_size;
-                    if (adev && is_same_patch_src(adev,SRC_DTV) && is_dev_patch_running(adev))
-                        patch->in_read_frame_size = main_frame_size;
-                    frame_info.audio_format    = ms12_hal_format;
-                    frame_info.samplerate      = ac3_info.sample_rate;
-                    frame_info.dependency_frame = ac3_info.frame_dependent;
-                    frame_info.numblks         = ac3_info.numblks;
-                    aml_ms12_bypass_checkin_data(ms12_dec->ms12_bypass_handle, main_frame_buffer, main_frame_size, &frame_info);
+                    dolby_ms12_bypass_process(stream, main_frame_buffer, main_frame_size);
                 }
 
            } else if (ms12_hal_format == AUDIO_FORMAT_AC4) {
@@ -2922,6 +2906,7 @@ int dolby_ms12_bypass_process(struct audio_stream_out *stream, void *buffer, siz
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     struct bitstream_out_desc *bitstream_out = &ms12->bitstream_out[BITSTREAM_OUTPUT_A];
     audio_format_t output_format =  ms12_get_audio_hal_format(aml_out->hal_format);
     ALOGV("output_format=0x%x hal_format=0x%#x internal=0x%x", output_format, aml_out->hal_format, aml_out->hal_internal_format);
@@ -2929,19 +2914,28 @@ int dolby_ms12_bypass_process(struct audio_stream_out *stream, void *buffer, siz
     bool is_dolby_truehd = (aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD);
     bool is_mat = (aml_out->hal_internal_format == AUDIO_FORMAT_MAT);
 
+    if (ms12_dec == NULL || !ms12_dec->is_focus) {
+        return bytes;
+    }
+
+    pthread_mutex_lock(&ms12->bypass_lock);
+
     if (is_ac3_eac3) {
-        return ac3_and_eac3_bypass_process(stream, buffer, bytes);
+        ret = ac3_and_eac3_bypass_process(stream, buffer, bytes);
     }
     else if (is_dolby_truehd) {
-        return dolby_truehd_bypass_process(stream, buffer, bytes);
+        ret = dolby_truehd_bypass_process(stream, buffer, bytes);
     }
     else if (is_mat) {
-        return mat_bypass_process(stream, buffer, bytes);
+        ret = mat_bypass_process(stream, buffer, bytes);
     }
     else {
         ALOGV("%s unsupport format %#x!\n", __func__, aml_out->hal_format);
-        return -1;
+        ret = -1;
     }
+    pthread_mutex_unlock(&ms12->bypass_lock);
+    return ret;
+
 }
 
 
@@ -3042,15 +3036,6 @@ static int ms12_output_master(void *buffer, void *priv_data, size_t size, audio_
 #endif
     ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, buffer, size, &data_info);
 
-    /*we put passthrough ms12 data here*/
-    /*there have two interfaces for AC3/EAC3 passthrough.
-    **one is ms12_passthrough_output for Local Player stream;
-    **the other one is ac3_and_eac3_bypass_process for TV/DTV patch stream.
-    **So add this patch logic to distinguish use.
-    */
-    if (!is_dev_patch_exist(adev)) {
-        ms12_passthrough_output(aml_out);
-    }
     return ret;
 
 }
@@ -4270,7 +4255,12 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
     */
     if (adev->arc_connected_reconfig ||
         adev->sink_format_changed) {
-        ALOGI("arc is reconnected, reset spdif output");
+        if (adev->arc_connected_reconfig) {
+            ALOGI("arc is reconnected, reset spdif output");
+        }
+        if (adev->sink_format_changed) {
+            ALOGI("sink_format_changed, reset spdif output");
+        }
         ms12_close_all_spdifout(ms12);
         adev->arc_connected_reconfig = false;
         adev->sink_format_changed = false;
