@@ -7154,8 +7154,14 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     struct aml_audio_patch *patch = get_dev_patch(adev);
     bool is_dtv_stream_flag = patch && is_same_patch_src(adev, SRC_DTV) && aml_out->is_tv_src_stream;
     bool is_raw_stream_flag = is_raw_stream(aml_out);
-    //is_unsupport_raw_stream and is_dtv_stream_flag would be removed later, it's just for debug.
-    if (!(aml_out->hal_format == AUDIO_FORMAT_IEC61937 && !aml_out->is_tv_src_stream) && !is_dtv_stream_flag && !is_unsupport_raw_stream_for_debug(aml_out) && (aml_out->hw_sync_mode || is_raw_stream_flag) && NULL == aml_out->aml_parser) {
+    /*local IEC61937 playback, goes into IEC passthrough, it doesn't need parer*/
+    bool bypass_parser = (aml_out->hal_format == AUDIO_FORMAT_IEC61937 && !aml_out->is_tv_src_stream);
+
+    /* is_unsupport_raw_stream and is_dtv_stream_flag would be removed later, it's just for debug.
+     * for hwsync mode, must use parser to parse it
+     */
+    if (((!is_unsupport_raw_stream_for_debug(aml_out) && is_raw_stream_flag && !bypass_parser) || aml_out->hw_sync_mode)
+        && NULL == aml_out->aml_parser) {
         parser_config_t parserConfig;
         parserConfig.isHwsyncFlag =
             aml_out->streamType == STREAM_PCM_HWSYNC || aml_out->streamType == STREAM_RAW_HWSYNC;

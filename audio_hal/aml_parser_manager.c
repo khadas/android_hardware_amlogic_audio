@@ -87,7 +87,24 @@ static bool _is_hwsync_and_raw_format(aml_parser_t *pAmlParser)
             && _is_original_raw_format(inSubFormat));
 }
 
+static bool is_raw_parser_support(audio_format_t inFormat) {
+    bool retValue = false;
+    switch (inFormat) {
+        case AUDIO_FORMAT_IEC61937:
+        case AUDIO_FORMAT_AC3:
+        case AUDIO_FORMAT_E_AC3:
+        case AUDIO_FORMAT_E_AC3_JOC:
+        case AUDIO_FORMAT_AC4:
+        case AUDIO_FORMAT_DTS:
+        case AUDIO_FORMAT_DTS_HD:
+            retValue = true;
+            break;
+        default:
+            break;
+    };
 
+    return retValue;
+}
 
 static int _convert_format_to_parser_type(audio_format_t inFormat, bool isHwsyncParser)
 {
@@ -187,8 +204,7 @@ static bool _is_need_sub_parser(aml_parser_t *pAmlParser, void *pParserHandle)
         **the other case is hwsync parser of raw data.
         */
         if (pParserHandle == pParserInfos[i].pHandle
-            && (pParserInfos[i].type == AML_PARSER_IEC
-                || (pParserInfos[i].type == AML_PARSER_HWSYNC && _is_hwsync_and_raw_format(pAmlParser)))) {
+            && ((pParserInfos[i].type == AML_PARSER_HWSYNC && is_raw_parser_support(pAmlParser->parserConfig.dataFormat.format)))) {
             retValue = true ;
             break;
         }
@@ -559,21 +575,8 @@ int aml_parser_init(aml_parser_t **ppAmlParser, parser_config_t *pConfig)
     audio_format_t inFormat = pParserConfig->dataFormat.format;
     bool isHwsyncParser = pParserConfig->isHwsyncFlag;
 
-    //init main parser.
-    retValue = _create_parser_and_config_parserinfo(pAmlParser, inFormat, isHwsyncParser);
-    if (retValue < 0) {
-        AM_LOGE("_create_parser_and_config_parserinfo failed, errno:%d %s\n", errno, strerror(errno));
-        retValue = -1;
-        goto err_create_parser;
-    }
-
-    //IEC and Hwsync have two-stage parser that should entry this code.
-    //init sub parser for IEC data.
-    if (inFormat == AUDIO_FORMAT_IEC61937
-        && pParserConfig->dataFormat.format != pParserConfig->dataFormat.subFormat) {
-        inFormat = pParserConfig->dataFormat.subFormat;
-        isHwsyncParser = false;//sub parser can't be hwsync type.
-
+    /*check whether hwsync need first*/
+    if (isHwsyncParser) {
         retValue = _create_parser_and_config_parserinfo(pAmlParser, inFormat, isHwsyncParser);
         if (retValue < 0) {
             AM_LOGE("_create_parser_and_config_parserinfo failed, errno:%d %s\n", errno, strerror(errno));
@@ -582,8 +585,8 @@ int aml_parser_init(aml_parser_t **ppAmlParser, parser_config_t *pConfig)
         }
     }
 
-    //init sub parser for hwsync data.
-    if (_is_hwsync_and_raw_format(pAmlParser)) {
+    /*if it is we only need parser IEC format, not need to parser more*/
+    if (is_raw_parser_support(pParserConfig->dataFormat.format)) {
         inFormat = pParserConfig->dataFormat.format;
         isHwsyncParser = false;//sub parser can't be hwsync type.
         retValue = _create_parser_and_config_parserinfo(pAmlParser, inFormat, isHwsyncParser);
