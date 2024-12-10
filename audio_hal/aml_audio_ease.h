@@ -74,6 +74,7 @@ struct volume_ease {
     float vol_last;
     float vol_target;
     bool config_easing;
+    bool easing_init;
 };
 
 int aml_audio_ease_init(aml_audio_ease_t ** ppease_handle);

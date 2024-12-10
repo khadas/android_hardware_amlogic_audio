@@ -220,6 +220,7 @@ int aml_audio_ease_process(aml_audio_ease_t * ease_handle, void * in_data, size_
             ease_handle->do_easing = false;
             pthread_mutex_unlock(&ease_handle->ease_lock);
         }
+        ALOGD("%s(), ease status is invalid", __func__);
         return -1;
     }
 
@@ -244,7 +245,7 @@ int aml_audio_ease_process(aml_audio_ease_t * ease_handle, void * in_data, size_
                         ease_handle->current_volume = ease_handle->target_volume;
                     } else if (ease_handle->ease_frames_elapsed < ease_handle->ease_frames) {
 
-                        ease_handle->current_volume= floatEaseNext(ease_handle->ease_type, (float)ease_handle->ease_frames_elapsed,
+                        ease_handle->current_volume = floatEaseNext(ease_handle->ease_type, (float)ease_handle->ease_frames_elapsed,
                                                     ease_handle->start_volume, vol_delta, (float)(ease_handle->ease_frames - 1));
                         ease_handle->ease_frames_elapsed++;
                     }
@@ -264,7 +265,7 @@ int aml_audio_ease_process(aml_audio_ease_t * ease_handle, void * in_data, size_
                         ease_handle->current_volume = ease_handle->target_volume;
                     } else if (ease_handle->ease_frames_elapsed < ease_handle->ease_frames) {
 
-                        ease_handle->current_volume= floatEaseNext(ease_handle->ease_type, (float)ease_handle->ease_frames_elapsed,
+                        ease_handle->current_volume = floatEaseNext(ease_handle->ease_type, (float)ease_handle->ease_frames_elapsed,
                                                    ease_handle->start_volume, vol_delta, (float)(ease_handle->ease_frames - 1));
                         ease_handle->ease_frames_elapsed++;
                     }
@@ -297,7 +298,7 @@ float aml_audio_ease_get_current_volume(aml_audio_ease_t * ease_handle)
     vol = ease_handle->current_volume;
     pthread_mutex_unlock(&ease_handle->ease_lock);
 
-    return vol;
+    return (vol > 0) ? vol : 0;
 }
 
 int start_ease_in(aml_audio_ease_t *audio_ease) {

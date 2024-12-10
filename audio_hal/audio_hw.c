@@ -8229,6 +8229,7 @@ void adev_ms12_cleanup(struct audio_hw_device *dev) {
 static int adev_close(hw_device_t *device)
 {
     struct aml_audio_device *adev = (struct aml_audio_device *)device;
+    int i = 0;
 
     pthread_mutex_lock(&adev_mutex);
     AM_LOGI("count:%d enter", adev->count);
@@ -8241,7 +8242,11 @@ static int adev_close(hw_device_t *device)
 
     /* free ease resource  */
     aml_audio_ease_close(adev->audio_ease);
-    aml_audio_ease_close(adev->volume_ease.ease);
+    for (i = 0; i < OUTPORT_MAX; i++) {
+        if (adev->volume_ease[i].easing_init)
+            aml_audio_ease_close(adev->volume_ease[i].ease);
+            adev->volume_ease[i].easing_init = false;
+    }
 
     /* destroy thread for communication between Audio Hal and MS12 */
     if ((eDolbyMS12Lib == adev->dolby_lib_type)) {
@@ -8348,8 +8353,8 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
     struct aml_audio_device *aml_dev = (struct aml_audio_device *) dev;
     enum OUT_PORT outport = OUTPORT_SPEAKER;
     enum IN_PORT inport = INPORT_HDMIIN;
-    int ret = 0;
     int devs_nums = 1;
+    bool need_ease = false;
 
     R_CHECK_POINTER_LEGAL(-EINVAL, config,);
     if ((config->config_mask & AUDIO_PORT_CONFIG_GAIN) == 0) {
@@ -8449,12 +8454,9 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
     }
 
     /* for both dev->dev and mixer->dev, start volume ease */
-    if (outport == OUTPORT_SPEAKER && aml_dev->last_sink_gain[OUTPORT_SPEAKER] != aml_dev->sink_gain[OUTPORT_SPEAKER] &&
+    if (outport == OUTPORT_SPEAKER && aml_dev->last_sink_gain[outport] != aml_dev->sink_gain[outport] &&
             aml_dev->cur_out_devices == AUDIO_DEVICE_OUT_SPEAKER) {
-        ALOGD("spk start easing: vol last %f, vol new %f", aml_dev->last_sink_gain[OUTPORT_SPEAKER], aml_dev->sink_gain[OUTPORT_SPEAKER]);
-        aml_dev->volume_ease.config_easing = true;
-        aml_dev->last_sink_gain[OUTPORT_SPEAKER] = aml_dev->sink_gain[OUTPORT_SPEAKER];
-
+        need_ease = true;
         if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
             /*
              * The postgain value has an impact on the Volume Modeler and the Audio Regulator:
@@ -8467,12 +8469,23 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
             int dap_postgain = volume2Ms12DapPostgain(aml_dev->sink_gain[OUTPORT_SPEAKER]);
             set_ms12_dap_postgain(&aml_dev->ms12, dap_postgain);
         }
-    } else if (outport == OUTPORT_HEADPHONE && aml_dev->last_sink_gain[OUTPORT_HEADPHONE] != aml_dev->sink_gain[OUTPORT_HEADPHONE] &&
+    } else if (outport == OUTPORT_HEADPHONE && aml_dev->last_sink_gain[outport] != aml_dev->sink_gain[outport] &&
             (AUDIO_DEVICE_OUT_WIRED_HEADPHONE == aml_dev->cur_out_devices || AUDIO_DEVICE_OUT_WIRED_HEADSET == aml_dev->cur_out_devices)) {
-        /*Do ease until cur_out_devices has changed to headphone/headset after device plug in*/
-        ALOGD("hp start easing: vol last %f, vol new %f", aml_dev->last_sink_gain[OUTPORT_HEADPHONE], aml_dev->sink_gain[OUTPORT_HEADPHONE]);
-        aml_dev->volume_ease.config_easing = true;
-        aml_dev->last_sink_gain[OUTPORT_HEADPHONE] = aml_dev->sink_gain[OUTPORT_HEADPHONE];
+        need_ease = true;
+    }
+
+    if (need_ease) {
+        ALOGD("Start easing dev [%d]: vol last %f, vol new %f", outport, aml_dev->last_sink_gain[outport], aml_dev->sink_gain[outport]);
+        if (!aml_dev->volume_ease[outport].easing_init) {
+            if (!aml_audio_ease_init(&aml_dev->volume_ease[outport].ease)) {
+                aml_dev->volume_ease[outport].ease->current_volume = aml_dev->last_sink_gain[outport];
+                aml_dev->volume_ease[outport].easing_init = true;
+            }
+        }
+        if (aml_dev->volume_ease[outport].easing_init) {
+            aml_dev->volume_ease[outport].config_easing = true;
+        }
+        aml_dev->last_sink_gain[outport] = aml_dev->sink_gain[outport];
     }
 
     return 0;
@@ -8997,13 +9010,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         goto err_dtv_audio_instances;
     }
 
-    if (aml_audio_ease_init(&adev->volume_ease.ease) < 0) {
-        ALOGE("aml_audio volume easing init failed\n");
-        ret = -EINVAL;
-        goto err_vol_ease;
-    }
-    adev->volume_ease.config_easing = true;
-
     // Fix for sink_gain 0.0 missing after system boot-up,
     // then it has a pop when gain change from 0.0 to 0.01
     if (adev->eq_drc_inited && adev->useAudioMixer) {
@@ -9034,8 +9040,9 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
     if (pthread_mutex_init(&adev->bitstream_lock, NULL)) {
         ALOGE("%s pthread_mutex_init(bitstream_lock) failed", __func__);
-        goto err_vol_ease;
+        goto Err_MS12_MesgThreadCreate;
     }
+
     ALOGD("%s adev->dolby_lib_type:%d  !is_TV(adev):%d", __func__, adev->dolby_lib_type, !is_TV(adev));
     pthread_mutex_init(&adev->ms12_init_lock, NULL);
     /* create thread for communication between Audio Hal and MS12 */
@@ -9094,8 +9101,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
 Err_init_MuteLock:
 Err_MS12_MesgThreadCreate:
-    aml_audio_ease_close(adev->volume_ease.ease);
-err_vol_ease:
     aml_audio_ease_close(adev->audio_ease);
 err_dtv_audio_instances:
 err_spk_tuning_rbuf:

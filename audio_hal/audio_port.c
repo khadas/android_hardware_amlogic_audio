@@ -869,6 +869,8 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
     int i = 0;
     struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
     struct aml_stream_out *dts_active_stream = NULL;
+    bool need_ease = false;
+    enum OUT_PORT output_port = OUTPORT_SPEAKER;
 
     if (adev->active_outputs[STREAM_RAW_DIRECT]) {
         dts_active_stream = adev->active_outputs[STREAM_RAW_DIRECT];
@@ -905,44 +907,51 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
         }
 
         if (port->eq_data && port->sink_gain) {
-            if (dev == AML_AUDIO_OUT_DEV_TYPE_HEADPHONE) {
-                vol *= port->eq_data->p_gain.headphone * port->sink_gain[OUTPORT_HEADPHONE];
-            } else if (dev == AML_AUDIO_OUT_DEV_TYPE_SPEAKER) {
+            if (dev == AML_AUDIO_OUT_DEV_TYPE_SPEAKER) {
                 vol *= port->eq_data->p_gain.speaker * port->sink_gain[OUTPORT_SPEAKER];
-                if (adev->volume_ease.config_easing) {
-                    /* start audio volume easing */
-                    float vol_now = aml_audio_ease_get_current_volume(adev->volume_ease.ease);
-                    config_volume_easing(adev->volume_ease.ease, vol_now, vol);
-                    adev->volume_ease.config_easing = false;
-                }
                 if (port->postprocess) {
                     audio_post_process(port->postprocess, vol_buf, frames, src_cfg->format);
                 }
-
+                need_ease = true;
+                output_port = OUTPORT_SPEAKER;
                 if (get_debug_value(AML_DUMP_AUDIOHAL_TV) || get_port_dump_enable(DUMP_OUTPUT_PORT_PROCESS)) {
                     aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_spk_processed.raw", vol_buf, src_frame_size * frames);
                 }
             } else if (dev == AML_AUDIO_OUT_DEV_TYPE_SPDIF) {
                 vol *= port->eq_data->p_gain.spdif_arc;
+                need_ease = false;
+            } else if (dev == AML_AUDIO_OUT_DEV_TYPE_HEADPHONE) {
+                vol *= port->eq_data->p_gain.headphone * port->sink_gain[OUTPORT_HEADPHONE];
+                need_ease = true;
+                output_port = OUTPORT_HEADPHONE;
             } else if (dev == AML_AUDIO_OUT_DEV_TYPE_OTHER) {
                 /* apply speaker volume for hdmitx of BDS products */
                 vol *= port->sink_gain[OUTPORT_SPEAKER];
+                need_ease = false;
             }
         }
 
 #ifdef ADD_AUDIO_DELAY_INTERFACE
         if (dev != AML_AUDIO_OUT_DEV_TYPE_OTHER && !adev->is_netflix) {
-            aml_audio_delay_process(out_dev_convert_to_delay_type(dev), vol_buf, bytes,
-                 AUDIO_FORMAT_PCM_16_BIT, MM_FULL_POWER_SAMPLING_RATE);
+            aml_audio_delay_process(out_dev_convert_to_delay_type(dev), vol_buf, bytes, src_cfg->format, MM_FULL_POWER_SAMPLING_RATE);
         }
 #endif
-        if (!adev->volume_ease.ease->do_easing || dev != AML_AUDIO_OUT_DEV_TYPE_SPEAKER) {
-            apply_volume_2ch_by_format(vol, vol_buf, samples, src_cfg->format, target_cfg->format);
-        } else {
-            /*do ease process when adjust vol,vol apply is handled by ease process,when ease process finished,
-            vol apply need handled by apply volume function,vol is float type,use fabs to compare*/
+        if (need_ease && adev->volume_ease[output_port].easing_init && adev->volume_ease[output_port].config_easing) {
+            /* start audio volume easing */
+            float vol_now = aml_audio_ease_get_current_volume(adev->volume_ease[output_port].ease);
+            config_volume_easing(adev->volume_ease[output_port].ease, vol_now, vol);
+            adev->volume_ease[output_port].config_easing = false;
+        }
+
+        if (need_ease && adev->volume_ease[output_port].easing_init && adev->volume_ease[output_port].ease->do_easing) {
             apply_volume_2ch_by_format(1.0, vol_buf, samples, src_cfg->format, target_cfg->format);
-            aml_audio_ease_process(adev->volume_ease.ease, vol_buf, samples * dest_sample_size);
+            aml_audio_ease_process(adev->volume_ease[output_port].ease, vol_buf, samples * dest_sample_size);
+            if (ret < 0) {
+                apply_volume_2ch_by_format(vol, vol_buf, samples, AUDIO_FORMAT_PCM_32_BIT, AUDIO_FORMAT_PCM_32_BIT);
+            }
+        } else {
+            //volume process
+            apply_volume_2ch_by_format(vol, vol_buf, samples, src_cfg->format, target_cfg->format);
         }
 
         if (target_cfg->format == AUDIO_FORMAT_PCM_32_BIT) {

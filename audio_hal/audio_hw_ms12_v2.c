@@ -2062,7 +2062,8 @@ int dolby_ms12_system_process(
             ALOGI("%s avail =%d max=%d", __func__, avail_data_size, max);
         /*there is too much data in system */
         if (avail_data_size / frame_size > 2048) {
-            ALOGI("%s there is enough data =%d frame size=%zu", __func__, avail_data_size, frame_size);
+            if (adev->debug_flag)
+                ALOGI("%s there is enough data =%d frame size=%zu", __func__, avail_data_size, frame_size);
             pthread_mutex_unlock(&ms12->lock);
             *use_size = 0;
             return ret;
