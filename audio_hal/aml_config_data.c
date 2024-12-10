@@ -162,6 +162,9 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         config->engineer_Mode_Audio_Config = aml_get_jason_int_value("Engineer_Mode_Audio_Config", 0);
         config->sbr_spk_ott_hbr_same_tdm = aml_get_jason_int_value("SBR_Speaker_OTT_HBR_Same_TDM", 0);
         /* End: Audio Setting UI/Core relevant configurations */
+
+        /* get config of alsa device id for builtinmic, default -1 for using pdm device */
+        config->builtinmic_alsa_dev_id = aml_get_jason_int_value("Builtinmic_Alsa_Dev_Id", -1);
     } else {
         ALOGW("%s() Fail!", __func__);
     }
