@@ -280,6 +280,29 @@ bool aml_get_is_exist_active_stream(void)
     return retValue;
 }
 
+struct aml_stream_out * aml_get_main_active_stream(audio_format_t audio_format)
+{
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    struct aml_stream_out *amlStream = NULL;
+    bool retValue = false;
+
+    if (!list_empty(&adev->stream_ListHead)) {
+        struct listnode *item = NULL, *temp = NULL;
+        struct stream_infos *ptmp = NULL;
+
+        list_for_each_safe(item, temp, &adev->stream_ListHead) {
+            ptmp = (struct stream_infos *)item;
+            amlStream = (struct aml_stream_out *)ptmp->pStream;
+            if (amlStream->hal_internal_format == audio_format) {
+                break;
+            }
+        }
+    }
+
+    return amlStream;
+}
+
+
 bool aml_is_preempt_deep_buffer_stream(struct aml_stream_out *amlStream)
 {
     struct aml_audio_device *adev = (struct aml_audio_device *)amlStream->dev;

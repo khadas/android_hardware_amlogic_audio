@@ -4358,39 +4358,20 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
-#if 0
-#ifndef AUDIO_HAL_DISABLE_MS12
     ret = str_parms_get_str(parms, "hal_param_dialogue_enhancement", value, sizeof(value));
-    //this param used to the Dialogue Enhancement of non dap (ac4_de), only valid for ac4 bistream.
+    //this param used to the dialogue Enhancement of non dap, so we should to judge there is dap or not.
     if (ret >= 0 && is_audio_postprocessing_add_dolbyms12_dap(adev) == false) {
-         switch (atoi(value)) {
-        case DIALOGUE_ENHANCEMENT_OFF:
-            adev->ms12.ac4_de = 0;
-            break;
-        case DIALOGUE_ENHANCEMENT_LOW:
-            adev->ms12.ac4_de = 4;
-            break;
-        case DIALOGUE_ENHANCEMENT_MEDIUM:
-            adev->ms12.ac4_de = 8;
-            break;
-        case DIALOGUE_ENHANCEMENT_HIGH:
-            adev->ms12.ac4_de = 12;
-            break;
-        default:
-            ALOGE("%s(), not the expected Dialogue Enhancement lever, set Dialogue Enhancement off", __FUNCTION__);
-            adev->ms12.ac4_de = 0;
-            break;
+        int ac4_de = atoi(value);
+        struct aml_stream_out * ac4_stream = NULL;
+        adev->ms12.ac4_de = ac4_de;
+        ALOGE ("Amlogic_HAL - %s: set MS12 ac4 Dialogue Enhancement gain :%d.", __FUNCTION__,adev->ms12.ac4_de);
+        ac4_stream = aml_get_main_active_stream(AUDIO_FORMAT_AC4);
+        if (ac4_stream) {
+            //set_ms12_ac4_dialogue_enhancement((struct audio_stream_out*)ac4_stream, ac4_de);
         }
-        ALOGI("Amlogic_HAL - %s: set MS12 ac4 Dialogue Enhancement gain :%d.", __FUNCTION__, adev->ms12.ac4_de);
-        char parm[32] = "";
-        sprintf(parm, "%s %d", "-ac4_de", adev->ms12.ac4_de);
-        pthread_mutex_lock(&adev->lock);
-        if (strlen(parm) > 0)
-            aml_ms12_update_runtime_params(&(adev->ms12), parm);
-        pthread_mutex_unlock(&adev->lock);
         goto exit;
     }
-#endif
+
 
     ret = str_parms_get_str(parms, "hal_param_dmx_mode", value, sizeof(value));
     if (ret >= 0) {
@@ -4471,7 +4452,6 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         pthread_mutex_unlock(&adev->lock);
         goto exit;
     }
-#endif
 
     ret = str_parms_get_str(parms, "picture_mode", value, sizeof(value));
     if (ret >= 0) {
