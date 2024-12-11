@@ -428,7 +428,7 @@ void get_sink_format(struct audio_stream_out *stream)
     audio_format_t sink_dts_capability = get_sink_dts_capability(adev);
     audio_format_t sink_mpegh_capability = get_sink_mpegh_capability(adev);
     audio_format_t source_format = aml_out->hal_internal_format;
-
+    bool b_reset_encoder = 0;
     get_sink_pcm_capability(adev);
 
     adev->bDVEnable = get_sink_dv_capability();
@@ -650,7 +650,7 @@ void get_sink_format(struct audio_stream_out *stream)
         adev->optical_format != optical_audio_format) {
         adev->sink_format_changed = true;
         if (eDolbyMS12Lib == adev->dolby_lib_type) {
-            audiohal_send_msg_2_ms12(&adev->ms12, MS12_MESG_TYPE_RESET_MS12_ENCODER);
+            b_reset_encoder = 1;
         }
     }
     adev->sink_format = sink_audio_format;
@@ -662,6 +662,10 @@ void get_sink_format(struct audio_stream_out *stream)
         aml_out->dual_output_flag = true;
     } else {
         aml_out->dual_output_flag = false;
+    }
+    /*sink format/optical format is changed*/
+    if (b_reset_encoder) {
+        audiohal_send_msg_2_ms12(&adev->ms12, MS12_MESG_TYPE_RESET_MS12_ENCODER);
     }
     AM_LOGI("sink_format:%s(%#x) max channel:%d optical_format:%s(%#x) dual_output %d",
            audioFormat2Str(adev->sink_format), adev->sink_format, adev->sink_max_channels,
