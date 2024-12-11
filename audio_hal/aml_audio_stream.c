@@ -642,8 +642,12 @@ void get_sink_format(struct audio_stream_out *stream)
             break;
         }
     }
-    if (adev->sink_format != sink_audio_format) {
+    if (adev->sink_format != sink_audio_format ||
+        adev->optical_format != optical_audio_format) {
         adev->sink_format_changed = true;
+        if (eDolbyMS12Lib == adev->dolby_lib_type) {
+            audiohal_send_msg_2_ms12(&adev->ms12, MS12_MESG_TYPE_RESET_MS12_ENCODER);
+        }
     }
     adev->sink_format = sink_audio_format;
     adev->optical_format = optical_audio_format;
