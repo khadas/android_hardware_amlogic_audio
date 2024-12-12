@@ -452,6 +452,15 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                             dec_pcm_data->data_ch = 2;
                             pcmDataFormat.channelCount = 2;
                             pcmDataFormat.channelMask = audio_channel_out_mask_from_count(pcmDataFormat.channelCount);
+                        } else {
+                            if (is_TV(adev)) {
+                                AM_LOGW("DTS setting and VX setting may mismatch. ret:%d ch:%d len:%d, force reset to 2ch",
+                                    ret, dec_pcm_data->data_ch, dec_pcm_data->data_len);
+                                pcm_len = pcm_len / dec_pcm_data->data_ch * 2;
+                                dec_pcm_data->data_ch = 2;
+                                pcmDataFormat.channelCount = 2;
+                                pcmDataFormat.channelMask = audio_channel_out_mask_from_count(pcmDataFormat.channelCount);
+                            }
                         }
                     }
                 }
@@ -537,7 +546,16 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     }
                 }
 
-                if (adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP && eDolbyMS12Lib == adev->dolby_lib_type_last) {
+                if (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF) {
+                    if (is_TV(adev) && dec_pcm_data->data_ch > 2) {
+                        AM_LOGW("DTS/Dolby PCM output setting may not correct. ret:%d ch:%d len:%d, force reset to 2ch",
+                                ret, dec_pcm_data->data_ch, dec_pcm_data->data_len);
+                        pcm_len = pcm_len / dec_pcm_data->data_ch * 2;
+                        dec_pcm_data->data_ch = 2;
+                        pcmDataFormat.channelCount = 2;
+                        pcmDataFormat.channelMask = audio_channel_out_mask_from_count(pcmDataFormat.channelCount);
+                    }
+                }  else if (adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP && eDolbyMS12Lib == adev->dolby_lib_type_last) {
                     if (dec_pcm_data->data_ch == 2) {
                         /* amlogic simple dap(stereo pcm input) init and process */
                         int pp_ret = 0;
@@ -553,6 +571,15 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                             if (pp_ret) {
                                 ALOGI("%s line %d pp_ret %d lxs debug!\n", __func__, __LINE__, pp_ret);
                             }
+                        }
+                    } else {
+                        if (is_TV(adev)) {
+                            AM_LOGW("DTS pcm output setting through DAP may mismatch. ret:%d ch:%d len:%d, force reset to 2ch for TV",
+                                    ret, dec_pcm_data->data_ch, dec_pcm_data->data_len);
+                            pcm_len = pcm_len / dec_pcm_data->data_ch * 2;
+                            dec_pcm_data->data_ch = 2;
+                            pcmDataFormat.channelCount = 2;
+                            pcmDataFormat.channelMask = audio_channel_out_mask_from_count(pcmDataFormat.channelCount);
                         }
                     }
                 } else {
