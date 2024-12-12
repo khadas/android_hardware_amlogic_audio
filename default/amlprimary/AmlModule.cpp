@@ -43,6 +43,10 @@ using aidl::android::media::audio::common::AudioChannelLayout;
 using aidl::android::media::audio::common::AudioProfile;
 using aidl::android::media::audio::common::MicrophoneDynamicInfo;
 using aidl::android::media::audio::common::AudioDeviceType;
+using aidl::android::media::audio::common::AudioIoFlags;
+using aidl::android::media::audio::common::AudioOutputFlags;
+using aidl::android::hardware::audio::common::isBitPositionFlagSet;
+
 
 namespace aidl::android::hardware::audio::core {
 
@@ -82,6 +86,22 @@ int32_t AmlModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
         LOG(DEBUG) << __func__ << "mmap Temporary use 10ms for vts pass: buffersize must be no less than request";
         kLatencyMs = 10;
     }
+
+    bool isOffload = (portConfig.flags.has_value()) && (portConfig.flags->getTag() == AudioIoFlags::Tag::output) && (isBitPositionFlagSet(portConfig.flags->get<AudioIoFlags::Tag::output>(),AudioOutputFlags::COMPRESS_OFFLOAD));
+    if (isOffload) {
+        audio_format_t format = AmlAidlConversion::get_audio_format_t(portConfig.format.value());
+        if (format == AUDIO_FORMAT_DOLBY_TRUEHD) {
+            kLatencyMs = 341; //buffer size 16384
+        }
+        if (format == AUDIO_FORMAT_E_AC3) {
+            kLatencyMs = 85; //buffer size 4096
+        }
+        if (format == AUDIO_FORMAT_DTS_HD || format == AUDIO_FORMAT_DTS) {
+            kLatencyMs = 682; //buffer size 32768
+        }
+        LOG(DEBUG) << __func__ << "isOffload   format: " << format << "kLatencyMs: " << kLatencyMs;
+    }
+
     return kLatencyMs;
 }
 
