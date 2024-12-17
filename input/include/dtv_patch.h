@@ -18,6 +18,7 @@
 #define _DTV_PATCH_H_
 
 #include <cutils/str_parms.h>
+#define FORMAT_STABLE_COUNT 10
 
 enum {
     AUDIO_DTV_PATCH_DECODER_STATE_INIT,

@@ -824,13 +824,21 @@ int dtv_patch_get_decoder_fmt(struct aml_audio_device *aml_dev)
     struct aml_audio_patch *audio_patch = get_dev_patch(aml_dev);
     int decoder_fmt = ACODEC_FMT_NULL;
     if (audio_patch) {
-        if (is_aac_format(audio_patch->aformat)) {
-            if (audio_patch->in_format == AUDIO_FORMAT_AAC_HE_V1) {
-                decoder_fmt = ACODEC_FMT_HEAAC_V1;
-            } else if (audio_patch->in_format == AUDIO_FORMAT_AAC_HE_V2) {
-                decoder_fmt = ACODEC_FMT_HEAAC_V2;
-            } else if (audio_patch->in_format == AUDIO_FORMAT_AAC_LC) {
-                decoder_fmt = ACODEC_FMT_AAC;
+        //FIXME: in the jira 197044, aac profile and format is not stable in the beginning of output audio.
+        //Therefore, we need report the audio format to tsplayer until audio format of parser is stable.
+        if (audio_patch->update_stable_count <= FORMAT_STABLE_COUNT) {
+            return decoder_fmt;
+        } else {
+            if (is_aac_format(audio_patch->aformat)) {
+                if (audio_patch->in_format == AUDIO_FORMAT_AAC_HE_V1) {
+                    decoder_fmt = ACODEC_FMT_HEAAC_V1;
+                } else if (audio_patch->in_format == AUDIO_FORMAT_AAC_HE_V2) {
+                    decoder_fmt = ACODEC_FMT_HEAAC_V2;
+                } else if (audio_patch->in_format == AUDIO_FORMAT_AAC_LC) {
+                    decoder_fmt = ACODEC_FMT_AAC;
+                } else {
+                    decoder_fmt = audio_patch->dtv_aformat;
+                }
             } else {
                 decoder_fmt = audio_patch->dtv_aformat;
             }
@@ -3793,6 +3801,10 @@ void update_dtv_audio_patch_format_info(struct aml_stream_out *aml_out) {
     if (bypass_aml_dec) {
 #ifndef AUDIO_HAL_DISABLE_MS12
         get_ms12_codec_format_info(&aml_dev->ms12,&codec_format);
+
+        if (patch->update_stable_count <= FORMAT_STABLE_COUNT) {
+            patch->update_stable_count++;
+        }
         patch->in_format = codec_format.encoding_format;
         patch->chanmask = codec_format.channel_mask;
         patch->sample_rate = codec_format.sampe_rate;

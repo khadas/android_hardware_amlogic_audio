@@ -271,6 +271,9 @@ struct aml_audio_patch
     struct package *cur_package;
     int audio_pts_dts_flag;
     int pts_margin;//use for t5d ptsserver lookup
+    //Fixme: In the jira 197044, we found the aac_profile and aac format is not stable.
+    //Therefore, update_stable_count is used to judge the stability of profile.
+    int update_stable_count;
 #endif
     bool skip_amadec_flag;
     int in_read_frame_size;
