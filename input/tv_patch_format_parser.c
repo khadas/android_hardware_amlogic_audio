@@ -963,6 +963,7 @@ static void* audio_type_parse_threadloop(void *data)
 
                    if (audio_type_status->audio_type != audio_type_status->cur_audio_type) {
                        audio_type_status->fmt_change = true;
+                       audio_type_status->audio_type = audio_type_status->cur_audio_type;
                    }
                    if (audio_type_status->fmt_change == true) {
                        pos_sync_word = seek_61937_sync_word(audio_type_status->parse_buffer, read_bytes);
@@ -970,7 +971,6 @@ static void* audio_type_parse_threadloop(void *data)
                            audio_type_parse(audio_type_status->parse_buffer,
                                                read_bytes, &(audio_type_status->package_size),
                                                &(audio_type_status->audio_ch_mask));
-                           audio_type_status->fmt_change = false;
                        }
                    }
                } else if (audio_type_status->cur_audio_type == LPCM) {
