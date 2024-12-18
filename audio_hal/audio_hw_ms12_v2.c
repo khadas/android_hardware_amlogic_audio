@@ -2524,7 +2524,6 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
                 aml_audio_spdifout_mute(bitstream_out->spdifout_handle, 0);
             }
         }
-
         pthread_mutex_unlock(&adev->bitstream_lock);
 #ifdef ENABLE_DVB_PATCH
         if (is_dtv_stream_out(stream) && aml_out->dtvsync_enable) {
@@ -3576,7 +3575,7 @@ static Aml_MS12_SyncPolicy_t update_ms12_position(void *priv_data, unsigned long
     int total_delay_frame = 0;
 
     /*currently for truhe bypass, we drop the pcm data, otherwise it will causes conflict issue*/
-    if (main_dec_handle->is_bypass_ms12) {
+    if (main_dec_handle->is_bypass_ms12 && (aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD)) {
         /*MAT one frame is 20ms*/
         audio_sync_policy.s32TagFrame = 960;
         audio_sync_policy.s32CurFrame = 0;
