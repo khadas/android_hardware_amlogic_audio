@@ -1210,10 +1210,12 @@ static int out_pause_new (struct audio_stream_out *stream)
             ALOGI("%s do nothing\n", __func__);
         }
         pthread_mutex_unlock(&ms12->lock);
-    } else if (aml_dev->useAudioMixer) {
-        struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
-        if (aml_out->inputPortID != -1 && audio_mixer) {
-            send_mixer_inport_message(audio_mixer, aml_out->inputPortID, MSG_PAUSE);
+    } else if (eDolbyDcvLib == aml_dev->dolby_lib_type) {
+        if (aml_dev->useAudioMixer) {
+            struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
+            if (aml_out->inputPortID != -1 && audio_mixer) {
+                send_mixer_inport_message(audio_mixer, aml_out->inputPortID, MSG_PAUSE);
+            }
         }
 
         /*ret = do_output_standby_l(&stream->common);
@@ -1320,10 +1322,12 @@ static int out_resume_new (struct audio_stream_out *stream)
             dolby_ms12_main_resume(stream);
             pthread_mutex_unlock(&ms12->lock);
        }
-    } else if (aml_dev->useAudioMixer) {
-        struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
-        if (aml_out->inputPortID != -1 && audio_mixer) {
-            send_mixer_inport_message(audio_mixer, aml_out->inputPortID, MSG_RESUME);
+    } else if (eDolbyDcvLib == aml_dev->dolby_lib_type) {
+        if (aml_dev->useAudioMixer) {
+            struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
+            if (aml_out->inputPortID != -1 && audio_mixer) {
+                send_mixer_inport_message(audio_mixer, aml_out->inputPortID, MSG_RESUME);
+            }
         }
 
         ret = aml_alsa_output_resume(stream);
