@@ -592,5 +592,6 @@ audio_channel_mask_t aml_map_ca_to_mask(int ca);
 void aml_netflix_volume_correction(struct aml_stream_out *aml_out);
 void out_stream_send_codec_event(struct audio_stream_out *stream, const char *caller);
 
+void aml_stream_clear_speed_aux_info(struct aml_stream_out *aml_out);
 
 #endif /* _AML_AUDIO_STREAM_H_ */

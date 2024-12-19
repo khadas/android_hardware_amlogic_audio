@@ -77,20 +77,12 @@ const char *submix_state_2_string[SUBMIX_SCHEDULER_MAX] = {
 
 #define AML_MIXER_INPUT_BUF_PCM_NS          (48000000LL)
 
-#define MIXER_SPEED_BUFFER_COUNT            (6)
 
 static int get_audiomixer_dump_enable(int dump_type) {
     int value = 0;
     value = get_debug_value(AML_DUMP_AUDIOHAL_SUBMIXING);
     return (value & dump_type);
 }
-
-static inline bool is_speed(struct aml_stream_out *stream)
-{
-    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
-    return (fabs(aml_out->speed - 1.0f) > 1e-6) ? true : false;
-}
-
 
 int mixer_set_state(struct amlAudioMixer *audio_mixer, aml_mixer_state state)
 {
@@ -2641,6 +2633,9 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
     bool alsa_running_status = true;
     bool is_dts = is_dts_stream(aml_out);
     uint64_t cur_real_pts = 0; // just for speed avsync
+    struct timespec current_timestamp;
+    aml_stream_speed_info_t *speed_info = &aml_out->speed_info;
+    int post_delay_ms = 0;
 
     if (audioBuffer) {
         cur_pts = audioBuffer->apts;
@@ -2655,10 +2650,19 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
     }
     tuning_latency_ms = aml_audio_get_nonms12_tunnel_latency(stream, adev->sink_format)/48;
     video_delay_ms = get_media_video_delay(&adev->alsa_mixer);
-    if (aml_out->speed_handle) {
-        speed_latency_ms = aml_audio_speed_get_latency_frames(aml_out->speed_handle)/48;
+    post_delay_ms = inport_latency_ms + alsa_latency_ms;
+
+    if (speed_info->speed_handle) {
+        int post_delay_frame = post_delay_ms * 48;
+        speed_latency_ms = speed_info->last_latency_frame / 48;
+        if (speed_latency_ms < 0) {
+            speed_latency_ms = 0;
+        }
+        aml_audio_speed_update_post_delay(&speed_info->post_delay, speed_info->speed, post_delay_frame);
+        post_delay_frame = aml_audio_speed_calculate_post_delay(&speed_info->post_delay, post_delay_frame);
+        post_delay_ms = post_delay_frame / 48;
     }
-    total_latency_pts = (speed_latency_ms + (inport_latency_ms + alsa_latency_ms) * aml_out->speed + tuning_latency_ms - video_delay_ms) * 90;
+    total_latency_pts = (speed_latency_ms + post_delay_ms + tuning_latency_ms - video_delay_ms) * 90;
     if (cur_pts >= abs(total_latency_pts)) {
         apts = cur_pts - total_latency_pts;
         is_valid_pts = true;
@@ -2672,9 +2676,9 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
         apts64 = 1 * 90;
     }
     if (debug_enable) {
-        AM_LOGI("total latency:%d ms  inport_latency_ms:%d alsa_latency_ms:%d video delay:%d speed_latency_ms:%d tuning latency_ms:%d; input apts 0x%"
+        AM_LOGI("total latency:%d ms  inport_latency_ms:%d alsa_latency_ms:%d post_delay_ms %d video delay:%d speed_latency_ms:%d tuning latency_ms:%d; input apts 0x%"
             PRIx64 "(%" PRIu64 "ms); adjusted apts64 0x%" PRIx64 "(%" PRIu64 "ms)\n",
-            total_latency_pts / 90, inport_latency_ms, alsa_latency_ms, video_delay_ms, speed_latency_ms, tuning_latency_ms, cur_pts, cur_pts/90, apts64, apts64/90);
+            total_latency_pts / 90, inport_latency_ms, alsa_latency_ms, post_delay_ms, video_delay_ms, speed_latency_ms, tuning_latency_ms, cur_pts, cur_pts/90, apts64, apts64/90);
     }
 
     aml_audio_hwsync_update_threshold(hw_sync);
@@ -2690,11 +2694,6 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
             aml_out->restore_vmaster = true;
             aml_hwsync_wrap_set_amaster(hw_sync, true);
         }
-    }
-
-    if (aml_out->speed != aml_out->last_speed) {
-        hw_sync->first_apts_flag = false;
-        aml_out->hwsync_force_update_anchor_flag = true;
     }
 
     if (hw_sync->first_apts_flag == false) {
@@ -2714,19 +2713,14 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
         int pcr_pts_gap = 0;
         if (hw_sync->first_apts_flag == false) {
             aml_audio_hwsync_set_first_pts(aml_out->hwsync, apts64);
-            // aml_hwsync_wrap_reset_pcrscr may not update pcr because of threshold
-            if (aml_hwsync_wrap_force_reset_pcrscr(aml_out->hwsync, apts64) != 0) {
-                aml_hwsync_wrap_reset_pcrscr(aml_out->hwsync, apts64);
-            }
+            aml_hwsync_wrap_reset_pcrscr_speed(aml_out->hwsync, apts64, speed_info->speed, true);
         }
 
         aml_hwsync_wrap_get_pts(aml_out->hwsync, &pcr);
-        if (aml_out->streamType == STREAM_PCM_HWSYNC) // PCM_HWSYNC ?
-        {
-            aml_hwsync_wrap_set_playback_rate(aml_out->hwsync, aml_out->speed);
-        }
-
         pcr_pts_gap = ((int)(apts64 - pcr)) / 90;
+        if (speed_info->speed_handle) {
+            aml_audio_speed_add_apts_gap(&speed_info->sync_apts_gap, pcr_pts_gap);
+        }
 
         if (aml_out->streamType == STREAM_PCM_HWSYNC &&
             abs(pcr_pts_gap) > (APTS_DISCONTINUE_THRESHOLD_MIN_70MS) &&
@@ -2737,18 +2731,34 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
             aml_out->is_insert_zero_data = true;
             aml_out->insert_zero_data_ms = pcr_pts_gap;
         } else {
-            if (aml_out->hwsync_force_update_anchor_flag) {
-                aml_hwsync_wrap_force_reset_pcrscr(aml_out->hwsync, apts64);
-                aml_out->hwsync_force_update_anchor_flag = false;
-            } else {
-                aml_hwsync_wrap_reset_pcrscr(aml_out->hwsync, apts64);
+            float speed_select = speed_info->speed;
+            bool force_update = false;
+            aml_audio_speed_post_delay_t *p_post_delay = &speed_info->post_delay;
+
+            if (speed_info->hwsync_force_update) {
+                if (p_post_delay->transitioning || !is_float_equal(p_post_delay->next_speed, speed_info->speed)) {
+                    speed_select = p_post_delay->last_speed;
+                } else {
+                    if (hw_sync->last_output_pts && hw_sync->last_output_pts != ULLONG_MAX) {
+                        // Make sure : different speed has different apts value.
+                        uint64_t mini_apts64 = hw_sync->last_output_pts + 90;
+                        if (apts64 < mini_apts64) {
+                            AM_LOGI("apts64 change %" PRIu64 " to %" PRIu64 "", apts64, mini_apts64);
+                            apts64 = mini_apts64;
+                        }
+                    }
+                    force_update = true;
+                    speed_info->hwsync_force_update = false;
+                }
             }
+            aml_hwsync_wrap_reset_pcrscr_speed(aml_out->hwsync, apts64, speed_select, force_update);
             aml_out->is_insert_zero_data = false;
         }
+        clock_gettime(CLOCK_MONOTONIC, &current_timestamp);
+        hw_sync->last_output_pts = apts64;
+        hw_sync->last_timestamp  = current_timestamp;
 
         {
-            struct timespec current_timestamp;
-            clock_gettime(CLOCK_MONOTONIC, &current_timestamp);
             int64_t time_diff = calc_time_interval_us(&aml_out->last_avsync_timestamp, &current_timestamp);
             if (debug_enable || time_diff >= (TIME_DIFF_THRESHOLD * USEC_PER_SEC)) {
                 AM_LOGI("[stream_id:%p, %s]tunnel status:%d hwsync:%p mediasync:%p hwsync_id:%d 0x%x"
@@ -2858,6 +2868,7 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
         || STREAM_PCM_HWSYNC == out->streamType
         || (STREAM_RAW_HWSYNC == out->streamType && adev->dolby_decode_enable)
         || (STREAM_RAW_DIRECT == out->streamType && adev->dolby_decode_enable))) {
+        out->audio_data_max_detect_time_ms = NETFLIX_FADEIN_MAX_DETECT_TIME_MS;
         aml_audio_data_handle(stream, buffer, bytes);
     }
 
@@ -2902,33 +2913,6 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
     return written_total;
 }
 
-static int consume_add_speed_handle(struct aml_stream_out *out, void *input_buffer, int in_size, void *output_buffer, int *out_size)
-{
-    struct aml_audio_device *adev = out->dev;
-    int data_size = in_size;
-
-    if (is_speed(out) || out->speed_handle) {
-        int ret = 0;
-        ret = aml_audio_speed_process_wrapper(&out->speed_handle, (void *)input_buffer, data_size, out->speed,
-                                                MIXER_SAMPLE_RATE_HZ, out->hal_ch);
-        if (ret != 0) {
-            AM_LOGE("aml_audio_speed_process_wrapper failed");
-        } else {
-            if (adev->debug_flag) {
-                AM_LOGI("speed=%f, data_len=%d, speed_size=%zu, channel=%d", out->speed,
-                       data_size, out->speed_handle->speed_size, out->hal_ch);
-            }
-            *out_size = out->speed_handle->speed_size;
-            memcpy(output_buffer, out->speed_handle->speed_buffer, out->speed_handle->speed_size);
-        }
-    } else {
-        *out_size = in_size;
-        memcpy(output_buffer, input_buffer, in_size);
-    }
-    return 0;
-}
-
-
 ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t bytes, void *abuffer)
 {
     aml_audio_buffer_t *audioBuffer = (aml_audio_buffer_t *)abuffer;
@@ -2947,6 +2931,7 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
     int sample_rate = out->audioCfg.sample_rate;
     void * out_buf = (void*)buffer;
     int out_size = bytes;
+    aml_stream_speed_info_t *speed_info = &out->speed_info;
 
     volume[0]   = out->volume_l;
     volume[1]   = out->volume_r;
@@ -2956,12 +2941,6 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
     if (audioBuffer) {
         buffer = audioBuffer->pData;
         bytes = audioBuffer->size;
-        uint64_t apts = audioBuffer->apts;
-
-        AM_LOGV("pData:%p size:%zu apts:%"PRIu64" ms", buffer, bytes, apts/90);
-        if (out->hw_sync_mode && out->hwsync && out->hwsync->mediasync) {
-            aml_do_hwsync_action(stream, abuffer);
-        }
     }
     if (out->audiomixer_standby) {
         start_active = true;
@@ -3002,49 +2981,11 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
         out->last_volume_r = out->volume_r;
     }
 
-    /*sonic speed handle*/
-    if (is_speed(out) || out->speed_handle) {
-        int in_size = out_size;
-        int temp_out_size = 0;
-        if (out->speed_buffer_size == 0 || out->speed_buffer == NULL) {
-            int speed_count = 0;
-            do {
-                //speed 0.25, should be more than 4 times tmp_buffer_size
-                out->speed_buffer_size = in_size * MIXER_SPEED_BUFFER_COUNT;
-                out->speed_buffer = aml_audio_realloc(out->speed_buffer, out->speed_buffer_size);
-                if (NULL != out->speed_buffer) {
-                    break;
-                }
-                speed_count++;
-                usleep(1*1000);//sleep 1ms
-            } while (speed_count <= 5);
-
-            if (out->speed_buffer == NULL || speed_count > 5) {
-                AM_LOGE("%s speed_count:%d realloc speed_buffer:%p failed, exit", __func__, speed_count, out->speed_buffer);
-                goto exit;
-            } else {
-                AM_LOGI("%s alloc speed_buffer_size:%zu, speed_buffer:%p", __func__, out->speed_buffer_size, out->speed_buffer);
-            }
-        }
-        memset(out->speed_buffer, 0, out->speed_buffer_size);
-        consume_add_speed_handle(out, out_buf, in_size, out->speed_buffer, &temp_out_size);
-
-        out_size = temp_out_size;
-        buffer = out->speed_buffer;
-
-        if (audioBuffer) {
-            audioBuffer->pData = out->speed_buffer;
-            audioBuffer->size = out_size;
-        }
-        if (adev->debug_flag) {
-            AM_LOGI("%s  after speed:%f  in_size:%d  out_size:%d", __func__, out->speed, in_size, temp_out_size);
-        }
-    }
-
-    if (out->last_speed != out->speed) {
+    if (speed_info->last_speed != speed_info->speed) {
         int delay_frames = mixer_get_inport_latency_frames(audio_mixer, out->inputPortID);
-        set_inport_next_speed(inport, out->speed, delay_frames);
-        out->last_speed = out->speed;
+        set_inport_next_speed(inport, speed_info->speed, delay_frames);
+        speed_info->last_speed = speed_info->speed;
+        aml_audio_speed_reset_apts_gap(&speed_info->sync_apts_gap, AML_AUDIO_SPEED_DETECT_GAP_TIME_MS);
     }
 
     // base on speed 1.0f

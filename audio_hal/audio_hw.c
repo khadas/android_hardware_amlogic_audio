@@ -272,12 +272,13 @@ int out_set_playback_rate_parameters(struct audio_stream_out *stream,
 {
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
+    aml_stream_speed_info_t *speed_info = &out->speed_info;
 
     pthread_mutex_lock (&adev->lock);
     pthread_mutex_lock (&out->lock);
 
     AM_LOGI("out set stream playback rate change %f => %f, mPitch = %f, mStretchMode = %d, mFallbackMode = %d",
-        out->speed, playbackRate->mSpeed, playbackRate->mPitch, playbackRate->mStretchMode, playbackRate->mFallbackMode);
+        speed_info->speed, playbackRate->mSpeed, playbackRate->mPitch, playbackRate->mStretchMode, playbackRate->mFallbackMode);
 
     //Customers have 4X speed requirements, so the speed range is limited to [0.01~4]
     if (playbackRate->mSpeed > AML_AUDIO_TIMESTRETCH_SPEED_MAX || playbackRate->mSpeed < AML_AUDIO_TIMESTRETCH_SPEED_MIN) {
@@ -289,12 +290,13 @@ int out_set_playback_rate_parameters(struct audio_stream_out *stream,
 
     out->output_speed = playbackRate->mSpeed;
 
-    out->speed = playbackRate->mSpeed;
-    out->mPitch = playbackRate->mPitch;
-    out->mStretchMode = playbackRate->mStretchMode;
-    out->mFallbackMode = playbackRate->mFallbackMode;
+    speed_info->last_speed = speed_info->speed;
+    speed_info->speed = playbackRate->mSpeed;
+    speed_info->mPitch = playbackRate->mPitch;
+    speed_info->mStretchMode = playbackRate->mStretchMode;
+    speed_info->mFallbackMode = playbackRate->mFallbackMode;
 
-    out->hwsync_force_update_anchor_flag = true;
+    speed_info->hwsync_force_update = true;
 
 #ifndef AUDIO_HAL_DISABLE_MS12
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
@@ -314,16 +316,17 @@ int out_get_playback_rate_parameters(struct audio_stream_out *stream,
 {
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
+    aml_stream_speed_info_t *speed_info = &out->speed_info;
 
     pthread_mutex_lock (&adev->lock);
     pthread_mutex_lock (&out->lock);
 
     AM_LOGI("out_get_playback_rate_parameters %f, mPitch = %f, mStretchMode = %d, mFallbackMode = %d",
-        out->speed, out->mPitch, out->mStretchMode, out->mFallbackMode);
-    playbackRate->mSpeed = out->speed;
-    playbackRate->mPitch = out->mPitch;
-    playbackRate->mStretchMode = out->mStretchMode;
-    playbackRate->mFallbackMode = out->mFallbackMode;
+        speed_info->speed, speed_info->mPitch, speed_info->mStretchMode, speed_info->mFallbackMode);
+    playbackRate->mSpeed = speed_info->speed;
+    playbackRate->mPitch = speed_info->mPitch;
+    playbackRate->mStretchMode = speed_info->mStretchMode;
+    playbackRate->mFallbackMode = speed_info->mFallbackMode;
 
     pthread_mutex_unlock (&out->lock);
     pthread_mutex_unlock (&adev->lock);
@@ -1274,6 +1277,13 @@ exit:
     aml_out->last_payload_offset = 0;
     aml_out->last_hwsync_header_pts = 0;
 
+    if (aml_out->speed_info.speed_handle) {
+        aml_audio_speed_init_post_delay(&aml_out->speed_info.post_delay, 48000);
+        aml_stream_clear_speed_aux_info(aml_out);
+        if (aml_out->hw_sync_mode && aml_out->hwsync) {
+            aml_out->hwsync->last_output_pts = 0;
+        }
+    }
     pthread_mutex_unlock(&aml_out->lock);
     pthread_mutex_unlock(&aml_dev->lock);
     aml_audio_trace_int("out_pause_new", 0);
@@ -1388,6 +1398,7 @@ static int out_flush_new (struct audio_stream_out *stream)
     struct aml_audio_device *adev = out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     struct dolby_ms12_dec_desc *ms12_dec = out->ms12_dec_handle;
+    aml_stream_speed_info_t *speed_info = &out->speed_info;
     AM_LOGI("io %d: out:%p", out->io_handle, stream);
     out->frame_write_sum  = 0;
     out->frame_offset = 0;
@@ -1515,18 +1526,18 @@ static int out_flush_new (struct audio_stream_out *stream)
         }
     }
 
-    if (out->speed_handle) {
+    if (speed_info->speed_handle) {
         void *buffer = NULL;
-        size_t read_size = 1024;
+        size_t read_size = 8192;
         size_t frame_size = 0;
-        aml_audio_speed_flush(out->speed_handle);
-        buffer = aml_audio_realloc(buffer, read_size);
+        aml_audio_speed_flush(speed_info->speed_handle);
+        buffer = aml_audio_malloc(read_size);
         if (buffer == NULL) {
             AM_LOGE("realloc size =%zu failed", read_size);
             return -1;
         }
         do {
-            frame_size = aml_audio_speed_read(out->speed_handle,buffer, read_size);
+            frame_size = aml_audio_speed_read(speed_info->speed_handle,buffer, read_size);
             if (frame_size == 0) {
                 //read off
                 AM_LOGE("read off");
@@ -1535,9 +1546,16 @@ static int out_flush_new (struct audio_stream_out *stream)
             else if (frame_size < 0) {
                 //err
                 AM_LOGE("Speed read Err");
+                break;
             }
         } while (1);
         aml_audio_free(buffer);
+
+        aml_audio_speed_init_post_delay(&speed_info->post_delay, 48000);
+        aml_stream_clear_speed_aux_info(out);
+        if (out->hw_sync_mode && out->hwsync) {
+            out->hwsync->last_output_pts = 0;
+        }
     }
 
     out->pause_status = false;
@@ -1753,6 +1771,7 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
     int64_t origin_tv_nsec = 0;
     int origin_vdelay_frames = 0;
     bool is_earc = is_earc_connected(adev);
+    aml_stream_speed_info_t *speed_info = &out->speed_info;
     /* add this code for VTS. */
 #ifdef AUDIOHAL_ENABLE_AIDL
     if (0 == out->input_bytes_size) {
@@ -1949,8 +1968,8 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
         int delay = 0;
 
         system_time_ms = ((int64_t)timestamp->tv_sec * 1000 + (int64_t)timestamp->tv_nsec / 1000000) - ((int64_t)out->last_timestamp_reported.tv_sec * 1000 + (int64_t)out->last_timestamp_reported.tv_nsec / 1000000);
-        if (!is_float_equal(out->speed, 1.0f)) {
-            system_time_ms = system_time_ms * out->speed;
+        if (!is_float_equal(speed_info->speed, 1.0f)) {
+            system_time_ms = system_time_ms * speed_info->speed;
         }
         int64_t jitter_diff = frame_diff_ms - system_time_ms;
         out->jitter_ms = jitter_diff;
@@ -3060,6 +3079,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     int ret;
     struct amlAudioMixer *audio_mixer = adev->mixerData;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    aml_stream_speed_info_t *speed_info = NULL;
 
     out = (struct aml_stream_out *)aml_audio_calloc(1, sizeof(struct aml_stream_out));
     AM_LOGI("io %d: out:%p dev:%s(%#x) addr:%s", handle, out, audioDevType2Str(devices), devices, address);
@@ -3075,6 +3095,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     if (pthread_mutex_init(&out->apts_update_lock, NULL)) {
         ALOGE("%s pthread_mutex_init(apts_update_lock) failed", __func__);
     }
+    speed_info = &out->speed_info;
 
     if (address && !strncmp(address, "AML_TV", 6)) {
         ALOGI("%s(): aml TV output stream(%p)", __func__, out);
@@ -3311,12 +3332,12 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->last_timestamp_valid = false;
     out->is_ms12_main_decoder_disable = false;
     out->output_speed = 1.0f;
-    out->speed = 1.0f;
-    out->mPitch = 1.0f;
-    out->mStretchMode = 0;
-    out->mFallbackMode = 2;
-    out->last_speed = 1.0f;
-    out->hwsync_force_update_anchor_flag = true;
+    speed_info->speed = 1.0f;
+    speed_info->mPitch = 1.0f;
+    speed_info->mStretchMode = 0;
+    speed_info->mFallbackMode = 2;
+    speed_info->last_speed = 1.0f;
+    speed_info->hwsync_force_update = true;
 
     clock_gettime(CLOCK_MONOTONIC, &out->last_info_timestamp);
     clock_gettime(CLOCK_MONOTONIC, &out->last_avsync_timestamp);
@@ -3401,12 +3422,15 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     if (out->hal_format == AUDIO_FORMAT_AC4) {
         aml_ac4_parser_open(&out->ac4_parser_handle);
     }
+    aml_audio_speed_init_start_ts(&out->speed_info.start_ts);
+    aml_stream_clear_speed_aux_info(out);
+    aml_audio_speed_init_post_delay(&speed_info->post_delay, 48000);
 
     out->current_digital_audio_format = adev->digital_audio_mode;
 
     out->ddp_frame_size = aml_audio_get_ddp_frame_size();
     out->resample_handle = NULL;
-    out->speed_handle = NULL;
+    speed_info->speed_handle = NULL;
     out->streamType = attr_to_streamType(out->device, out->hal_format, out->flags);
     *stream_out = &out->stream;
     adev->debug_flag = aml_audio_get_debug_flag();
@@ -3481,6 +3505,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
     struct amlAudioMixer *audio_mixer = adev->mixerData;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    aml_stream_speed_info_t *speed_info = &out->speed_info;
 
     int ret = 0;
     int wait_cnt = 0;
@@ -3613,15 +3638,15 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         aml_audio_resample_close(out->resample_handle);
         out->resample_handle = NULL;
     }
-    if (out->speed_handle) {
-        aml_audio_speed_close(out->speed_handle);
-        out->speed_handle = NULL;
+    if (speed_info->speed_handle) {
+        aml_audio_speed_close(speed_info->speed_handle);
+        speed_info->speed_handle = NULL;
     }
-
-    if (out->speed_buffer) {
-        aml_audio_free(out->speed_buffer);
-        out->speed_buffer = NULL;
-        out->speed_buffer_size = 0;
+    if (speed_info->local_buf_ptr) {
+        aml_audio_free(speed_info->local_buf_ptr);
+        speed_info->local_buf_ptr = NULL;
+        speed_info->local_buf_size = 0;
+        speed_info->local_buf_used_bytes = 0;
     }
 
     /*the dolby lib is changed, so we need restore it*/
@@ -3639,10 +3664,10 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     }
 
     if (fabs(out->output_speed - 1.0f) > 1e-2) {
-       ALOGI("%s reset out->speed %f, out->output_speed:%f", __func__, out->speed, out->output_speed);
-       out->speed = 1.0f;
+       ALOGI("%s reset out->speed %f, out->output_speed:%f", __func__, speed_info->speed, out->output_speed);
+       speed_info->speed = 1.0f;
        out->output_speed = 1.0f;
-       out->hwsync_force_update_anchor_flag = true;
+       speed_info->hwsync_force_update = true;
     }
 
     pthread_mutex_unlock(&out->lock);

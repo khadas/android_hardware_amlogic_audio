@@ -36,6 +36,7 @@ int aml_hwsync_wrap_set_start_pts64(audio_hwsync_t *p_hwsync,uint64_t pts);
 int aml_hwsync_wrap_get_pts(audio_hwsync_t *p_hwsync, uint64_t *pts);
 int aml_hwsync_wrap_reset_pcrscr(audio_hwsync_t *p_hwsync, uint64_t pts);
 int aml_hwsync_wrap_force_reset_pcrscr(audio_hwsync_t *p_hwsync, uint64_t pts);
+int aml_hwsync_wrap_reset_pcrscr_speed(audio_hwsync_t *p_hwsync, uint64_t pts, float speed, bool forceUpdate);
 bool aml_hwsync_wrap_get_id(void *mediasync, int32_t* id);
 bool aml_hwsync_wrap_set_id(audio_hwsync_t *p_hwsync, uint32_t id);
 bool aml_hwsync_wrap_set_static_id(audio_hwsync_t *p_hwsync, uint32_t id);

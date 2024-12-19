@@ -576,6 +576,7 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
     int alsa_bitstream_delay_frames = 0;
     int ms12_pipeline_delay_frames = 0;
     bool amaster_mode = true;
+    aml_stream_speed_info_t *speed_info = NULL;
 
     ALOGV("%s,================", __func__);
 
@@ -616,6 +617,7 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
         latency_frames = (int32_t)out_get_latency_frames(stream);
     }
     latency_pts = latency_frames / 48 * 90;
+    speed_info = &out->speed_info;
 
     if (p_hwsync->use_mediasync) {
         uint64_t apts64 = 0;
@@ -632,16 +634,13 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
             aml_audio_hwsync_set_first_pts(out->hwsync, apts64);
             /*the wait function sometime causes too much time which causes audio break*/
             //aml_hwsync_wait_video_drop(out->hwsync, apts32);
-            // aml_hwsync_wrap_reset_pcrscr may not update pcr because of threshold
-            if (aml_hwsync_wrap_force_reset_pcrscr(out->hwsync, apts64) != 0) {
-                aml_hwsync_wrap_reset_pcrscr(out->hwsync, apts64);
-            }
+            aml_hwsync_wrap_reset_pcrscr_speed(out->hwsync, apts64, speed_info->speed, true);
         } else  if (p_hwsync->first_apts_flag) {
-            if (apts >= abs(latency_pts)) {
+            if (apts >= abs(latency_pts) || latency_pts <= 0) {
                 //apts -= latency_pts;
                 apts64 = apts - latency_pts;
             } else {
-                ALOGE("wrong PTS =0x%" PRIx64 " delay pts=0x%x",apts, latency_pts);
+                ALOGE("wrong PTS =0x%" PRIx64 " delay pts=%d",apts, latency_pts);
                 return 0;
             }
             /*if the pts is zero, to avoid video pcr not set issue, we just set it as 1ms*/
@@ -649,10 +648,6 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
                 apts64 = 1 * 90;
             }
 
-            if (!is_float_equal(out->hwsync->play_rate, out->speed)) {
-                 aml_hwsync_wrap_set_playback_rate(out->hwsync, out->speed);
-                 AM_LOGI("set speed=%f", out->speed);
-            }
             clock_gettime(CLOCK_REALTIME, &ts);
             ret = aml_hwsync_wrap_get_pts(out->hwsync, &pcr);
             pcr_pts_gap = ((int)(apts64 - pcr)) / 90;
@@ -668,15 +663,29 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
                 // ms12 continuous mode, stream just resume and not ready for write
                 //ALOGI("%s : continuous mode, waiting stream[%p] write_status to be true", __func__, out);
             } else {
-                if (out->hwsync_force_update_anchor_flag) {
-                    ALOGI("%s aml_hwsync_wrap_force_reset_pcrscr apts64 = %" PRIu64 " latency_pts = %d", __func__, apts64, latency_pts);
-                    aml_hwsync_wrap_force_reset_pcrscr(out->hwsync, apts64);
-                    out->hwsync_force_update_anchor_flag = false;
-                    pcr = apts64;
-                    pcr_pts_gap = gap = 0;
-                } else {
-                    aml_hwsync_wrap_reset_pcrscr(out->hwsync, apts64);
+                float speed_select = speed_info->speed;
+                bool force_update = false;
+                aml_audio_speed_post_delay_t *p_post_delay = &speed_info->post_delay;
+
+                if (speed_info->hwsync_force_update) {
+                    if (p_post_delay->transitioning) {
+                        speed_select = p_post_delay->last_speed;
+                    } else if (is_float_equal(p_post_delay->next_speed, speed_info->speed)) {
+                        if (out->hwsync->last_output_pts && out->hwsync->last_output_pts != ULLONG_MAX) {
+                            // Make sure : different speed has different apts value.
+                            uint64_t mini_apts64 = out->hwsync->last_output_pts + 90;
+                            if (apts64 < mini_apts64) {
+                                AM_LOGI("apts64 change %" PRIu64 " to %" PRIu64 "", apts64, mini_apts64);
+                                apts64 = mini_apts64;
+                            }
+                        }
+                        force_update = true;
+                        speed_info->hwsync_force_update = false;
+                        pcr = apts64;
+                        pcr_pts_gap = gap = 0;
+                    }
                 }
+                aml_hwsync_wrap_reset_pcrscr_speed(out->hwsync, apts64, speed_select, force_update);
             }
 
             {
@@ -718,7 +727,6 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
                 *p_adjust_ms = pcr_pts_gap;
                 out->is_insert_zero_data = true;
             } else {
-                aml_hwsync_wrap_reset_pcrscr(out->hwsync, apts64);
                 out->is_insert_zero_data = false;
             }
 

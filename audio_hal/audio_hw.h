@@ -665,6 +665,32 @@ typedef enum audio_data_handle_state {
     AUDIO_DATA_HANDLE_MAX
 } audio_data_handle_state_t;
 
+typedef struct aml_stream_speed_info {
+    float speed;
+    float mPitch;
+    float last_speed;
+    audio_timestretch_stretch_mode_t  mStretchMode;
+    audio_timestretch_fallback_mode_t mFallbackMode;
+    aml_audio_speed_t *speed_handle;
+
+    int last_latency_frame;
+    bool hwsync_force_update;
+
+    aml_audio_speed_post_delay_t post_delay;
+    aml_audio_speed_start_ts_t start_ts;
+
+    // These micro speed adjustment only apply on audio
+    aml_audio_speed_apts_gap_t sync_apts_gap;
+    aml_audio_speed_apts_gap_ease_t apts_gap_ease;
+    int64_t last_out_frame_diff_us;
+
+    // when micro speed adjustment enable, split large data into small piece
+    bool split_mode;
+    void *local_buf_ptr;
+    int local_buf_size;
+    int local_buf_used_bytes;
+} aml_stream_speed_info_t;
+
 struct aml_stream_out {
     struct audio_stream_out stream;
     struct aml_streamout_base base;
@@ -805,7 +831,6 @@ struct aml_stream_out {
     aml_dec_t *aml_dec;                        /*store the decoder handle*/
     int ad_substream_supported;
     aml_audio_resample_t *resample_handle;
-    aml_audio_speed_t *speed_handle;
 
     /*spdif output related info start*/
     audio_format_t optical_format;
@@ -901,16 +926,7 @@ struct aml_stream_out {
     int64_t last_htime_value;
 
     //speed
-    float speed;
-    float mPitch;
-    audio_timestretch_stretch_mode_t  mStretchMode;
-    audio_timestretch_fallback_mode_t mFallbackMode;
-    float last_speed;
-    int last_tempo_latency_frame;
-    bool hwsync_force_update_anchor_flag;
-    void *speed_buffer;
-    size_t speed_buffer_size;
-    aml_audio_speed_post_delay_t speed_post_delay;
+    aml_stream_speed_info_t speed_info;
 
     struct dolby_ms12_dec_desc *ms12_dec_handle;
     aml_volume_shaper_t volume_shaper;

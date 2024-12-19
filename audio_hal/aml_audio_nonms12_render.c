@@ -48,6 +48,11 @@
 #include "aml_audio_device_manager.h"
 
 
+static bool aml_nonms12_stream_speed_process(struct aml_stream_out *aml_out,
+    void *in_buffer, int in_bytes,
+    void **p_out_buffer, size_t *p_out_bytes,
+    const audio_speed_config_t *speed_config);
+
 static void aml_audio_stream_volume_process(struct audio_stream_out *stream, void *buf, int sample_size, int channels, int bytes) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *aml_dev = aml_out->dev;
@@ -104,6 +109,7 @@ ssize_t aml_audio_spdif_output(struct audio_stream_out *stream, void **spdifout_
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *aml_dev = aml_out->dev;
     int ret = 0;
+    aml_stream_speed_info_t *speed_info = &aml_out->speed_info;
 
     if (data_info->data_len <= 0) {
         return -1;
@@ -114,6 +120,16 @@ ssize_t aml_audio_spdif_output(struct audio_stream_out *stream, void **spdifout_
     if (ret != AML_WRITE_POLICY_APPROVAL) {
         AM_LOGV(" aml_out:%p  format:0x%x  writePolicy:%d", aml_out, aml_out->hal_internal_format, ret);
         return ret;
+    }
+
+    // non-dolby/ddp/dts case
+    if (!is_float_equal(speed_info->speed, 1.0f)) {
+        if (!audio_is_linear_pcm(data_info->data_format) || (is_dts_format(aml_out->hal_internal_format) && data_info->data_ch > 2)) {
+            if (get_debug_value(AML_DEBUG_AUDIOHAL_DEBUG)) {
+                AM_LOGI("speed %f enable, drop non-pcm/multi-ch-pcm output", speed_info->speed);
+            }
+            return ret;
+        }
     }
 
     if (*spdifout_handle == NULL) {
@@ -196,8 +212,11 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
     aml_audio_buffer_t *outRawBuffer = pBuffer->outBuffer[AUDIO_BUFFER_OUT_RAW];
     aml_audio_buffer_t *outConvertRawBuffer = pBuffer->outBuffer[AUDIO_BUFFER_OUT_CONVERT_RAW];
     buffer_data_format_t pcmDataFormat = {0};
+    aml_stream_speed_info_t *speed_info = &aml_out->speed_info;
     bool useAudioMixer = false;
     bool dtv_stream_flag = is_dtv_stream_out(stream);
+    bool speed_enable = false;
+    float speed_select = 1.0f;
 
     if (aml_out->aml_dec == NULL) {
         config_output(stream, true);
@@ -367,17 +386,26 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     }
                 }
 
-                if (aml_out->output_speed && fabs(aml_out->output_speed - 1.0f) > 1e-6) {
-                    ret = aml_audio_speed_process_wrapper(&aml_out->speed_handle, dec_data,
-                                            pcm_len, aml_out->output_speed,
-                                            OUTPUT_ALSA_SAMPLERATE, dec_pcm_data->data_ch);
-                    if (ret != 0) {
-                        ALOGE("aml_audio_speed_process_wrapper failed");
-                    } else {
-                        ALOGV("data_len=%d, speed_size=%zu\n", pcm_len, aml_out->speed_handle->speed_size);
-                        dec_data = aml_out->speed_handle->speed_buffer;
-                        pcm_len = aml_out->speed_handle->speed_size;
-                    }
+                if (dtv_stream_flag && aml_out->output_speed && !is_float_equal(aml_out->output_speed, 1.0f)) {
+                    speed_enable = true;
+                    speed_select = aml_out->output_speed;
+                } else if (!is_float_equal(speed_info->speed, 1.0f) || speed_info->speed_handle) {
+                    speed_enable = true;
+                    speed_select = speed_info->speed;
+                }
+                if (speed_enable) {
+                    audio_speed_config_t speed_config;
+                    void *speed_out_buffer = NULL;
+                    size_t speed_out_bytes = 0;
+
+                    speed_config.aformat = output_format;
+                    speed_config.speed = speed_select;
+                    speed_config.input_sr = OUTPUT_ALSA_SAMPLERATE;
+                    speed_config.channels = dec_pcm_data->data_ch;
+
+                    aml_nonms12_stream_speed_process(aml_out, dec_data, pcm_len, &speed_out_buffer, &speed_out_bytes, &speed_config);
+                    dec_data = speed_out_buffer;
+                    pcm_len = speed_out_bytes;
                 }
 
                 if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
@@ -1055,4 +1083,261 @@ int aml_decoder_config_prepare(struct audio_stream_out *stream, audio_format_t f
     return 0;
 }
 
+static inline bool check_average_gap_ms(int gap_ms)
+{
+    if (abs(gap_ms) > 50) {
+        ALOGE("gap_ms %d, too large !", gap_ms);
+        return false;
+    } else if (abs(gap_ms) >= 8) {
+        return true;
+    }
+    return false;
+}
+
+static void aml_nonms12_config_apts_gap_easing(struct aml_stream_out *aml_out, int average_gap_ms)
+{
+    int adjust_ms = 0;
+    int easing_frames = 0;
+    float easing_speed = 1.0f;
+    aml_stream_speed_info_t *speed_info = &aml_out->speed_info;
+    aml_audio_speed_apts_gap_ease_t *gap_ease = &speed_info->apts_gap_ease;
+
+    if (!check_average_gap_ms(average_gap_ms)) {
+        return;
+    }
+
+    /*
+     * These viewpoints are observed by our local test:
+     *
+     * 1. For classic speed (like 0.25, 0.50, 1.0, 1.25, 1.5, ...)
+     *    sonic latency calculation(output/speed - input) is precise, generate data size also precise.
+     *
+     * 2. Casual speed's latency calculation may not be well as expected,
+     *    so we pick up some special speed for netflix(0.95, 1.05), other scenarios use default 0.02
+     *
+    */
+
+    // pcr_pts_gap = ((int)(apts64 - pcr)) / 90;
+    if (is_float_equal(speed_info->speed, 0.95)) {
+        if (average_gap_ms > 0) {
+            easing_speed = 0.935;
+        } else {
+            easing_speed = 0.965;
+        }
+    } else if (is_float_equal(speed_info->speed, 1.05)) {
+        if (average_gap_ms > 0) {
+            easing_speed = 1.025;
+        } else {
+            easing_speed = 1.075;
+        }
+    } else {
+        if (average_gap_ms > 0) {
+            easing_speed = speed_info->speed - 0.02;
+        } else {
+            easing_speed = speed_info->speed + 0.02;
+        }
+    }
+    adjust_ms = abs(average_gap_ms) - 4; // 4ms for system scheduler jitter
+    if (adjust_ms <= 2) {  // 2ms is too small, do not handle it !
+        return;
+    }
+
+    easing_frames = adjust_ms * 48 / fabs(speed_info->speed - easing_speed);
+    easing_frames = easing_frames * speed_info->speed;  // base on input, speed 1.0f
+
+    gap_ease->speed = easing_speed;
+    gap_ease->target_frames = easing_frames;
+    gap_ease->current_frames = 0;  // base on input, speed 1.0f
+    gap_ease->start = false;
+    AM_LOGI("average_gap_ms %d, adjust_ms %d, easing_speed %.3f, easing_frames %d", average_gap_ms, adjust_ms, easing_speed, easing_frames);
+}
+
+/*
+ * When micro speed adjustment enable, split large data into small piece, finally feed it to sonic.
+ *
+ * If feed small data size to sonic, sonic internal cache frames may be smaller sometimes,
+ * and more suitable to switch speed.
+*/
+static int aml_nonms12_speed_process_split_mode(
+    struct aml_stream_out *aml_out, int frame_size,
+    void *in_buffer, int in_bytes,
+    void **p_out_buffer, size_t *p_out_bytes,
+    const audio_speed_config_t *speed_config)
+{
+    int input_offset = 0;
+    int expect_bytes = 128 * frame_size;
+    void *data_buffer = 0;
+    size_t data_bytes = 0;
+    int avail_bytes = 0;
+    int new_buffer_size = 0;
+    bool timeout_flag = false;
+    int debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_SPEED);
+    aml_stream_speed_info_t *speed_info = &aml_out->speed_info;
+    struct timespec *gap_start_ts = &speed_info->sync_apts_gap.start_ts;
+    aml_audio_speed_apts_gap_ease_t *gap_ease = &speed_info->apts_gap_ease;
+    audio_speed_config_t new_speed_config;
+
+    if (!speed_info->split_mode || frame_size <= 0) {
+        return -1;
+    }
+
+    int timeout_ms = 300;
+    int past_time_ms = calc_time_interval_us(gap_start_ts, &aml_out->lasttimestamp)/1000;
+    if ((gap_start_ts->tv_sec || gap_start_ts->tv_nsec ) && past_time_ms >= timeout_ms) {
+        AM_LOGI("past_time_ms %d, timeout_ms %d, timeout !", past_time_ms, timeout_ms);
+        timeout_flag = true;
+    }
+    memcpy(&new_speed_config, speed_config, sizeof(*speed_config));
+    speed_info->local_buf_used_bytes = 0;
+
+    while (input_offset < in_bytes) {
+        bool gap_easing_done = false;
+        int latency_frame = aml_audio_speed_get_latency_frames(speed_info->speed_handle);
+        int handle_bytes = in_bytes - input_offset;
+        uint8_t *input_ptr = (uint8_t *)in_buffer + input_offset;
+
+        // If sonic internal cache frames large, may affect adjustment effect
+        if ((latency_frame < 192) || (timeout_flag && handle_bytes <= expect_bytes)) {
+            gap_ease->start = true;
+        }
+        if (handle_bytes > expect_bytes) {
+            handle_bytes = expect_bytes;
+        }
+
+        if (gap_ease->start) {
+            int64_t diff_frames = 0;
+
+            gap_ease->current_frames += (handle_bytes/frame_size);
+            diff_frames = gap_ease->current_frames - gap_ease->target_frames;
+            if (llabs(diff_frames) <= 2048 && latency_frame < 192 && latency_frame > 0) {
+                gap_easing_done = true;
+            } else if (diff_frames > 2048) {
+                gap_easing_done = true;
+            }
+            new_speed_config.speed = gap_ease->speed;
+        }
+        if (debug_enable) {
+            ALOGI("%s : last_latency_frame %d, gap_ease (target_frames %" PRId64 ", current_frames %" PRId64 ", start %d, easing_done %d)",
+                __func__, latency_frame, gap_ease->target_frames, gap_ease->current_frames, gap_ease->start, gap_easing_done);
+        }
+
+        if (gap_easing_done) {
+            gap_ease->speed = speed_info->speed;
+            gap_ease->target_frames = 0;
+            gap_ease->current_frames = 0;
+            gap_ease->start = false;
+            speed_info->split_mode = false;
+            new_speed_config.speed = speed_info->speed;
+        }
+
+        aml_audio_speed_process_wrapper(&speed_info->speed_handle, input_ptr, handle_bytes,\
+                                        &data_buffer, &data_bytes, &new_speed_config);
+
+        if (debug_enable) {
+            ALOGI("%s : speed %.3f, in_frame %d, out_frame %zu, latency_frame %d", __func__, new_speed_config.speed,
+                    handle_bytes/frame_size, data_bytes/frame_size, aml_audio_speed_get_latency_frames(speed_info->speed_handle));
+        }
+        input_offset += handle_bytes;
+
+        if (data_bytes > 0) {
+            avail_bytes = speed_info->local_buf_size - speed_info->local_buf_used_bytes;
+            if (avail_bytes < data_bytes) {
+                new_buffer_size = speed_info->local_buf_size + (data_bytes - avail_bytes);
+                new_buffer_size += expect_bytes * 4;
+
+                if (speed_info->local_buf_ptr == NULL) {
+                    speed_info->local_buf_ptr = aml_audio_malloc(new_buffer_size);
+                } else {
+                    speed_info->local_buf_ptr = aml_audio_realloc(speed_info->local_buf_ptr, new_buffer_size);
+                }
+                if (speed_info->local_buf_ptr == NULL) {
+                    ALOGE("%s : realloc speed local_buffer failed !", __func__);
+                    *p_out_buffer = NULL;
+                    *p_out_bytes = 0;
+                    return -1;
+                }
+                ALOGD("%s realloc speed local_buf_size from %d to %d", __func__, speed_info->local_buf_size, new_buffer_size);
+                speed_info->local_buf_size = new_buffer_size;
+            }
+            memcpy((uint8_t *)speed_info->local_buf_ptr + speed_info->local_buf_used_bytes, data_buffer, data_bytes);
+            speed_info->local_buf_used_bytes += data_bytes;
+        }
+    }
+
+    *p_out_buffer = speed_info->local_buf_ptr;
+    *p_out_bytes = speed_info->local_buf_used_bytes;
+    return 0;
+}
+
+
+static bool aml_nonms12_stream_speed_process(struct aml_stream_out *aml_out,
+    void *in_buffer, int in_bytes,
+    void **p_out_buffer, size_t *p_out_bytes,
+    const audio_speed_config_t *speed_config)
+{
+    bool ret = false;
+    int frame_size = 0;
+    int average_gap_ms = 0;
+    const int DETECT_TIME_MS = AML_AUDIO_SPEED_DETECT_GAP_TIME_MS;
+    aml_stream_speed_info_t *speed_info = NULL;
+    aml_audio_speed_apts_gap_ease_t *gap_ease = NULL;
+    bool dtv_stream_flag = false;
+
+    if (aml_out == NULL || speed_config == NULL || in_buffer == NULL || in_bytes <= 0
+        || p_out_buffer == NULL || p_out_bytes == NULL) {
+        AM_LOGE("invalid parameters !");
+        return false;
+    }
+    speed_info = &aml_out->speed_info;
+    gap_ease = &speed_info->apts_gap_ease;
+    dtv_stream_flag = is_dtv_stream_out((struct audio_stream_out *)aml_out);
+    frame_size = audio_bytes_per_frame(speed_config->channels, speed_config->aformat);
+
+    // non-ms12 : aml_do_hwsync_action is behind of speed_process
+    speed_info->last_latency_frame = aml_audio_speed_get_latency_frames(speed_info->speed_handle);
+
+    if (!dtv_stream_flag && frame_size > 0) {
+        if (gap_ease->target_frames > 0) {
+            if (gap_ease->start) {
+                // apts gap ease processing start, reset apts gap statistics
+                aml_audio_speed_reset_apts_gap(&speed_info->sync_apts_gap, DETECT_TIME_MS);
+            }
+        } else {
+            if (aml_audio_speed_get_apts_gap_average(&speed_info->sync_apts_gap, &aml_out->lasttimestamp, &average_gap_ms)) {
+                if (check_average_gap_ms(average_gap_ms)) {
+                    speed_info->split_mode = true;
+                    aml_nonms12_config_apts_gap_easing(aml_out, average_gap_ms);
+                } else {
+                    speed_info->split_mode = false;
+                    if (speed_info->local_buf_ptr) {
+                        aml_audio_free(speed_info->local_buf_ptr);
+                        speed_info->local_buf_ptr = NULL;
+                        speed_info->local_buf_size = 0;
+                        speed_info->local_buf_used_bytes = 0;
+                    }
+                }
+                aml_audio_speed_reset_apts_gap(&speed_info->sync_apts_gap, DETECT_TIME_MS);
+            }
+        }
+    }
+
+    if (speed_info->split_mode) {
+        ret = aml_nonms12_speed_process_split_mode(aml_out, frame_size, in_buffer, in_bytes, p_out_buffer, p_out_bytes, speed_config);
+    } else {
+        ret = aml_audio_speed_process_wrapper(&speed_info->speed_handle, in_buffer, in_bytes, p_out_buffer, p_out_bytes, speed_config);
+    }
+
+    if (get_debug_value(AML_DEBUG_AUDIOHAL_SPEED)) {
+        frame_size = audio_bytes_per_frame(speed_config->channels, speed_config->aformat);
+        ALOGI("%s : speed %.3f, in_frame %d, out_frame %zu, latency_frame %d", __func__, speed_config->speed,
+            in_bytes/frame_size, *p_out_bytes/frame_size, speed_info->last_latency_frame);
+    }
+
+    if (ret != 0) {
+        ALOGE("aml_audio_speed_process_wrapper failed");
+        speed_info->last_latency_frame = 0;
+        return false;
+    }
+    return true;
+}
 

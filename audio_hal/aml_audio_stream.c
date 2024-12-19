@@ -1806,3 +1806,20 @@ void out_stream_send_codec_event(struct audio_stream_out *stream, const char *ca
     }
 }
 
+void aml_stream_clear_speed_aux_info(struct aml_stream_out *aml_out)
+{
+    aml_stream_speed_info_t *speed_info = NULL;
+    aml_audio_speed_apts_gap_ease_t *gap_ease = NULL;
+    if (aml_out == NULL) {
+        return;
+    }
+    speed_info = &aml_out->speed_info;
+    gap_ease = &speed_info->apts_gap_ease;
+
+    aml_audio_speed_clear_start_ts(&speed_info->start_ts);
+    aml_audio_speed_reset_apts_gap(&speed_info->sync_apts_gap, AML_AUDIO_SPEED_DETECT_GAP_TIME_MS);
+    gap_ease->speed = speed_info->speed;
+    gap_ease->target_frames = 0;
+    gap_ease->current_frames = 0;
+    gap_ease->start = false;
+}
