@@ -79,28 +79,23 @@ static int format_is_pcm(int format)
 }
 
 
-static int get_file_length(char *file_path) {
-    //char system_file_path[PROPERTY_VALUE_MAX];
-    //memcpy(file_path,path,strlen(path));
-    //int ret =property_get(FilePath, (char *)path, NULL);
-    if (1) {
-        ALOGI("<%s::%d>--[path:%s]", __FUNCTION__, __LINE__, file_path);
-        FILE *fp = fopen((const char *)file_path, "r");
-        if (fp) {
-            fseek(fp,0,SEEK_SET);
-            fseek(fp,0,SEEK_END);
-            file_length = ftell(fp);
-            fseek(fp,0,SEEK_SET);
-            ALOGI("<%s::%d>--[file_length:%ld]", __FUNCTION__, __LINE__, file_length);
-            fclose(fp);
-        }
+static bool get_file_length(char *file_path) {
+    ALOGI("<%s::%d>--[path:%s]", __FUNCTION__, __LINE__, file_path);
+    FILE *fp = fopen((const char *)file_path, "r");
+    if (fp) {
+        fseek(fp,0,SEEK_SET);
+        fseek(fp,0,SEEK_END);
+        file_length = ftell(fp);
+        fseek(fp,0,SEEK_SET);
+        ALOGI("<%s::%d>--[file_length:%ld]", __FUNCTION__, __LINE__, file_length);
+        fclose(fp);
         fp = NULL;
-
-        return 0;
-    }
-    else {
-        ALOGI("<%s::%d>--[property_get return 0]", __FUNCTION__, __LINE__);
-        return -1;
+        return true;
+    } else {
+        fp = NULL;
+        printf("fopen fail file_path:%s \n",file_path);
+        ALOGE("fopen fail file_path:%s",file_path);
+        return false;
     }
 }
 
@@ -137,10 +132,9 @@ static size_t read_data_from_test_file(char *file_path,void *destiny_buffer, siz
     }
     else {
         ALOGI("<%s::%d>--[open %s fail, set 0 data]", __FUNCTION__, __LINE__, file_path);
-        memset(destiny_buffer, 0, read_size);
+        read_size = 0;
     }
     fp = NULL;
-
     return read_size;
 }
 
@@ -226,7 +220,7 @@ int ObtainInputPara(int argc, char** argv,uint32_t &sampleRate,audio_channel_mas
             break;
     }
     printf("-format %d -channelMask %d -sampleRate %d audio_format %#x\n",format,channelMask,sampleRate,audio_format);
-    ALOGD("-format %d -channelMask %d -sampleRate %d audio_format %#x\n",format,channelMask,sampleRate,audio_format);
+    ALOGD("-format %d -channelMask %d -sampleRate %d audio_format %#x",format,channelMask,sampleRate,audio_format);
     return 0;
 }
 
@@ -254,42 +248,46 @@ int CreateAudioPatch(){
 
 int main(int argc, char** argv) {
 
-	if (argc == 1) {
-		printf("Usage: android_halplay -f <format> -c <channel number> -r <sample rate> <filename>\n");
-		printf("more param Info: halplay -h\n");
+    if (argc == 1) {
+        printf("Usage: android_halplay -f <format> -c <channel number> -r <sample rate> <filename>\n");
+        printf("more param Info: halplay -h\n");
         ALOGD("Usage: android_halplay -f <format> -c <channel number> -r <sample rate> <filename>");
-	    return 0;
-	}
+        return 0;
+    }
     char *filepath = nullptr;
-	filepath = argv[argc-1];
+    filepath = argv[argc-1];
     if (filepath == nullptr) {
+        ALOGE("test fail:filepath is null ");
         printf("filepath null\n");
         return -1;
     }
-    get_file_length(filepath);
+    if (!get_file_length(filepath)) {
+        ALOGE("test fail: fopen fail filepath:%s ",filepath);
+        return -1;
+    }
 
     const sp<DevicesFactoryHalInterface> mDevicesFactoryHal = DevicesFactoryHalInterface::create();
     ALOGI("DevicesFactoryHalInterface::create succeed");
     sp<DeviceHalInterface> mPrimaryHardwareDev;
     int rc = mDevicesFactoryHal->openDevice(AUDIO_HARDWARE_MODULE_ID_PRIMARY, &mPrimaryHardwareDev);
     if (rc) {
-        printf("loadHwModule() error %d loading primary module", rc);
-        ALOGE("loadHwModule() error %d loading primary module", rc);
+        printf("test fail:loadHwModule() error %d loading primary module", rc);
+        ALOGE("test fail:loadHwModule() error %d loading primary module", rc);
         return -1;
     }
     rc = mPrimaryHardwareDev->initCheck();
     if (rc) {
-        printf("loadHwModule() init check error %d for primary module", rc);
-        ALOGE("loadHwModule() init check error %d for primary module", rc);
+        printf("test fail:loadHwModule() init check error %d for primary module", rc);
+        ALOGE("test fail:loadHwModule() init check error %d for primary module", rc);
         return -1;
     }
 
     AmlAudioHwDevice *audioDevice = new AmlAudioHwDevice(AUDIO_HARDWARE_MODULE_ID_PRIMARY, mPrimaryHardwareDev);
 
     audio_io_handle_t handle = 0;
-	uint32_t sampleRate = 0;
-	audio_channel_mask_t channelMask = AUDIO_CHANNEL_OUT_5POINT1;
-	audio_format_t audio_format = AUDIO_FORMAT_AC3;
+    uint32_t sampleRate = 0;
+    audio_channel_mask_t channelMask = AUDIO_CHANNEL_OUT_5POINT1;
+    audio_format_t audio_format = AUDIO_FORMAT_AC3;
     int status = ObtainInputPara(argc,argv,sampleRate,channelMask,audio_format);//获取输入参数
     if (status == 1) {
         return 0;
@@ -316,8 +314,8 @@ int main(int argc, char** argv) {
              address);
 
     if (status != NO_ERROR) {
-        printf("AmlAudioStreamOut::open fail\n");
-        ALOGE("AmlAudioStreamOut::open fail");
+        printf("test fail:AmlAudioStreamOut::open fail\n");
+        ALOGE("test fail: AmlAudioStreamOut::open fail");
         return -1;
     }
 
@@ -327,8 +325,8 @@ int main(int argc, char** argv) {
     size_t mBufferSize = 0;
     status = outputStream->stream->getBufferSize(&mBufferSize);
     if (status != NO_ERROR) {
-        printf("AmlAudioStreamOut::getBufferSize fail\n");
-        ALOGE("AmlAudioStreamOut::getBufferSize fail");
+        printf("test fail:AmlAudioStreamOut::getBufferSize fail\n");
+        ALOGE("test fail:AmlAudioStreamOut::getBufferSize fail");
         return -1;
     }
     int read_size = 0;
@@ -345,7 +343,7 @@ int main(int argc, char** argv) {
         delete outputStream;
         outputStream = NULL;
     }
-	printf("AmlAudioHalTest finished return %d \n", status);
+    printf("AmlAudioHalTest finished return %d \n", status);
     ALOGD("AmlAudioHalTest finished return %d ", status);
     return status;
 }
