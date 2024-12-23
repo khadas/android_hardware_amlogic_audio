@@ -53,6 +53,7 @@
 #include "audio_hw_resource_mgr.h"
 #include "aml_mmap_audio.h"
 #include "aml_stream_manager.h"
+#include "aml_audio_device_manager.h"
 
 /*
  *@brief
@@ -556,7 +557,7 @@ float dtv_get_ms12_volume_on_non_TV_device(struct aml_stream_out *aml_out)
 
     /* For dev->mix case, eg: dtv -> usb card. We control the volume in in_read function. */
     if (!adev->dev2mix_patch) {
-        out_gain = adev->sink_gain[get_output_by_devices(adev->cur_out_devices)];
+        out_gain = adev->sink_gain[aml_audio_device_get_single_device(adev->cur_out_devices)];
     }
     if (aml_out->offload_mute && is_tv_stream_out(aml_out)) {
         out_gain = 0.0f;

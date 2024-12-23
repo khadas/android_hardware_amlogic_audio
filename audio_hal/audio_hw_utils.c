@@ -63,6 +63,7 @@
 #include "dolby_lib_api.h"
 #include <ctype.h>
 #include "aml_audio_sysfs.h"
+#include "aml_audio_device_manager.h"
 
 
 #ifdef LOG_NDEBUG_FUNCTION
@@ -988,7 +989,8 @@ int aml_audio_get_pcm_latency_offset(int aformat, bool is_netflix)
     struct aml_audio_device *adev = adev_get_handle();
 
     if (is_netflix) {
-        return aml_audio_get_netflix_port_latency(get_output_by_devices(adev->cur_out_devices), AUDIO_FORMAT_PCM_16_BIT);
+        return aml_audio_get_netflix_port_latency(
+            aml_audio_device_get_single_device(adev->cur_out_devices), AUDIO_FORMAT_PCM_16_BIT);
     }
 
     //32ms Omx decoder delay
@@ -1047,7 +1049,7 @@ uint32_t out_get_outport_latency(const struct audio_stream_out *stream)
     struct amlAudioMixer *audio_mixer = adev->mixerData;
     int frames = 0, latency_ms = 0;
 
-    if (out->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) {
+    if (aml_audio_device_contains_out_a2dp(out->out_device)) {
         return a2dp_out_get_latency(adev);
     }
 
@@ -1105,7 +1107,7 @@ uint32_t out_get_alsa_latency_frames(const struct audio_stream_out *stream)
     uint32_t whole_latency_frames = 0;
     int ret = 0;
 
-    if (out->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) {
+    if (aml_audio_device_contains_out_a2dp(out->out_device)) {
         return a2dp_out_get_latency(adev) * out->hal_rate / 1000;
     }
 
@@ -1414,24 +1416,25 @@ int aml_audio_get_speaker_latency_offset(int aformat ,int ms12_enable)
     return latency_ms;
 }
 
-int aml_audio_get_latency_offset(audio_devices_t devices, audio_format_t source_format,
+int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
                                       audio_format_t sink_format, int ms12_enable, int is_eARC)
 {
     int latency_ms = 0;
     struct aml_audio_device *adev = adev_get_handle();
 
     if (!ms12_enable && adev->is_netflix) {
-        return aml_audio_get_netflix_port_latency(get_output_by_devices(devices), source_format);
+        return aml_audio_get_netflix_port_latency(aml_audio_device_get_single_device(devices), source_format);
     }
-    if ((devices & AUDIO_DEVICE_OUT_HDMI_ARC) != 0) {
+    if (aml_audio_device_contains_out_arc(devices)) {
         if (is_eARC) {
             latency_ms = aml_audio_get_earc_latency_offset(source_format);
         } else {
             latency_ms = aml_audio_get_arc_latency_offset(source_format);
         }
-    } else if ((devices & AUDIO_DEVICE_OUT_HDMI) != 0) {
+    } else if (aml_audio_device_contains(devices, AUDIO_DEVICE_OUT_HDMI)) {
         latency_ms = aml_audio_get_hdmi_latency_offset(source_format,sink_format,ms12_enable);
-    } else if ((devices & AUDIO_DEVICE_OUT_SPEAKER) != 0 || (devices & AUDIO_DEVICE_OUT_LINE) != 0) {
+    } else if (aml_audio_device_contains(devices, AUDIO_DEVICE_OUT_SPEAKER) ||
+                aml_audio_device_contains(devices, AUDIO_DEVICE_OUT_LINE)) {
         latency_ms = aml_audio_get_speaker_latency_offset(source_format,ms12_enable);
     }
     return latency_ms;
@@ -2990,40 +2993,6 @@ uint32_t aml_audio_read_audio_data_by_file(const char *file, const char *prop,
     return 0;
 }
 
-enum OUT_PORT get_output_by_devices(audio_devices_t devices)
-{
-    int cnt = __builtin_popcount(devices);
-    if (cnt == 0) {
-        return OUTPORT_SPEAKER;
-    } else if (cnt == 1) {
-        if (devices == AUDIO_DEVICE_OUT_FM) {
-            return OUTPORT_SPEAKER;
-        } else {
-            int output_port;
-            android_dev_convert_to_hal_dev(devices, &output_port);
-            return output_port;
-        }
-    } else if (cnt == 2) {
-        if (devices & AUDIO_DEVICE_OUT_SPDIF) {
-            int output_port;
-            android_dev_convert_to_hal_dev(devices & (~AUDIO_DEVICE_OUT_SPDIF), &output_port);
-            return output_port;
-        } else if (devices & AUDIO_DEVICE_OUT_HDMI) {
-            // Hdmitx does not coexist with other devices, if there is coexist hdmitx
-            // in cur_devices, use the another device.
-            int output_port;
-            android_dev_convert_to_hal_dev(devices & (~AUDIO_DEVICE_OUT_HDMI), &output_port);
-            return output_port;
-        } else {
-            AM_LOGW("two devices now, return default speaker.");
-            return OUTPORT_SPEAKER;
-        }
-    } else {
-        AM_LOGW("devices nums:%d invalid, devices:%#x, return default speaker.", cnt, devices);
-    }
-    return OUTPORT_SPEAKER;
-}
-
 //add local + dtv-patch for OTT/STB
 bool is_AC4_stream_with_pcm_sink_on_stb(struct aml_stream_out *aml_out)
 {
@@ -3064,7 +3033,7 @@ float get_ac4_stream_volume(struct aml_stream_out *aml_out)
 
     if (is_dtv_stream) {
         if (!adev->dev2mix_patch) {
-            ret = adev->sink_gain[get_output_by_devices(adev->cur_out_devices)];
+            ret = adev->sink_gain[aml_audio_device_get_single_device(adev->cur_out_devices)];
         }
         if (aml_out->offload_mute) {
             ret = 0.0f;

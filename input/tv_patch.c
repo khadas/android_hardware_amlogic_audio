@@ -54,6 +54,7 @@
 #include "dolby_lib_api.h"
 #include "spdif_encoder_api.h"
 #include "audio_port.h"
+#include "aml_audio_device_manager.h"
 
 void audio_digital_input_format_check(struct aml_audio_patch *patch)
 {
@@ -905,7 +906,7 @@ int create_tv_patch(struct aml_audio_patch **patch,
 
     tv_patch->in_sample_rate = 48000;
     tv_patch->in_chanmask = AUDIO_CHANNEL_IN_STEREO;
-    tv_patch->output_src = aml_dev->cur_out_devices;
+    tv_patch->output_src = aml_audio_device_to_mask(aml_dev->cur_out_devices);
     tv_patch->out_sample_rate = 48000;
     tv_patch->out_chanmask = AUDIO_CHANNEL_OUT_STEREO;
     tv_patch->in_format = primaryOutFormat;

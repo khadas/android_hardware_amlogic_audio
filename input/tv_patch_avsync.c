@@ -37,6 +37,7 @@
 
 #include "tv_patch_ctrl.h"
 #include "audio_hw_ms12_v2.h"
+#include "aml_audio_device_manager.h"
 
 #define  ONE_DD_FRAME_TIME     32
 #define  ONE_MAT_FRAME_TIME    20
@@ -558,7 +559,7 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
         alsa_output_latency = alsa_out_i2s_ltcy;
         /* In AVR case, for PCM only AVR or UI setting to PCM */
         /* add more 10ms AVR latency */
-        if (aml_dev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC) {
+        if (aml_audio_device_contains_out_arc(aml_dev->cur_out_devices)) {
             alsa_output_latency += AVR_LATENCY_PCM;
         }
     } else if (aml_dev->sink_format == AUDIO_FORMAT_AC3 ||
@@ -578,7 +579,7 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *la
             alsa_output_latency = alsa_out_spdif_ltcy;
         }
     }
-    if ((aml_dev->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) || (aml_dev->out_device &  AUDIO_DEVICE_OUT_ALL_USB)) {
+    if (aml_audio_device_contains_out_a2dp(aml_dev->out_device) || aml_audio_device_contains_out_usb(aml_dev->out_device)) {
         out_path_ltcy += BT_PATH_EXTRA_LATENCY;
     }
     patch->audio_latency.out_path_latency = out_path_ltcy;
@@ -765,7 +766,7 @@ int aml_dev_try_avsync(struct aml_audio_patch *patch)
                 patch->max_video_latency, patch->min_video_latency, patch->average_vltcy, tune_val, avDiff);
         /* if min video latency is larger than audio latency, seek audio buffer to enlarge the audio delay */
         if (avDiff < 0) {
-            if (((aml_dev->cur_out_devices & AUDIO_DEVICE_OUT_SPEAKER) != 0) &&
+            if ((aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) &&
                  (aml_dev->dolby_lib_type == eDolbyMS12Lib) &&
                 (patch->aformat == AUDIO_FORMAT_AC3 || patch->aformat == AUDIO_FORMAT_E_AC3 ||
                 patch->aformat == AUDIO_FORMAT_MAT || patch->aformat == AUDIO_FORMAT_DOLBY_TRUEHD))
@@ -780,7 +781,7 @@ int aml_dev_try_avsync(struct aml_audio_patch *patch)
                 seek_duration_ret = ringbuffer_seek(patch, avDiff);
             }
         } else if (patch->audio_latency.ringbuffer_latency > AVSYNC_RINGBUFFER_MIN_LATENCY) {
-            if (((aml_dev->cur_out_devices & AUDIO_DEVICE_OUT_SPEAKER) != 0) &&
+            if ((aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) &&
                 (patch->aformat == AUDIO_FORMAT_AC3 || patch->aformat == AUDIO_FORMAT_E_AC3 ||
                 patch->aformat == AUDIO_FORMAT_MAT || patch->aformat == AUDIO_FORMAT_DOLBY_TRUEHD))
             {
@@ -821,7 +822,7 @@ int aml_dev_try_avsync(struct aml_audio_patch *patch)
             tune_val = patch->min_video_latency;
         }
 
-        if ((aml_dev->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) || (aml_dev->out_device &  AUDIO_DEVICE_OUT_ALL_USB)) {
+        if (aml_audio_device_contains_out_a2dp(aml_dev->out_device) || aml_audio_device_contains_out_usb(aml_dev->out_device)) {
             tune_val = patch->max_video_latency;
         }
 

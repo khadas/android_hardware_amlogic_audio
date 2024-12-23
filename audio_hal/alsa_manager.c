@@ -39,6 +39,7 @@
 #include "tv_patch_ctrl.h"
 #include "audio_hal_debug.h"
 #include "audio_hw_resource_mgr.h"
+#include "aml_audio_device_manager.h"
 
 #define AML_ZERO_ADD_MIN_SIZE 1024
 
@@ -598,7 +599,7 @@ write:
     if (adev->raw_to_pcm_flag) {
         int stop_now = true;
 
-        if ((adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC) &&
+        if (aml_audio_device_contains_out_arc(adev->cur_out_devices) &&
             aml_audio_earctx_get_type(adev) == ATTEND_TYPE_DISCONNECT)
             stop_now = false;
 
@@ -998,7 +999,8 @@ int aml_alsa_output_open_new(void **handle, aml_stream_config_t * stream_config,
         get_hardware_config_parameters(config, format, channels, rate, platform_is_tv,
                 continuous_mode(adev), is_game_mode(adev));
     /*when eARC output MAT, should increase the mat output buffer.*/
-    if ((adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC) != 0 && (format == AUDIO_FORMAT_MAT || format == AUDIO_FORMAT_DOLBY_TRUEHD)) {
+    if (aml_audio_device_contains_out_arc(adev->cur_out_devices)
+        && (format == AUDIO_FORMAT_MAT || format == AUDIO_FORMAT_DOLBY_TRUEHD)) {
         config->period_count *= 2;
     }
 

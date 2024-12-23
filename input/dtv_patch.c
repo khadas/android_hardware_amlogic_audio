@@ -66,6 +66,7 @@
 #include "device_patch.h"
 #include "dtv_private_object.h"
 #include "aml_stream_manager.h"
+#include "aml_audio_device_manager.h"
 
 static int create_dtv_output_stream_thread(struct aml_dtv_audio_instance *instance);
 static int release_dtv_output_stream_thread(struct aml_dtv_audio_instance *instance);
@@ -251,6 +252,7 @@ int audio_dtv_patch_parser_process_write(struct package *p_package,
     struct aml_stream_out *aml_out= dtv_stream_out->stream_out;
     struct audio_stream_out *stream_out = (struct audio_stream_out *)aml_out;
     struct aml_dtv_audio_instance *instance = node_to_item(dtv_stream_out, struct aml_dtv_audio_instance, dtv_stream_out);
+
     aml_dec_t *aml_dec = aml_out->aml_dec;
     int ret = 0;
 
@@ -973,7 +975,7 @@ float dtv_get_volume_on_non_TV_device(struct aml_stream_out *aml_out)
 
     /* For dev->mix case, eg: dtv -> usb card. We control the volume in in_read function. */
     if (!adev->dev2mix_patch) {
-        out_gain = adev->sink_gain[get_output_by_devices(adev->cur_out_devices)];
+        out_gain = adev->sink_gain[aml_audio_device_get_single_device(adev->cur_out_devices)];
     }
     if (aml_out->offload_mute && is_tv_stream_out(aml_out)) {
         out_gain = 0.0f;
@@ -982,7 +984,6 @@ float dtv_get_volume_on_non_TV_device(struct aml_stream_out *aml_out)
     for tv case, volume control it in audio_hal_data_processing
     for non tv case, dtv stream vol control in dolby_ms12_set_main_volume
     */
-
     if (!is_TV(adev) && !adev->enable_soundbar_mode) {
         if (is_dtv_stream_out(&aml_out->stream)) {
             //when Dolby MS12 use not 1.0 volume "-sys_prim_mixgain <3 int>
@@ -1228,8 +1229,8 @@ void *audio_dtv_patch_output_threadloop(void *data)
 #else
     instance->output_sink = AUDIO_DEVICE_OUT_AUX_DIGITAL;
 #endif
-    if (aml_dev->out_device & AUDIO_DEVICE_OUT_ALL_A2DP)
-        instance->output_sink = aml_dev->out_device;
+    if (aml_audio_device_contains_out_a2dp(aml_dev->out_device))
+        instance->output_sink = aml_audio_device_to_mask(aml_dev->out_device);
 
     ret = aml_dev->hw_device.open_output_stream(&aml_dev->hw_device, 0,
                                       instance->output_sink,        // devices_t
@@ -1509,7 +1510,7 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                     .role = AUDIO_PORT_ROLE_SINK,
                     .type = AUDIO_PORT_TYPE_DEVICE,
                     .ext = {.device =
-                           {.type = aml_dev->cur_out_devices}
+                           {.type = aml_audio_device_to_mask(aml_dev->cur_out_devices)}
                     }
                 };
                 dtv_audio_context->dtv_demux_id = path_id;
@@ -1520,7 +1521,9 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                                 &sinks,
                                 &handle);
                 if (ret != 0) {
-                    ALOGE("[%s:%d] create dtv patch failed, all_out_devices:%#x.", __func__, __LINE__, aml_dev->cur_out_devices);
+                    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+                    AM_LOGE("create dtv patch failed, all_out_devices:%s.",
+                        aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
                     goto exit;
                 }
                 dtv_audio_instance->audio_patch_base.patch_id = handle;
@@ -1552,10 +1555,9 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                     audio_format.format = dtv_audio_instance->dtv_aformat;
                     bool alsa_status = true;
                     mediasync_wrap_setParameter(dtvsync->mediasync, MEDIASYNC_KEY_AUDIOFORMAT, &audio_format);
-                    audio_outport.output_port = (audio_out_port)get_output_by_devices(aml_dev->cur_out_devices);
+                    audio_outport.output_port = (audio_out_port)aml_audio_device_get_single_device(aml_dev->cur_out_devices);
                     mediasync_wrap_setParameter(dtvsync->mediasync, MEDIASYNC_KEY_AUDIO_EQUIPMENT, &audio_outport);
                     mediasync_wrap_setParameter(dtvsync->mediasync, MEDIASYNC_KEY_HASVIDEO, &dtv_audio_instance->dtv_has_video);
-
                     ALOGI("aml_dtvsync_setParameter (MEDIASYNC_KEY_ALSAREADY)");
                     aml_dtvsync_setParameter(dtvsync, MEDIASYNC_KEY_ALSAREADY, &alsa_status);
                     dtvsync->cur_outapts = DTVSYNC_INIT_PTS;
@@ -1633,7 +1635,9 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                 handle = dtv_audio_instance->audio_patch_base.patch_id;
                 ret = aml_dev->hw_device.release_audio_patch(&aml_dev->hw_device, handle);
                 if (ret != 0) {
-                   ALOGE("[%s:%d] release dtv patch failed, all_out_devices:%#x.", __func__, __LINE__, aml_dev->cur_out_devices);
+                   char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+                   AM_LOGE("release dtv patch failed, all_out_devices:%s.",
+                       aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
                    goto exit;
                }
                dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_IDLE;

@@ -57,9 +57,9 @@
 #include "aml_audio_report.h"
 #include "audio_hw_resource_mgr.h"
 #include "aml_stream_manager.h"
+#include "aml_audio_device_manager.h"
 #include "audio_ms12_continuous_standby.h"
 #include "audio_hwsync_wrap.h"
-
 
 #ifdef ENABLE_DVB_PATCH
 #include "dtv_patch_dtvsync.h"
@@ -407,11 +407,12 @@ static void set_ms12_out_ddp_5_1(audio_format_t input_format, bool is_sink_suppo
     }
 }
 
-bool is_platform_supported_ddp_atmos(bool atmos_supported, audio_devices_t cur_out_devices, bool is_tv)
+bool is_platform_supported_ddp_atmos(bool atmos_supported, void* cur_out_devices, bool is_tv)
 {
     bool ret = false;
     //ALOGD("%s atmos_supported %d current_out_port %d", __func__, atmos_supported, current_out_port);
-    if ((cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC) != 0 || (cur_out_devices & AUDIO_DEVICE_OUT_HDMI) != 0) {
+    if (aml_audio_device_contains_out_arc(cur_out_devices) ||
+        aml_audio_device_contains(cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
         /*ARC case*/
         ret = atmos_supported;
     }
@@ -1340,7 +1341,7 @@ int get_the_dolby_ms12_prepared(
     ms12->mat_enc_debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_MATENC);
 
     /*if arc is connected, we need disable dap*/
-    if (ms12->dolby_ms12_enable && adev->cur_out_devices == OUTPORT_HDMI_ARC && is_HDMI_connected(adev)) {
+    if (ms12->dolby_ms12_enable && aml_audio_device_contains_out_arc(adev->cur_out_devices) && is_HDMI_connected(adev)) {
         set_ms12_full_dap_disable(ms12, true);
     }
 
@@ -2390,7 +2391,7 @@ static ssize_t aml_ms12_spdif_output_new (struct audio_stream_out *stream,
     ret = aml_audio_spdifout_process(bitstream_desc->spdifout_handle, buffer, byte);
 
     /*it is earc output*/
-    if ((adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC) != 0) {
+    if (aml_audio_device_contains_out_arc(adev->cur_out_devices)) {
         aml_audio_spdifout_config_earc_ca(bitstream_desc->spdifout_handle, ch_mask);
     }
     pthread_mutex_unlock(&adev->bitstream_lock);
@@ -5208,7 +5209,7 @@ bool is_bypass_dolbyms12(struct audio_stream_out *stream)
 bool is_audio_postprocessing_add_dolbyms12_dap(struct aml_audio_device *adev)
 {
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
-    bool is_dap_enable = ((adev->cur_out_devices & AUDIO_DEVICE_OUT_SPEAKER) != 0) && (!adev->ms12.dap_bypass_enable);
+    bool is_dap_enable = aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER) && (!adev->ms12.dap_bypass_enable);
     //ALOGI("%s cur_out_devices %#x SPEAKER %#x dap_bypass_enable %d is_dap_enable %d is_ui_force_dap_disable %d!",
     //    __func__, adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER,  adev->ms12.dap_bypass_enable, is_dap_enable, adev->is_ui_force_dap_disable);
 

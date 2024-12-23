@@ -51,6 +51,7 @@
 #include "dtv_patch.h"
 #include "audio_hw_resource_mgr.h"
 #include "aml_stream_manager.h"
+#include "aml_audio_device_manager.h"
 
 static int a2dp_or_usb_sound_output(struct audio_stream_out *stream,
                                 const void *buffer, /* pcm buffer address */
@@ -94,9 +95,9 @@ static int a2dp_or_usb_sound_output(struct audio_stream_out *stream,
         /*volume process*/
         float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
         if (adev->enable_soundbar_mode) {
-            if (is_include_a2dp_out_port(adev->cur_out_devices)) {
+            if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices)) {
                 volume *= adev->sink_gain[OUTPORT_A2DP];
-            } else if (is_include_usb_out_port(adev->cur_out_devices)){
+            } else if (aml_audio_device_contains_out_usb(adev->cur_out_devices)){
                 volume *= adev->sink_gain[OUTPORT_USB_HEADSET];
             }
         }
@@ -104,7 +105,7 @@ static int a2dp_or_usb_sound_output(struct audio_stream_out *stream,
         //ALOGV("%s bytes_per_sample %d audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT) %d\n",__func__, bytes_per_sample, audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT));
         apply_volume(volume, adev->audioeffect_tmp_buffer, sizeof(uint16_t), buffer_need_size);
 
-        if (is_include_a2dp_out_port(adev->cur_out_devices)) {
+        if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices)) {
             a2dp_out_write(adev, &in_data_config, adev->audioeffect_tmp_buffer, buffer_need_size);
         } else {
             usb_check_write(adev, adev->audioeffect_tmp_buffer, buffer_need_size, &in_data_config);
@@ -147,7 +148,7 @@ ssize_t processing_multich_pcm(struct audio_stream_out *stream,
         ALOGD("%s,size %zu,format %x,ch %d\n",__func__,bytes,output_format,nchannels);
     }
 
-    if (is_include_a2dp_out_port(adev->cur_out_devices) || is_include_usb_out_port(adev->cur_out_devices)) {
+    if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices) || aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
         a2dp_or_usb_sound_output(stream, buffer, bytes, bytes_per_sample, buffer_need_size);
     }
 
@@ -396,7 +397,7 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
             *output_buffer_bytes = bytes;
             /* Need mute when play DTV, HDMI output. */
             if (adev->sink_gain[OUTPORT_HDMI] < FLOAT_ZERO &&
-                (AUDIO_DEVICE_OUT_HDMI & adev->cur_out_devices) && is_dev_patch_running(adev)) {
+                aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI) && is_dev_patch_running(adev)) {
                 memset(*output_buffer, 0, bytes);
             }
         } else {
@@ -430,19 +431,19 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
         R_CHECK_RET(ret, "alloc out_16_buf size:%zu fail", bytes);
 
         audio_config_base_t in_data_config = {48000, AUDIO_CHANNEL_OUT_STEREO, AUDIO_FORMAT_PCM_16_BIT};
-        if (is_include_sco_out_port(adev->cur_out_devices)) {
+        if (aml_audio_device_contains_out_sco(adev->cur_out_devices)) {
             memcpy_by_audio_format(adev->out_16_buf, AUDIO_FORMAT_PCM_16_BIT, buffer, output_format, samples);
             write_to_sco(adev, &in_data_config, adev->out_16_buf, samples * sizeof(int16_t));
-        } else if (is_include_a2dp_out_port(adev->cur_out_devices) || is_include_usb_out_port(adev->cur_out_devices)) {
+        } else if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices) || aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
             float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
             if (is_TV(adev)) {
-                if (is_include_a2dp_out_port(adev->cur_out_devices)) {
+                if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices)) {
                     volume *= adev->sink_gain[OUTPORT_A2DP];
-                } else if (is_include_usb_out_port(adev->cur_out_devices)){
+                } else if (aml_audio_device_contains_out_usb(adev->cur_out_devices)){
                     volume *= adev->sink_gain[OUTPORT_USB_HEADSET];
                 }
             }
-            if (is_include_a2dp_out_port(adev->cur_out_devices)) {
+            if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices)) {
                 memcpy(adev->out_16_buf, buffer, bytes);
                 apply_volume(volume, adev->out_16_buf, sizeof(uint32_t), samples * sizeof(int32_t));
                 in_data_config.format = AUDIO_FORMAT_PCM_32_BIT;
@@ -478,21 +479,21 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
         R_CHECK_RET(ret, "alloc out_16_buf size:%zu fail", bytes);
 
         audio_config_base_t in_data_config = {48000, AUDIO_CHANNEL_OUT_STEREO, AUDIO_FORMAT_PCM_16_BIT};
-        if (is_include_sco_out_port(adev->cur_out_devices)) {
+        if (aml_audio_device_contains_out_sco(adev->cur_out_devices)) {
             memcpy(adev->out_16_buf, buffer, bytes);
             write_to_sco(adev, &in_data_config, buffer, bytes);
-        } else if (is_include_a2dp_out_port(adev->cur_out_devices) || is_include_usb_out_port(adev->cur_out_devices)) {
+        } else if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices) || aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
             memcpy(adev->out_16_buf, buffer, bytes);
             float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
             if (is_TV(adev)) {
-                if (is_include_a2dp_out_port(adev->cur_out_devices)) {
+                if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices)) {
                     volume *= adev->sink_gain[OUTPORT_A2DP];
-                } else if (is_include_usb_out_port(adev->cur_out_devices)){
+                } else if (aml_audio_device_contains_out_usb(adev->cur_out_devices)){
                     volume *= adev->sink_gain[OUTPORT_USB_HEADSET];
                 }
             }
             apply_volume(volume, adev->out_16_buf, sizeof(uint16_t), bytes);
-            if (is_include_a2dp_out_port(adev->cur_out_devices)) {
+            if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices)) {
                 a2dp_out_write(adev, &in_data_config, adev->out_16_buf, bytes);
             } else {
                 usb_check_write(adev, adev->out_16_buf, bytes, &in_data_config);
@@ -617,7 +618,7 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
 
     if (adev->dev2mix_patch) {
         if (patch && (patch->need_do_avsync == true) && (patch->input_signal_stable == false) &&
-            ((adev->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) || (adev->out_device & AUDIO_DEVICE_OUT_ALL_USB)) &&
+            (aml_audio_device_contains_out_a2dp(adev->out_device) || aml_audio_device_contains_out_usb(adev->out_device)) &&
              ((adev->in_device & AUDIO_DEVICE_IN_HDMI) || (adev->in_device & AUDIO_DEVICE_IN_LINE))){
         } else {
             tv_in_write(stream, buffer, bytes);
@@ -657,7 +658,8 @@ ssize_t usb_check_write(struct aml_audio_device *adev, const void *buffer, size_
     if (adev->usb) { // may fail
         ret = usb_out_write(adev->usb, buffer, bytes);
     } else {
-        AM_LOGE("devices=%x, fail to write usb", adev->cur_out_devices);
+        char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        AM_LOGE("cur_out_devices=%s, fail to write usb", aml_audio_device_to_string(adev->cur_out_devices, strBuf));
     }
     pthread_mutex_unlock(&adev->usb_lock);
     return ret;
@@ -725,7 +727,7 @@ ssize_t hw_write (struct audio_stream_out *stream
                 if (adev->raw_to_pcm_flag && aml_out->pcm) {
                     int stop_now = true;
 
-                    if ((adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC) &&
+                    if (aml_audio_device_contains_out_arc(adev->cur_out_devices) &&
                         aml_audio_earctx_get_type(adev) == ATTEND_TYPE_DISCONNECT)
                         stop_now = false;
 
@@ -756,8 +758,8 @@ ssize_t hw_write (struct audio_stream_out *stream
     }
     if (aml_out->pcm ||
         adev->a2dp_hal ||
-        is_include_sco_out_port(adev->cur_out_devices) ||
-        is_include_usb_out_port(adev->cur_out_devices)) {
+        aml_audio_device_contains_out_sco(adev->cur_out_devices) ||
+        aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
 #ifdef ADD_AUDIO_DELAY_INTERFACE
         ret = aml_audio_delay_process(AML_DELAY_OUTPORT_ALL, (void *) tmp_buffer, bytes,
                 output_format, MM_FULL_POWER_SAMPLING_RATE);

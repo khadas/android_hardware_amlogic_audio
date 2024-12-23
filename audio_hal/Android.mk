@@ -115,6 +115,7 @@ include $(BUILD_PREBUILT)
         audio_dummy_streamout.c \
         aml_stream_manager.c \
         aml_parser_manager.c \
+        aml_audio_device_manager.cpp \
         audio_ms12_continuous_standby.c \
         aml_volume_shaper.c
 

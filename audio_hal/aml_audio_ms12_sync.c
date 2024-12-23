@@ -32,6 +32,7 @@
 #include "aml_audio_spdifout.h"
 #include "aml_audio_ms12_sync.h"
 #include "audio_hw_resource_mgr.h"
+#include "aml_audio_device_manager.h"
 
 #define MS12_OUTPUT_5_1_DDP "vendor.media.audio.ms12.output.5_1_ddp"
 
@@ -965,7 +966,7 @@ uint32_t out_get_ms12_latency_frames(struct audio_stream_out *stream)
         return 0;
     }
 
-    if (adev->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) {
+    if (aml_audio_device_contains_out_a2dp(adev->out_device)) {
         return a2dp_out_get_latency(adev) * MM_FULL_POWER_SAMPLING_RATE / 1000;
     }
 
@@ -1074,14 +1075,14 @@ int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream)
      */
     //adev->active_outport == OUTPORT_HDMI
     //active_outport has been removed, replace it with cur_out_devices
-    if (get_output_by_devices(adev->cur_out_devices) == OUTPORT_HDMI &&
+    if (aml_audio_device_get_single_device(adev->cur_out_devices) == OUTPORT_HDMI &&
         adev->avsync_compensate_delay_ms < 0) {
         hdmi_delay = abs(adev->avsync_compensate_delay_ms) * 48;
     }
 
     /*compensate the avr delay for raw data*/
     if (adev->b_ott_tv_arc_connected &&
-        get_output_by_devices(adev->cur_out_devices) == OUTPORT_HDMI &&
+        aml_audio_device_get_single_device(adev->cur_out_devices) == OUTPORT_HDMI &&
         adev->sink_format != AUDIO_FORMAT_PCM_16_BIT) {
         hdmi_delay += abs(adev->arc_delay_ms) * 48;
     }
@@ -1102,7 +1103,7 @@ int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream)
     }
 
     //ALOGI("latency_frames =%d", latency_frames);
-    tuning_delay = get_ms12_tunnel_latency_offset(get_output_by_devices(adev->cur_out_devices),
+    tuning_delay = get_ms12_tunnel_latency_offset(aml_audio_device_get_single_device(adev->cur_out_devices),
                                                       out->hal_internal_format,
                                                       adev->sink_format,
                                                       adev->is_netflix,
@@ -1433,7 +1434,7 @@ int aml_audio_get_nonms12_tunnel_latency(struct audio_stream_out * stream, audio
 
     //alsa_delay = (int32_t)out_get_latency(stream);
     //ALOGI("latency_frames =%d", latency_frames);
-    tuning_delay = get_nonms12_tunnel_latency_offset(get_output_by_devices(adev->cur_out_devices),
+    tuning_delay = get_nonms12_tunnel_latency_offset(aml_audio_device_get_single_device(adev->cur_out_devices),
                                                       out->hal_internal_format,
                                                       out->hal_ch,
                                                       output_format,
@@ -1500,7 +1501,7 @@ int aml_audio_get_ms12_nontunel_tune_latency(const struct audio_stream_out * str
         }
     } else {
         if (out->hw_sync_mode) {
-            frame_latency = get_ms12_tunnel_latency_offset(get_output_by_devices(adev->cur_out_devices),
+            frame_latency = get_ms12_tunnel_latency_offset(aml_audio_device_get_single_device(adev->cur_out_devices),
                                                               out->hal_internal_format,
                                                               adev->sink_format,
                                                               is_netflix,
@@ -1508,7 +1509,7 @@ int aml_audio_get_ms12_nontunel_tune_latency(const struct audio_stream_out * str
                                                               platform_type,
                                                               is_earc) * 48;
        } else {
-            frame_latency = get_ms12_nontunnel_latency_offset(get_output_by_devices(adev->cur_out_devices),
+            frame_latency = get_ms12_nontunnel_latency_offset(aml_audio_device_get_single_device(adev->cur_out_devices),
                                                               out->hal_internal_format,
                                                               adev->sink_format,
                                                               is_netflix,
@@ -1587,9 +1588,10 @@ int aml_audio_get_ms12_presentation_position(const struct audio_stream_out *stre
 
         frame_latency = aml_audio_get_ms12_nontunel_tune_latency(stream);
     }
-
-    ALOGV("[%s]cur_devices %#x out->hal_internal_format %x adev->ms12.sink_format %x adev->continuous_audio_mode %d \n",
-            __func__,adev->cur_out_devices, out->hal_internal_format, adev->ms12.sink_format, adev->continuous_audio_mode);
+    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    ALOGV("[%s]cur_devices %s out->hal_internal_format %x adev->ms12.sink_format %x adev->continuous_audio_mode %d \n",
+            __func__, aml_audio_device_to_string(adev->cur_out_devices, strBuf), out->hal_internal_format,
+            adev->ms12.sink_format, adev->continuous_audio_mode);
     ALOGV("[%s]adev->atmos_lock_flag %d\n",
             __func__, adev->atoms_lock_flag);
     ALOGV("[%s]  *frames:%"PRIu64"  frame_latency %d\n",__func__, *frames, frame_latency);
@@ -1863,7 +1865,7 @@ int aml_audio_dtv_get_ms12_latency(struct audio_stream_out *stream)
     int32_t tuning_frame_delay = 0;
 
     tuning_frame_delay = 48 * dtv_get_ms12_latency_offset(
-        stream, get_output_by_devices(adev->cur_out_devices), out->hal_internal_format, adev->ms12.optical_format);
+        stream, aml_audio_device_get_single_device(adev->cur_out_devices), out->hal_internal_format, adev->ms12.optical_format);
 
     latency_frames = tuning_frame_delay;
     if (is_TV(adev)) {
@@ -2074,7 +2076,7 @@ int aml_audio_dtv_get_nonms12_latency(struct audio_stream_out * stream)
     int latency_frames = 0;
 
     tuning_delay = 48 * dtv_get_nonms12_latency_offset(stream,
-        get_output_by_devices(adev->cur_out_devices), out->hal_internal_format, adev->sink_format);
+        aml_audio_device_get_single_device(adev->cur_out_devices), out->hal_internal_format, adev->sink_format);
 
     latency_frames = tuning_delay;
     if (is_TV(adev)) {

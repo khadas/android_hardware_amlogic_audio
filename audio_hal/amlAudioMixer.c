@@ -52,11 +52,11 @@
 #include "aml_audio_output.h"
 #include "aml_audio_ms12_sync.h"
 #include "aml_stream_manager.h"
+#include "aml_audio_device_manager.h"
 #ifdef ENABLE_DVB_PATCH
 #include "dtv_patch_hal_avsync.h"
 #include "dtv_patch_dtvsync.h"
 #endif
-
 
 #ifdef ENABLE_AUTOMOTIVE_AUDIO_FUNCTION
 #include "../automotive/aml_channel_index.h"
@@ -586,7 +586,7 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
 
     while (out_port->bytes_avail > 0) {
         // out_write_callbacks();
-        if (is_include_sco_out_port(adev->cur_out_devices)) {
+        if (aml_audio_device_contains_out_sco(adev->cur_out_devices)) {
             if (out_port->cfg.channelCnt == 1) {
                 in_data_config.channel_mask = AUDIO_CHANNEL_OUT_MONO;
             } else if (out_port->cfg.channelCnt == 2) {
@@ -607,7 +607,7 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
                 break;
            }
         } else {
-            if (is_include_a2dp_out_port(adev->cur_out_devices) || is_include_usb_out_port(adev->cur_out_devices)) {
+            if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices) || aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
                 void *proc_buf = NULL;
                 size_t proc_bytes = 0;
                 int sample_size = audio_bytes_per_sample(mixing_out_format);
@@ -638,11 +638,12 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
 
                 float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
                 if (is_TV(adev) || adev->enable_soundbar_mode) {
-                    float sink_gain = adev->sink_gain[is_include_a2dp_out_port(adev->cur_out_devices) ? OUTPORT_A2DP : OUTPORT_USB_HEADSET];
+                    bool is_a2dp_device = aml_audio_device_contains_out_a2dp(adev->cur_out_devices);
+                    float sink_gain = adev->sink_gain[is_a2dp_device ? OUTPORT_A2DP : OUTPORT_USB_HEADSET];
                     volume *= sink_gain;
                 }
                 apply_volume(volume, proc_buf, sample_size, proc_bytes);
-                if (is_include_a2dp_out_port(adev->cur_out_devices)) {
+                if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices)) {
                     a2dp_out_write(adev, &in_data_config, proc_buf, proc_bytes);
                 } else {
                     usb_check_write(adev, proc_buf, proc_bytes, &in_data_config);
@@ -806,7 +807,7 @@ static int mixer_update_tstamp(struct amlAudioMixer *audio_mixer)
         }
 
         struct aml_audio_device *adev = audio_mixer->adev;
-        if (adev->cur_out_devices & AUDIO_DEVICE_OUT_ALL_A2DP) {
+        if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices)) {
             uint64_t a2dp_latency_frames = a2dp_out_get_latency(adev) * in_port->cfg.sampleRate / MSEC_PER_SEC;
             if (in_port->mix_consumed_frames + in_port->initial_frames > a2dp_latency_frames) {
                 in_port->presentation_frames = in_port->mix_consumed_frames + in_port->initial_frames - a2dp_latency_frames;
@@ -1545,9 +1546,9 @@ static int mixer_config_multich_output(struct amlAudioMixer *audio_mixer, struct
     /* If not connected A2DP/Headphone, and HDMI RX/ARC supports multi-channel, so we have multi-channel output.
      * Otherwise the default 2 channel output.
     */
-    if (adev->out_device & AUDIO_DEVICE_OUT_ALL_A2DP
-        || adev->out_device & AUDIO_DEVICE_OUT_WIRED_HEADSET
-        || adev->out_device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE
+    if (aml_audio_device_contains_out_a2dp(adev->out_device)
+        || aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_WIRED_HEADSET)
+        || aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_WIRED_HEADPHONE)
         || !audio_mixer->mc_out_enable) {
         mixer_max_channels = 2;
         mixer_max_ch_mask = AUDIO_CHANNEL_OUT_STEREO;
@@ -1558,7 +1559,7 @@ static int mixer_config_multich_output(struct amlAudioMixer *audio_mixer, struct
         }
     }
     if (adev->debug_flag && (audio_mixer->run_count % 10 == 0)) {
-        bool ad2p_connected = adev->out_device & AUDIO_DEVICE_OUT_ALL_A2DP;
+        bool ad2p_connected = aml_audio_device_contains_out_a2dp(adev->out_device);
         AM_LOGI("mc_out_enable %d, A2DP_connected %d, is_netflix %d, mixer_max_channels %d, is_earc %d",
                 audio_mixer->mc_out_enable, ad2p_connected, adev->is_netflix, mixer_max_channels, is_earc_connected(adev));
     }
@@ -1685,7 +1686,7 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
 
     static uint32_t no_data_cnt = 0;
     if (!is_data_valid) {
-        if (adev->cur_out_devices & AUDIO_DEVICE_OUT_ALL_A2DP) {
+        if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices)) {
             if (adev->debug_flag) {
                 AM_LOGI("inport no valid data");
             }

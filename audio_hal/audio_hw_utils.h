@@ -146,7 +146,7 @@ int cpy_16bit_data_with_gain(int16_t *dst, int16_t *src, int size_in_bytes, floa
 uint64_t get_systime_ns(void);
 int aml_audio_get_hdmi_latency_offset(audio_format_t source_format,
                                     audio_format_t sink_format,int ms12_enable);
-int aml_audio_get_latency_offset(audio_devices_t devices, audio_format_t source_format,
+int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
                                     audio_format_t sink_format,int ms12_enable, int is_eARC);
 uint32_t tspec_diff_to_us(struct timespec tval_old,
         struct timespec tval_new);
@@ -240,19 +240,6 @@ static inline bool is_include_filter_out_port(audio_devices_t devices, CHECK_AUD
     }
     return false;
 }
-
-static inline bool is_include_sco_out_port(audio_devices_t devices) {
-    return is_include_filter_out_port(devices, audio_is_bluetooth_out_sco_device);
-}
-
-static inline bool is_include_a2dp_out_port(audio_devices_t devices) {
-    return is_include_filter_out_port(devices, audio_is_a2dp_out_device);
-}
-
-static inline bool is_include_usb_out_port(audio_devices_t devices) {
-    return is_include_filter_out_port(devices, audio_is_usb_out_device);
-}
-enum OUT_PORT get_output_by_devices(audio_devices_t devices);
 
 bool is_AC4_stream_with_pcm_sink_on_stb(struct aml_stream_out *aml_out);
 float get_ac4_stream_volume(struct aml_stream_out *aml_out);

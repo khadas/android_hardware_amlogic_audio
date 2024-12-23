@@ -20,6 +20,7 @@
 
 #include "device_patch.h"
 #include "audio_hw_utils.h"
+#include "aml_audio_device_manager.h"
 
 void create_tvin_buffer(struct aml_audio_patch *patch)
 {
@@ -93,7 +94,7 @@ void aml_device_patch_dump(struct aml_audio_device* aml_dev, int fd)
     dprintf(fd, "[AML_HAL]      IN_SRC        : %#10x     | OUT_SRC   :%#10x\n", pstPatch->input_src, pstPatch->output_src);
     dprintf(fd, "[AML_HAL]      IN_Format     : %#10x     | OUT_Format:%#10x\n", pstPatch->aformat, pstPatch->out_format);
     dprintf(fd, "[AML_HAL]      sink format: %#x\n", aml_dev->sink_format);
-    if ((aml_dev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC) != 0) {
+    if (aml_audio_device_contains_out_arc(aml_dev->cur_out_devices)) {
         struct aml_arc_hdmi_desc *hdmi_desc = get_arc_hdmi_cap(aml_dev);
         bool dd_is_support = hdmi_desc->dd_fmt.is_support;
         bool ddp_is_support = hdmi_desc->ddp_fmt.is_support;

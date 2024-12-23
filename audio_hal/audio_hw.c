@@ -87,6 +87,7 @@
 #include "audio_hwsync_wrap.h"
 #include "aml_stream_manager.h"
 #include "aml_parser_manager.h"
+#include "aml_audio_device_manager.h"
 
 #include "tv_patch_ctrl.h"
 #include "tv_patch.h"
@@ -259,8 +260,6 @@ static int adev_get_microphones(const struct audio_hw_device* dev,
                                 size_t* mic_count);
 static void get_mic_characteristics(struct audio_microphone_characteristic_t* mic_data,
                                     size_t* mic_count);
-void aml_audio_output_routing(struct aml_audio_device *adev, audio_devices_t cur_output_device);
-
 static void * g_aml_primary_adev = NULL;
 
 void *aml_adev_get_handle(void)
@@ -333,7 +332,8 @@ int out_get_playback_rate_parameters(struct audio_stream_out *stream,
 
 static void select_devices (struct aml_audio_device *adev)
 {
-    ALOGD ("%s(mode=%d, out_device=%#x)", __FUNCTION__, adev->mode, adev->out_device);
+    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    ALOGD ("%s(mode=%d, out_device=%s)", __FUNCTION__, adev->mode, aml_audio_device_to_string(adev->out_device, strBuf));
     int headset_on;
     int headphone_on;
     int speaker_on;
@@ -342,14 +342,14 @@ static void select_devices (struct aml_audio_device *adev)
     int mic_in;
     int headset_mic;
     int anlg_dock_headset_on;
-    headset_on = adev->out_device & AUDIO_DEVICE_OUT_WIRED_HEADSET;
-    headphone_on = adev->out_device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
-    speaker_on = adev->out_device & AUDIO_DEVICE_OUT_SPEAKER;
-    hdmi_on = adev->out_device & AUDIO_DEVICE_OUT_AUX_DIGITAL;
-    earpiece =  adev->out_device & AUDIO_DEVICE_OUT_EARPIECE;
+    headset_on = aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_WIRED_HEADSET);
+    headphone_on = aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_WIRED_HEADPHONE);
+    speaker_on = aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_SPEAKER);
+    hdmi_on = aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_AUX_DIGITAL);
+    earpiece =  aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_EARPIECE);
     mic_in = adev->in_device & (AUDIO_DEVICE_IN_BUILTIN_MIC | AUDIO_DEVICE_IN_BACK_MIC);
     headset_mic = adev->in_device & AUDIO_DEVICE_IN_WIRED_HEADSET;
-    anlg_dock_headset_on = adev->out_device & AUDIO_DEVICE_OUT_ANLG_DOCK_HEADSET;
+    anlg_dock_headset_on = aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_ANLG_DOCK_HEADSET);
     ALOGD ("%s : hs=%d , hp=%d, sp=%d, hdmi=0x%x,earpiece=0x%x", __func__,
              headset_on, headphone_on, speaker_on, hdmi_on, earpiece);
     ALOGD ("%s : in_device(%#x), mic_in(%#x), headset_mic(%#x)", __func__,
@@ -373,7 +373,8 @@ static void select_devices (struct aml_audio_device *adev)
 
 static void select_mode (struct aml_audio_device *adev)
 {
-    ALOGD ("%s(out_device=%#x)", __FUNCTION__, adev->out_device);
+    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    ALOGD ("%s(out_device=%s)", __FUNCTION__, aml_audio_device_to_string(adev->out_device, strBuf));
     ALOGD ("%s(in_device=%#x)", __FUNCTION__, adev->in_device);
     return;
 }
@@ -759,8 +760,10 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
     int channel_count = popcount (out->hal_channel_mask);
     bool hwsync_lpcm = (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC && out->config.rate  <= 48000 &&
                         audio_is_linear_pcm(out->hal_internal_format) && channel_count <= 2);
-
-    AM_LOGD("out:%p kvpairs:%s out->out_device:%#x, adev->out_device:%#x", stream, kvpairs, out->out_device, adev->out_device);
+    char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    char str2Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    AM_LOGD("out:%p kvpairs:%s out->out_device:%s, adev->out_device:%s", stream, kvpairs,
+        aml_audio_device_to_string(out->out_device, str1Buf), aml_audio_device_to_string(adev->out_device, str2Buf));
     parms = str_parms_create_str (kvpairs);
 
     ret = str_parms_get_str (parms, AUDIO_PARAMETER_STREAM_ROUTING, value, sizeof (value) );
@@ -768,7 +771,7 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
         val = atoi (value);
         pthread_mutex_lock (&adev->lock);
         pthread_mutex_lock (&out->lock);
-        if ( ( (adev->out_device & AUDIO_DEVICE_OUT_ALL) != val) && (val != 0) ) {
+        if (val != 0 && audio_is_input_device(val)) {
             ALOGI ("audio hw select device!\n");
             /* a change in output device may change the microphone selection */
             if (adev->active_input &&
@@ -934,7 +937,7 @@ static char *usb_hal_out_get_parameters(const struct audio_stream *stream, const
 {
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
-    if (is_include_usb_out_port(adev->out_device)) {
+    if (aml_audio_device_contains_out_usb(adev->out_device)) {
         pthread_mutex_lock(&adev->usb_lock);
         if (adev->usb == NULL) {
             audio_config_base_t data_config = {48000, AUDIO_CHANNEL_OUT_STEREO, AUDIO_FORMAT_PCM_16_BIT};
@@ -984,15 +987,15 @@ static uint32_t audiohal_get_latency (const struct audio_stream_out *stream)
     uint32_t a2dp_delay = 0, alsa_latency = 0, whole_latency = 0;
     int hdmi_delay = 0;
 
-    if (out->out_device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE ||
-        out->out_device & AUDIO_DEVICE_OUT_WIRED_HEADSET) {
+    if (aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
+        aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_WIRED_HEADSET)) {
         //do nothing.
-    } else if (out->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) {
+    } else if (aml_audio_device_contains_out_a2dp(out->out_device)) {
         a2dp_delay = a2dp_out_get_latency(adev);
         return a2dp_delay;
-    } else if (out->out_device & AUDIO_DEVICE_OUT_USB_HEADSET) {
+    } else if (aml_audio_device_contains_out_usb(out->out_device)) {
         //do nothing.
-    } else if (out->out_device & AUDIO_DEVICE_OUT_HDMI) {
+    } else if (aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_HDMI)) {
         if (adev->avsync_compensate_delay_ms < 0) {
             hdmi_delay = abs(adev->avsync_compensate_delay_ms);
             /*for youtube case, the delay can't set too big*/
@@ -1037,13 +1040,13 @@ static uint32_t out_get_latency (const struct audio_stream_out *stream)
     struct aml_audio_device *adev = out->dev;
     uint32_t a2dp_delay = 0, alsa_latency = 0, ms12_latency = 0, ms12_pipeline_latency = 0, whole_latency = 0;
 
-    if (out->out_device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE ||
-        out->out_device & AUDIO_DEVICE_OUT_WIRED_HEADSET) {
+    if (aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
+        aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_WIRED_HEADSET)) {
         //do nothing.
-    } else if (out->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) {
+    } else if (aml_audio_device_contains_out_a2dp(out->out_device)) {
         a2dp_delay = a2dp_out_get_latency(adev);
         return a2dp_delay;
-    } else if (out->out_device & AUDIO_DEVICE_OUT_USB_HEADSET) {
+    } else if (aml_audio_device_contains_out_usb(out->out_device)) {
         //do nothing.
     }
 
@@ -1675,7 +1678,8 @@ static int out_get_next_write_timestamp (const struct audio_stream_out *stream,
         return INVALID_STATE;
     }
     //HDMI output for WHA
-    if (adev->out_device & AUDIO_DEVICE_OUT_HDMI || adev->out_device & AUDIO_DEVICE_OUT_SPEAKER) {
+    if (aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_HDMI) ||
+        aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_SPEAKER)) {
         if (aml_out->is_normal_pcm && adev->ms12.dolby_ms12_enable) {
             ret = ms12_get_system_next_write_timestamp(stream, timestamp);
         } else {
@@ -1834,7 +1838,7 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
     origin_tv_nsec = timestamp->tv_nsec;
     /*the user set delay*/
     if (adev->avsync_compensate_delay_ms < 0 &&
-        get_output_by_devices(adev->cur_out_devices) == OUTPORT_HDMI) {
+        aml_audio_device_get_single_device(adev->cur_out_devices) == OUTPORT_HDMI) {
         int hdmi_delay_frames = abs(adev->avsync_compensate_delay_ms) * (int)(out->hal_rate / 1000);
         /*for youtube case, the delay can't set too big*/
         if (adev->compensate_video_enable) {
@@ -1851,7 +1855,7 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
     }
     /*compensate the avr delay for raw data*/
     if (adev->b_ott_tv_arc_connected &&
-        get_output_by_devices(adev->cur_out_devices) == OUTPORT_HDMI &&
+        aml_audio_device_get_single_device(adev->cur_out_devices) == OUTPORT_HDMI &&
         adev->sink_format != AUDIO_FORMAT_PCM_16_BIT) {
         int arc_delay_frames = abs(adev->arc_delay_ms) * (int)(out->hal_rate / 1000);
         if (*frames > arc_delay_frames) {
@@ -3061,7 +3065,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         audioFormat2Str(config->format), config->format, flags);
 
     R_CHECK_POINTER_LEGAL(-ENOMEM, out, "malloc aml_stream_out fail");
-
+    aml_audio_device_create(&out->out_device);
     if (pthread_mutex_init(&out->lock, NULL)) {
         ALOGE("%s pthread_mutex_init failed", __func__);
     }
@@ -3244,7 +3248,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->stream.common.set_format = out_set_format;
     out->stream.common.dump = out_dump;
     out->stream.common.set_parameters = out_set_parameters;
-    if (is_include_usb_out_port(devices)) {
+    if (audio_is_usb_out_device(devices)) {
         out->stream.common.get_parameters = usb_hal_out_get_parameters;
     } else {
         out->stream.common.get_parameters = out_get_parameters;
@@ -3264,7 +3268,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->stream.flush = out_flush_new;
     out->stream.set_playback_rate_parameters = out_set_playback_rate_parameters;
     out->stream.get_playback_rate_parameters = out_get_playback_rate_parameters;
-    out->out_device = devices;
+    aml_audio_device_add(out->out_device, devices);
     out->flags = flags;
     out->volume_l = 1.0;
     out->volume_r = 1.0;
@@ -3347,9 +3351,13 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
                 && eDolbyMS12Lib == adev->dolby_lib_type
                 && is_arc_connected(adev)
                 && (devices & AUDIO_DEVICE_OUT_HDMI_ARC)
-                && !(adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC)) {
+                && !aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI_ARC)) {
                 AM_LOGI("netflix : manualy aml_audio_output_routing to arc");
-                aml_audio_output_routing(adev, AUDIO_DEVICE_OUT_HDMI_ARC);
+                void* temp_devices = NULL;
+                aml_audio_device_create(&temp_devices);
+                aml_audio_device_add(temp_devices, AUDIO_DEVICE_OUT_HDMI_ARC);
+                aml_audio_output_routing(adev, temp_devices);
+                aml_audio_device_destroy(&temp_devices);
             }
         }
     }
@@ -3409,7 +3417,7 @@ err:
     pthread_mutex_destroy(&out->lock);
 
     pthread_mutex_destroy(&out->apts_update_lock);
-
+    aml_audio_device_destroy(&out->out_device);
     aml_audio_free(out);
     return ret;
 }
@@ -3468,8 +3476,9 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
 
     int ret = 0;
     int wait_cnt = 0;
-    AM_LOGI("io %d: out:%p dev:%s(%#x) flags:%#x, streamType:%s", out->io_handle, out,
-        audioDevType2Str(out->out_device), out->out_device, out->flags, streamType2Str(out->streamType));
+    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    AM_LOGI("io %d: out:%p dev:%s flags:%#x, streamType:%s", out->io_handle, out,
+        aml_audio_device_to_string(out->out_device, strBuf), out->flags, streamType2Str(out->streamType));
 
     adev->atmos_indicator_status = false;
     if (out->restore_hdmitx_selection) {
@@ -3669,6 +3678,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         aml_audio_free(out->hwsync);
         out->hwsync = NULL;
     }
+    aml_audio_device_destroy(&out->out_device);
     aml_audio_free(stream);
     pthread_mutex_unlock(&adev->stream_release_lock);
 
@@ -3676,9 +3686,11 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     out = NULL;
 }
 
-static int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t device, bool enable)
+int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t device, bool enable)
 {
-    AM_LOGI("all: %#x, pre:%#x, %s device: %s", adev->out_device, adev->cur_out_devices,
+    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    AM_LOGI("all: %s, pre:%s, %s device: %s", aml_audio_device_to_string(adev->out_device, strBuf),
+        aml_audio_device_to_string(adev->cur_out_devices, strBuf),
             enable? "unmute" : "mute", audioDevType2Str(device));
 
     switch (device) {
@@ -3724,7 +3736,7 @@ static int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices
         /* 1. audio_patch of Android cannot coexist with devices with different modules.
          * 2. So, we need to mute SPDIF when USB is inserted, and SPDIF also needs to mute when dev->dev is played.
          */
-        if (!adev->spdif_coexist_other || (adev->cur_out_devices & AUDIO_DEVICE_OUT_ALL_USB) != 0) {
+        if (!adev->spdif_coexist_other || aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
             set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPDIF, !enable, false/*no fade*/);
         }
         break;
@@ -3745,49 +3757,16 @@ static int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices
     }
 
     if (enable) {
-        adev->cur_out_devices |= device;
+        aml_audio_device_add(adev->cur_out_devices, device);
     } else {
-        adev->cur_out_devices &= ~device;
+        aml_audio_device_remove(adev->cur_out_devices, device);
     }
 
     // get_sink_format : depend on adev->cur_out_devices update
     if (enable && (device == AUDIO_DEVICE_OUT_HDMI_ARC)) {
         update_sink_format_after_hotplug(adev);
     }
-
-    char s[AUDIO_DEVICE_OUT_STR_LEN];
-    AM_LOGI("dev=%p cur_out_device=0x%x/%s",
-            adev, adev->cur_out_devices,
-            show_audio_device_out(adev->cur_out_devices, s, AUDIO_DEVICE_OUT_STR_LEN));
     return 0;
-}
-
-void aml_audio_output_routing(struct aml_audio_device *adev, audio_devices_t cur_output_device)
-{
-    audio_devices_t need_unmute_devices = ~adev->cur_out_devices & cur_output_device;
-    audio_devices_t need_mute_devices = adev->cur_out_devices & ~cur_output_device;
-    uint16_t i = 0;
-    audio_devices_t device = 0;
-
-    AM_LOGI("cur_devices:%#x unmute_devices:%#x, mute_devices:%#x",
-        adev->cur_out_devices, need_unmute_devices, need_mute_devices);
-    if (adev->is_arc_updating_sad) {
-        AM_LOGI("updating arc SAD, no routing required.");
-        return;
-    }
-    while ((device = 1 << i) != AUDIO_DEVICE_BIT_DEFAULT) {
-        if ((need_mute_devices & device) != 0) {
-            aml_audio_outport_enable(adev, device, false);
-        }
-        i++;
-    }
-    i = 0;
-    while ((device = 1 << i) != AUDIO_DEVICE_BIT_DEFAULT) {
-        if ((need_unmute_devices & device) != 0) {
-            aml_audio_outport_enable(adev, device, true);
-        }
-        i++;
-    }
 }
 
 static int check_usb_card_device(struct str_parms *parms, int device)
@@ -3831,8 +3810,9 @@ static int check_usb_card_device(struct str_parms *parms, int device)
 
 static void set_device_connect_state(struct aml_audio_device *adev, struct str_parms *parms, int device, bool state)
 {
-    AM_LOGI("state:%d, dev:%s(%#x), pre_out:%#x, pre_in:%#x", state, audioDevType2Str(device),
-        device, adev->out_device, adev->in_device);
+    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    AM_LOGI("state:%d, dev:%s(%#x), pre_out:%s, pre_in:%#x", state, audioDevType2Str(device),
+        device, aml_audio_device_to_string(adev->out_device, strBuf), adev->in_device);
 
     /*
      * AUDIO DEVICE OUT HDMI EARC is multi-bit mask, for convenience
@@ -3853,9 +3833,9 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                 clear_arc_cached_edid(adev);
             } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP) {
                 a2dp_out_open(adev);
-                adev->out_device |= device;
+                aml_audio_device_add(adev->out_device, device);
             } else if (device & AUDIO_DEVICE_OUT_ALL_USB) {
-                adev->out_device |= device;
+                aml_audio_device_add(adev->out_device, device);
                 if (adev->address != NULL) {
                     free(adev->address);
                 }
@@ -3863,7 +3843,7 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                 AM_LOGI("connect device:0x%x address=%p/'%s'", device, adev->address, adev->address);
             } else if (device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE ||
                        device & AUDIO_DEVICE_OUT_WIRED_HEADSET) {
-                adev->out_device |= device;
+                aml_audio_device_add(adev->out_device, device);
             }
         }
     } else {
@@ -3879,10 +3859,10 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                         aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_HDMI_ARC_AUDIO_ENABLE, false);
                 }
             } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP) {
-                adev->out_device &= (~device);
+                aml_audio_device_remove(adev->out_device, device);
                 a2dp_out_close(adev);
             } else if (device &  AUDIO_DEVICE_OUT_ALL_USB) {
-                adev->out_device &= (~device);
+                aml_audio_device_remove(adev->out_device, device);
                 AM_LOGI("disconnect device:0x%x address=%p", device, adev->address);
                 free(adev->address);
                 adev->address = NULL;
@@ -3895,7 +3875,7 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                 AM_LOGI("tag=usb usb_out_close");
             } else if (device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE||
                        device & AUDIO_DEVICE_OUT_WIRED_HEADSET) {
-                adev->out_device &= (~device);
+                aml_audio_device_remove(adev->out_device, device);
             }
         }
     }
@@ -4057,7 +4037,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         }
         adev->last_digital_audio_mode = adev->digital_audio_mode;
         //sysfs_set_sysfs_str(REPORT_DECODED_INFO, kvpairs);
-        if ((eDolbyMS12Lib == adev->dolby_lib_type) && (adev->out_device & AUDIO_DEVICE_OUT_ALL_A2DP)) {
+        if ((eDolbyMS12Lib == adev->dolby_lib_type) && aml_audio_device_contains_out_a2dp(adev->out_device)) {
             adev->a2dp_no_reconfig_ms12 = aml_audio_get_systime() + 2000000;
         }
         AM_LOGI("digital audio mode: %s", digitalAudioModeType2Str(adev->digital_audio_mode));
@@ -4602,7 +4582,8 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     ret = str_parms_get_int(parms, "hal_param_spdif_coexist_other", &val);
     if (ret >= 0) {
         adev->spdif_coexist_other = (val != 0);
-        if ((adev->cur_out_devices & AUDIO_DEVICE_OUT_SPDIF) == 0 && !adev->dev2mix_patch && adev->spdif_enable) {
+        if (!aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPDIF) &&
+            !adev->dev2mix_patch && adev->spdif_enable) {
             set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPDIF, !adev->spdif_coexist_other, false/*no fade*/);
         }
         goto exit;
@@ -4622,7 +4603,7 @@ static void adev_get_hal_control_volume_en(struct aml_audio_device *adev, char *
 {
     bool hal_control_vol_en = true;
     /* For STB product.*/
-    if ((!is_TV(adev)) && (adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI) != 0) {
+    if ((!is_TV(adev)) && aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
         /*  Audio_hal has no ability to control volume at the following scence:
          *    1. non-ms12, output non-pcm, cec closed.
          *    2. ms12, output non-pcm, cec closed, passthrough.
@@ -4643,7 +4624,7 @@ static void adev_get_hal_control_volume_en(struct aml_audio_device *adev, char *
     }
     sprintf (temp_buf, "hal_param_hal_control_vol_en=%d", hal_control_vol_en);
     if (adev->debug_flag) {
-        AM_LOGD("can hal control the platform volume, en:%d dev:%#x", hal_control_vol_en, adev->cur_out_devices);
+        AM_LOGD("can hal control the platform volume, en:%d", hal_control_vol_en);
     }
 }
 
@@ -4750,7 +4731,8 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
 #endif
        return strdup(temp_buf);
     } else if (strstr(keys, "HDMI Switch")) {
-        sprintf(temp_buf, "HDMI Switch=%d", (AUDIO_DEVICE_OUT_HDMI & adev->cur_out_devices || is_HDMI_connected(adev)));
+        sprintf(temp_buf, "HDMI Switch=%d",
+            (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI) || is_HDMI_connected(adev)));
         ALOGD("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (!strcmp(keys, "hal_param_tv_mute")) {
@@ -4834,7 +4816,9 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         ALOGI("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (strstr (keys, "hal_param_get_dap_speaker_status")) {
-        bool dap_speaker_status = adev->is_ms12_tuning_dat && (adev->cur_out_devices & AUDIO_DEVICE_OUT_SPEAKER) && (is_TV(adev) || is_SBR_active(adev));
+        bool dap_speaker_status = adev->is_ms12_tuning_dat &&
+            aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER) &&
+            (is_TV(adev) || is_SBR_active(adev));
         sprintf(temp_buf, "hal_param_get_dap_speaker_status=%d", dap_speaker_status);
         ALOGI("temp_buf %s dap_speaker_status=%d", temp_buf, dap_speaker_status);
         return strdup(temp_buf);
@@ -5679,7 +5663,7 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
         bool is_direct_pcm = is_direct_stream_and_pcm_format(aml_out);
         bool is_mmap_pcm = is_mmap_stream_and_pcm_format(aml_out);
         bool is_ms12_pcm_volume_control = (is_direct_pcm && !is_mmap_pcm);
-        bool is_a2dp_device = (aml_out->out_device & AUDIO_DEVICE_OUT_ALL_A2DP);
+        bool is_a2dp_device = aml_audio_device_contains_out_a2dp(aml_out->out_device);
 
         //ALOGI("%s is_ms12_pcm_volume_control:%d, is_a2dp_device:%d, out_device:0x%x, volume_l:%f",
         //        __func__, is_ms12_pcm_volume_control, is_a2dp_device, aml_out->out_device, aml_out->volume_l);
@@ -6061,7 +6045,11 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     }
 
     if (adev->a2dp_updated) {
-        ALOGI ("%s(), a2dp updated, need reconfig output, %d %d", __func__, adev->cur_out_devices, aml_out->out_device);
+        char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        char str2Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        AM_LOGI ("a2dp updated, need reconfig output, adev:%s out:%s",
+            aml_audio_device_to_string(adev->cur_out_devices, str1Buf),
+            aml_audio_device_to_string(aml_out->out_device, str2Buf));
         need_reconfig_output = true;
         adev->a2dp_updated = 0;
     }
@@ -6078,7 +6066,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
 
         adev->digital_audio_mode_updated = 0;
 
-        if (adev->cur_out_devices & AUDIO_DEVICE_OUT_SPEAKER) {
+        if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
             set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPEAKER, true, true/*use fade*/);
             clock_gettime(CLOCK_MONOTONIC, &adev->fmt_start_ts);
             adev->fmt_start_mute = true;
@@ -6086,7 +6074,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         }
     }
 
-    if ((adev->cur_out_devices & AUDIO_DEVICE_OUT_SPEAKER) && adev->fmt_start_mute) {
+    if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER) && adev->fmt_start_mute) {
         int flag = Stop_watch(adev->fmt_start_ts, adev->fmt_mdelay);
         if (!flag) {
             adev->fmt_start_mute = false;
@@ -6095,14 +6083,17 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     }
 
     /* here to check if the audio output routing changed. */
-    if (adev->cur_out_devices != aml_out->out_device) {
-        AM_LOGI("output routing changed, need reconfig output, adev_dev:%#x, out_dev:%#x",
-            adev->cur_out_devices, aml_out->out_device);
+    if (!aml_audio_device_equal(adev->cur_out_devices, aml_out->out_device)) {
+        char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        char str2Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        AM_LOGI("output routing changed, need reconfig output, adev:%s, out:%s",
+            aml_audio_device_to_string(adev->cur_out_devices, str1Buf),
+            aml_audio_device_to_string(aml_out->out_device, str2Buf));
         need_reconfig_output = true;
         if (eDolbyMS12Lib == adev->dolby_lib_type) {
             need_reset_decoder = false;
         }
-        aml_out->out_device = adev->cur_out_devices;
+        aml_audio_device_assign(aml_out->out_device, adev->cur_out_devices);
     }
 
     if (is_HDMI_reconnected(adev)) {
@@ -6436,7 +6427,8 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
             if (((is_arc_hdmi_updated(adev)) || (adev->a2dp_updated) || (adev->digital_audio_mode_updated) || is_HDMI_reconnected(adev))
                 && (adev->ms12.dolby_ms12_enable == true)) {
                 //? if we need protect
-                if ((adev->a2dp_no_reconfig_ms12 > 0) && (aml_out->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) && (adev->a2dp_updated == 0)) {
+                if ((adev->a2dp_no_reconfig_ms12 > 0) &&
+                    aml_audio_device_contains_out_a2dp(aml_out->out_device) && (adev->a2dp_updated == 0)) {
                     need_reset_decoder = false;
                     ALOGD("%s: a2dp output and change audio format, no reconfig ms12 for hdmi update", __func__);
                 } else {
@@ -6459,9 +6451,14 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
             }
 
             /* here to check if the audio output routing changed. */
-            if ((adev->cur_out_devices != aml_out->out_device) && (adev->ms12.dolby_ms12_enable == true)) {
-                ALOGI("%s(), output routing changed from 0x%x to 0x%x,need MS12 reconfig output", __func__, aml_out->out_device, adev->cur_out_devices);
-                aml_out->out_device = adev->cur_out_devices;
+            if (!aml_audio_device_equal(adev->cur_out_devices, aml_out->out_device) &&
+                (adev->ms12.dolby_ms12_enable == true)) {
+                char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+                char str2Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+                AM_LOGI("output routing changed from %s to %s,need MS12 reconfig output",
+                    aml_audio_device_to_string(aml_out->out_device, str1Buf),
+                    aml_audio_device_to_string(adev->cur_out_devices, str2Buf));
+                aml_audio_device_assign(aml_out->out_device, adev->cur_out_devices);
                 need_reconfig_output = true;
             }
             /* here to check if the hdmi audio output format dynamic changed. */
@@ -6475,7 +6472,9 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
         /* here to check if ms12 is already enabled, if main stream is doing init ms12, we don't need do it */
         /*coverity[missing_lock]*/
         if (!adev->ms12.dolby_ms12_enable && !adev->doing_reinit_ms12) {
-            ALOGI("%s(), 0x%x, Switching system output to MS12, need MS12 reconfig output", __func__, aml_out->out_device);
+            char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+            AM_LOGI("%s, Switching system output to MS12, need MS12 reconfig output",
+                aml_audio_device_to_string(aml_out->out_device, strBuf));
             need_reconfig_output = true;
             need_reset_decoder = true;
         }
@@ -6759,9 +6758,13 @@ ssize_t process_buffer_write(struct audio_stream_out *stream,
     audio_data_info_t data_info = { 0 };
     int fadein_detect_time_ms = adev->is_netflix ? NETFLIX_FADEIN_MAX_DETECT_TIME_MS : 0;
 
-    if (adev->cur_out_devices != aml_out->out_device) {
-        AM_LOGD("out:%p device:%x,%x", stream, aml_out->out_device, adev->cur_out_devices);
-        aml_out->out_device = adev->cur_out_devices;
+    if (!aml_audio_device_equal(adev->cur_out_devices, aml_out->out_device)) {
+        char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        char str2Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        AM_LOGD("out:%p out:%s, adev:%s", stream,
+            aml_audio_device_to_string(aml_out->out_device, str1Buf),
+            aml_audio_device_to_string(adev->cur_out_devices, str2Buf));
+        aml_audio_device_assign(aml_out->out_device, adev->cur_out_devices);
         config_output(stream, true);
     }
     if (adev->debug_flag) {
@@ -7509,8 +7512,6 @@ static void dump_audio_patch_set (struct audio_patch_set *patch_set)
         dump_audio_port_config (&patch->sinks[i]);
 }
 
-
-
 int adev_create_audio_patch(struct audio_hw_device *dev,
                                 unsigned int num_sources,
                                 const struct audio_port_config *sources,
@@ -7538,8 +7539,9 @@ int adev_create_audio_patch(struct audio_hw_device *dev,
     ret = patch_mgr_create_patch(aml_dev, num_sources, sources, num_sinks, sinks, handle);
     aml_dev->audio_hal_info.update_cnt = 0;
     aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_PCM);
-    AM_LOGI("dev=%p cur_out_device=0x%x",
-            aml_dev, aml_dev->cur_out_devices);
+    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    AM_LOGI("dev=%p cur_out_device:%s.", aml_dev,
+        aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
     return ret;
 }
 
@@ -7590,8 +7592,9 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
 
     dprintf(fd, "\n");
     dprintf(fd, "[AML_HAL]      TV platform     : %10d   |  SoundBar platform :    %d\n", is_TV(aml_dev), is_SBR(aml_dev));
-    dprintf(fd, "[AML_HAL] digital_audio_mode   : %10s   |  cur_out_devices   :    %#x\n",
-        digitalAudioModeType2Str(aml_dev->digital_audio_mode), aml_dev->cur_out_devices);
+    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    dprintf(fd, "[AML_HAL] digital_audio_mode   : %10s   |  cur_out_devices   :    %s\n",
+        digitalAudioModeType2Str(aml_dev->digital_audio_mode), aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
     dprintf(fd, "[AML_HAL]      A2DP gain       : %10f |  patch_src         :    %s\n",
         aml_dev->sink_gain[OUTPORT_A2DP], patchSrc2Str(get_dev_patch_src(aml_dev)));
     dprintf(fd, "[AML_HAL]      SPEAKER gain    : %10f |  HDMI gain         :    %f\n",
@@ -7856,6 +7859,8 @@ static int adev_close(hw_device_t *device)
     if (adev->tmp_buffer_8ch) {
         aml_audio_free(adev->tmp_buffer_8ch);
     }
+    aml_audio_device_destroy(&adev->out_device);
+    aml_audio_device_destroy(&adev->cur_out_devices);
 
     g_adev = NULL;
 
@@ -7934,23 +7939,11 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
     if (config->type == AUDIO_PORT_TYPE_DEVICE && config->role == AUDIO_PORT_ROLE_SOURCE) {
         android_dev_convert_to_hal_dev(config->ext.device.type, (int *)&inport);
         set_inport_gain(aml_dev, inport, DbToAmpl(config->gain.values[0] / 100.0));
-        AM_LOGI("set src_gain[%s]: %f, cur_out_devices:%#x", inputPort2Str(inport),
-            get_inport_gain(aml_dev, inport), aml_dev->cur_out_devices);
-        devs_nums = __builtin_popcount(aml_dev->cur_out_devices);
-        if (devs_nums == 1) {
-            out_device = aml_dev->cur_out_devices;
-        } else if (devs_nums == 2) {
-            /* If there are two sink devices, the SPDIF is removed because the priority of SPDIF is low. */
-            if (aml_dev->cur_out_devices & AUDIO_DEVICE_OUT_SPDIF) {
-                out_device = (aml_dev->cur_out_devices & (~AUDIO_DEVICE_OUT_SPDIF));
-            } else {
-                AM_LOGW("unsupported cur_out_devices:%#x, devs_nums:%d", aml_dev->cur_out_devices, devs_nums);
-                return -EINVAL;
-            }
-        } else if (devs_nums > 2) {
-            AM_LOGW("unsupported cur devs_nums:%d", devs_nums);
-            return -EINVAL;
-        }
+        char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        AM_LOGI("set src_gain[%s]: %f, cur_out_devices:%s", inputPort2Str(inport),
+            get_inport_gain(aml_dev, inport), aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
+        devs_nums = aml_audio_device_get_size(aml_dev->cur_out_devices);
+        out_device = aml_audio_device_get_one_ext_device(aml_dev->cur_out_devices);
     }
     if (devs_nums > 0) {
         android_dev_convert_to_hal_dev(out_device, (int *)&outport);
@@ -7958,8 +7951,9 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
         if (outport == OUTPORT_ANLG_DOCK_HEADSET || outport == OUTPORT_HDMI_ARC) {
             aml_dev->sink_gain[outport] = 1.0;
         }
-        AM_LOGI("set sink_gain[%s]: %f, cur_out_devices:%#x", outputPort2Str(outport),
-            aml_dev->sink_gain[outport], aml_dev->cur_out_devices);
+        char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        AM_LOGI("set sink_gain[%s]: %f, cur_out_devices:%s", outputPort2Str(outport),
+            aml_dev->sink_gain[outport], aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
     }
 
     if (config->role == AUDIO_PORT_ROLE_SOURCE && eDolbyMS12Lib == aml_dev->dolby_lib_type && is_TV(aml_dev)) {
@@ -7977,7 +7971,7 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
 
     /* for both dev->dev and mixer->dev, start volume ease */
     if (outport == OUTPORT_SPEAKER && aml_dev->last_sink_gain[outport] != aml_dev->sink_gain[outport] &&
-            aml_dev->cur_out_devices == AUDIO_DEVICE_OUT_SPEAKER) {
+            aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
         need_ease = true;
         if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
             /*
@@ -7992,7 +7986,8 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
             set_ms12_dap_postgain(&aml_dev->ms12, dap_postgain);
         }
     } else if (outport == OUTPORT_HEADPHONE && aml_dev->last_sink_gain[outport] != aml_dev->sink_gain[outport] &&
-            (AUDIO_DEVICE_OUT_WIRED_HEADPHONE == aml_dev->cur_out_devices || AUDIO_DEVICE_OUT_WIRED_HEADSET == aml_dev->cur_out_devices)) {
+            (aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
+            aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADSET))) {
         need_ease = true;
     }
 
@@ -8113,8 +8108,9 @@ static int adev_add_device_effect(struct audio_hw_device *dev,
 {
     int status;
     struct aml_audio_device *aml_dev = (struct aml_audio_device *) dev;
-
-    ALOGD("func:%s device:%d effect_handle_t:%p, cur_out_devices:%#x", __func__, device, effect, aml_dev->cur_out_devices);
+    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    AM_LOGD("device:%d effect_handle_t:%p, cur_out_devices:%s", device, effect,
+        aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
     pthread_mutex_lock (&aml_dev->lock);
     status = aml_add_audio_effect(&aml_dev->native_postprocess, effect, device);
     pthread_mutex_unlock (&aml_dev->lock);
@@ -8126,8 +8122,9 @@ static int adev_remove_device_effect(struct audio_hw_device *dev,
 {
     int status;
     struct aml_audio_device *aml_dev = (struct aml_audio_device *) dev;
-
-    ALOGD("func:%s device:%d effect_handle_t:%p, cur_out_devices:%#x", __func__, device, effect, aml_dev->cur_out_devices);
+    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    AM_LOGD("device:%d effect_handle_t:%p, cur_out_devices:%s", device, effect,
+        aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
     pthread_mutex_lock (&aml_dev->lock);
     status = aml_remove_audio_effect(&aml_dev->native_postprocess, effect, device);
     pthread_mutex_unlock (&aml_dev->lock);
@@ -8214,7 +8211,8 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 #ifdef LOWPOWER_DSP_FFV
     dsp_ffv_dev_init(adev);
 #endif
-
+    aml_audio_device_create(&adev->out_device);
+    aml_audio_device_create(&adev->cur_out_devices);
     adev->is_ui_force_dap_disable = 1;
     adev->atmos_indicator_status = false;
     adev->hw_device.common.tag = HARDWARE_DEVICE_TAG;
@@ -8312,7 +8310,8 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
     /* Set the default route before the PCM stream is opened */
     adev->mode = AUDIO_MODE_NORMAL;
-    adev->out_device = AUDIO_DEVICE_OUT_SPEAKER | AUDIO_DEVICE_OUT_SPDIF;
+    aml_audio_device_add(adev->out_device, AUDIO_DEVICE_OUT_SPEAKER);
+    aml_audio_device_add(adev->out_device, AUDIO_DEVICE_OUT_SPDIF);
     adev->in_device = AUDIO_DEVICE_IN_BUILTIN_MIC & ~AUDIO_DEVICE_BIT_IN;
     adev->hi_pcm_mode = false;
     adev->last_sink_capability = 0;
@@ -8629,6 +8628,8 @@ err_out_32_buf:
 err_out_16_buf:
     aml_audio_free(adev->out_16_buf);
 err_adev:
+    aml_audio_device_destroy(&adev->out_device);
+    aml_audio_device_destroy(&adev->cur_out_devices);
     aml_audio_free(adev);
 err:
     pthread_mutex_unlock(&adev_mutex);

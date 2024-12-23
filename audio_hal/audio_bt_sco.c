@@ -26,6 +26,7 @@
 #include "alsa_device_parser.h"
 #include "aml_audio_timer.h"
 #include "aml_dump_debug.h"
+#include "aml_audio_device_manager.h"
 
 static const struct pcm_config config_bt = {
     .channels = 1,
@@ -170,7 +171,8 @@ ssize_t write_to_sco(struct aml_audio_device *adev, audio_config_base_t *config,
     int ret = 0;
 
     if (adev->debug_flag) {
-        ALOGI("[%s:%d] bytes:%zu, out_device:%#x", __func__, __LINE__, bytes, adev->out_device);
+        char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        AM_LOGI("bytes:%zu, out_device:%s", bytes, aml_audio_device_to_string(adev->out_device, strBuf));
     }
 
     if (!bt->active) {

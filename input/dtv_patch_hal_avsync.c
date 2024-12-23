@@ -47,6 +47,7 @@
 #include "dtv_private_object.h"
 #include "aml_ddp_dec_api.h"
 #include "audio_hw_resource_mgr.h"
+#include "aml_audio_device_manager.h"
 #include "dolby_lib_api.h"
 
 int32_t PtsServ_close(int PServerDev)

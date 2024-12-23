@@ -35,6 +35,7 @@
 #include "aml_config_data.h"
 #include "audio_hw_resource_mgr.h"
 #include "dtv_private_object.h"
+#include "aml_audio_device_manager.h"
 
 typedef struct spdifout_handle {
     int device_id; /*used for refer aml_dev->alsa_handle*/
@@ -285,14 +286,14 @@ void aml_audio_set_spdif_format(int spdif_port, eMixerSpdif_Format aml_spdif_for
         if (aml_spdif_format == AML_DOLBY_DIGITAL_PLUS) {
             set_output_device_mute(aml_dev, AUDIO_DEVICE_OUT_SPDIF, true, false/*no fade*/);
         } else {
-            if (aml_dev->spdif_enable && ((aml_dev->cur_out_devices & AUDIO_DEVICE_OUT_SPDIF) != 0 ||
+            if (aml_dev->spdif_enable && (aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_SPDIF) ||
                 aml_dev->spdif_coexist_other)) {
                 set_output_device_mute(aml_dev, AUDIO_DEVICE_OUT_SPDIF, false, false/*no fade*/);
             }
         }
     } else if (spdif_port == PORT_SPDIFB) {
         spdif_format_ctr_id = AML_MIXER_ID_SPDIF_B_FORMAT;
-        if (aml_dev->spdif_enable && ((aml_dev->cur_out_devices & AUDIO_DEVICE_OUT_SPDIF) != 0 ||
+        if (aml_dev->spdif_enable && (aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_SPDIF) ||
             aml_dev->spdif_coexist_other)) {
             set_output_device_mute(aml_dev, AUDIO_DEVICE_OUT_SPDIF, false, false/*no fade*/);
         }
@@ -674,12 +675,12 @@ int aml_audio_spdifout_process(void *phandle, void *buffer, size_t byte)
 
 
     if (is_dev_patch_exist(aml_dev)) {
-        if (aml_dev->sink_gain[get_output_by_devices(aml_dev->cur_out_devices)] < FLOAT_ZERO && is_STB(aml_dev)) {
+        if (aml_dev->sink_gain[aml_audio_device_get_single_device(aml_dev->cur_out_devices)] < FLOAT_ZERO && is_STB(aml_dev)) {
             b_mute = true;
         }
     }
     // Mute spdif output is required after bt connection.
-    if ((aml_dev->cur_out_devices & AUDIO_DEVICE_OUT_ALL_A2DP) != 0) {
+    if (aml_audio_device_contains_out_a2dp(aml_dev->cur_out_devices)) {
         b_mute = true;
     }
 

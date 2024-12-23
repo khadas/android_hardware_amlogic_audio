@@ -42,6 +42,7 @@
 #include "audio_hw_resource_mgr.h"
 #include "dtv_private_object.h"
 #include "aml_audio_ms12_sync.h"
+#include "aml_audio_device_manager.h"
 
 #ifdef MS12_V24_ENABLE
 #include "audio_hw_ms12_v2.h"
@@ -431,13 +432,16 @@ void get_sink_format(struct audio_stream_out *stream)
     get_sink_pcm_capability(adev);
 
     adev->bDVEnable = get_sink_dv_capability();
-
-    AM_LOGI("out:%p out devices:%#x cur_out_devices:%#x format:%s(%#x) digital_mode(%s) sink cap:%s(%#x)", aml_out,
-          adev->out_device, adev->cur_out_devices, audioFormat2Str(aml_out->hal_internal_format), aml_out->hal_internal_format,
+    char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    char str2Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    AM_LOGI("out:%p out devices:%s cur_out_devices:%s format:%s(%#x) digital_mode(%s) sink cap:%s(%#x)", aml_out,
+          aml_audio_device_to_string(adev->out_device, str1Buf), aml_audio_device_to_string(adev->cur_out_devices, str2Buf),
+          audioFormat2Str(aml_out->hal_internal_format), aml_out->hal_internal_format,
           digitalAudioModeType2Str(adev->digital_audio_mode), audioFormat2Str(sink_capability), sink_capability);
 
 
-    if (adev->cur_out_devices & AUDIO_DEVICE_OUT_ALL_A2DP || adev->cur_out_devices & AUDIO_DEVICE_OUT_ALL_USB) {
+    if (aml_audio_device_contains_out_a2dp(adev->cur_out_devices) ||
+        aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
         ALOGD("get_sink_format: a2dp and usb set to pcm");
         adev->sink_format = AUDIO_FORMAT_PCM_16_BIT;
         adev->sink_capability = AUDIO_FORMAT_PCM_16_BIT;
@@ -494,7 +498,7 @@ void get_sink_format(struct audio_stream_out *stream)
     // condition 1: ARC port, single output.
     // condition 2: for STB case with dolby-ms12 libs
     // condition 3: T7 BDS with HDMITX case
-    if ((adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC) != 0 || !is_TV(adev)) {
+    if (aml_audio_device_contains_out_arc(adev->cur_out_devices) || !is_TV(adev)) {
         struct audio_board_config *bd_config = &adev->board_config;
         ALOGI("%s() HDMI ARC or mbox + dvb case", __FUNCTION__);
         switch (adev->digital_audio_mode) {
@@ -531,7 +535,7 @@ void get_sink_format(struct audio_stream_out *stream)
             /*if the sink device only support pcm, we check whether we can output dd or dts to spdif,
              *For arc case, we can't support pcm and dd dual output, so we limit it to non arc case
              */
-            if (bd_config->spdif_independent && ((adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC) == 0) && adev->dual_spdif_support) {
+            if (bd_config->spdif_independent && (!aml_audio_device_contains_out_arc(adev->cur_out_devices)) && adev->dual_spdif_support) {
                 if (sink_audio_format == AUDIO_FORMAT_PCM_16_BIT) {
                     if (is_dts_format(source_format)) {
                         optical_audio_format = MIN(source_format, AUDIO_FORMAT_DTS);
@@ -578,7 +582,7 @@ void get_sink_format(struct audio_stream_out *stream)
             }
             optical_audio_format = sink_audio_format;
             /*if the sink device only support pcm, we check whether we can output dd or dts to spdif*/
-            if (bd_config->spdif_independent && ((adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC) == 0) && adev->dual_spdif_support) {
+            if (bd_config->spdif_independent && (!aml_audio_device_contains_out_arc(adev->cur_out_devices)) && adev->dual_spdif_support) {
                 if (sink_audio_format == AUDIO_FORMAT_PCM_16_BIT) {
                     if (is_dts_format(source_format)) {
                         optical_audio_format = MIN(source_format, AUDIO_FORMAT_DTS);
@@ -760,7 +764,8 @@ void aml_stream_out_dump(struct aml_stream_out *aml_out, int fd)
 {
     if (aml_out) {
         dprintf(fd, "\t\t-usecase: %s\n", streamType2Str(aml_out->streamType));
-        dprintf(fd, "\t\t-out device: %#x\n", aml_out->out_device);
+        char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        dprintf(fd, "\t\t-out device: %s\n", aml_audio_device_to_string(aml_out->out_device, strBuf));
         dprintf(fd, "\t\t-is tv source stream: %s\n", aml_out->is_tv_src_stream?"true":"false");
         dprintf(fd, "\t\t-stream status:%d %s\n", aml_out->stream_status, stream_status_2_string[aml_out->stream_status]);
         dprintf(fd, "\t\t-standby: %s\n", aml_out->standby?"true":"false");
@@ -1230,8 +1235,11 @@ static int update_audio_hal_info(struct aml_audio_device *adev, audio_format_t f
         ALOGD("%s() audio hal format change to %x, atmos flag = %d, is_dolby_atmos = %d, dts_hp_x = %d, update_type = %d is_dolby_atmos_off = %d virtual_bass_enable %d\n",
             __FUNCTION__, adev->audio_hal_info.format, adev->audio_hal_info.is_dolby_atmos, adev->ms12.focus_is_dolby_atmos,
             is_headphone_x, adev->audio_hal_info.update_type, is_dolby_atmos_off, get_ms12_dap_virtual_bass_enable());
-        ALOGD("%s() cur_out_devices %#x, dap_bypass_enable = %d, is_ms12_tuning_dat = %d, dolby_ms12_enable = %d, output_config = %#x\n",
-            __FUNCTION__, adev->cur_out_devices, adev->ms12.dap_bypass_enable, adev->is_ms12_tuning_dat, ms12->dolby_ms12_enable, ms12->output_config);
+
+        char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        ALOGD("%s() cur_out_devices %s, dap_bypass_enable = %d, is_ms12_tuning_dat = %d, dolby_ms12_enable = %d, output_config = %#x\n",
+            __FUNCTION__, aml_audio_device_to_string(adev->cur_out_devices, str1Buf), adev->ms12.dap_bypass_enable,
+            adev->is_ms12_tuning_dat, ms12->dolby_ms12_enable, ms12->output_config);
 
         /* This dolby audio infor is required by the info bar. */
         /* if (eDolbyMS12Lib == adev->dolby_lib_type && adev->enable_soundbar_mode && ((update_type >= TYPE_AC3) && (update_type <=TYPE_MAT))) {

@@ -267,7 +267,7 @@ static ssize_t bus_out_write(struct audio_stream_out *stream, const void* buffer
     }
 
     struct aml_audio_device *adev = out->adev;
-    if (is_include_a2dp_out_port(adev->out_device) && adev->a2dp_out_follow_bus_id == out->bus_id) {
+    if (aml_audio_device_contains_out_a2dp(adev->out_device) && adev->a2dp_out_follow_bus_id == out->bus_id) {
         audio_config_base_t in_data_config = {out->src_config.sample_rate, out->src_config.channel_mask, out->src_config.format};
         a2dp_out_write(adev, &in_data_config, buffer, bytes);
         out->sink_to_a2dp = true;
@@ -308,7 +308,7 @@ static int bus_out_get_presentation_position(const struct audio_stream_out *stre
 
     pthread_mutex_lock(&out->lock);
 
-    if (is_include_a2dp_out_port(adev->out_device) && adev->a2dp_out_follow_bus_id == out->bus_id) {
+    if (aml_audio_device_contains_out_a2dp(adev->out_device) && adev->a2dp_out_follow_bus_id == out->bus_id) {
         uint64_t a2dp_latency_frames = a2dp_out_get_latency(adev) * out->src_config.sample_rate / MSEC_PER_SEC;
         if (out->written_all_frames > a2dp_latency_frames) {
             *frames = out->written_all_frames - a2dp_latency_frames;

@@ -42,6 +42,7 @@
 #include "dolby_lib_api.h"
 #include "tv_private_object.h"
 #include "audio_hw_resource_mgr.h"
+#include "aml_audio_device_manager.h"
 
 
 #ifdef ENABLE_AEC_APP
@@ -1014,9 +1015,9 @@ static ssize_t output_port_stereo_post_process(output_port *port, void *buffer, 
         audio_post_process(port->postprocess, buffer, frames, src_cfg->format);
     if (adev->enable_soundbar_mode) {
         float port_gain = 1.0;
-        if ((adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI) != 0) {
+        if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
             port_gain = adev->sink_gain[OUTPORT_HDMI];
-        } else if ((adev->cur_out_devices & AUDIO_DEVICE_OUT_SPEAKER) != 0) {
+        } else if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
             port_gain = adev->sink_gain[OUTPORT_SPEAKER];
         }
         int samples = bytes / audio_bytes_per_sample(src_cfg->format);

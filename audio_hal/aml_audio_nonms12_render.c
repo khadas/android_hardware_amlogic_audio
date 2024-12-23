@@ -45,6 +45,7 @@
 #include "audio_hw_ms12.h"
 #include "aml_stream_manager.h"
 #include "audio_data_process.h"
+#include "aml_audio_device_manager.h"
 
 
 static void aml_audio_stream_volume_process(struct audio_stream_out *stream, void *buf, int sample_size, int channels, int bytes) {
@@ -523,7 +524,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         useAudioMixer = true;
                         if (adev->dev2mix_patch) {
                             if (patch && (patch->need_do_avsync == true) && (patch->input_signal_stable == false) &&
-                                ((adev->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) || (adev->out_device & AUDIO_DEVICE_OUT_ALL_USB)) &&
+                                (aml_audio_device_contains_out_a2dp(adev->out_device) || aml_audio_device_contains_out_usb(adev->out_device)) &&
                                 ((adev->in_device & AUDIO_DEVICE_IN_HDMI) || (adev->in_device & AUDIO_DEVICE_IN_LINE))){
                             } else {
                                 tv_in_write(stream, dec_data, pcm_len);
@@ -792,8 +793,10 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
 
     adev->dtslib_bypass_enable = 0;
 
-    if ( (adev->cur_out_devices == OUTPORT_HEADPHONE) || (adev->cur_out_devices == OUTPORT_A2DP) ||
-         (adev->cur_out_devices == OUTPORT_HDMI_ARC) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) ||
+    if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADSET) ||
+        aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
+        aml_audio_device_contains_out_a2dp(adev->cur_out_devices) ||
+        aml_audio_device_contains_out_arc(adev->cur_out_devices) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) ||
          (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF) || (adev->native_postprocess.vx_force_stereo == 1)) {
         dca_set_out_ch_internal(2);
         ALOGD("%s(): set 2 ch because of effect_mode", __func__);
@@ -835,7 +838,8 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
             dtsx_config->passthroug_enable = 0;
         }
 
-        if ((adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC) != 0 || (adev->cur_out_devices & AUDIO_DEVICE_OUT_HDMI) != 0) {
+        if (aml_audio_device_contains_out_arc(adev->cur_out_devices) ||
+            aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
             dtsx_config->is_hdmi_output = 1;
         } else {
             dtsx_config->is_hdmi_output = 0;

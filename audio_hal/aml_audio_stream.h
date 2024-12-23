@@ -521,11 +521,6 @@ static inline alsa_device_t usecase_to_device(stream_type_t streamType)
     }
 }
 
-static inline bool is_hdmi_out(audio_devices_t cur_out_devices) {
-    return (cur_out_devices & AUDIO_DEVICE_OUT_HDMI_ARC) || (cur_out_devices & AUDIO_DEVICE_OUT_HDMI);
-}
-
-
 struct audio_stream_out;
 struct audio_stream_in;
 

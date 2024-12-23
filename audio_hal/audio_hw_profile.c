@@ -38,6 +38,7 @@
 #include "alsa_device_parser.h"
 #include "dolby_lib_api.h"
 #include "audio_hw_resource_mgr.h"
+#include "aml_audio_device_manager.h"
 
 #define SOUND_CARDS_PATH "/proc/asound/cards"
 #define SOUND_PCM_PATH  "/proc/asound/pcm"
@@ -982,7 +983,7 @@ char*  get_hdmi_sink_cap_new(const char *keys, audio_format_t format, struct aml
                             strcat(aud_cap, temp);
                         }
                     }
-                    if (adev->out_device & AUDIO_DEVICE_OUT_USB_DEVICE) {
+                    if (aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_USB_DEVICE)) {
                         strcat(aud_cap, "|352800"); // for DSD
                     }
                     ALOGI("%s format =0x%x support rate =%s", __func__, format , aud_cap);
@@ -2106,9 +2107,9 @@ char *out_get_parameters_wrapper_about_sup_sampling_rates__channels__formats(con
             cap = strdup ("sup_channels=AUDIO_CHANNEL_OUT_MONO|AUDIO_CHANNEL_OUT_STEREO");
         }
     } else {
-        if (out->out_device & AUDIO_DEVICE_OUT_HDMI_ARC) {
+        if (aml_audio_device_contains_out_arc(out->out_device)) {
             cap = (char *) get_hdmi_arc_cap(&adev->hw_device, keys, format);
-        } else if (out->out_device & AUDIO_DEVICE_OUT_ALL_A2DP) {
+        } else if (aml_audio_device_contains_out_a2dp(out->out_device)) {
             cap = (char *) strdup_a2dp_cap_default(adev, keys, format);
         } else {
             if (out->is_tv_platform == 1) {
@@ -2192,7 +2193,7 @@ static int close_one(int x, const int *a, size_t n) {
     return close;
 }
 
-int nego_sample_rate(int input_rate, audio_format_t fmt, audio_devices_t devices)
+int nego_sample_rate(int input_rate, audio_format_t fmt, void* devices)
 {
     // we guess spdif support sample list here
     const int spdif_rates[] = {48000, 88200, 96000, 176400, 192000};
@@ -2202,7 +2203,7 @@ int nego_sample_rate(int input_rate, audio_format_t fmt, audio_devices_t devices
     const int *a;
     size_t n; // sample rate list
 
-    if (devices == AUDIO_DEVICE_OUT_HDMI) {
+    if (aml_audio_device_to_mask(devices) == AUDIO_DEVICE_OUT_HDMI) {
         audio_profile_cap_t *audio_cap_item = get_edid_support_audio_format(fmt);
         if (audio_cap_item) {
             a = audio_cap_item->samplerate;
@@ -2211,7 +2212,7 @@ int nego_sample_rate(int input_rate, audio_format_t fmt, audio_devices_t devices
             a = default_rates;
             n = sizeof(default_rates) / sizeof(default_rates[0]);
         }
-    } else if (devices == AUDIO_DEVICE_OUT_SPDIF) {
+    } else if (aml_audio_device_to_mask(devices) == AUDIO_DEVICE_OUT_SPDIF) {
         a = spdif_rates;
         n = sizeof(spdif_rates) / sizeof(spdif_rates[0]);
     } else {
@@ -2222,9 +2223,10 @@ int nego_sample_rate(int input_rate, audio_format_t fmt, audio_devices_t devices
     rate = close_one(input_rate, a, n);
     rate = MAX(rate, 48000);
 #define ARRAY_STR_LEN 64
-    char s0[AUDIO_DEVICE_OUT_STR_LEN], s1[ARRAY_STR_LEN];
-    AM_LOGV("tag=rate input rate=%d fmt=0x%x device=0x%x/%s sup_sampling_rates='%s' -> rate=%d",
-            input_rate, fmt, devices, show_audio_device_out(devices, s0, AUDIO_DEVICE_OUT_STR_LEN),
+    char s1[ARRAY_STR_LEN];
+    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    AM_LOGV("tag=rate input rate=%d fmt=0x%x device=%s sup_sampling_rates='%s' -> rate=%d",
+            input_rate, fmt, aml_audio_device_to_string(devices, strBuf),
             show_int_array(a, n, '|', s1, ARRAY_STR_LEN),
             rate);
     return rate;

@@ -363,7 +363,7 @@ struct aml_audio_device {
     int mode;
     bool enable_hfp;
     audio_devices_t in_device;
-    audio_devices_t out_device;
+    void* out_device;
     int in_call;
     struct aml_stream_in *active_input;
     bool mic_mute;
@@ -396,7 +396,7 @@ struct aml_audio_device {
     /* for port config info */
     float sink_gain[OUTPORT_MAX];
     float speaker_volume;
-    audio_devices_t cur_out_devices;
+    void* cur_out_devices;
     struct aml_stream_out *active_outputs[STREAM_TYPE_MAX];
 
     /* indicates atv to mixer patch, no need HAL patching  */
@@ -682,7 +682,7 @@ struct aml_stream_out {
     unsigned int hal_ch;
     unsigned int hal_frame_size;
     audio_output_flags_t flags;
-    audio_devices_t out_device;
+    void* out_device;
     audio_io_handle_t io_handle;
     struct pcm *pcm;
     struct resampler_itfe *resampler;
@@ -1202,7 +1202,6 @@ static inline audio_format_t get_primary_out_format(struct aml_audio_device *ade
 audio_format_t get_output_format(struct audio_stream_out *stream);
 
 bool dtv_tuner_framework(struct audio_stream_out *stream);
-void aml_audio_output_routing(struct aml_audio_device *adev, audio_devices_t cur_output_device);
 
 int do_output_standby_l(struct audio_stream *stream);
 
@@ -1227,6 +1226,8 @@ void *adev_get_handle();
  */
 void *aml_adev_get_handle(void);
 int _get_stream_write_func(struct aml_stream_out *aml_out);
+
+int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t device, bool enable);
 
 audio_format_t get_non_ms12_output_format(audio_format_t src_format, struct aml_audio_device *aml_dev);
 
