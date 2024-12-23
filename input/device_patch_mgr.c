@@ -219,7 +219,6 @@ static const char* patch_type_to_str(int patch_type)
 
 static inline bool is_patch_exist_mgr(struct patch_manager *patch_mgr)
 {
-
     struct listnode *node = NULL;
     struct audio_patch_set *patch_set_tmp = NULL;
     struct audio_patch *patch_tmp = NULL;

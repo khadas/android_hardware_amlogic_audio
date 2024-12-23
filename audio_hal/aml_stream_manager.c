@@ -294,12 +294,12 @@ struct aml_stream_out * aml_get_main_active_stream(audio_format_t audio_format)
             ptmp = (struct stream_infos *)item;
             amlStream = (struct aml_stream_out *)ptmp->pStream;
             if (amlStream->hal_internal_format == audio_format) {
-                break;
+                return amlStream;
             }
         }
     }
 
-    return amlStream;
+    return NULL;
 }
 
 
