@@ -35,6 +35,7 @@ extern "C" {
 #include "audio_hw_utils.h"
 #include "aml_audio_stream.h"
 #include "aml_audio_timer.h"
+#include "aml_stream_manager.h"
 }
 using namespace std;
 using android::bluetooth::audio::aidl::BluetoothAudioPortAidlOut;
@@ -557,6 +558,9 @@ ssize_t a2dp_out_write(struct aml_audio_device *adev, audio_config_base_t *confi
     const uint32_t period_time_ms = 32;
     const uint32_t period_time_size = one_ms_data * period_time_ms;
 
+    if (!aml_get_is_exist_active_stream()) {
+        return bytes;
+    }
     if (bytes == 0) {
         AM_LOGW("bytes is 0");
         return -1;
