@@ -415,8 +415,9 @@ int ms12_scaletempo(void *priv_data __unused, void *info __unused) {
     return 0;
 }
 
-
-
+void ms12_close_all_spdifout(struct dolby_ms12_desc *ms12 __unused) {
+    return;
+}
 
 int set_system_app_mixing_status(struct aml_stream_out *aml_out __unused, int stream_status __unused)
 {

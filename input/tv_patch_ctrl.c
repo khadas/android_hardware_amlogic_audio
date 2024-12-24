@@ -55,6 +55,7 @@
 #include "component_picture_mode.h"
 #include "audio_data_process.h"
 #include "tv_private_object.h"
+#include "audio_hw_ms12_v2.h"
 
 #define INVALID_TYPE                -1
 #define MINUS_3_DB_IN_FLOAT M_SQRT1_2 // -3dB = 0.70710678
@@ -599,10 +600,11 @@ int stream_check_reconfig_param(struct audio_stream_out *stream)
         }
         if (adev->dolby_lib_type == eDolbyDcvLib && adev->useAudioMixer)
             tv_obj->gamemode_reconfig_alsa = true;
-        else if (adev->dolby_lib_type == eDolbyMS12Lib && continuous_mode(adev) && ms12->dolby_ms12_enable)
+        else if (adev->dolby_lib_type == eDolbyMS12Lib && continuous_mode(adev) && ms12->dolby_ms12_enable) {
             alsa_out_reconfig_params((struct audio_stream_out *)adev->ms12_out);
-        else
-            alsa_out_reconfig_params(stream);
+            ms12_close_all_spdifout(ms12);
+        } else
+           alsa_out_reconfig_params(stream);
         reconfig_dev_pic_mode_out(adev, false);
 
         if (adev->dolby_lib_type == eDolbyMS12Lib)

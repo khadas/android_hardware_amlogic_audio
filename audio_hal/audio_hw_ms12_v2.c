@@ -744,7 +744,7 @@ int get_ms12_codec_format_info(struct dolby_ms12_desc *ms12,struct codec_format_
     return 0;
 }
 
-static void ms12_close_all_spdifout(struct dolby_ms12_desc *ms12) {
+void ms12_close_all_spdifout(struct dolby_ms12_desc *ms12) {
     int i = 0;
     struct aml_audio_device *adev = adev_get_handle();
     pthread_mutex_lock(&adev->bitstream_lock);

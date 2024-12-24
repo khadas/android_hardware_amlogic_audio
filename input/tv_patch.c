@@ -883,6 +883,12 @@ void *audio_patch_output_threadloop(void *data)
     pthread_mutex_lock(&aml_dev->lock);
     do_output_standby_l((struct audio_stream *)out);
     pthread_mutex_unlock(&aml_dev->lock);
+    if (get_dev_pic_mode(aml_dev) == PQ_GAME && patch->input_src == AUDIO_DEVICE_IN_HDMI)  {
+        AM_LOGI("---exit game mode!restore alsa para!");
+        set_dev_pic_mode(aml_dev, PQ_STANDARD);
+        reconfig_dev_pic_mode_out(aml_dev, true);
+        stream_check_reconfig_param(stream_out);
+    }
     adev_close_output_stream_new(patch->dev, &out->stream);
     if (patch->out_buf) {
         aml_audio_free(patch->out_buf);
