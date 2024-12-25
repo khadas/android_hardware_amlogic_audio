@@ -240,6 +240,7 @@ int dtsx_set_out_ch_internal(dtsx_dec_t *dtsx_dec, int ch_num);
 uint32_t dtsx_get_out_chmask_internal(dtsx_dec_t *dtsx_dec);
 
 int aml_dtsx_update_runtime_params(dtsx_dec_t *dtsx_dec, struct str_parms *parms);
+int aml_dtsx_get_runtime_params(dtsx_dec_t *dtsx_dec, const char *keys, char *keys_values);
 
 aml_dec_func_t *get_dtsx_dec_func_handle(void);
 extern aml_dec_func_t aml_dtsx_func;

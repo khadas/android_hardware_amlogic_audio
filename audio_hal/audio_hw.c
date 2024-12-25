@@ -4966,6 +4966,13 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         }
     }
 
+    if (eDTSXLib == adev->dts_lib_type) {
+        if (strstr (keys, "dtsx_")) {
+            if (aml_dtsx_get_runtime_params(&adev->dts_x, keys, temp_buf) == 0)
+                return strdup(temp_buf);
+        }
+    }
+
 #ifdef AUDIOHAL_ENABLE_AIDL
     if (strstr (keys, "additional_output_device_delay")) {
         ALOGI("additional_output_device_delay not support return 0");
@@ -4974,6 +4981,7 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
     AM_LOGD("keys:%s not find return keys:%s for aidl vts",keys,keys);
     return  strdup(keys);
 #endif
+
     return strdup("");
 }
 
