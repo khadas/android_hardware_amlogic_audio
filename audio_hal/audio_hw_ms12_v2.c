@@ -1109,28 +1109,13 @@ int get_the_dolby_ms12_prepared(
     set_dolby_ms12_downmix_mode(adev);
 
     ms12->dual_bitstream_support = adev->dual_spdif_support;
-    if (adev->sink_capability == AUDIO_FORMAT_MAT && !netflix_request_dd_output()) {
-        output_config = MS12_OUTPUT_MASK_STEREO | MS12_OUTPUT_MASK_MAT;
-    } else {
-        if (is_TV(adev)) {
-            output_config = MS12_OUTPUT_MASK_DD | MS12_OUTPUT_MASK_STEREO | MS12_OUTPUT_MASK_SPEAKER;
-        } else {
-            output_config = MS12_OUTPUT_MASK_DD | MS12_OUTPUT_MASK_STEREO;
-        }
-        if (adev->sink_capability == AUDIO_FORMAT_E_AC3) {
-            // output ddp when sink needs, to reduce cpu loading
-            output_config |= MS12_OUTPUT_MASK_DDP;
-        }
-    }
-    /* for soundbar, we still need stereo pcm, sometimes the dap will be disabled*/
-    if (is_SBR(adev) /*&& (adev->enable_soundbar_mode(adev) == 1)*/)
-        output_config |= MS12_OUTPUT_MASK_SPEAKER | MS12_OUTPUT_MASK_STEREO;
-
 
     // MS12_OUTPUT_MASK_MC : NTS LLP-AUDIO-OUTPUT-LATENCY-STB-6CH
     // mc-pcm file writer should be created, later we can turn it off by runtime parameters
-    output_config |= MS12_OUTPUT_MASK_MC;
-
+    output_config = MS12_OUTPUT_MASK_MC | MS12_OUTPUT_MASK_STEREO;
+    if (is_TV(adev) || is_SBR(adev)) {
+        output_config |= MS12_OUTPUT_MASK_SPEAKER;
+    }
     struct audio_board_config *bd_config = &adev->board_config;
     if (bd_config->ms12_output_mask)
         output_config = bd_config->ms12_output_mask;
@@ -1146,11 +1131,6 @@ int get_the_dolby_ms12_prepared(
             dolby_ms12_set_enforce_timeslice(true);
             ALOGI("hdmi in ddp/dd case, use enforce timeslice");
         }
-    }
-
-    if (is_TV(adev) && (output_config & MS12_OUTPUT_MASK_DDP)) {
-        // reduce ddp encoder latency (phase 90 shifted : disable)
-        dolby_ms12_set_hdmi_output_type(HDMI_ARC_OUTPUT);
     }
 
     if (input_sample_rate != OUTPUT_ALSA_SAMPLERATE &&
@@ -1201,8 +1181,6 @@ int get_the_dolby_ms12_prepared(
             , continuous_mode(adev)
             , is_game_mode(adev));
 
-        /*config the ms12 encoder output graph*/
-        dolby_ms12_encoder_open(ms12->dolby_ms12_ptr, ms12->dolby_ms12_init_argc, ms12->dolby_ms12_init_argv);
         //n bytes of downmix output pcm frame, 16bits_per_sample / stereo, it value is 4bytes.
         ms12->nbytes_of_dmx_output_pcm_frame = nbytes_of_dolby_ms12_downmix_output_pcm_frame();
         ms12->ms12_digital_audio_format = adev->digital_audio_mode;

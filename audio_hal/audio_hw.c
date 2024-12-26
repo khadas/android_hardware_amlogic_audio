@@ -8201,6 +8201,7 @@ int adev_ms12_prepare(struct audio_hw_device *dev) {
     adev->continuous_audio_mode = true;
     adev->ms12.is_continuous_paused = false;
     ret = get_the_dolby_ms12_prepared(aml_out, aformat, AUDIO_CHANNEL_OUT_STEREO, 48000);
+    dolby_ms12_encoder_reconfig(&adev->ms12);
     pthread_mutex_unlock(&adev->ms12_init_lock);
     return 0;
 }
