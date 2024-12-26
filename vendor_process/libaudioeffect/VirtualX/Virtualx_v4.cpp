@@ -2769,7 +2769,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
             ALOGI("Set VX surround mode %s ret:%d", value ? "Enable" : "Disable", ret);
             break;
         }
-        case PARAM_TBHDX_PROCESS_DISCARD_I32:
+        case VIRTUALX_TRU_BASS_ENABLE:
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);

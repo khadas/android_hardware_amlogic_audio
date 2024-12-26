@@ -251,6 +251,7 @@ typedef enum {
     PARAM_NAME_TO_PARAM_INDEX,
 
     /* 2.UI and debug interface using param Range: [82, 100] */
+    VIRTUALX_TRU_BASS_ENABLE = 81,
     VIRTUALX_PARAM_ENABLE = 82,
     VIRTUALX_PARAM_DIALOGCLARITY_MODE = 83,
     VIRTUALX_PARAM_SURROUND_MODE = 84,
