@@ -122,6 +122,19 @@ static void aml_vad_thread(VAD_WAKEUP_T* vad) {
             AM_LOGD("pcm_read fail need:%d, ret:%d", size, ret);
         }
         if (vad->exit_run) {
+            /**
+             * make sure when exit the thread loop, the alsa state is running, so call pcm_read
+             * more once.
+             * if exit directly, there is one case that the pdm can't switch from vad buffer to
+             * alsa buffer and trigger stop as the thread just wake up from system resume,
+             * it will directly unregister toddr, but not disable toddr. when the toddr register
+             * by other modules like tdm, the start and end addr will be updated, and it
+             * may memory access violation.
+             */
+            ret = pcm_read(vad->pcm, buffer, size);
+            if (ret != 0) {
+                AM_LOGD("pcm_read last fail need:%d, ret:%d", size, ret);
+            }
             break;
         }
     }
