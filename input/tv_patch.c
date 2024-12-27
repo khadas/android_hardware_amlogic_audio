@@ -515,18 +515,6 @@ void *audio_patch_input_threadloop(void *data)
                     memset(patch->in_buf, 0, bytes_avail);
                 }
             }
-
-#if 0
-            /* Todo: when pcpd monitor is used, don't check 61937 data*/
-            if (IS_DIGITAL_IN_HW(patch->input_src)) {
-                cur_aformat = audio_parse_get_audio_type (patch->audio_parse_para);
-                if (patch->param_config.data_type == DATA_NON_PCM) {
-                    if (audio_is_linear_pcm(cur_aformat))
-                        bytes_avail = 0;
-                    audio_raw_data_continuous_check(aml_dev, patch->audio_parse_para, patch->in_buf, read_bytes);
-                }
-            }
-#endif
         }
 
         if (patch->format_change && !patch->input_teardown_over) {
@@ -544,12 +532,14 @@ void *audio_patch_input_threadloop(void *data)
             }
         }
 
-        /*noise gate is only used in Linein for 16bit audio data*/
-        if (get_active_inport(aml_dev) == INPORT_LINEIN && is_ng_enable(aml_dev)) {
-            int ng_status = noise_gate_process(aml_dev, patch->in_buf, bytes_avail >> 1);
-            /*if (ng_status == NG_MUTE)
-                ALOGI("noise gate is working!");*/
+        /*noise gate is only used in Linein 2ch audio input*/
+        if (is_same_patch_src(aml_dev, SRC_LINEIN) && is_ng_enable(aml_dev)) {
+            int sample_size = (in->config.format == PCM_FORMAT_S32_LE) ? sizeof(int32_t) : sizeof(int16_t);
+            int ng_status = noise_gate_process(aml_dev, patch->in_buf, (bytes_avail/sample_size), sample_size);
+            //ALOGD("noise gate status: %s, sample size = %d, sample count = %d",
+            //    (ng_status == NG_MUTE) ? "mute" : "unmute", sample_size, bytes_avail/sample_size);
         }
+
         ALOGV("++%s in read over read_bytes = %d, in_read returns = %d, threshold %d",
               __FUNCTION__, read_bytes, bytes_avail, read_threshold);
 

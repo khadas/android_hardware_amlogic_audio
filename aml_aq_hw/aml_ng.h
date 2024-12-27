@@ -29,7 +29,7 @@ enum ng_status {
 
 void* init_noise_gate(float noise_level, int attack_time, int release_time);
 void release_noise_gate(void *ng_handle);
-int noise_evaluation(void *ng_handle, void *buffer, int sample_counter);
+int noise_evaluation(void *ng_handle, void *buffer, int sample_counter, int sample_size);
 
 #ifdef __cplusplus
 }

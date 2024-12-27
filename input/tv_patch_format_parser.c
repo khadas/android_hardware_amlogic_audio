@@ -938,7 +938,7 @@ static void* audio_type_parse_threadloop(void *data)
                 } else {
                     if (nodata_count >= WAIT_COUNT_MAX) {
                         nodata_count = 0;
-                        AM_LOGW("aml_alsa_input_read immediate return");
+                        //AM_LOGW("aml_alsa_input_read immediate return");
                         memset(audio_type_status->parse_buffer + 3, 0, bytes);
                         break;
                     }

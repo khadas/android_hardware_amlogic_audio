@@ -33,7 +33,7 @@ bool is_ng_enable(struct aml_audio_device *adev);
 
 void *get_ng_handle(struct aml_audio_device *adev);
 
-int noise_gate_process(struct aml_audio_device *adev, void *buffer, int samples);
+int noise_gate_process(struct aml_audio_device *adev, void *buffer, int samples, int sample_size);
 
 void init_noise_gate_wrap(struct aml_audio_device *adev,
                     int aml_ng_enable,

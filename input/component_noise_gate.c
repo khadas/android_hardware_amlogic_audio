@@ -36,11 +36,11 @@ void *get_ng_handle(struct aml_audio_device *adev)
     return noise_gate->aml_ng_handle;
 }
 
-int noise_gate_process(struct aml_audio_device *adev, void *buffer, int samples)
+int noise_gate_process(struct aml_audio_device *adev, void *buffer, int samples, int sample_size)
 {
     int ret = 0;
     void *handle = get_ng_handle(adev);
-    ret = noise_evaluation(handle, buffer, samples);
+    ret = noise_evaluation(handle, buffer, samples, sample_size);
     return ret;
 }
 
@@ -55,8 +55,12 @@ void init_noise_gate_wrap(struct aml_audio_device *adev,
     noise_gate->aml_ng_enable = aml_ng_enable;
     noise_gate->aml_ng_attack_time = attack_time;
     noise_gate->aml_ng_release_time = release_time;
-    ALOGI("%s() audio noise gate level: %fdB, attack_time = %dms, release_time = %dms", __func__,
-          noise_level, attack_time, release_time);
+    if (noise_gate->aml_ng_enable)
+        noise_gate->aml_ng_handle = init_noise_gate(noise_gate->aml_ng_level,
+                                                noise_gate->aml_ng_attack_time,
+                                                noise_gate->aml_ng_release_time);
+    ALOGI("%s() audio noise gate level: %fdB, attack_time = %dms, release_time = %dms, aml_ng_enable = %d", __func__,
+          noise_level, attack_time, release_time, aml_ng_enable);
 }
 
 void deinit_noise_gate_wrap(struct aml_audio_device *adev)

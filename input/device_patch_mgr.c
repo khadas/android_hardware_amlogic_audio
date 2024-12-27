@@ -385,18 +385,6 @@ static int create_patch_internal(struct patch_manager *patch_mgr,
         break;
     }
 
-    // 5.init noise gate for TV if needed
-    if (src_device == AUDIO_DEVICE_IN_LINE) {
-        struct component_noise_gate *noise_gate = &patch_mgr->noise_gate;
-        if (noise_gate->aml_ng_enable) {
-            noise_gate->aml_ng_handle = init_noise_gate(noise_gate->aml_ng_level,
-                                                        noise_gate->aml_ng_attack_time,
-                                                        noise_gate->aml_ng_release_time);
-            ALOGE("%s: init amlogic noise gate: level: %fdB, attack_time = %dms, release_time = %dms",
-                  __func__, noise_gate->aml_ng_level, noise_gate->aml_ng_attack_time, noise_gate->aml_ng_release_time);
-        }
-    }
-
 exit:
     release_patch_mgr_lock(patch_mgr);
     return ret;
