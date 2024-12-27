@@ -1785,10 +1785,12 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
         }
         /*this for pass CTS,resume *frame > pause *frame ,so need add 16 when resume,
         Otherwise, if pause and resume are equal, the CTS test code will think that the playback has ended*/
-        if (*frames < out->last_frames_when_paused) {
+        // netflix use negative_frames to let playback start position more smooth, it will conflict the following code.
+        if (*frames < out->last_frames_when_paused && !adev->is_netflix) {
             *frames = out->last_frames_when_paused + 16;
             out->last_frames_when_paused = *frames;
         }
+
         unsigned int output_sr = (out->config.rate) ? (out->config.rate) : (MM_FULL_POWER_SAMPLING_RATE);
         if ((*frames * out->hal_rate) / output_sr >= out->last_frames_when_paused) {
             *frames = *frames * out->hal_rate / output_sr;
