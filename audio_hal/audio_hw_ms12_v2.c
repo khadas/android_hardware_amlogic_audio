@@ -1140,6 +1140,10 @@ int get_the_dolby_ms12_prepared(
         input_sample_rate = OUTPUT_ALSA_SAMPLERATE;
     }
 
+    if (pthread_mutex_init(&ms12->main_apts_update_lock, NULL)) {
+        ALOGE("%s pthread_mutex_init(main_apts_update_lock) failed", __func__);
+    }
+
     if (continuous_mode(adev) && adev->continuous_enable_mixer_max_size) {
         ms12->enable_mixer_max_size = adev->continuous_enable_mixer_max_size;
     } else {
@@ -1301,9 +1305,6 @@ int get_the_dolby_ms12_prepared(
         dtv_set_ms12_volume_on_non_TV_device(aml_out);
     }
 
-    if (pthread_mutex_init(&ms12->main_apts_update_lock, NULL)) {
-        ALOGE("%s pthread_mutex_init(main_apts_update_lock) failed", __func__);
-    }
     set_ms12_alsa_limit_frame(ms12, MS12_ALSA_DEFAULT_LIMIT_FRAME);
     set_ms12_scheduler_sleep(ms12, true);
     ms12->scheduler_run_count = 0;
