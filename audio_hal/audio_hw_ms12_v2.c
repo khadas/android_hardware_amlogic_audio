@@ -3370,13 +3370,6 @@ int bitstream_output(void *buffer, void *priv_data, size_t size)
         return 0;
     }
 
-    if (is_same_patch_src(adev, SRC_DTV) && is_dev_patch_exist(adev) && get_dev_patch(adev)->need_drop_size > 0) {
-        if (adev->debug_flag > 1)
-            ALOGI("func:%s, av sync drop data,need_drop_size=%d\n",
-                __FUNCTION__, get_dev_patch(adev)->need_drop_size);
-        return ret;
-    }
-
     /*dump ms12 bitstream output*/
     if (get_ms12_dump_enable(DUMP_MS12_OUTPUT_BITSTREAM)) {
         dump_ms12_output_data(buffer, size, MS12_OUTPUT_BITSTREAM_FILE);
