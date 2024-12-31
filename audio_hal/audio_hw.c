@@ -1021,8 +1021,10 @@ static uint32_t audiohal_get_latency (const struct audio_stream_out *stream)
     alsa_latency = (frames * 1000) / out->config.rate;
 
     whole_latency = alsa_latency + hdmi_delay;
-    AM_LOGI("io %d: out:%p frames:%lu rate:%u whole_latency:%u alsa_latency:%u", out->io_handle,
-           stream, frames, out->config.rate, whole_latency, alsa_latency);
+    if (adev->debug_flag) {
+        AM_LOGI("io %d: out:%p frames:%lu rate:%u whole_latency:%u alsa_latency:%u", out->io_handle,
+            stream, frames, out->config.rate, whole_latency, alsa_latency);
+    }
     return whole_latency;
 }
 

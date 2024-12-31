@@ -55,7 +55,9 @@ class AmlModule final : public Module  {
             std::shared_ptr<StreamOut>* result) override;
     int32_t getNominalLatencyMs(
             const ::aidl::android::media::audio::common::AudioPortConfig& portConfig) override;
-
+    ndk::ScopedAStatus calculateBufferSizeFrames(
+            const ::aidl::android::media::audio::common::AudioFormatDescription &format,
+            int32_t latencyMs, int32_t sampleRateHz, int32_t *bufferSizeFrames);
     ndk::ScopedAStatus openOutputStream(
             const ::aidl::android::hardware::audio::core::IModule::OpenOutputStreamArguments&
                     in_args,

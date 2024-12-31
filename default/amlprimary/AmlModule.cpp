@@ -181,7 +181,15 @@ ndk::ScopedAStatus AmlModule::openOutputStream(const OpenOutputStreamArguments& 
     size_t out_buffer_size = HWStreamOut->common.get_buffer_size(&HWStreamOut->common);
     const size_t frameSize = getFrameSizeInBytes(portConfigIt->format.value(), portConfigIt->channelMask.value());
     size_t AmlbufferSizeFrames = out_buffer_size/frameSize ;
-    if (AmlbufferSizeFrames > aml_in_args.bufferSizeFrames) {
+
+    const int32_t nominalLatencyMs = getNominalLatencyMs(*portConfigIt);
+    int32_t minimumStreamBufferSizeFrames = 0;
+    if (!calculateBufferSizeFrames(
+                portConfigIt->format.value(), nominalLatencyMs,
+                portConfigIt->sampleRate.value().value, &minimumStreamBufferSizeFrames).isOk()) {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    }
+    if (minimumStreamBufferSizeFrames == aml_in_args.bufferSizeFrames) {
         aml_in_args.bufferSizeFrames = AmlbufferSizeFrames;
     }
     LOG(DEBUG) << __func__ <<  ": mHWDevice open_output_stream succeed ioHandle:" << ioHandle << "out_buffer_size:" << out_buffer_size
@@ -250,8 +258,15 @@ ndk::ScopedAStatus AmlModule::openInputStream(const OpenInputStreamArguments& in
     OpenInputStreamArguments aml_in_args = in_args;
     size_t in_buffer_size = HWStreamIn->common.get_buffer_size(&HWStreamIn->common);
     const size_t frameSize = getFrameSizeInBytes(portConfigIt->format.value(), portConfigIt->channelMask.value());
+    const int32_t nominalLatencyMs = getNominalLatencyMs(*portConfigIt);
+    int32_t minimumStreamBufferSizeFrames = 0;
+    if (!calculateBufferSizeFrames(
+            portConfigIt->format.value(), nominalLatencyMs,
+            portConfigIt->sampleRate.value().value, &minimumStreamBufferSizeFrames).isOk()) {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    }
     size_t AmlbufferSizeFrames = in_buffer_size/frameSize ;
-    if (AmlbufferSizeFrames > aml_in_args.bufferSizeFrames) {
+    if (minimumStreamBufferSizeFrames == aml_in_args.bufferSizeFrames) {
         aml_in_args.bufferSizeFrames = AmlbufferSizeFrames;
     }
     LOG(DEBUG) << __func__ <<  ": mHWDevice open_input_stream succeed ioHandle:" << ioHandle << "in_buffer_size:" << in_buffer_size
@@ -319,6 +334,14 @@ int32_t AmlModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
         kLatencyMs = 20;
     }
     return kLatencyMs;
+}
+
+ndk::ScopedAStatus AmlModule::calculateBufferSizeFrames(
+        const ::aidl::android::media::audio::common::AudioFormatDescription &format,
+        int32_t latencyMs, int32_t sampleRateHz, int32_t *bufferSizeFrames) {
+    *bufferSizeFrames = 512;//Temporarily use the fake bufferSizeFrames:512 and reset the real bufferSizeFrames in the openoutputstream
+    LOG(DEBUG) << __func__ << ": format " << format.toString() << "Temporarily use the fake bufferSizeFrames:512 and reset the real bufferSizeFrames in the openoutputstream";
+    return ndk::ScopedAStatus::ok();
 }
 
 void AmlModule::loadAmlAudiohal (){

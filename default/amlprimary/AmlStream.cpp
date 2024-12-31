@@ -110,6 +110,7 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
             return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->write",writeResult);
         }
         *actualFrameCount = writeResult/mFrameSizeBytes;
+        *latencyMs = mHWStreamOut->get_latency(mHWStreamOut);
     }
     return ::android::OK;
 }
