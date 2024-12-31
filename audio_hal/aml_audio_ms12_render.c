@@ -303,6 +303,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
         }
 #endif
         /* audio data/apts, then we send the audio data*/
+        aml_out->hal_dec_pcm_format = aml_out->hal_internal_format;
         aml_audio_ms12_process(stream, buffer, bytes);
     } else {
         if (aml_out->aml_dec == NULL) {
@@ -391,6 +392,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                             , audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT) //decoded pcm's bps
                             );
                     }
+                    aml_out->hal_dec_pcm_format = dec_pcm_data->data_format;
                     aml_audio_ms12_process_wrapper(stream, dec_data, dec_pcm_data->data_len);
                 }
             } while ((left_bytes > 0) || aml_dec->fragment_left_size);

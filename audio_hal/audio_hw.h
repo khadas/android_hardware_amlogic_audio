@@ -733,6 +733,7 @@ struct aml_stream_out {
     ssize_t (*write)(struct audio_stream_out *stream, void *abuffer);
     stream_status_t stream_status;
     audio_format_t hal_internal_format;
+    audio_format_t hal_dec_pcm_format;   /*the audio pcm data format after decoder*/
     bool dual_output_flag;
     uint64_t input_bytes_size;
     uint64_t continuous_audio_offset;

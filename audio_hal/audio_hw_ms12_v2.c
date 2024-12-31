@@ -1779,7 +1779,7 @@ MAIN_INPUT:
             ms12_pcminfo_t ms12_pcminfo;
             ms12_pcminfo.channel_num = main_channel_num;
             ms12_pcminfo.sample_rate = main_sample_rate;
-            ms12_pcminfo.sample_bytes = audio_bytes_per_sample(get_primary_out_format(adev));
+            ms12_pcminfo.sample_bytes = audio_bytes_per_sample(aml_out->hal_dec_pcm_format);
 
             /*set the dolby ms12 debug level*/
             dolby_ms12_enable_debug();
