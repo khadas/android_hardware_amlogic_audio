@@ -48,6 +48,7 @@ using aidl::android::media::audio::common::AudioOutputFlags;
 using aidl::android::hardware::audio::common::isBitPositionFlagSet;
 using aidl::android::media::audio::common::Int;
 using aidl::android::hardware::audio::common::getFrameSizeInBytes;
+using aidl::android::media::audio::common::AudioDeviceDescription;
 
 namespace aidl::android::hardware::audio::core {
 
@@ -89,6 +90,22 @@ bool findAudioProfile(const AudioPort& port, const AudioFormatDescription& forma
         return true;
     }
     return false;
+}
+
+bool isHdmiOutDevicePort(const AudioPort& audioPort) {
+    // "hdmi"  "hdmi-arc" "hdmi-earc" ?
+    return audioPort.ext.getTag() == AudioPortExt::Tag::device &&
+        audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_HDMI &&
+        audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::OUT_DEVICE;
+}
+
+inline bool isIECProfile(const AudioProfile& profile) {
+    return AmlAidlConversion::get_audio_format_t(profile.format) == AUDIO_FORMAT_IEC61937;
+}
+
+bool hasIECProfiles(const std::vector<AudioProfile>& profiles) {
+    if (profiles.empty()) return false;
+    return std::any_of(profiles.begin(), profiles.end(), isIECProfile);
 }
 
 }  // namespace
@@ -689,7 +706,34 @@ std::vector<MicrophoneInfo> AmlModule::getMicrophoneInfos() {
     return result;
 }
 
-
+ndk::ScopedAStatus AmlModule::connectExternalDevice(const AudioPort& in_templateIdAndAdditionalData,
+                                                AudioPort* _aidl_return) {
+    auto result = Module::connectExternalDevice(in_templateIdAndAdditionalData,_aidl_return);
+    if (!result.isOk()) {
+        return result;
+    }
+    if (isHdmiOutDevicePort(*_aidl_return) && hasIECProfiles(_aidl_return->profiles)) {
+        auto& ports = getConfig().ports;
+        const int32_t templateId = in_templateIdAndAdditionalData.id;
+        std::vector<AudioRoute*> routesToMixPorts = getAudioRoutesForAudioPortImpl(templateId);
+        std::set<int32_t> routableMixPortIds = getRoutableAudioPortIds(templateId, &routesToMixPorts);
+        for (auto& port : ports) {
+            if (routableMixPortIds.count(port.id) == 0 || !hasIECProfiles(port.profiles)) continue;
+            AudioIoFlags iec_direct_flag =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask({AudioOutputFlags::DIRECT,AudioOutputFlags::IEC958_NONAUDIO}));
+            AudioIoFlags tunnel_direct_flag =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask({AudioOutputFlags::DIRECT,AudioOutputFlags::HW_AV_SYNC}));
+            AudioIoFlags direct_flag =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::DIRECT));
+            if (port.flags == iec_direct_flag) {
+                erase_if(port.profiles,[](const auto& profile) { return !isIECProfile(profile); });
+                LOG(DEBUG) << __func__ << "iec_direct_flag port: " << port.toString();
+            }
+            if (port.flags == tunnel_direct_flag || port.flags == direct_flag) {
+                erase_if(port.profiles,[](const auto& profile) { return isIECProfile(profile); });
+                LOG(DEBUG) << __func__ << "tunnel_direct_flag or direct_flag port: " << port.toString();
+            }
+        }
+    }
+    return result;
+}
 
 ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, int32_t nextPortId) {
     LOG(DEBUG) << ": populateConnectedDevicePort audioPort: " << audioPort->toString();

@@ -87,6 +87,9 @@ class AmlModule final : public Module  {
             const ::aidl::android::media::audio::common::AudioPortConfig& in_requested,
             ::aidl::android::media::audio::common::AudioPortConfig* out_suggested,
             bool* _aidl_return) override;
+    ndk::ScopedAStatus connectExternalDevice(
+            const ::aidl::android::media::audio::common::AudioPort& in_templateIdAndAdditionalData,
+            ::aidl::android::media::audio::common::AudioPort* _aidl_return) override;
     void onExternalDeviceConnectionChanged(
             const ::aidl::android::media::audio::common::AudioPort& audioPort, bool connected) override;
 
