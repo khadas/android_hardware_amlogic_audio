@@ -4884,6 +4884,10 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
     }
 
 #ifdef AUDIOHAL_ENABLE_AIDL
+    if (strstr (keys, "additional_output_device_delay")) {
+        ALOGI("additional_output_device_delay not support return 0");
+        return strdup ("additional_output_device_delay=0");
+    }
     AM_LOGD("keys:%s not find return keys:%s for aidl vts",keys,keys);
     return  strdup(keys);
 #endif
