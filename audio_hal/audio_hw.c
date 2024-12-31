@@ -3659,6 +3659,11 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     pthread_mutex_destroy(&out->parser_MutexLock);
     pthread_mutex_destroy(&out->dec_MutexLock);
 
+    /* call legacy close to reuse codes */
+    if (adev->active_outputs[out->streamType] == out) {
+        adev->active_outputs[out->streamType] = NULL;
+    }
+
     pthread_mutex_lock(&adev->stream_release_lock);
     if (out->hwsync) {
         aml_audio_free(out->hwsync);
@@ -7439,11 +7444,6 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
     /* free stream ease resource  */
     aml_audio_ease_close(aml_out->audio_stream_ease);
     aml_volume_shaper_release(&aml_out->volume_shaper);
-
-    /* call legacy close to reuse codes */
-    if (adev->active_outputs[aml_out->streamType] == aml_out) {
-        adev->active_outputs[aml_out->streamType] = NULL;
-    }
 
     if (aml_out->streamType == STREAM_PCM_HWSYNC) {
         int ret = aml_audio_timer_delete(aml_out->timer_id);

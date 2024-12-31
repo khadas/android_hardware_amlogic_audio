@@ -473,24 +473,6 @@ void *audio_patch_input_threadloop(void *data)
             }else {
                 if (is_tv_mute(aml_dev)) {
                     clear_buffer_for_avsync(patch);
-                    if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useAudioMixer) {
-                        if (aml_dev->mixerData) {
-                            struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
-                            if (audio_mixer->in_ports[aml_dev->port_index]) {
-                                input_port *port = audio_mixer->in_ports[aml_dev->port_index];
-                                ring_buffer_reset(port->r_buf);
-                            }
-                        }
-                    }
-                    if ((audio_is_linear_pcm(patch->aformat)) && is_game_mode(aml_dev)) {
-                        ring_buffer_reset(ringbuffer);
-                        if (aml_dev->pcm_handle[I2S_DEVICE]) {
-                            ret = pcm_ioctl(aml_dev->pcm_handle[I2S_DEVICE], SNDRV_PCM_IOCTL_RESET, 0);
-                            if (ret < 0) {
-                                ALOGE("cannot reset pcm!");
-                            }
-                        }
-                    }
                     enable_tv_mute(aml_dev, false);
                 }
 
