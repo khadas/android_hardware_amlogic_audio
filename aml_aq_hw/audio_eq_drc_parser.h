@@ -143,12 +143,24 @@ struct audio_mdrc_s {
     struct audio_data_s *mdrc_table;
 };
 
+/*hw reg*/
+struct audio_reg_set_s {
+    char section_name[MAX_NAME_SIZE];
+    bool enable;
+    char reg_name[MAX_NAME_SIZE];
+    char reg_enable_name[MAX_NAME_SIZE];
+    int reg_byte_mode;
+    char reg_table_name[MAX_NAME_SIZE];
+    int reg_table_num;
+    struct audio_data_s *reg_table;
+};
 struct audio_eq_drc_info_s {
     int id;
     struct audio_volume_s volume;
     struct audio_eq_s eq;
     struct audio_fdrc_s fdrc;
     struct audio_mdrc_s mdrc;
+    struct audio_reg_set_s reg_set;
 };
 
 struct eq_drc_data {

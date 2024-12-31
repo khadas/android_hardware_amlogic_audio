@@ -366,6 +366,62 @@ static int parse_audio_drc_status(dictionary *pIniParser, struct audio_eq_drc_in
     return 0;
 }
 
+static int parse_audio_reg_setting_status(dictionary *pIniParser, struct audio_eq_drc_info_s* p_attr)
+{
+    const char  *str;
+    char buf_section_name[64];
+
+    snprintf(buf_section_name, 64, "reg_param_%d:", p_attr->id);
+    strncpy(p_attr->reg_set.section_name, buf_section_name, sizeof(p_attr->reg_set.section_name) - 1);
+    p_attr->reg_set.section_name[sizeof(p_attr->reg_set.section_name) - 1] = '\0';
+
+    memset(buf_section_name, 0, 64);
+    snprintf(buf_section_name, 64, "%s%s", p_attr->reg_set.section_name, "reg_enable");
+    p_attr->reg_set.enable = iniparser_getboolean(pIniParser, buf_section_name, 0);
+    if (!p_attr->reg_set.enable) {
+        ITEM_LOGD("%s, reg is disable!\n", __FUNCTION__);
+    } else {
+        memset(buf_section_name, 0, 64);
+        snprintf(buf_section_name, 64, "%s%s", p_attr->reg_set.section_name, "reg_name");
+        str = iniparser_getstring(pIniParser, buf_section_name, NULL);
+        if (str) {
+            strncpy(p_attr->reg_set.reg_name, str, sizeof(p_attr->reg_set.reg_name) - 1);
+            p_attr->reg_set.reg_name[sizeof(p_attr->reg_set.reg_name) - 1] = '\0';
+            ITEM_LOGD("%s, Reg is from (%s)\n", __FUNCTION__, p_attr->reg_set.reg_name);
+        }
+
+        memset(buf_section_name, 0, 64);
+        snprintf(buf_section_name, 64, "%s%s", p_attr->reg_set.section_name, "reg_byte_mode");
+        p_attr->reg_set.reg_byte_mode = iniparser_getint(pIniParser, buf_section_name, 0);
+        ITEM_LOGD("%s, Reg byte is (%d)\n", __FUNCTION__, p_attr->reg_set.reg_byte_mode);
+
+        memset(buf_section_name, 0, 64);
+        snprintf(buf_section_name, 64, "%s%s", p_attr->reg_set.section_name, "reg_table_num");
+        p_attr->reg_set.reg_table_num = iniparser_getint(pIniParser, buf_section_name, 0);
+        ITEM_LOGD("%s, Reg table num is (%d)\n", __FUNCTION__, p_attr->reg_set.reg_table_num);
+
+        memset(buf_section_name, 0, 64);
+        snprintf(buf_section_name, 64, "%s%s", p_attr->reg_set.section_name, "reg_table_name");
+        str = iniparser_getstring(pIniParser, buf_section_name, NULL);
+        if (str) {
+            strncpy(p_attr->reg_set.reg_table_name, str, sizeof(p_attr->reg_set.reg_table_name) - 1);
+            p_attr->reg_set.reg_table_name[sizeof(p_attr->reg_set.reg_table_name) - 1] = '\0';
+            ITEM_LOGD("%s, Reg table name is (%s)\n", __FUNCTION__, p_attr->reg_set.reg_table_name);
+        }
+    }
+
+    memset(buf_section_name, 0, 64);
+    snprintf(buf_section_name, 64, "%s%s", p_attr->reg_set.section_name, "reg_enable_name");
+    str = iniparser_getstring(pIniParser, buf_section_name, NULL);
+    if (str) {
+        strncpy(p_attr->reg_set.reg_enable_name, str, sizeof(p_attr->reg_set.reg_enable_name) - 1);
+        p_attr->reg_set.reg_enable_name[sizeof(p_attr->reg_set.reg_enable_name) - 1] = '\0';
+        ITEM_LOGD("%s, Reg enable name is (%s)\n", __FUNCTION__, p_attr->reg_set.reg_enable_name);
+    }
+
+    return 0;
+}
+
 static int transBufferData(const char *data_str, unsigned int *data_buf)
 {
     int item_ind = 0;
@@ -548,6 +604,32 @@ static int parse_audio_mdrc_data(dictionary *pIniParser, struct audio_eq_drc_inf
     return 0;
 }
 
+static int parse_audio_reg_data(dictionary *pIniParser, struct audio_eq_drc_info_s* p_attr)
+{
+    int reg_tabel_num = p_attr->reg_set.reg_table_num;
+    int i = 0;
+    struct audio_data_s *table;
+    char buf_section_name[64];
+
+    for (i = 0; i < reg_tabel_num; i++) {
+        table = (struct audio_data_s *)aml_audio_calloc(1, sizeof(struct audio_data_s));
+        if (!table) {
+            ITEM_LOGE("%s: calloc audio_data_s failed!", __FUNCTION__);
+        } else {
+            p_attr->reg_set.reg_table = table;
+            memset(buf_section_name, 0, 64);
+            snprintf(buf_section_name, 64, "%s%s%d", p_attr->reg_set.section_name, "reg_table_", i);
+            strncpy(table->section_name, buf_section_name, sizeof(table->section_name) - 1);
+            table->section_name[sizeof(table->section_name) - 1] = '\0';
+            ITEM_LOGD("%s, section_name = %s\n", __FUNCTION__, table->section_name);
+            parse_audio_table_data(pIniParser, table);
+            PrintRegData(p_attr->reg_set.reg_byte_mode, table);
+        }
+    }
+
+    return 0;
+}
+
 int parse_audio_sum(const char *file_name, char *model_name, struct audio_file_config_s *dev_cfg)
 {
     dictionary *ini = NULL;
@@ -617,6 +699,7 @@ int parse_audio_eq_drc_status(char *file_name, struct audio_eq_drc_info_s *p_att
     parse_audio_volume_status(ini, p_attr);
     parse_audio_eq_status(ini, p_attr);
     parse_audio_drc_status(ini, p_attr);
+    parse_audio_reg_setting_status(ini, p_attr);
 exit:
     iniparser_freedict(ini);
     return 0;
@@ -643,7 +726,9 @@ int parse_audio_eq_drc_table(char *file_name, struct audio_eq_drc_info_s *p_attr
     if (p_attr->mdrc.enable) {
         parse_audio_mdrc_data(ini, p_attr);
     }
-
+    if (p_attr->reg_set.enable) {
+        parse_audio_reg_data(ini, p_attr);
+    }
 exit:
     iniparser_freedict(ini);
     return 0;

@@ -23,6 +23,11 @@
 #include "component_noise_gate.h"
 #include "device_patch_mgr.h"
 #include "aml_ng.h"
+#if ANDROID_PLATFORM_SDK_VERSION >= 25 //8.0
+#include <system/audio-base.h>
+#endif
+
+#define MUTE_DATA_LOOP_TIME  145
 
 bool is_ng_enable(struct aml_audio_device *adev)
 {
@@ -51,14 +56,27 @@ void init_noise_gate_wrap(struct aml_audio_device *adev,
                             int release_time)
 {
     struct component_noise_gate *noise_gate = get_noise_gate_instance(adev);
+    int sample_size = (get_primary_out_format(adev) == AUDIO_FORMAT_PCM_32_BIT) ? sizeof(int32_t) : sizeof(int16_t);
+    int bytes = DEFAULT_CAPTURE_PERIOD_SIZE * sample_size;
+
     noise_gate->aml_ng_level = noise_level;
     noise_gate->aml_ng_enable = aml_ng_enable;
     noise_gate->aml_ng_attack_time = attack_time;
     noise_gate->aml_ng_release_time = release_time;
-    if (noise_gate->aml_ng_enable)
+    if (noise_gate->aml_ng_enable) {
         noise_gate->aml_ng_handle = init_noise_gate(noise_gate->aml_ng_level,
                                                 noise_gate->aml_ng_attack_time,
                                                 noise_gate->aml_ng_release_time);
+
+        void *buf = aml_audio_calloc(1, bytes);
+        if (buf) {
+            memset(buf, 0, bytes);
+
+            for (int i = 0; i < MUTE_DATA_LOOP_TIME; i++)
+                 noise_gate_process(adev, buf, DEFAULT_CAPTURE_PERIOD_SIZE, sample_size);
+            aml_audio_free(buf);
+        }
+    }
     ALOGI("%s() audio noise gate level: %fdB, attack_time = %dms, release_time = %dms, aml_ng_enable = %d", __func__,
           noise_level, attack_time, release_time, aml_ng_enable);
 }

@@ -173,6 +173,18 @@ static int drc_status_set(struct audio_eq_drc_info_s *p_attr, int card)
     return ret;
 }
 
+static int reg_setting_status_set(struct audio_eq_drc_info_s *p_attr, int card)
+{
+    int ret;
+
+    ret = eq_drc_ctl_value_set(card, p_attr->reg_set.enable, p_attr->reg_set.reg_enable_name);
+    if (ret < 0) {
+        ALOGE("%s: set reg status failed", __FUNCTION__);
+    }
+
+    return ret;
+}
+
 static int volume_set(struct audio_eq_drc_info_s *p_attr, int card)
 {
     int ret = 0;
@@ -378,6 +390,17 @@ static int ext_drc_set(struct eq_drc_data *pdata, int amp_num)
     return 0;
 }
 
+int ext_req_val_set(struct eq_drc_data *pdata, int amp_num)
+{
+    struct audio_data_s *table =  pdata->ext_attr[amp_num]->reg_set.reg_table;
+    char *name = pdata->ext_attr[amp_num]->reg_set.reg_table_name;
+
+    if (pdata->ext_attr[amp_num]->reg_set.enable)
+        ext_table_set(table, pdata->card, name);
+
+    return 0;
+}
+
 int eq_drc_init(struct eq_drc_data *pdata)
 {
     int i, ret;
@@ -459,9 +482,11 @@ int eq_drc_init(struct eq_drc_data *pdata)
             volume_set(pdata->ext_attr[i], pdata->card);
             eq_status_set(pdata->ext_attr[i], pdata->card);
             drc_status_set(pdata->ext_attr[i], pdata->card);
+            reg_setting_status_set(pdata->ext_attr[i], pdata->card);
             parse_audio_eq_drc_table(dev_cfg[1].ini_file, pdata->ext_attr[i]);
             ext_eq_mode_set(pdata, 0, i);
             ext_drc_set(pdata, i);
+            ext_req_val_set(pdata, i);
         }
     }
 

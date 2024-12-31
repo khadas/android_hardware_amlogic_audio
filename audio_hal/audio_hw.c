@@ -8333,6 +8333,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         goto err_adev;
     }
 
+    aml_audio_board_config_init(&adev->board_config);
     /* Set the default route before the PCM stream is opened */
     adev->mode = AUDIO_MODE_NORMAL;
     aml_audio_device_add(adev->out_device, AUDIO_DEVICE_OUT_SPEAKER);
@@ -8566,7 +8567,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     // set debug_flag here to see more debug log when debugging.
     adev->debug_flag = aml_audio_get_debug_flag();
     adev->count = 1;
-    aml_audio_board_config_init(&adev->board_config);
     if (adev->dolby_lib_type_last != eDolbyMS12Lib) {
         adev->board_config.dolby_ms12_audio_config = -1;
     }
