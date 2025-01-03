@@ -268,14 +268,18 @@ int aml_volume_shaper_check_sanity(float volume)
 }
 
 
-int aml_volume_shaper_add(aml_volume_shaper_t *p_vol_shaper, float vol)
+int aml_volume_shaper_add(aml_volume_shaper_t *p_vol_shaper, float vol, uint64_t time_us)
 {
     uint64_t curr_time_us = 0;
 
     if (p_vol_shaper == NULL) {
         return -1;
     }
-    curr_time_us = aml_audio_get_systime();
+    if (time_us > 0) {
+        curr_time_us = time_us;
+    } else {
+        curr_time_us = aml_audio_get_systime();
+    }
 
     if (!list_empty(&p_vol_shaper->list_head)) {
         pthread_mutex_lock(&p_vol_shaper->lock);
@@ -312,7 +316,8 @@ int aml_volume_shaper_add(aml_volume_shaper_t *p_vol_shaper, float vol)
         p_vol_shaper->fLastUsedVolume = vol;
     }
 
-    AML_VS_LOG("add volume:%f entry_time_us %"PRId64" success\n", vol, vol_item->u64AddTimeUs);
+    AML_VS_LOG("add volume:%f entry_time_us %"PRId64", writeTimeMs %d, success", vol,
+        vol_item->u64AddTimeUs, vol_item->s32WriteTimeMs);
     //ms_audio_volume_list_each();
     return 0;
 }

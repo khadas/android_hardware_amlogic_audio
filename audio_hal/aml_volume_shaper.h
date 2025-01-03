@@ -60,7 +60,7 @@ void aml_volume_shaper_update_write_time(aml_volume_shaper_t *p_vol_shaper, int 
 bool aml_volume_shaper_update_moving_frame(aml_volume_shaper_t *p_vol_shaper, int frames);
 
 
-int aml_volume_shaper_add(aml_volume_shaper_t *p_vol_shaper, float vol);
+int aml_volume_shaper_add(aml_volume_shaper_t *p_vol_shaper, float vol, uint64_t time_us);
 int aml_volume_shaper_get(aml_volume_shaper_t *p_vol_shaper, int move_frames, float *p_volume, int *p_write_ms);
 
 void aml_volume_shaper_enable_debug(aml_volume_shaper_t *p_vol_shaper, bool debug_enable) ;

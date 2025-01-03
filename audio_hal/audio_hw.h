@@ -931,6 +931,7 @@ struct aml_stream_out {
     struct dolby_ms12_dec_desc *ms12_dec_handle;
     aml_volume_shaper_t volume_shaper;
     aml_audio_ease_t volume_easing;
+    bool first_volume_set;
     bool is_decoder_muted;
     int decoder_mute_duration;
 };

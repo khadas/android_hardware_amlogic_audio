@@ -1104,6 +1104,7 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
     bool is_ms12_pcm_volume_control = (is_direct_pcm && !is_mmap_pcm);
     bool is_dts = is_dts_format(out->hal_internal_format);
     bool is_tv_stream = is_tv_stream_out(out);
+    bool is_asdk_test = property_get_bool("persist.vendor.audio.ms12.default.values", false);
 
     AM_LOGI("out:%p left:%f continuous:%d internal_format:%s dolby:%d direct pcm:%d mmap_pcm:%d",
         stream, left, continuous_mode(adev), audioFormat2Str(out->hal_internal_format),
@@ -1152,12 +1153,23 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
         //sink gain for volume adjust.
         if (!is_AC4_stream_with_pcm_sink_on_stb(out)) {
             //set_ms12_main_volume(&adev->ms12, out->volume_l);
-            aml_volume_shaper_add(&out->volume_shaper, left);
+
+            // Fix : [ASDK14][7142]volume_shaper:the first wave is clipped
+            if (is_asdk_test && !adev->is_netflix && !out->first_volume_set && !is_float_equal(left, 0.0f)) {
+                uint64_t curr_time_us = aml_audio_get_systime();
+                if (curr_time_us > 32000) {
+                    curr_time_us -= 32000;
+                }
+                aml_volume_shaper_add(&out->volume_shaper, 0.0f, curr_time_us);
+                out->volume_shaper.bUseStartFrames = true;
+            }
+            out->first_volume_set = true;
+            aml_volume_shaper_add(&out->volume_shaper, left, 0);
             ALOGI("%s line %d set ms12 main volume as %f\n", __func__, __LINE__, out->volume_l);
         }
         else {
             //set_ms12_main_volume(&adev->ms12, 1.0f);
-            aml_volume_shaper_add(&out->volume_shaper, 1.0f);
+            aml_volume_shaper_add(&out->volume_shaper, 1.0f, 0);
             ALOGI("%s line %d set ms12 main volume as 1.0\n", __func__, __LINE__);
             if (adev->ms12_out) {
                 adev->ms12_out->volume_l = out->volume_l;

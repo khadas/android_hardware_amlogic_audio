@@ -4791,6 +4791,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     struct aml_audio_patch *patch = get_dev_patch(adev);
     unsigned int sample_rate = aml_out->hal_rate;
     aml_stream_speed_info_t *speed_info = &aml_out->speed_info;
+    bool is_asdk_test = property_get_bool("persist.vendor.audio.ms12.default.values", false);
 
     AML_MS12_CodecInfo_t codec_info;
 
@@ -4969,7 +4970,11 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
 
 
 
-    aml_volume_shaper_set_delay_frames(&aml_out->volume_shaper, 64 * 48);
+    if (is_asdk_test) {
+        aml_volume_shaper_set_delay_frames(&aml_out->volume_shaper, 96 * 48);
+    } else {
+        aml_volume_shaper_set_delay_frames(&aml_out->volume_shaper, 64 * 48);
+    }
     aml_volume_shaper_enable_debug(&aml_out->volume_shaper, get_debug_value(AML_DEBUG_AUDIOHAL_VOLUME_SHAPER));
     aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_PROCESS, ms12_process_callback, (void *)stream);
 
