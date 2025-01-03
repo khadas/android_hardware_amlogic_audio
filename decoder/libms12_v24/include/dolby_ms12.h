@@ -344,6 +344,8 @@ int dolby_ms12_set_alsa_limit_frame(int limit_frame);
 
 int dolby_ms12_set_scheduler_sleep(int enable_sleep);
 
+int dolby_ms12_get_system_buffer_frame(int *frame);
+
 int dolby_ms12_deocder_open(void *dolbyMS12_pointer, int *ms12_decid, void *codec_info);
 int dolby_ms12_deocder_close(void *dolbyMS12_pointer, int ms12_decid);
 int dolby_ms12_decoder_process(void *dolbyMS12_pointer, int ms12_decid);

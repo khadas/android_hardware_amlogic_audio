@@ -1910,21 +1910,32 @@ int dolby_ms12_system_process(
     /*not deep buffer case and not netflix case */
     if ((aml_out->flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER) == 0 && !adev->is_netflix)
     {
-        int max = 0;
-        int avail_data_size = 0;
-        size_t frame_size = audio_stream_out_frame_size(stream);
-        avail_data_size = dolby_ms12_get_system_buffer_avail(&max);
-        if (adev->debug_flag)
-            ALOGI("%s avail =%d max=%d", __func__, avail_data_size, max);
-        /*there is too much data in system */
-        if (avail_data_size / frame_size > 2048) {
+        int delby_frame = 0;
+        dolby_ms12_get_system_buffer_frame(&delby_frame);
+        if (delby_frame >= 0) {
+            if (delby_frame >= 4096) {
+                if (adev->debug_flag)
+                    ALOGI("%s there is enough, frame %d", __func__, delby_frame);
+                pthread_mutex_unlock(&ms12->lock);
+                *use_size = 0;
+                return ret;
+            }
+        } else {
+            int max = 0;
+            int avail_data_size = 0;
+            size_t frame_size = audio_stream_out_frame_size(stream);
+            avail_data_size = dolby_ms12_get_system_buffer_avail(&max);
             if (adev->debug_flag)
-                ALOGI("%s there is enough data =%d frame size=%zu", __func__, avail_data_size, frame_size);
-            pthread_mutex_unlock(&ms12->lock);
-            *use_size = 0;
-            return ret;
+                ALOGI("%s avail =%d max=%d", __func__, avail_data_size, max);
+            /*there is too much data in system */
+            if (avail_data_size / frame_size > 2048) {
+                if (adev->debug_flag)
+                    ALOGI("%s there is enough data =%d frame size=%zu", __func__, avail_data_size, frame_size);
+                pthread_mutex_unlock(&ms12->lock);
+                *use_size = 0;
+                return ret;
+            }
         }
-
     }
 
     if (ms12->dolby_ms12_enable) {

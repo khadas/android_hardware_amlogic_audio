@@ -704,6 +704,16 @@ extern "C" int dolby_ms12_set_scheduler_sleep(int enable_sleep)
     return -1;
 }
 
+extern "C" int dolby_ms12_get_system_buffer_frame(int *frame)
+{
+    ALOGV("%s()\n", __FUNCTION__);
+    android::DolbyMS12* dolby_ms12_instance = getInstance();
+    if (dolby_ms12_instance) {
+        return dolby_ms12_instance->DolbyMS12GetSystemBufferFrame(frame);
+    }
+    return -1;
+}
+
 extern "C" int dolby_ms12_deocder_open(void *dolbyMS12_pointer, int *ms12_decid, void *codec_info)
 {
     android::DolbyMS12* dolby_ms12_instance = getInstance();

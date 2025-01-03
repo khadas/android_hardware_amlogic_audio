@@ -44,6 +44,7 @@ typedef enum  {
     MS12_CONFIG_ALSA_LIMIT_FRAME,
     MS12_CONFIG_SCHEDULER_SLEEP,
     MS12_CONFIG_FADEIN_MAX_DETECT_TIME_MS,
+    MS12_CONFIG_SYSTEM_BUFFER_FRAME,
 }ms12_config_type_t;
 
 typedef union ms12_config {
@@ -235,6 +236,8 @@ public:
     virtual int DolbyMS12SetSchedulerSleep(int enable_sleep);
 
     virtual int DolbyMS12SetFadeInMaxDetectTimeMs(int time_ms);
+
+    virtual int DolbyMS12GetSystemBufferFrame(int *frame);
 
     virtual int MS12DeocderOpen(void *dolbyMS12_pointer, int *ms12_decid, void *codec_info);
     virtual int MS12DeocderClose(void *dolbyMS12_pointer, int ms12_decid);

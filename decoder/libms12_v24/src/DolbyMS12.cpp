@@ -1249,6 +1249,20 @@ int DolbyMS12::DolbyMS12SetSchedulerSleep(int enable_sleep)
     return ret;
 }
 
+int DolbyMS12::DolbyMS12GetSystemBufferFrame(int *frame)
+{
+    int ret = 0;
+    ALOGV("+%s()", __FUNCTION__);
+    if (!FuncDolbyMS12Config) {
+        ALOGE("%s(), pls load lib first.\n", __FUNCTION__);
+        return ret;
+    }
+
+    ret = (*FuncDolbyMS12Config)(MS12_CONFIG_SYSTEM_BUFFER_FRAME, (ms12_config_t *)frame);
+    ALOGV("-%s() ret %d", __FUNCTION__, ret);
+    return ret;
+}
+
 int DolbyMS12::MS12DeocderOpen(void *dolbyMS12_pointer, int *ms12_decid, void *codec_info) {
     int ret = 0;
     ALOGV("+%s()", __FUNCTION__);
