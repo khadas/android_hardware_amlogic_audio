@@ -934,14 +934,13 @@ void update_dtv_audio_instance_format_info(struct aml_dtv_audio_instance *instan
             bypass_aml_dec = true;
         }
     }
+    if (instance->update_stable_count <= FORMAT_STABLE_COUNT) {
+        instance->update_stable_count++;
+    }
 
     if (bypass_aml_dec) {
 #ifndef AUDIO_HAL_DISABLE_MS12
         get_ms12_codec_format_info(&aml_dev->ms12,&codec_format);
-        if (instance->update_stable_count <= FORMAT_STABLE_COUNT) {
-            instance->update_stable_count++;
-        }
-
         instance->in_format = codec_format.encoding_format;
         instance->in_chanmask = codec_format.channel_mask;
         instance->input_sample_rate = codec_format.sampe_rate;
@@ -1538,13 +1537,13 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
             ALOGI("%d %s",__LINE__, __FUNCTION__);
             break;
         case AUDIO_DTV_PATCH_DECODER_STATE_PREPARED:
-
             if (cmd == AUDIO_DTV_PATCH_CMD_START) {
                 dtv_audio_info = &dtv_audio_instance->dtv_audio_info;
                 dtv_audio_instance->mode = dtv_audio_info->output_mode;
                 dtv_audio_instance->dtv_aformat = dtv_audio_info->main_fmt;
                 dtv_audio_instance->dtv_has_video = dtv_audio_info->has_video;
                 dtv_audio_instance->demux_handle =  dtv_audio_instance->demux_handle;
+                dtv_audio_instance->update_stable_count = 0;
                 ALOGI("dtv_has_video %d demux_info->media_presentation_id %d",dtv_audio_instance->dtv_has_video,dtv_audio_info->media_presentation_id);
                 stop_dtv_patch(aml_dev);
 
@@ -2560,7 +2559,7 @@ ssize_t out_write_dtv_stream_for_tunerframework(struct audio_stream_out *stream,
     }
 #endif
     /*now just report aac heaac format, others to do */
-    if (is_aac_format(dtv_audio_instance->aformat) && on_stream_format_changed(aml_out)) {
+    if (is_aac_format(dtv_audio_instance->aformat) && on_stream_format_changed(aml_out) && dtv_audio_instance->update_stable_count > FORMAT_STABLE_COUNT) {
         ALOGD("stream format changed to format %0x channelmask%0x samplerate %d",
             aml_out->hal_format, aml_out->hal_channel_mask, aml_out->hal_rate );
         out_stream_send_codec_event(stream, __FUNCTION__);
