@@ -2245,6 +2245,8 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
     ms12->dolby_ms12_init_flags = false;
     ms12->dtv_decoder_offset_base = 0;
     ms12->mat_stream_profile = 0;
+    ms12->focus_is_bypass_ms12 = 0;
+    ms12->last_focus_is_bypass_ms12 = 0;
     audio_continuous_standby_close(&ms12->continuous_standby_handle);
 
     audio_virtual_buf_close(&ms12->system_virtual_buf_handle);
@@ -4219,16 +4221,23 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
       because earc port to be reopened.
     */
     if (adev->arc_connected_reconfig ||
-        adev->sink_format_changed) {
+        adev->sink_format_changed ||
+        ms12->focus_is_bypass_ms12 != ms12->last_focus_is_bypass_ms12) {
         if (adev->arc_connected_reconfig) {
             ALOGI("arc is reconnected, reset spdif output");
         }
         if (adev->sink_format_changed) {
             ALOGI("sink_format_changed, reset spdif output");
         }
+        if (ms12->focus_is_bypass_ms12 != ms12->last_focus_is_bypass_ms12) {
+            ALOGI("bypass mode change from %d tp %d", ms12->last_focus_is_bypass_ms12, ms12->focus_is_bypass_ms12);
+        }
         ms12_close_all_spdifout(ms12);
         adev->arc_connected_reconfig = false;
         adev->sink_format_changed = false;
+        if (ms12->focus_is_bypass_ms12 != ms12->last_focus_is_bypass_ms12) {
+            ms12->last_focus_is_bypass_ms12 = ms12->focus_is_bypass_ms12;
+        }
     }
 
     if (adev->aaudio_low_latency_updated && adev->aaudio_low_latency != ms12->aaudio_low_latency) {
