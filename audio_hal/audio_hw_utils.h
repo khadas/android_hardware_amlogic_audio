@@ -354,4 +354,16 @@ bool is_aml_chip_support_feature(const char *path);
 /* get volume of output device ignore src gain according to dev type */
 float aml_get_output_volume_by_dev_type(aml_audio_out_dev_type_e device);
 
+#define  AML_TRACE_STREAM_ZERO_PROP         "vendor.media.audiohal.stream_zero"
+#define  AML_DETECT_MAX_ZERO_MS_PROP        "vendor.media.audiohal.detect.max_zero_ms"
+#define  AML_DETECT_ZERO_PERCENT_PROP       "vendor.media.audiohal.detect.zero_percent"
+#define  AML_DETECT_MAX_INTERVAL_MS_PROP    "vendor.media.audiohal.detect.max_interval_ms"
+
+#define  AML_STREAM_WRITE_MAX_TIME_MS_PROP  "vendor.media.audiohal.stream.write.max_time_ms"
+
+void aml_init_zero_detect_list(void **pp_list);
+void aml_deinit_zero_detect_list(void **pp_list);
+void aml_check_buffer_zero_data(const char *name, const void *buffer, size_t bytes, int data_ch, audio_format_t format);
+
+
 #endif

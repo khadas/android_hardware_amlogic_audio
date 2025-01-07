@@ -643,6 +643,7 @@ struct aml_audio_device {
     int is_chip_support_dts;//true if /sys/class/amaudio/dts_enable (0x1)
     bool is_alsa_device_conflict;
     bool is_dtg_case;//dtg case at the UK
+    void *zero_data_detect_list;
 };
 
 struct meta_data {
@@ -943,6 +944,7 @@ struct aml_stream_out {
     int input_start_threshold;
     bool check_preempt_done;
     bool is_preempted;
+    int64_t trace_last_write_time_ms;
 };
 
 #ifdef LOWPOWER_DSP_FFV
