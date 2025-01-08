@@ -74,6 +74,7 @@
 #define AML_DCA_SW_CORE_24                          0x80fe7f01
 #define AML_DCA_SW_SUBSTREAM_M                      0x64582025
 #define AML_DCA_SW_SUBSTREAM                        0x58642520
+#define AML_DCA_SW_CORE_14_EXT                      0x07f
 #define AML_DTSX_SYNCWORD_STANDALONE_METADATA       0x40411bf2
 #define AML_DTSX_SYNCWORD_STANDALONE_METADATA_M     0x4140f21b
 #define AML_DTSX_SYNCWORD_FTOC_NONSYNC              0x71C442E8
@@ -302,6 +303,7 @@ static int _dtsx_syncword_scan(unsigned char *read_pointer, unsigned int *pTemp0
 {
     unsigned int ui32Temp0 = 0;
     unsigned int ui32Temp1 = 0;
+    unsigned int ui32Temp2 = 0;
 
     ui32Temp0  = read_pointer[0];
     ui32Temp0 <<= 8;
@@ -320,14 +322,31 @@ static int _dtsx_syncword_scan(unsigned char *read_pointer, unsigned int *pTemp0
     ui32Temp1 |= read_pointer[7];
 
     /* 16-bit bit core stream*/
-    if (ui32Temp0 == AML_DCA_SW_CORE_16  || ui32Temp0 == AML_DCA_SW_CORE_14 ||
-        ui32Temp0 == AML_DCA_SW_CORE_16M || ui32Temp0 == AML_DCA_SW_CORE_14M ||
-        ui32Temp0 == AML_DCA_SW_SUBSTREAM|| ui32Temp0 ==AML_DCA_SW_SUBSTREAM_M ||
+    if (ui32Temp0 == AML_DCA_SW_CORE_16   || ui32Temp0 == AML_DCA_SW_CORE_16M   ||
+        ui32Temp0 == AML_DCA_SW_SUBSTREAM || ui32Temp0 ==AML_DCA_SW_SUBSTREAM_M ||
         ui32Temp0 == AML_DTSX_SYNCWORD_STANDALONE_METADATA || ui32Temp0 == AML_DTSX_SYNCWORD_STANDALONE_METADATA_M ||
         ui32Temp0 == AML_DTSX_SYNCWORD_FTOC_NONSYNC || ui32Temp0 == AML_DTSX_SYNCWORD_FTOC_NONSYNC_M)
     {
         *pTemp0 = ui32Temp0;
         return 1;
+    } else if (ui32Temp0 == AML_DCA_SW_CORE_14) {
+        ui32Temp2 = read_pointer[5];
+        ui32Temp2 <<= 8;
+        ui32Temp2 |= read_pointer[4];
+        ui32Temp2 >>= 4;
+        if (ui32Temp2 == AML_DCA_SW_CORE_14_EXT) {
+            *pTemp0 = ui32Temp0;
+            return 1;
+        }
+    } else if (ui32Temp0 == AML_DCA_SW_CORE_14M) {
+        ui32Temp2 = read_pointer[4];
+        ui32Temp2 <<= 8;
+        ui32Temp2 |= read_pointer[5];
+        ui32Temp2 >>= 4;
+        if (ui32Temp2 == AML_DCA_SW_CORE_14_EXT) {
+            *pTemp0 = ui32Temp0;
+            return 1;
+        }
     }
 
     if ((ui32Temp0 & 0xffffff00) == (AML_DCA_SW_CORE_24 & 0xffffff00) &&
