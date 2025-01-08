@@ -192,8 +192,9 @@ ndk::ScopedAStatus AmlModule::openOutputStream(const OpenOutputStreamArguments& 
     if (minimumStreamBufferSizeFrames == aml_in_args.bufferSizeFrames) {
         aml_in_args.bufferSizeFrames = AmlbufferSizeFrames;
     }
-    LOG(DEBUG) << __func__ <<  ": mHWDevice open_output_stream succeed ioHandle:" << ioHandle << "out_buffer_size:" << out_buffer_size
-                           << "AmlbufferSizeFrames:" << AmlbufferSizeFrames << "in_args.bufferSizeFrames:" << in_args.bufferSizeFrames;
+    LOG(DEBUG) << __func__ << ":mHWDevice open_output_stream succeed ioHandle:" << ioHandle << ", out_buffer_size:" << out_buffer_size
+                           << ",AmlbufferSizeFrames:" << AmlbufferSizeFrames << ",in_args.bufferSizeFrames:" << in_args.bufferSizeFrames
+                           << ",minimumStreamBufferSizeFrames:" << minimumStreamBufferSizeFrames << ",aml_in_args.bufferSizeFrames:" << aml_in_args.bufferSizeFrames;
     auto result = Module::openOutputStream(aml_in_args,_aidl_return);
     erase_if(mAmlOutStreams, [ioHandle](const auto& pair) { return pair.first == ioHandle; });
     if (!result.isOk()) {
@@ -258,6 +259,8 @@ ndk::ScopedAStatus AmlModule::openInputStream(const OpenInputStreamArguments& in
     OpenInputStreamArguments aml_in_args = in_args;
     size_t in_buffer_size = HWStreamIn->common.get_buffer_size(&HWStreamIn->common);
     const size_t frameSize = getFrameSizeInBytes(portConfigIt->format.value(), portConfigIt->channelMask.value());
+    size_t AmlbufferSizeFrames = in_buffer_size/frameSize;
+
     const int32_t nominalLatencyMs = getNominalLatencyMs(*portConfigIt);
     int32_t minimumStreamBufferSizeFrames = 0;
     if (!calculateBufferSizeFrames(
@@ -265,13 +268,14 @@ ndk::ScopedAStatus AmlModule::openInputStream(const OpenInputStreamArguments& in
             portConfigIt->sampleRate.value().value, &minimumStreamBufferSizeFrames).isOk()) {
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
     }
-    size_t AmlbufferSizeFrames = in_buffer_size/frameSize ;
-    if (minimumStreamBufferSizeFrames == aml_in_args.bufferSizeFrames) {
+    if ((AmlbufferSizeFrames >= aml_in_args.bufferSizeFrames) && (minimumStreamBufferSizeFrames == aml_in_args.bufferSizeFrames)) {
         aml_in_args.bufferSizeFrames = AmlbufferSizeFrames;
     }
-    LOG(DEBUG) << __func__ <<  ": mHWDevice open_input_stream succeed ioHandle:" << ioHandle << "in_buffer_size:" << in_buffer_size
-                           << "AmlbufferSizeFrames:" << AmlbufferSizeFrames << "in_args.bufferSizeFrames:" << in_args.bufferSizeFrames;
-    auto result = Module::openInputStream(in_args,_aidl_return);
+    LOG(DEBUG) << __func__ << ":mHWDevice open_input_stream succeed ioHandle:" << ioHandle << ", in_buffer_size:" << in_buffer_size
+                           << ",AmlbufferSizeFrames:" << AmlbufferSizeFrames << ",in_args.bufferSizeFrames:" << in_args.bufferSizeFrames
+                           << ",minimumStreamBufferSizeFrames:" << minimumStreamBufferSizeFrames << ",aml_in_args.bufferSizeFrames:" << aml_in_args.bufferSizeFrames;
+
+    auto result = Module::openInputStream(aml_in_args,_aidl_return);
     erase_if(mAmlInStreams, [ioHandle](const auto& pair) { return pair.first == ioHandle; });
     if (!result.isOk()) {
         LOG(ERROR) << __func__ << "Module::openInputStream fail,closeOutputStream ioHandle: " << ioHandle;
@@ -339,9 +343,30 @@ int32_t AmlModule::getNominalLatencyMs(const AudioPortConfig& portConfig) {
 ndk::ScopedAStatus AmlModule::calculateBufferSizeFrames(
         const ::aidl::android::media::audio::common::AudioFormatDescription &format,
         int32_t latencyMs, int32_t sampleRateHz, int32_t *bufferSizeFrames) {
-    *bufferSizeFrames = 512;//Temporarily use the fake bufferSizeFrames:512 and reset the real bufferSizeFrames in the openoutputstream
-    LOG(DEBUG) << __func__ << ": format " << format.toString() << "Temporarily use the fake bufferSizeFrames:512 and reset the real bufferSizeFrames in the openoutputstream";
+    if (latencyMs == 20) { //for input ,latencyMs is 20
+        //use getInputBufferSizeFrames cover calculateBufferSizeFrames for input
+        audio_config_t halConfig;
+        halConfig.sample_rate = sampleRateHz;
+        halConfig.channel_mask = AUDIO_CHANNEL_IN_MONO;
+        halConfig.format = halConfig.format = AmlAidlConversion::get_audio_format_t(format);
+        *bufferSizeFrames = getInputBufferSizeFrames(halConfig);
+        LOG(DEBUG) << __func__ << ": minimumStreamBufferSizeFrames use getInputBufferSizeFrames for input : " << *bufferSizeFrames;
+    } else {
+        *bufferSizeFrames = 512;//Temporarily use the fake bufferSizeFrames:512 and reset the real bufferSizeFrames in the openoutputstream
+        LOG(DEBUG) << __func__ << ": format " << format.toString() << "Temporarily use the fake bufferSizeFrames:512 and reset the real bufferSizeFrames in the openoutputstream";
+    }
     return ndk::ScopedAStatus::ok();
+}
+
+size_t AmlModule::getInputBufferSizeFrames(audio_config_t halConfig){
+    int channel_count = audio_channel_count_from_in_mask(halConfig.channel_mask);
+    uint32_t req_format = audio_bytes_per_sample(halConfig.format);
+    size_t size = mHWDevice->get_input_buffer_size(mHWDevice, &halConfig);
+    if (channel_count == 0 || req_format ==0) {
+        LOG(ERROR) << __func__ << "channel_count == 0: " << (channel_count == 0) << " or req_format ==0 :" << (req_format ==0);
+        return 0;
+    }
+    return size/channel_count/req_format;
 }
 
 void AmlModule::loadAmlAudiohal (){
@@ -523,15 +548,6 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
         }
         audio_patch_handle_t halPatch = _aidl_return->id;
         LOG(DEBUG) << __func__ << ":  mHWDevice->create_audio_patch" << " halPatch start" << halPatch;
-        // ALOGD("%s source id:%d , role:%d type:%d, config_mask:%#x sample_rate:%d channel_mask:%#x format:%#x ", __func__,halSources[0].id,halSources[0].role,halSources[0].type,halSources[0].config_mask,halSources[0].sample_rate,halSources[0].channel_mask,halSources[0].format);
-        // ALOGD("%s sink  id:%d , role:%d type:%d, config_mask:%#x sample_rate:%d channel_mask:%#x format:%#x ", __func__,halSinks[0].id,halSinks[0].role,halSinks[0].type,halSinks[0].config_mask,halSinks[0].sample_rate,halSinks[0].channel_mask,halSinks[0].format);
-        // for (auto source : sources) {
-        //     LOG(DEBUG) << __func__ << " source:" << source->toString() ;
-        // }
-        // for (auto sink : sinks) {
-        //     LOG(DEBUG) << __func__ << " sink:" << sink->toString() ;
-        // }
-
         ::android::status_t halstatus = mHWDevice->create_audio_patch(mHWDevice, sources.size(), &halSources[0], sinks.size(), &halSinks[0], &halPatch);
         LOG(DEBUG) << __func__ << ": mHWDevice->create_audio_patchl  halstatus:" << halstatus;
         if (halstatus != 0) {

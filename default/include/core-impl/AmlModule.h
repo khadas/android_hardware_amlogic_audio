@@ -115,6 +115,7 @@ class AmlModule final : public Module  {
 
     void loadAmlAudiohal();
     int loadAudioInterface(const char* if_name, audio_hw_device_t** dev);
+    size_t getInputBufferSizeFrames(audio_config_t config);
 };
 
 
