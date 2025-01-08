@@ -296,10 +296,12 @@ int out_set_playback_rate_parameters(struct audio_stream_out *stream,
 
     out->hwsync_force_update_anchor_flag = true;
 
+#ifndef AUDIO_HAL_DISABLE_MS12
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
         set_dolby_ms12_main_speed(stream, (double)playbackRate->mSpeed);
         ALOGI("%s(), aml_out->output_speed %f", __FUNCTION__,playbackRate->mSpeed);
     }
+#endif
 
     pthread_mutex_unlock (&out->lock);
     pthread_mutex_unlock (&adev->lock);
@@ -4328,6 +4330,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
+#ifndef AUDIO_HAL_DISABLE_MS12
     ret = str_parms_get_str(parms, "hal_param_dialogue_enhancement", value, sizeof(value));
     //this param used to the dialogue Enhancement of non dap, so we should to judge there is dap or not.
     if (ret >= 0 && is_audio_postprocessing_add_dolbyms12_dap(adev) == false) {
@@ -4366,6 +4369,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         pthread_mutex_unlock(&adev->lock);
         goto exit;
     }
+#endif
 
     ret = str_parms_get_str(parms, "hal_param_enable_drc_rf_mode", value, sizeof(value));
     if (ret >= 0) {

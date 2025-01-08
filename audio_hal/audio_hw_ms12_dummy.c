@@ -231,7 +231,7 @@ void set_dolby_ms12_drc_parameters(audio_format_t input_format __unused, int out
     return;
 }
 
-void set_dolby_ms12_main_speed(struct dolby_ms12_desc *ms12 __unused, double speed __unused)
+void set_dolby_ms12_main_speed(struct audio_stream_out *stream __unused, double speed __unused)
 {
     return;
 }
@@ -465,6 +465,28 @@ int dolby_ms12_main_close(struct audio_stream_out *stream __unused) {
 int dolby_ms12_main_flush(struct audio_stream_out *stream __unused) {
     return 0;
 }
+
+int dolby_ms12_main_pause(struct audio_stream_out *stream __unused) {
+    return 0;
+}
+
+
+int dolby_ms12_main_resume(struct audio_stream_out *stream __unused) {
+    return 0;
+}
+
+void set_ms12_decoder_mute(struct audio_stream_out *stream __unused, bool b_mute __unused, unsigned int duration __unused) {
+    return;
+}
+
+void dolby_ms12_create_dec_handle(struct audio_stream_out *stream __unused) {
+    return;
+}
+
+void dolby_ms12_release_dec_handle(struct audio_stream_out *stream __unused) {
+    return;
+}
+
 
 int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12 __unused) {
     return 0;
