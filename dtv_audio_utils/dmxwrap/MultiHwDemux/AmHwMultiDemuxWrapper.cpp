@@ -174,9 +174,11 @@ static void getAudioADEsData(AmHwMultiDemuxWrapper* mDemuxWrapper, int fid, cons
             mDemuxWrapper->Last_AD_EsData = tmp_EsData;
         }
     } else {
-        mDemuxWrapper->Last_AD_EsData->data = (uint8_t*)aml_audio_realloc(mDemuxWrapper->Last_AD_EsData->data, mDemuxWrapper->Last_AD_EsData->size + mEsData->size);
-        memcpy(mDemuxWrapper->Last_AD_EsData->data + mDemuxWrapper->Last_AD_EsData->size, mEsData->data, mEsData->size);
-        mDemuxWrapper->Last_AD_EsData->size += mEsData->size;
+        if (mDemuxWrapper->Last_AD_EsData) {
+            mDemuxWrapper->Last_AD_EsData->data = (uint8_t*)aml_audio_realloc(mDemuxWrapper->Last_AD_EsData->data, mDemuxWrapper->Last_AD_EsData->size + mEsData->size);
+            memcpy(mDemuxWrapper->Last_AD_EsData->data + mDemuxWrapper->Last_AD_EsData->size, mEsData->data, mEsData->size);
+            mDemuxWrapper->Last_AD_EsData->size += mEsData->size;
+        }
         aml_audio_free(mEsData);
         return;
     }
