@@ -911,7 +911,7 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
          * it is necessary to use data that has not been processed by DTS:X LnD.
          * FIXME: The data here is not mixed with data from other ports, such as system sound.
          */
-        if (adev->dts_lib_type == eDTSXLib && dts_active_stream && dev == AML_AUDIO_OUT_DEV_TYPE_SPDIF) {
+        if (adev->dts_x.status && adev->dts_lib_type == eDTSXLib && dts_active_stream && dev == AML_AUDIO_OUT_DEV_TYPE_SPDIF) {
             dtsx_dec_t *p_dtsx = (dtsx_dec_t *)(dts_active_stream->aml_dec);
             if (p_dtsx && get_buffer_read_space(&p_dtsx->spdif_ring_buffer) >= (int)bytes) {
                 ring_buffer_read(&p_dtsx->spdif_ring_buffer, vol_buf, bytes);
