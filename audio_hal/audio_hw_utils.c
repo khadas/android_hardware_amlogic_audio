@@ -1678,6 +1678,7 @@ static int mixer_aux_start_ease_in(struct aml_stream_out *aml_out, aml_data_form
     ease_setting_t ease_setting;
     memcpy(&aml_out->audio_stream_ease->data_format, p_data_format, sizeof(aml_data_format_t));
     aml_out->audio_stream_ease->ease_type = EaseLinear;
+    memset(&ease_setting, 0, sizeof(ease_setting));
     if (audio_is_linear_pcm(aml_out->hal_format)) {
         ease_setting.duration = 32;
     } else {

@@ -368,7 +368,7 @@ int start_ease_in(aml_audio_ease_t *audio_ease, bool is_TV, int duration_ms) {
     } else {
         audio_ease->data_format.format = AUDIO_FORMAT_PCM_16_BIT;
     }
-
+    memset(&ease_setting, 0, sizeof(ease_setting));
     ease_setting.duration = 32;
     if (duration_ms > 0) {
         ease_setting.duration = duration_ms;
@@ -394,7 +394,7 @@ int start_ease_out(aml_audio_ease_t *audio_ease, bool is_TV, int duration_ms) {
     } else {
         audio_ease->data_format.format = AUDIO_FORMAT_PCM_16_BIT;
     }
-
+    memset(&ease_setting, 0, sizeof(ease_setting));
     ease_setting.duration = 32;
     if (duration_ms > 0) {
         ease_setting.duration = duration_ms;
@@ -420,6 +420,7 @@ int config_volume_easing(aml_audio_ease_t *audio_ease, float vol_start, float vo
     audio_ease->data_format.ch = 2;
     audio_ease->data_format.sr = 48000;
     audio_ease->ease_type = EaseLinear;
+    memset(&ease_setting, 0, sizeof(ease_setting));
     ease_setting.duration = 100;
     ease_setting.start_volume = vol_start;
     ease_setting.target_volume = vol_end;
