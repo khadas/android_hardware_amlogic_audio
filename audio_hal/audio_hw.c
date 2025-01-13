@@ -4441,25 +4441,32 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
+#ifndef AUDIO_HAL_DISABLE_MS12
     if (eDolbyMS12Lib == adev->dolby_lib_type || adev->ms12.dap_only_enable) {
         ret = str_parms_get_str(parms, "ms12_runtime", value, sizeof(value));
         if (ret >= 0) {
             char *parm = strstr(kvpairs, "=");
             pthread_mutex_lock(&adev->lock);
-            if (parm)
-                aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
+            if (parm) {
+                if (strstr(parm+1, "-ac4_de")|| strstr(parm+1, "-at") || strstr(parm+1, "-pat") || strstr(parm+1, "-lang") ||
+                strstr(parm+1, "-lang2")) {
+                    set_ms12_decoder_parameters(&(adev->ms12), parm+1);
+                } else {
+                    aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
+                }
+            }
             pthread_mutex_unlock(&adev->lock);
             goto exit;
         }
-#ifndef AUDIO_HAL_DISABLE_MS12
+
         ret = str_parms_get_int(parms, "legacy_ddplus_out", &val);
         if (ret >= 0) {
             bool legacy_ddplus_out_falg = val ? true : false;
             dolby_ms12_set_ddp_5_1_out(legacy_ddplus_out_falg);
             ALOGI("-legacy_ddplus_out = %s\n", val ? "true" : "false");
         }
-#endif
     }
+#endif
 
     if (eDTSXLib == adev->dts_lib_type) {
         char *dtsx_parm = strstr(kvpairs, "dtsx_");

@@ -747,6 +747,39 @@ void set_ms12_ac4_dialogue_enhancement(struct audio_stream_out *stream, int ac4_
              stream, aml_out->ms12_dec_handle, ac4_de, ret);
 }
 
+void set_ms12_decoder_parameters(struct dolby_ms12_desc *ms12_desc, char * parm)
+{
+    char *saveptr = NULL;
+    char *string_tok = strtok_r(parm, "-", &saveptr);
+
+    while (string_tok) {
+        if (string_tok) {
+            ALOGI("%s cmd =%s", __func__, string_tok);
+        }
+        if (strstr(string_tok, "ac4_de")) {
+            int ac4_de = atoi(string_tok+7);
+            ms12_desc->ac4_de = ac4_de;
+            AM_LOGI("ac4_de=%d", ac4_de);
+        } else if (strstr(string_tok, "lang2")) {
+            strncpy(ms12_desc->lang2, string_tok+6, 2);
+            AM_LOGI("2nd lang=%s", ms12_desc->lang2);
+        } else if (strstr(string_tok, "lang")) {
+            strncpy(ms12_desc->lang, string_tok+5, 2);
+            AM_LOGI("1st lang=%s", ms12_desc->lang);
+        } else if (strstr(string_tok, "pat")) {
+            int prefer_presentation_selection = atoi(string_tok+4);
+            ms12_desc->pat = prefer_presentation_selection;
+            AM_LOGI("prefer_selection_type=%d", prefer_presentation_selection);
+        } else if (strstr(string_tok, "at")) {
+            int ad_type = atoi(string_tok+3);
+            ms12_desc->at = ad_type;
+            AM_LOGI("ad_type=%d", ad_type);
+        }
+        string_tok = strtok_r(NULL, "-", &saveptr);
+    }
+    return;
+}
+
 static inline alsa_device_t usecase_device_adapter_with_ms12(alsa_device_t usecase_device, audio_format_t output_format)
 {
     ALOGI("%s usecase_device %d output_format %#x", __func__, usecase_device, output_format);
@@ -4754,6 +4787,20 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     codec_info.s32RestrictedAd = 0;
 
     aml_ms12_main_decoder_open(ms12, aml_out->ms12_dec_handle, &codec_info);
+
+    if (hal_internal_format == AUDIO_FORMAT_AC4) {
+        AM_LOGI("%s() ac4_de=%d lang=%s lang2=%s at=%d pat=%d\n",__func__, adev->ms12.ac4_de,  adev->ms12.lang, adev->ms12.lang2, adev->ms12.at, adev->ms12.pat);
+        AM_LOGI("%s() media_presentation_id=%d\n",__func__, media_presentation_id);
+        set_ms12_ac4_dialogue_enhancement(stream, adev->ms12.ac4_de);
+        set_ms12_ac4_1st_preferred_language_code(stream, adev->ms12.lang);
+        set_ms12_ac4_2nd_preferred_language_code(stream, adev->ms12.lang2);
+        if ((adev->ms12.at) >= 1 && (adev->ms12.at <= 3)) {
+            set_ms12_ac4_preferred_associated_type(stream, adev->ms12.at);
+        }
+        set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language(stream, adev->ms12.pat);
+        set_ms12_ac4_presentation_group_index(stream, media_presentation_id);
+    }
+
     aml_out->ms12_dec_handle->ms12_main_consume_bytes = 0;
     set_ms12_ad_mixing_enable(stream, associate_audio_mixing_enable);
     set_ms12_ad_mixing_level(stream, mixing_level);
