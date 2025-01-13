@@ -284,7 +284,7 @@ int teardown_input_format_change(struct aml_audio_patch *patch, struct audio_str
        if (old_aml_in->hal_format == AUDIO_FORMAT_PCM_32_BIT && stream_config.format == AUDIO_FORMAT_PCM_16_BIT &&
                  old_aml_in->tv_param.cur_audio_packet_type == AUDIO_PACKET_HBR) {
            old_aml_in->tv_param.change_to_HBR_stream = true;
-           ALOGI("%s Format Change to HBR stream %d", __func__);
+           ALOGI("%s Format Change to HBR stream", __func__);
        }
         /* For HDMI case, it needs to change stream to 16bit to reconfigure ALSA device first when it switch to HBR stream. */
         if (old_aml_in->tv_param.change_to_HBR_stream) {
@@ -648,6 +648,8 @@ int teardown_output_format_change(struct aml_audio_patch *patch, struct audio_st
         new_aml_out->config.start_threshold = patch->dts_pcm_config.start_threshold;
         new_aml_out->is_dtscd = patch->is_dtscd;
     }
+
+    new_aml_out->digital_input_fmt_change = patch->format_change;
 
     return  0;
 }
