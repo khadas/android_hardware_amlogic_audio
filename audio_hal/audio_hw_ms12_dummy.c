@@ -57,7 +57,7 @@ unsigned int get_ms12_buffer_latency(struct aml_stream_out *out __unused)
 
 
 
-bool is_platform_supported_ddp_atmos(bool atmos_supported __unused, audio_devices_t cur_out_devices __unused, bool is_tv __unused)
+bool is_platform_supported_ddp_atmos(bool atmos_supported __unused, void* cur_out_devices __unused, bool is_tv __unused)
 {
     return false;
 }
