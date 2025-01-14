@@ -411,7 +411,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 }
 
                 if (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF) {
-                    if (is_TV(adev) && dec_pcm_data->data_ch > 2) {
+                    if (is_TV(adev) && dec_pcm_data->data_ch > 2 && is_dts_format(aml_out->hal_internal_format)) {
                         AM_LOGW("DTS/Dolby PCM output setting may not correct. ret:%d ch:%d len:%d, force reset to 2ch",
                                 ret, dec_pcm_data->data_ch, dec_pcm_data->data_len);
                         pcm_len = pcm_len / dec_pcm_data->data_ch * 2;
