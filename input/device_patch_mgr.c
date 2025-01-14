@@ -114,14 +114,20 @@ struct aml_audio_patch *get_patch_from_mgr(struct patch_manager *patch_mgr)
        patch_set = node_to_item(node, struct audio_patch_set, list_node);
        if (patch_set) {
           patch_tmp = &patch_set->audio_patch;
-          if (patch_tmp->sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
-               patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) {
+          if ((patch_tmp->sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
+               patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) ||
+               (patch_tmp->sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
+               patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_MIX)) {
                break;
             }
        }
     }
     //ALOGI("patch %p", patch);
-    return patch_set->aml_audio_patch;
+    if (patch_set) {
+        return patch_set->aml_audio_patch;
+    } else {
+        return NULL;
+    }
 }
 
 int get_audio_patch_by_src_dev(struct audio_hw_device *dev, audio_devices_t dev_type, struct audio_patch **p_audio_patch)
@@ -226,8 +232,10 @@ static inline bool is_patch_exist_mgr(struct patch_manager *patch_mgr)
     list_for_each(node, &patch_mgr->patch_list) {
         patch_set_tmp = node_to_item(node, struct audio_patch_set, list_node);
         patch_tmp = &patch_set_tmp->audio_patch;
-        if (patch_tmp->sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
-            patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) {
+        if ((patch_tmp->sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
+            patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) ||
+            ((patch_tmp->sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
+            patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_MIX))) {
             return true;
         }
     }
@@ -409,7 +417,6 @@ int release_patch_internal(struct patch_manager *patch_mgr, int type, aml_audio_
     {
     case PATCH_TYPE_TV:
 
-       patch = get_dev_patch(patch_mgr->adev);
        do_input_device_routing(patch_mgr->adev, patch->input_src, false);
        ret = release_tv_patch(patch);
 
@@ -1030,9 +1037,7 @@ int patch_mgr_release_patch(struct aml_audio_device *aml_dev, aml_audio_patch_ha
             //aml_dev->patch_src = SRC_DTV;
             set_input_device_avail(aml_dev, AUDIO_DEVICE_IN_TV_TUNER, true);
         }
-        if (!is_dev_patch_exist(aml_dev)) {
-            aml_dev->dev2mix_patch = false;
-        }
+        aml_dev->dev2mix_patch = false;
     }
 exit_unregister:
     unregister_audio_patch(&aml_dev->hw_device, patch_set);

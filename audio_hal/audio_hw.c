@@ -7535,6 +7535,7 @@ int adev_create_audio_patch(struct audio_hw_device *dev,
         (src_config->ext.device.type == AUDIO_DEVICE_IN_ECHO_REFERENCE)) {
         ALOGD("voice search is in use, bypass adev_create_audio_patch()!!\n");
         //we can't return error to application because it maybe process the error .
+        *handle = AML_HAL_INVALID_PATCH_HANDLE;
         return 0;
     }
     R_CHECK_POINTER_LEGAL(-EINVAL, sources,);
@@ -7558,6 +7559,9 @@ static int adev_release_audio_patch(struct audio_hw_device *dev,
     struct aml_audio_device *aml_dev = (struct aml_audio_device *)dev;
     int ret = 0;
     AM_LOGI("++ handle(%d)", handle);
+    if (handle == AML_HAL_INVALID_PATCH_HANDLE) {
+        return 0;
+    }
     if (aml_dev) {
         ret = patch_mgr_release_patch((struct aml_audio_device *)dev, handle);
     }

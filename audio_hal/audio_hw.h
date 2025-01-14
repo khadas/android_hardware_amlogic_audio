@@ -224,6 +224,8 @@ enum Result {
 #define SYSTEM_APP_SOUND_MIXING_ON 1
 #define SYSTEM_APP_SOUND_MIXING_OFF 0
 
+#define AML_HAL_INVALID_PATCH_HANDLE -1
+
 struct audio_patch_set {
     struct listnode list_node;
     struct audio_patch audio_patch;

@@ -993,7 +993,7 @@ int release_tv_patch(struct aml_audio_patch *patch)
 
     ALOGD("%s: enter", __func__);
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
-    if (!is_dev_patch_exist(aml_dev)) {
+    if (!patch) {
         ALOGD("%s(), no patch to release", __func__);
         goto exit;
     }
