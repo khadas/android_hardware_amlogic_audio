@@ -185,7 +185,7 @@ ndk::ScopedAStatus AmlStream::updateHwAvSyncId(int32_t in_hwAvSyncId) {
             Position->frames =  (long long)halFrames;
             Position->timeNs =  (long long)halTime;
         }
-        LOG(DEBUG) << __func__ << ": mIsInput: " << mIsInput << " Position->frames:" << Position->frames << " Position->timeNs:" << Position->timeNs;
+        //LOG(DEBUG) << __func__ << ": mIsInput: " << mIsInput << " Position->frames:" << Position->frames << " Position->timeNs:" << Position->timeNs;
         return AmlAidlConversion::analyzeStatus("mHWStreamIn","mHWStreamIn->get_capture_position",halstatus,{ENOSYS});
     } else {
         if (hasMmapFlag(getContext().getFlags())) {
@@ -198,7 +198,7 @@ ndk::ScopedAStatus AmlStream::updateHwAvSyncId(int32_t in_hwAvSyncId) {
             Position->frames = (long long)frames;
             Position->timeNs = (long long)(halTimeStamp.tv_sec * 1000000000LL) + (long long)halTimeStamp.tv_nsec;
         }
-        LOG(DEBUG) << __func__ << ": mIsInput: " << mIsInput << " Position->frames:" << Position->frames << " Position->timeNs:" << Position->timeNs;
+        //LOG(DEBUG) << __func__ << ": mIsInput: " << mIsInput << " Position->frames:" << Position->frames << " Position->timeNs:" << Position->timeNs;
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->get_presentation_position",halstatus);
     }
     return ::android::OK;
