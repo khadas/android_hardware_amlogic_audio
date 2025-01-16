@@ -150,7 +150,7 @@ audio_devices_t aml_audio_device_get_one_ext_device(void* pHandle) {
         }
     } else {
         char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
-        AM_LOGW("devices nums:%d invalid, devices:%s, return default speaker.",
+        AM_LOGW("devices nums:%zu invalid, devices:%s, return default speaker.",
             pDevSet->size(), aml_audio_device_to_string(pHandle, strBuf));
     }
     return AUDIO_DEVICE_OUT_SPEAKER;
@@ -185,7 +185,7 @@ const char* aml_audio_device_to_string(void* pHandle, char* strBuf) {
     }
     // The strBuf size must be defined using AML_MAX_AUDIO_DEVICE_STR_COUNT
     if (tempStr.size() + 1 > AML_MAX_AUDIO_DEVICE_STR_COUNT) {
-        AM_LOGW("invalid device str size:%d", tempStr.size());
+        AM_LOGW("invalid device str size:%zu", tempStr.size());
     } else {
         memcpy(strBuf, tempStr.c_str(), tempStr.size() + 1);
     }
