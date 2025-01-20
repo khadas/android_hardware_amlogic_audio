@@ -21,16 +21,20 @@
 #include <utils/RefBase.h>
 #include <utils/Errors.h>
 #include <utils/String8.h>
+extern "C" {
+#include <hardware/audio.h>
+#include <hardware/hardware.h>
+}
+#include <media/AudioParameter.h>
 
+using namespace android;
 
-namespace android
-{
 class StreamOutHalInterface;
 
-class AmlAudioOutPort : public RefBase
+class AmlAudioOutPort: public RefBase
 {
     public:
-    sp<StreamOutHalInterface> outStream;
+    //sp<StreamOutHalInterface> outStream;
     const char address= {};
     struct audio_config config;
     audio_io_handle_t handle;
@@ -141,11 +145,8 @@ class AmlAudioOutPort : public RefBase
 
     status_t setParameters(const String8& keyValuePairs);
     String8  getParameters(const String8& keys);
-    status_t createAudioPatch();
-    status_t releaseAudioPatch();
-
+    void ConnectToService();
     private:
 
 };
-}
 #endif

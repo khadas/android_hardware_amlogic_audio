@@ -23,31 +23,17 @@ package {
     default_applicable_licenses: ["hardware_amlogic_license"],
 }
 
-bootstrap_go_package {
-    name: "soong-audio-libamlaudioports",
-    pkgPath: "android/soong/hardware/amlogic/audio/libamlaudioports",
-    deps: [
-        "blueprint",
-        "blueprint-pathtools",
-        "soong",
-        "soong-android",
-        "soong-cc",
-        "soong-genrule",
-    ],
-    srcs: [
-        "audio_libamlaudioport_default.go",
-    ],
-    pluginFor: ["soong_build"],
-}
-
-audio_libamlaudioports_go_defaults {
-    name: "audio_libamlaudioports_go_defaults",
-}
 
 cc_library_shared {
     name: "libAmlAudioOutPort",
     proprietary: true,
-    defaults: ["audio_libamlaudioports_go_defaults"],
+    defaults: [
+        "aidlaudioservice_defaults",
+        "latest_android_media_audio_common_types_ndk_shared",
+        "latest_android_hardware_audio_core_ndk_shared",
+        "latest_android_hardware_audio_core_sounddose_ndk_shared",
+        "latest_android_hardware_bluetooth_audio_ndk_shared",
+    ],
     srcs: [
         "AmlAudioOutPort.cpp",
         "Aml_DVB_Audio.cpp",
@@ -61,13 +47,22 @@ cc_library_shared {
         "libcutils",
         "liblog",
         "libutils",
-        "libamaudioutils",
+        "libhardware",
+       "libbinder_ndk",
+       "libmedia_helper",
+    ],
+    static_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.common.fmq-V1-ndk",
+        "libaudioaidlcommon",
+        "libaidlcommonsupport",
     ],
     header_libs: [
-        "libaudio_system_headers",
-        "libbinder_headers",
-        "libhardware_headers",
-        "libamaudioutils_headers",
+        "libaudioaidl_headers",
+        "libaudioutils_headers",
+        "libexpectedutils_headers",
+	"libhardware_headers",
+        "libmedia_helper_headers",
     ],
     export_include_dirs: ["include"],
 }
@@ -80,6 +75,7 @@ cc_test {
     ],
     header_libs: [
         "libaudio_system_headers",
+        "libmedia_helper_headers",
     ],
     cflags: [
         "-Werror",
@@ -91,5 +87,13 @@ cc_test {
         "libcutils",
         "liblog",
         "libutils",
+        "libbinder",
+        "libbinder_ndk",
+        "libhidlbase",
+        "libutils",
+        "libhardware",
     ],
+	
+
+
 }

@@ -10,6 +10,7 @@
 using namespace android;
 
 sp<AmlAudioOutPort> aml_audioport = new AmlAudioOutPort();
+#if 0
 int dvb_audio_start_decoder(int fmt, int has_video) {
    char temp_buf[64] = {0};
    int ret = aml_audioport->createAudioPatch();
@@ -32,6 +33,7 @@ int dvb_audio_stop_decoder(void) {
    aml_audioport->setParameters(String8("hal_param_dtv_patch_cmd=2"));
    return aml_audioport->releaseAudioPatch();
 }
+#endif
 
 int dvb_audio_pause_decoder(void) {
    return aml_audioport->setParameters(String8("hal_param_dtv_patch_cmd=3"));
