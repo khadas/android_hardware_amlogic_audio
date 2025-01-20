@@ -4011,7 +4011,10 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
     aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_MAIN_PCMOUT_FRAME, &decoded_frame, sizeof(uint64_t));
     int debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_HW_SYNC);
     unsigned int ms12_delay_frame = stDelay.u32DelayFrame * speed_info->speed;
-
+    /* In the jira SWPL-199641, position and timestamp is used to be as the flag of unmute in the ATF audio only case,
+     * therefore, update_ms12_position will update the true timestamp and position to audio track in the dual path logic.
+     */
+    update_ms12_position(priv_data, u64DecOutFrame, stDelay);
     if (aml_out->dtvsync_enable) {
         if (aml_out->is_eos) {
             ALOGI("%s output_thread_exit", __func__);
