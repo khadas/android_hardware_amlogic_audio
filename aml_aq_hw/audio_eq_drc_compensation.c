@@ -32,6 +32,7 @@
 #include "audio_post_process.h"
 #include "aml_ai_audio.h"
 #include "aml_audio_nonms12_render.h"
+#include "aml_peq.h"
 
 #undef  LOG_TAG
 #define LOG_TAG  "audio_hw_aq_eqdrc"
@@ -525,12 +526,6 @@ void get_AQ_parameters(const struct audio_hw_device *dev, char *temp_buf, const 
         sprintf(temp_buf, "aq_tuning_peq_enable=%d", value);
         goto exit;
     }
-    parm = strstr(keys, "aq_tuning_hpf_enable");
-    if (parm) {
-        value = eq_drc_ctl_value_get(0, "AED EQ enable");
-        sprintf(temp_buf, "aq_tuning_hpf_enable=%d", value);
-        goto exit;
-    }
     parm = strstr(keys, "aq_tuning_soc_drc_enable");
     if (parm) {
         value = eq_drc_ctl_value_get(0, "AED Full-band DRC enable");
@@ -559,11 +554,6 @@ void get_AQ_parameters(const struct audio_hw_device *dev, char *temp_buf, const 
     if (parm) {
         val = AmplToDb(adev->sink_gain[OUTPORT_SPEAKER]);
         sprintf(temp_buf, "aq_tuning_volume_curve=%f", val);
-        goto exit;
-    }
-    parm = strstr(keys, "aq_tuning_dts_ts");
-    if (parm) {
-        get_aml_dts_effect_param(&adev->native_postprocess, temp_buf, keys);
         goto exit;
     }
     parm = strstr(keys, "aq_tuning_peq");
@@ -620,14 +610,6 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
 
     ret = str_parms_get_str(parms, "aq_tuning", value, sizeof(value));
     if (ret >= 0) {
-        /* DTS Tru_surround */
-        parm = strstr(value, "dts_ts");
-        if (parm) {
-            parm += 7;
-            ALOGI("%s() DTS Tru_surround Parameters:%s", __func__, parm);
-            set_aml_dts_effect_param(&adev->native_postprocess, parm);
-            goto exit;
-        }
         /* Amlogic PEQ */
         parm = strstr(value, "peq");
         if (parm) {
@@ -656,37 +638,6 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
                 if (band > 0 && band <= 19)
                     setpar_eq(G, Q, fc, type, band);
                 ALOGI("%s() PEQ: Band:%d, Type:%d, Fc:%dHz, G:%f, Q:%f", __func__, band, type, fc, G, Q);
-                goto exit;
-            }
-            goto exit;
-        }
-        /* Amlogic HPF */
-        parm = strstr(value, "hpf");
-        if (parm) {
-            parm += 4;
-            ALOGI("%s() Amlogic HPF Parameters:%s", __func__, parm);
-            parm = strstr(value, "-enable");
-            if (parm) {
-                parm += 8;
-                int enable = 0;
-                sscanf(parm, "%d", &enable);
-                ALOGI("%s() PEQ & HPF enable: %d", __func__, enable);
-                int ret = 0;
-                ret = eq_drc_ctl_value_set(0, enable, "AED EQ enable");
-                if (ret < 0) {
-                    ALOGI("%s:parm set fail", __func__);
-                    return -1;
-                }
-                goto exit;
-            }
-            parm = strstr(value, "-f");
-            if (parm) {
-                parm += 3;
-                int fc = 0;
-                float G = 0;
-                sscanf(parm, "%d -g %f", &fc, &G);
-                setpar_eq(G, 1, fc, 1, 0);
-                ALOGI("%s() HPF: Fc:%dHz, G:%fdB", __func__, fc, G);
                 goto exit;
             }
             goto exit;
@@ -936,6 +887,16 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
         }
         if (adev->eq_data.aml_attr != NULL) {
             ALOGI("cmd_aed_master_volume_mute = %d, master_volume_value = %d", val, adev->eq_data.aml_attr->volume.master);
+        }
+        goto exit;
+    }
+
+    ret = str_parms_get_int(parms, "dynamic_peq_enable", &val);
+    if (ret >= 0) {
+        if (adev->native_postprocess.dynamic_PEQ && adev->native_postprocess.dynamic_PEQ_handle &&
+            adev->native_postprocess.dynamic_PEQ->aml_dynamic_PEQ_enable) {
+            aml_peq_enable(adev->native_postprocess.dynamic_PEQ_handle, val);
+            ALOGD("set dynamic peq: %s\n", (val == 1) ? "enable":"disable");
         }
         goto exit;
     }

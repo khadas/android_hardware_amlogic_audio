@@ -24,6 +24,8 @@
 #define MAX_INT_TABLE_MAX 2048
 #define MAX_STRING_TABLE_MAX 16384
 #define MAX_PEQ_BAND 20
+#define MAX_DYNAMIC_PEQ_BAND 8
+#define MAX_VOLUME_SECTION 10
 
 /*user setting of PEQ/HPF*/
 struct audio_PEQ_param_s {
@@ -76,6 +78,26 @@ struct audio_noise_gate_s {
     float aml_ng_level;
     int aml_ng_attack_time;
     int aml_ng_release_time;
+};
+
+/*software dynamic PEQ in audio hal*/
+struct aml_dynamic_peq {
+    int freq;
+    float gain;
+    float Q;
+};
+
+struct aml_section_volume {
+    int section_min_volume_index;
+    int section_max_volume_index;
+    struct aml_dynamic_peq dynamic_peq[MAX_DYNAMIC_PEQ_BAND];
+};
+
+struct audio_dynamic_PEQ_s {
+    bool aml_dynamic_PEQ_enable;
+    int aml_dynamic_PEQ_band;
+    int aml_volume_section_num;
+    struct aml_section_volume section_volume[MAX_VOLUME_SECTION];
 };
 
 /*hw volume control in soc or AMP*/
@@ -169,12 +191,12 @@ struct eq_drc_data {
     struct  audio_source_gain_s s_gain;
     struct  audio_post_gain_s p_gain;
     struct  audio_noise_gate_s noise_gate;
+    struct  audio_dynamic_PEQ_s dynamic_PEQ;
 
     struct  audio_eq_drc_info_s *aml_attr;
     int     ext_amp_num;
     struct  audio_eq_drc_info_s *ext_attr[MAX_EXT_AMP_NUM];
     struct  audio_user_setting_s user_setting;
-    bool aml_dap_v1_enable;
 };
 
 #ifdef __cplusplus

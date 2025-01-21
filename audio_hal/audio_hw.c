@@ -4991,6 +4991,9 @@ static int adev_config_process_bitwidth(struct aml_audio_device *adev)
         dca_set_out_ch_internal(0);
     }
 
+    adev->native_postprocess.dynamic_PEQ = &adev->eq_data.dynamic_PEQ;
+    init_vendor_process_dynamic_PEQ(&adev->native_postprocess);
+
     AM_LOGI("AAAA primaryOutFormat:%s", audioFormat2Str(primaryOutFormat));
 
     return 0;
@@ -7974,7 +7977,7 @@ static int adev_close(hw_device_t *device)
 
     aml_audio_uevent_close();
 
-
+    release_vendor_process_dynamic_PEQ(&adev->native_postprocess);
     destroy_vendor_post_process(&adev->native_postprocess);
 
     aml_destroy_stream_manager(adev);
@@ -8026,12 +8029,12 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
 
     struct listnode *node = NULL;
     bool found = false;
-    audio_devices_t out_device = 0;
+
+    audio_devices_t out_device = config->ext.device.type;
     struct listnode *node_list = get_patch_list_from_mgr(aml_dev);
+    ALOGI("[%s] id:%d, dev:%s, role:%s, type:%s, gain:%d, index:%d", __func__, config->id, audioDevType2Str(out_device),
+            audioPortRole2Str(config->role), audioPortType2Str(config->type), config->gain.values[0], config->gain.index);
     if (config->type == AUDIO_PORT_TYPE_DEVICE) {
-        out_device = config->ext.device.type;
-        AM_LOGI("id:%d, dev:%s, role:%s, type:%s, gain:%d", config->id, audioDevType2Str(out_device),
-            audioPortRole2Str(config->role), audioPortType2Str(config->type), config->gain.values[0]);
         list_for_each(node, node_list) {
             struct audio_patch_set *patch_set = node_to_item(node, struct audio_patch_set, list_node);
             struct audio_patch *patch = &patch_set->audio_patch;
@@ -8109,6 +8112,8 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
     if (outport == OUTPORT_SPEAKER && aml_dev->last_sink_gain[outport] != aml_dev->sink_gain[outport] &&
             aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
         need_ease = true;
+        /* only start volume dependent peq for speaker */
+        set_volume_dependent_PEQ(&aml_dev->native_postprocess, config->gain.index);
         if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
             /*
              * The postgain value has an impact on the Volume Modeler and the Audio Regulator:
@@ -8473,7 +8478,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
                                 adev->eq_data.noise_gate.aml_ng_attack_time,
                                 adev->eq_data.noise_gate.aml_ng_release_time);
 
-        adev->aml_dap_v1_enable = adev->eq_data.aml_dap_v1_enable;
         adev->eq_drc_inited = true;
         /* read default dac vol for hp mute*/
         int dac_unmute[2] = {251, 251};

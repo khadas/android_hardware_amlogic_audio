@@ -119,14 +119,75 @@ static int parse_audio_ng_data(dictionary *pIniParser, struct eq_drc_data *p_att
     return 0;
 }
 
-static int parse_dap_v1_support(dictionary *pIniParser, struct eq_drc_data *p_attr)
+static int parse_dynamic_PEQ_table(dictionary *pIniParser, struct eq_drc_data *p_attr)
 {
-    p_attr->aml_dap_v1_enable = iniparser_getboolean(pIniParser, "DAP:support_dap_v1", 0);
-    ITEM_LOGD("%s, aml_dap_v1_enable is (%d)\n", __FUNCTION__, p_attr->aml_dap_v1_enable);
 
-    if (!p_attr->aml_dap_v1_enable) {
-        ITEM_LOGD("%s, noise gate is disable!\n", __FUNCTION__);
+    const char  *str;
+    char buf_section_name[64];
+    char buf_section[256];
+    int band = 0, section = 0, i = 0, j = 0;
+
+    p_attr->dynamic_PEQ.aml_dynamic_PEQ_enable = iniparser_getboolean(pIniParser, "dynamic_PEQ:dynamic_PEQ_enable", 0);
+    if (!p_attr->dynamic_PEQ.aml_dynamic_PEQ_enable) {
+        ITEM_LOGD("%s, dynamix PEQ is disable!\n", __FUNCTION__);
         return 0;
+    }
+
+    p_attr->dynamic_PEQ.aml_dynamic_PEQ_band = iniparser_getint(pIniParser, "dynamic_PEQ:PEQ_band", 0);
+    ITEM_LOGD("%s, dynamix PEQ band is (%d)\n", __FUNCTION__, p_attr->dynamic_PEQ.aml_dynamic_PEQ_band);
+    if (!p_attr->dynamic_PEQ.aml_dynamic_PEQ_band) {
+        return 0;
+    }
+    band = p_attr->dynamic_PEQ.aml_dynamic_PEQ_band;
+
+    p_attr->dynamic_PEQ.aml_volume_section_num = iniparser_getint(pIniParser, "dynamic_PEQ:aml_volume_section_num", 10);
+    ITEM_LOGD("%s, volume section is (%d)\n", __FUNCTION__, p_attr->dynamic_PEQ.aml_volume_section_num);
+    section = p_attr->dynamic_PEQ.aml_volume_section_num;
+
+    for (i = 0; i < section; i++) {
+        memset(buf_section_name, 0, 64);
+        sprintf(buf_section_name, "%s%d", "dynamic_PEQ:volume_section_", i);
+        str = iniparser_getstring(pIniParser, buf_section_name, NULL);
+        if (str) {
+            memset(buf_section, 0, 256);
+            strncpy(buf_section, str, sizeof(buf_section) - 1);
+            buf_section[sizeof(buf_section) - 1] = '\0';
+            /* parser volume section */
+            char *str_tmp = buf_section;
+            str_tmp = strtok(str_tmp, ",");
+            if (!str_tmp)
+                break;
+            p_attr->dynamic_PEQ.section_volume[i].section_min_volume_index =  atoi(str_tmp);
+            str_tmp = strtok(NULL, ",");
+            if (!str_tmp)
+                break;
+            p_attr->dynamic_PEQ.section_volume[i].section_max_volume_index =  atoi(str_tmp);
+            str_tmp = strtok(NULL, ",");
+
+            ITEM_LOGD("%s, %s volume index [%d, %d]\n", __FUNCTION__, buf_section_name,
+                p_attr->dynamic_PEQ.section_volume[i].section_min_volume_index,
+                p_attr->dynamic_PEQ.section_volume[i].section_max_volume_index);
+
+            for (j = 0; j < band; j++) {
+                if (!str_tmp)
+                    break;
+                p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].freq = atoi(str_tmp);
+                str_tmp = strtok(NULL, "Hz,");
+                if (!str_tmp)
+                    break;
+                p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].gain = atof(str_tmp);
+                str_tmp = strtok(NULL, "dB,");
+                if (!str_tmp)
+                    break;
+                p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].Q = atof(str_tmp);
+                str_tmp = strtok(NULL, "Q,");
+
+                ITEM_LOGD("%s, %s band [%d] = [%d, %.2f, %.2f]\n", __FUNCTION__, buf_section_name, j,
+                    p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].freq,
+                    p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].gain,
+                    p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].Q);
+            }
+        }
     }
 
     return 0;
@@ -678,7 +739,7 @@ int parse_audio_gain(char *file_name, struct eq_drc_data *p_attr)
     parse_audio_source_gain_data(ini, p_attr);
     parse_audio_post_gain_data(ini, p_attr);
     parse_audio_ng_data(ini, p_attr);
-    parse_dap_v1_support(ini, p_attr);
+    parse_dynamic_PEQ_table(ini, p_attr);
 exit:
     iniparser_freedict(ini);
 

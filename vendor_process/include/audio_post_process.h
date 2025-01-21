@@ -107,6 +107,9 @@ struct aml_native_postprocess {
     size_t temp_proc_bytes;
     void *temp_vx_proc_buffer;
     size_t temp_vx_proc_capacity;
+    struct audio_dynamic_PEQ_s *dynamic_PEQ;
+    void *dynamic_PEQ_handle;
+    int volume_section_index;
 };
 
 /*
@@ -130,8 +133,6 @@ void VirtualX_decoder_type_config(struct aml_native_postprocess *native_postproc
 void VirtualX_reset(struct aml_native_postprocess *native_postprocess);
 void VirtualX_Channel_reconfig(struct aml_native_postprocess *native_postprocess, int ch_num);
 void VirtualX_ChannelMask_reconfig(struct aml_native_postprocess *native_postprocess, uint32_t chmask);
-int set_aml_dts_effect_param(struct aml_native_postprocess *native_postprocess, char *param);
-int get_aml_dts_effect_param(struct aml_native_postprocess *native_postprocess, char *param, const char *keys);
 
 //native_postprocess context init & release
 bool is_vendor_support_libvx(struct aml_native_postprocess *native_postprocess);
@@ -149,4 +150,8 @@ bool Check_VX_lib(void);
  */
 int init_vendor_post_process(struct aml_native_postprocess *native_postprocess, audio_format_t source_format);
 void destroy_vendor_post_process(struct aml_native_postprocess *native_postprocess);
+int init_vendor_process_dynamic_PEQ(struct aml_native_postprocess *native_postprocess);
+void release_vendor_process_dynamic_PEQ(struct aml_native_postprocess *native_postprocess);
+void set_volume_dependent_PEQ(struct aml_native_postprocess *native_postprocess, int volume_index);
+
 #endif

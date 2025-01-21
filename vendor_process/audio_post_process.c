@@ -16,6 +16,7 @@
 #include <audio_utils/format.h>
 #include <audio_utils/primitives.h>
 
+#include "audio_eq_drc_parser.h"
 #include "audio_post_process.h"
 #include "aml_dec_api.h"
 #include "aml_dtshd_dec_api.h"
@@ -25,7 +26,7 @@
 #include "aml_audio_nonms12_render.h"
 #include "audio_hw_utils.h"
 #include "aml_dts_chmask_table.h"
-
+#include "aml_peq.h"
 
 #ifdef DTS_VX_V4_ENABLE
 #include "Virtualx_v4.h"
@@ -389,6 +390,14 @@ size_t audio_post_process(struct aml_native_postprocess *native_postprocess, voi
         ALOGE("postprocess failed! ret:%d", ret);
     }
 
+    if (native_postprocess->dynamic_PEQ && native_postprocess->dynamic_PEQ_handle &&
+        native_postprocess->dynamic_PEQ->aml_dynamic_PEQ_enable &&
+        native_postprocess->src_format == AUDIO_FORMAT_PCM_32_BIT &&
+        native_postprocess->proc_format == AUDIO_FORMAT_PCM_32_BIT) {
+        /* now only support 32bit, stereo processing */
+        aml_peq_processing(native_postprocess->dynamic_PEQ_handle, in_buffer, in_frames*sizeof(int32_t)*2);
+    }
+
     pthread_mutex_unlock(&native_postprocess->lock);
     return frames;
 }
@@ -650,304 +659,6 @@ bool Check_VX_lib(void)
     }
 }
 
-typedef enum {
-    SRS_PARAM_MODE = 0,
-    SRS_PARAM_DIALOG_CLARITY_MODE,
-    SRS_PARAM_SURROUND_MODE,
-    SRS_PARAM_VOLUME_MODE,
-    SRS_PARAM_ENABLE,
-    SRS_PARAM_TRUEBASS_ENABLE,
-    SRS_PARAM_TRUEBASS_MODE,
-    SRS_PARAM_TRUEBASS_SPKER_SIZE,
-    SRS_PARAM_TRUEBASS_GAIN,
-    SRS_PARAM_DIALOG_CLARITY_ENABLE,
-    SRS_PARAM_DIALOG_CLARITY_GAIN,
-    SRS_PARAM_DEFINITION_ENABLE,
-    SRS_PARAM_DEFINITION_GAIN,
-    SRS_PARAM_SURROUND_ENABLE,
-    SRS_PARAM_SURROUND_GAIN,
-    SRS_PARAM_INPUT_GAIN,
-    SRS_PARAM_OUTPUT_GAIN,
-    SRS_PARAM_OUTPUT_GAIN_COMP,
-    SRS_PARAM_OUTPUT_GAIN_BYPASS
-} SRSparams;
-
-int set_aml_dts_effect_param(struct aml_native_postprocess *native_postprocess, char *param)
-{
-    int32_t value = 0, replyData = -1;
-    uint32_t replySize = sizeof(int32_t);
-    effect_handle_t effect = native_postprocess->postprocessors[native_postprocess->AML_DTS_index].itfe;
-    uint32_t cmdSize = (int)(sizeof(effect_param_t) + sizeof(uint32_t) + sizeof(uint32_t));
-    uint32_t buf32[sizeof(effect_param_t) / sizeof(uint32_t) + 2];
-    effect_param_t *p = (effect_param_t *)buf32;
-    char *ptr = NULL;
-
-    if (!effect || !(*effect) || !(*effect)->command)
-        return replyData;
-
-    p->psize = sizeof(uint32_t);
-    p->vsize = sizeof(uint32_t);
-
-    ptr = strstr(param, "-enable");
-    if (ptr) {
-        sscanf(ptr + 8, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, enable = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_ENABLE;
-        *((int32_t *)p->data + 1) = value;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-    ptr = strstr(param, "-tb_enable");
-    if (ptr) {
-        sscanf(ptr + 11, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, True Bass enable = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_TRUEBASS_ENABLE;
-        *((int32_t *)p->data + 1) = value;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-    ptr = strstr(param, "-ss");
-    if (ptr) {
-        sscanf(ptr + 4, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, True Bass speaker size = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_TRUEBASS_SPKER_SIZE;
-        *((int32_t *)p->data + 1) = value;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-    ptr = strstr(param, "-tbm");
-    if (ptr) {
-        sscanf(ptr + 5, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, True Bass mode = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_TRUEBASS_MODE;
-        *((int32_t *)p->data + 1) = value;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-    ptr = strstr(param, "-tbv");
-    if (ptr) {
-        sscanf(ptr + 5, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, True Bass Gain = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_TRUEBASS_GAIN;
-        *((float *)p->data + 1) = (float) value/100;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-    ptr = strstr(param, "-dc_enable");
-    if (ptr) {
-        sscanf(ptr + 11, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, Dialog Clarity Enable = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_DIALOG_CLARITY_ENABLE;
-        *((int32_t *)p->data + 1) = value;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-    ptr = strstr(param, "-dcv");
-    if (ptr) {
-        sscanf(ptr + 5, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, Dialog Clarity Gain = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_DIALOG_CLARITY_GAIN;
-        *((float *)p->data + 1) = (float) value/100;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-    ptr = strstr(param, "-def_enable");
-    if (ptr) {
-        sscanf(ptr + 12, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, Definition Enable = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_DEFINITION_ENABLE;
-        *((int32_t *)p->data + 1) = value;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-    ptr = strstr(param, "-defv");
-    if (ptr) {
-        sscanf(ptr + 6, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, Definition Gain = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_DEFINITION_GAIN;
-        *((float *)p->data + 1) = (float) value/100;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-    ptr = strstr(param, "-sd_enable");
-    if (ptr) {
-        sscanf(ptr + 11, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, Surround Enable = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_SURROUND_ENABLE;
-        *((int32_t *)p->data + 1) = value;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-    ptr = strstr(param, "-sdv");
-    if (ptr) {
-        sscanf(ptr + 5, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, Surround Gain = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_SURROUND_GAIN;
-        *((float *)p->data + 1) = (float) value/100;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-    ptr = strstr(param, "-ig");
-    if (ptr) {
-        sscanf(ptr + 4, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, Input Gain = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_INPUT_GAIN;
-        *((float *)p->data + 1) = (float) value/100;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-    ptr = strstr(param, "-og");
-    if (ptr) {
-        sscanf(ptr + 4, "%d", &value);
-        ALOGI("%s() Set DTS Parameters:%s, Output Gain = %d", __func__, ptr, value);
-        *(int32_t *)p->data = SRS_PARAM_OUTPUT_GAIN;
-        *((float *)p->data + 1) = (float) value/100;
-        (*effect)->command(effect, EFFECT_CMD_SET_PARAM, cmdSize, (void *)p, &replySize, &replyData);
-        goto exit;
-    }
-exit:
-    return replyData;
-}
-
-int get_aml_dts_effect_param(struct aml_native_postprocess *native_postprocess, char *param, const char *keys)
-{
-    effect_handle_t effect = native_postprocess->postprocessors[native_postprocess->AML_DTS_index].itfe;
-    uint32_t cmdSize = (int)(sizeof(effect_param_t) + sizeof(uint32_t));
-    uint32_t buf32[sizeof(effect_param_t) / sizeof(uint32_t) + 2];
-    effect_param_t *p = (effect_param_t *)buf32;
-    uint32_t replySize = (int)(sizeof(effect_param_t) + sizeof(uint32_t) + sizeof(uint32_t));
-    float scale = 0;
-    int value = 0;
-    char *ptr = NULL;
-
-    if (!effect || !(*effect) || !(*effect)->command)
-        return -1;
-
-    p->psize = sizeof(uint32_t);
-    p->vsize = sizeof(uint32_t);
-
-    ptr = strstr(keys, "aq_tuning_dts_ts_enable");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_ENABLE;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        sprintf(param, "aq_tuning_dts_ts_enable=%d", *((int32_t *)p->data + 1));
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-    ptr = strstr(keys, "aq_tuning_dts_ts_tb_enable");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_TRUEBASS_ENABLE;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        sprintf(param, "aq_tuning_dts_ts_tb_enable=%d", *((int32_t *)p->data + 1));
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-    ptr = strstr(keys, "aq_tuning_dts_ts_ss");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_TRUEBASS_SPKER_SIZE;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        sprintf(param, "aq_tuning_dts_ts_ss=%d", *((int32_t *)p->data + 1));
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-    ptr = strstr(keys, "aq_tuning_dts_ts_tbm");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_TRUEBASS_MODE;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        sprintf(param, "aq_tuning_dts_ts_tbm=%d", *((int32_t *)p->data + 1));
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-    ptr = strstr(keys, "aq_tuning_dts_ts_tbv");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_TRUEBASS_GAIN;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        scale = *((float *)p->data + 1);
-        value = (int)round(scale * 100);
-        sprintf(param, "aq_tuning_dts_ts_tbv=%d", value);
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-    ptr = strstr(keys, "aq_tuning_dts_ts_dc_enable");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_DIALOG_CLARITY_ENABLE;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        sprintf(param, "aq_tuning_dts_ts_dc_enable=%d", *((int32_t *)p->data + 1));
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-    ptr = strstr(keys, "aq_tuning_dts_ts_dcv");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_DIALOG_CLARITY_GAIN;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        scale = *((float *)p->data + 1);
-        value = (int)round(scale * 100);
-        sprintf(param, "aq_tuning_dts_ts_dcv=%d", value);
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-    ptr = strstr(keys, "aq_tuning_dts_ts_def_enable");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_DEFINITION_ENABLE;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        sprintf(param, "aq_tuning_dts_ts_def_enable=%d", *((int32_t *)p->data + 1));
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-    ptr = strstr(keys, "aq_tuning_dts_ts_defv");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_DEFINITION_GAIN;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        scale = *((float *)p->data + 1);
-        value = (int)round(scale * 100);
-        sprintf(param, "aq_tuning_dts_ts_defv=%d", value);
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-    ptr = strstr(keys, "aq_tuning_dts_ts_sd_enable");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_SURROUND_ENABLE;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        sprintf(param, "aq_tuning_dts_ts_sd_enable=%d", *((int32_t *)p->data + 1));
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-    ptr = strstr(keys, "aq_tuning_dts_ts_sdv");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_SURROUND_GAIN;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        scale = *((float *)p->data + 1);
-        value = (int)round(scale * 100);
-        sprintf(param, "aq_tuning_dts_ts_sdv=%d", value);
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-    ptr = strstr(keys, "aq_tuning_dts_ts_ig");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_INPUT_GAIN;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        scale = *((float *)p->data + 1);
-        value = (int)round(scale * 100);
-        sprintf(param, "aq_tuning_dts_ts_ig=%d", value);
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-    ptr = strstr(keys, "aq_tuning_dts_ts_og");
-    if (ptr) {
-        *(int32_t *)p->data = SRS_PARAM_OUTPUT_GAIN;
-        (*effect)->command(effect, EFFECT_CMD_GET_PARAM, cmdSize, (void *)p, &replySize, (void *)p);
-        scale = *((float *)p->data + 1);
-        value = (int)round(scale * 100);
-        sprintf(param, "aq_tuning_dts_ts_og=%d", value);
-        ALOGV("%s() Get DTS Parameters: [%s]", __func__, param);
-        goto exit;
-    }
-
-exit:
-    return 0;
-}
-
-
 bool is_vendor_support_libvx(struct aml_native_postprocess *native_postprocess)
 {
     return native_postprocess->libvx_running;
@@ -983,4 +694,77 @@ void destroy_vendor_post_process(struct aml_native_postprocess *native_postproce
     }
 
     pthread_mutex_destroy(&native_postprocess->lock);
+}
+
+int init_vendor_process_dynamic_PEQ(struct aml_native_postprocess *native_postprocess)
+{
+    if (!native_postprocess || !native_postprocess->dynamic_PEQ) {
+        ALOGW("%s() Warning, native_postprocess or dynamic_PEQ is NULL!", __func__);
+        return -EINVAL;
+    }
+
+    if (native_postprocess->dynamic_PEQ->aml_dynamic_PEQ_enable) {
+        unsigned int PEQ_band = (unsigned int)native_postprocess->dynamic_PEQ->aml_dynamic_PEQ_band;
+
+        /* now always for stereo, 48K speaker */
+        native_postprocess->dynamic_PEQ_handle = aml_peq_init(PEQ_band, 2, 48000);
+        if (!native_postprocess->dynamic_PEQ_handle)
+            return -EINVAL;
+
+        /* set default peq parameters of section 0 */
+        native_postprocess->volume_section_index = 0;
+        for (int i = 0; i < PEQ_band; i++) {
+            unsigned int fc = (unsigned int)native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].freq;
+            float Gain = native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].gain;
+            float Q = native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].Q;
+            aml_peq_set_param(native_postprocess->dynamic_PEQ_handle, Q, Gain, fc, i, 0);
+            aml_peq_set_param(native_postprocess->dynamic_PEQ_handle, Q, Gain, fc, i, 1);
+        }
+
+        aml_peq_enable(native_postprocess->dynamic_PEQ_handle, true);
+        ALOGD("%s() dynamic_PEQ is init and enable!", __func__);
+    }
+
+    return 0;
+}
+
+void release_vendor_process_dynamic_PEQ(struct aml_native_postprocess *native_postprocess)
+{
+    if (!native_postprocess || !native_postprocess->dynamic_PEQ)
+        return;
+
+    if (native_postprocess->dynamic_PEQ->aml_dynamic_PEQ_enable)
+        aml_peq_release(native_postprocess->dynamic_PEQ_handle);
+
+    return;
+}
+
+void set_volume_dependent_PEQ(struct aml_native_postprocess *native_postprocess, int volume_index) {
+    if (!native_postprocess || !native_postprocess->dynamic_PEQ || !native_postprocess->dynamic_PEQ->aml_dynamic_PEQ_enable)
+        return;
+
+    int aml_volume_section_num = native_postprocess->dynamic_PEQ->aml_volume_section_num;
+    int i = 0, current_vlume_section = 0;
+    for (i = 0; i < aml_volume_section_num; i++) {
+        int min_volume_index = native_postprocess->dynamic_PEQ->section_volume[i].section_min_volume_index;
+        int max_volume_index = native_postprocess->dynamic_PEQ->section_volume[i].section_max_volume_index;
+        if (volume_index >= min_volume_index && volume_index <= max_volume_index) {
+            current_vlume_section = i;
+            break;
+        }
+    }
+    if (native_postprocess->volume_section_index != current_vlume_section) {
+        unsigned int PEQ_band = (unsigned int)native_postprocess->dynamic_PEQ->aml_dynamic_PEQ_band;
+        native_postprocess->volume_section_index = current_vlume_section;
+        ALOGD("%s() reconfig volume dependet PEQ, volume_index = %d, section_index = %d!", __func__, volume_index, current_vlume_section);
+        for (i = 0; i < PEQ_band; i++) {
+            unsigned int fc = (unsigned int)native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].freq;
+            float Gain = native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].gain;
+            float Q = native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].Q;
+            aml_peq_set_param(native_postprocess->dynamic_PEQ_handle, Q, Gain, fc, i, 0);
+            aml_peq_set_param(native_postprocess->dynamic_PEQ_handle, Q, Gain, fc, i, 1);
+        }
+    }
+
+    return;
 }

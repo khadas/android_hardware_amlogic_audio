@@ -811,11 +811,7 @@ int get_the_dolby_ms12_prepared(
 
     //init the dolby ms12
     ms12->dual_bitstream_support = adev->dual_spdif_support;
-    if (adev->aml_dap_v1_enable) {
-        output_config = MS12_OUTPUT_MASK_DD | MS12_OUTPUT_MASK_DDP | MS12_OUTPUT_MASK_STEREO | MS12_OUTPUT_MASK_SPEAKER;
-    } else {
-        output_config = MS12_OUTPUT_MASK_DD | MS12_OUTPUT_MASK_DDP | MS12_OUTPUT_MASK_STEREO;
-    }
+    output_config = MS12_OUTPUT_MASK_DD | MS12_OUTPUT_MASK_DDP | MS12_OUTPUT_MASK_STEREO;
 
     //set_dolby_ms12_drc_parameters(input_format, output_config, ms12);
     aml_ms12_config(ms12, input_format, input_channel_mask, input_sample_rate, output_config, get_ms12_path());

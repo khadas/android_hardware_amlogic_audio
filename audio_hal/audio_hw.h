@@ -460,7 +460,6 @@ struct aml_audio_device {
     bool mix_init_flag;
     struct eq_drc_data eq_data;
     bool eq_drc_inited;
-    int aml_dap_v1_enable;
     /*used for high precision A/V from amlogic amadec decoder*/
     unsigned first_apts;
     /*
