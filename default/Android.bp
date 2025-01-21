@@ -23,6 +23,7 @@ cc_library {
         "amlprimary/AmlStream.cpp",
         "amlprimary/AmlModule.cpp",
         "amlprimary/AmlTelephony.cpp",
+        "amlprimary/AmlBluetooth.cpp",
     ],
     shared_libs: [
         "android.hardware.bluetooth.audio-impl",

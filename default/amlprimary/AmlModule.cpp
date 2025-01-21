@@ -23,6 +23,7 @@
 #include "core-impl/AmlModule.h"
 #include "core-impl/AmlStream.h"
 #include "core-impl/AmlTelephony.h"
+#include "core-impl/AmlBluetooth.h"
 
 #include <amlprimary/AmlAidlConversion.h>
 #include <media/AidlConversionCppNdk.h>
@@ -146,6 +147,16 @@ ndk::ScopedAStatus AmlModule::getTelephony(std::shared_ptr<ITelephony>* _aidl_re
     *_aidl_return = mTelephony.getInstance();
     LOG(DEBUG) << __func__
                << ": returning instance of ITelephony: " << _aidl_return->get()->asBinder().get();
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus AmlModule::getBluetooth(std::shared_ptr<IBluetooth>* _aidl_return) {
+    if (!mBluetooth) {
+        mBluetooth = ndk::SharedRefBase::make<AmlBluetooth>(mHWDevice);
+    }
+    *_aidl_return = mBluetooth.getInstance();
+    LOG(DEBUG) << __func__
+               << ": returning instance of IBluetooth: " << _aidl_return->get()->asBinder().get();
     return ndk::ScopedAStatus::ok();
 }
 

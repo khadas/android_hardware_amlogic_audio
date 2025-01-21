@@ -41,7 +41,7 @@ class AmlModule final : public Module  {
                                                   std::unique_ptr<Configuration>&& config);
   protected:
     ndk::ScopedAStatus getTelephony(std::shared_ptr<ITelephony>* _aidl_return) override;
-
+    ndk::ScopedAStatus getBluetooth(std::shared_ptr<IBluetooth>* _aidl_return) override;
     ndk::ScopedAStatus createInputStream(
             StreamContext&& context,
             const ::aidl::android::hardware::audio::common::SinkMetadata& sinkMetadata,
@@ -111,6 +111,7 @@ class AmlModule final : public Module  {
     std::mutex mOpenOutputMutex;
     std::mutex mOpenInputMutex;
     ChildInterface<ITelephony> mTelephony;
+    ChildInterface<IBluetooth> mBluetooth;
     audio_hw_device_t* mHWDevice;
     std::multimap<int, audio_stream_out_t*> mAmlOutStreams;
     std::multimap<int, audio_stream_in_t*> mAmlInStreams;
