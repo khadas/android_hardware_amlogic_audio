@@ -22,7 +22,7 @@
 
 #include "core-impl/AmlModule.h"
 #include "core-impl/AmlStream.h"
-#include "core-impl/Telephony.h"
+#include "core-impl/AmlTelephony.h"
 
 #include <amlprimary/AmlAidlConversion.h>
 #include <media/AidlConversionCppNdk.h>
@@ -139,10 +139,9 @@ std::shared_ptr<Module> AmlModule::createInstance(Type type, std::unique_ptr<Con
     }
 }
 
-//Telephony use google default Telephony
 ndk::ScopedAStatus AmlModule::getTelephony(std::shared_ptr<ITelephony>* _aidl_return) {
     if (!mTelephony) {
-        mTelephony = ndk::SharedRefBase::make<Telephony>();
+        mTelephony = ndk::SharedRefBase::make<AmlTelephony>(mHWDevice);
     }
     *_aidl_return = mTelephony.getInstance();
     LOG(DEBUG) << __func__
