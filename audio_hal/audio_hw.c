@@ -4447,36 +4447,98 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
 
 #ifndef AUDIO_HAL_DISABLE_MS12
     ret = str_parms_get_str(parms, "hal_param_dialogue_enhancement", value, sizeof(value));
-     //this param used to the Dialogue Enhancement of non dap (ac4_de), only valid for ac4 bistream.
-     if (ret >= 0 && is_audio_postprocessing_add_dolbyms12_dap(adev) == false) {
+    //this param used to the Dialogue Enhancement of non dap (ac4_de), only valid for ac4 bistream.
+    if (ret >= 0 && is_audio_postprocessing_add_dolbyms12_dap(adev) == false) {
         switch (atoi(value)) {
-       case DIALOGUE_ENHANCEMENT_OFF:
-           adev->ms12.ac4_de = 0;
-           break;
-       case DIALOGUE_ENHANCEMENT_LOW:
-           adev->ms12.ac4_de = 4;
-           break;
-       case DIALOGUE_ENHANCEMENT_MEDIUM:
-           adev->ms12.ac4_de = 8;
-           break;
-       case DIALOGUE_ENHANCEMENT_HIGH:
-           adev->ms12.ac4_de = 12;
-           break;
-       default:
-           ALOGE("%s(), not the expected Dialogue Enhancement lever, set Dialogue Enhancement off", __FUNCTION__);
-           adev->ms12.ac4_de = 0;
-           break;
-       }
-       ALOGI("Amlogic_HAL - %s: set MS12 ac4 Dialogue Enhancement gain :%d.", __FUNCTION__, adev->ms12.ac4_de);
-       char parm[32] = "";
-       sprintf(parm, "%s %d", "-ac4_de", adev->ms12.ac4_de);
-       pthread_mutex_lock(&adev->lock);
-       if (strlen(parm) > 0)
-           set_ms12_decoder_parameters(adev, parm);
-       pthread_mutex_unlock(&adev->lock);
-       goto exit;
-   }
+        case DIALOGUE_ENHANCEMENT_OFF:
+            adev->ms12.ac4_de = 0;
+            break;
+        case DIALOGUE_ENHANCEMENT_LOW:
+            adev->ms12.ac4_de = 4;
+            break;
+        case DIALOGUE_ENHANCEMENT_MEDIUM:
+            adev->ms12.ac4_de = 8;
+            break;
+        case DIALOGUE_ENHANCEMENT_HIGH:
+            adev->ms12.ac4_de = 12;
+            break;
+        default:
+            ALOGE("%s(), not the expected Dialogue Enhancement lever, set Dialogue Enhancement off", __FUNCTION__);
+            adev->ms12.ac4_de = 0;
+            break;
+        }
+        ALOGI("Amlogic_HAL - %s: set MS12 ac4 Dialogue Enhancement gain :%d.", __FUNCTION__, adev->ms12.ac4_de);
+        char parm[32] = "";
+        sprintf(parm, "%s %d", "-ac4_de", adev->ms12.ac4_de);
+        pthread_mutex_lock(&adev->lock);
+        if (strlen(parm) > 0)
+            set_ms12_decoder_parameters(adev, parm);
+        pthread_mutex_unlock(&adev->lock);
+        goto exit;
+    }
 
+    ret = str_parms_get_str(parms, "hal_param_dap_dialogue_enhancement", value, sizeof(value));
+    if (ret >= 0) {
+        switch (atoi(value)) {
+        case DIALOGUE_ENHANCEMENT_OFF:
+            adev->ms12.dap_dialogue_enhancer[0] = 0;
+            adev->ms12.dap_dialogue_enhancer[1] = 0;
+            break;
+        case DIALOGUE_ENHANCEMENT_LOW:
+            adev->ms12.dap_dialogue_enhancer[0] = 1;
+            adev->ms12.dap_dialogue_enhancer[1] = 4;
+            break;
+        case DIALOGUE_ENHANCEMENT_MEDIUM:
+            adev->ms12.dap_dialogue_enhancer[0] = 1;
+            adev->ms12.dap_dialogue_enhancer[1] = 8;
+            break;
+        case DIALOGUE_ENHANCEMENT_HIGH:
+            adev->ms12.dap_dialogue_enhancer[0] = 1;
+            adev->ms12.dap_dialogue_enhancer[1] = 12;
+            break;
+        default:
+            ALOGE("%s(), not the expected Dialogue Enhancement lever, set Dialogue Enhancement off", __FUNCTION__);
+            adev->ms12.dap_dialogue_enhancer[0] = 0;
+            adev->ms12.dap_dialogue_enhancer[1] = 0;
+            break;
+        }
+        ALOGI("Amlogic_HAL - %s: set MS12 dap Dialogue Enhancement:%d %d", __FUNCTION__, adev->ms12.dap_dialogue_enhancer[0], adev->ms12.dap_dialogue_enhancer[1]);
+        char parm[32] = "";
+        sprintf(parm, "%s %d %d", "-dap_dialogue_enhancer", adev->ms12.dap_dialogue_enhancer[0], adev->ms12.dap_dialogue_enhancer[1]);
+        pthread_mutex_lock(&adev->lock);
+        if (strlen(parm) > 0)
+            set_ms12_decoder_parameters(adev, parm);
+        pthread_mutex_unlock(&adev->lock);
+        goto exit;
+    }
+
+    ret = str_parms_get_str(parms, "hal_param_dap_leveler_setting", value, sizeof(value));
+    if (ret >= 0) {
+        int dap_leveler_setting = atoi(value);
+        adev->ms12.dap_leveler[0] = dap_leveler_setting;
+        ALOGI("Amlogic_HAL - %s: set MS12 dap leveler setting: %d.", __FUNCTION__, dap_leveler_setting);
+        char parm[32] = "";
+        sprintf(parm, "%s %d %d", "-dap_leveler", adev->ms12.dap_leveler[0], adev->ms12.dap_leveler[1]);
+        pthread_mutex_lock(&adev->lock);
+        if (strlen(parm) > 0)
+            set_ms12_decoder_parameters(adev, parm);
+        pthread_mutex_unlock(&adev->lock);
+        goto exit;
+    }
+
+    ret = str_parms_get_str(parms, "hal_param_dap_leveler_amount", value, sizeof(value));
+    if (ret >= 0) {
+        int dap_leveler_amount = atoi(value);
+        adev->ms12.dap_leveler[1] = dap_leveler_amount;
+        ALOGI("Amlogic_HAL - %s: set MS12 dap leveler amount: %d.", __FUNCTION__, dap_leveler_amount);
+        char parm[32] = "";
+        sprintf(parm, "%s %d %d", "-dap_leveler", adev->ms12.dap_leveler[0], adev->ms12.dap_leveler[1]);
+        pthread_mutex_lock(&adev->lock);
+        if (strlen(parm) > 0)
+            set_ms12_decoder_parameters(adev, parm);
+        pthread_mutex_unlock(&adev->lock);
+        goto exit;
+    }
 
     ret = str_parms_get_str(parms, "hal_param_dmx_mode", value, sizeof(value));
     if (ret >= 0) {
@@ -4586,7 +4648,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
                 strstr(parm+1, "-lang2")) {
                     set_ms12_decoder_parameters(adev, parm+1);
                 } else if (strstr(parm+1, "-dap_dialogue_enhancer") || strstr(parm+1, "-dap_leveler")) {
-                    if ((adev->dolby_ms12_dap_init_mode == 1) && (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_X)) {
+                    if ((adev->dolby_ms12_dap_init_mode == 1) && (adev->board_config.ott_dolby_ms12_audio_config == MS12_CONFIG_X)) {
                         //for OTT config X
                         set_ms12_decoder_parameters(adev, parm+1);
                     } else {

@@ -5594,8 +5594,10 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         }
     }
 
-    if ((adev->dolby_ms12_dap_init_mode == 1) && (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_X)) {
+    //for OTT config X
+    if ((adev->dolby_ms12_dap_init_mode == 1) && (adev->board_config.ott_dolby_ms12_audio_config == MS12_CONFIG_X)) {
         codec_info.s32DapContProc = 1;
+        ALOGI("%s() set s32DapContProc = 1", __func__);
     }
 
     ms12->dap_pcm_frames = 0;
