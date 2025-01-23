@@ -1494,7 +1494,7 @@ void aml_audio_set_cpu_affinity(bool APU)
 
 
 // audio writer thread migrate to apu, to reduce other cpu loading
-// currently only apply on netflix apk
+// currently only apply on local playback
 void aml_audio_stream_migrate_to_apu(struct aml_stream_out *aml_out)
 {
     int status = 0;
@@ -1503,19 +1503,29 @@ void aml_audio_stream_migrate_to_apu(struct aml_stream_out *aml_out)
     struct aml_audio_device *adev = aml_out->dev;
     struct aml_stream_out *ms12_out = (struct aml_stream_out *)adev->ms12_out;
     struct audio_board_config *bd_config = &adev->board_config;
+    int max_count = property_get_int32("vendor.media.audio.stream.migrate.max_count", 1);
 
     // don't apply on system/deep buffer audio (it will cause sleep time inaccurate,
     // thus mediavol test fail)
-    if (!adev->is_netflix || aml_out->is_normal_pcm || eDolbyMS12Lib != adev->dolby_lib_type) {
+    if (aml_out->is_tv_src_stream || aml_out->is_dtv_src_stream || eDolbyMS12Lib != adev->dolby_lib_type) {
         return;
     }
+    if (aml_out->is_normal_pcm || aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD) {
+        return;
+    }
+
     if (bd_config->cpux_affinity_support <= 0) {
-        AM_LOGV("without apu, cpux_affinity_support %d", bd_config->cpux_affinity_support);
+        AM_LOGD("without apu, cpux_affinity_support %d", bd_config->cpux_affinity_support);
         return;
     }
-    if (adev->apu_migrate_stream_count > 0) {
+
+    if (max_count < 0 || max_count > 3) {
+        AM_LOGE("invalid max_count %d, use default value 1", max_count);
+        max_count = 1;
+    }
+    if (adev->apu_migrate_stream_count >= max_count) {
         // avoid apu loading too heavy.
-        AM_LOGI("only support one stream migrate on apu");
+        AM_LOGE("max support %d stream migrate to apu, migrate fail !", max_count);
         return;
     }
 
