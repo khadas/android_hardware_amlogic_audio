@@ -108,6 +108,24 @@ bool hasIECProfiles(const std::vector<AudioProfile>& profiles) {
     return std::any_of(profiles.begin(), profiles.end(), isIECProfile);
 }
 
+bool isInDevicePort(const AudioPort& audioPort) {
+    return audioPort.ext.getTag() == AudioPortExt::Tag::device &&
+        (audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_DEFAULT ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_ACCESSORY ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_AFE_PROXY ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_DEVICE ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_ECHO_REFERENCE ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_FM_TUNER  ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_HEADSET ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_MICROPHONE ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_MICROPHONE_BACK ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_SUBMIX ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_TV_TUNER  ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_DOCK ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_LOOPBACK ||
+         audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_TELEPHONY_RX);
+}
+
 }  // namespace
 
 // static
@@ -767,7 +785,11 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
 
-    /*Construct a virtual config to retrieve the audio profile information supported by the device*/
+    if (isInDevicePort(*audioPort)) {
+        LOG(DEBUG) << __func__ << ": audioPort :" << audioPort->toString() << "is in device return ok";
+        return ndk::ScopedAStatus::ok();
+    }
+    /*for outputdevice Construct a virtual config to retrieve the audio profile information supported by the device*/
     int32_t ioHandle = 1999;
     auto& connectedDevicePort = audioPort->ext.get<AudioPortExt::Tag::device>();
     LOG(DEBUG) << ": connectedDevicePort.device:" << connectedDevicePort.device.toString();
