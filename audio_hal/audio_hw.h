@@ -716,6 +716,7 @@ struct aml_stream_out {
     char *buffer;
     size_t buffer_frames;
     bool standby;
+    bool flush_first_write;
     struct aml_audio_device *dev;
     int write_threshold;
     bool low_power;

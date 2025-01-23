@@ -1522,6 +1522,7 @@ static int out_flush_new (struct audio_stream_out *stream)
             // release decoder : to discard decoder internal buffer
             aml_decoder_release(out->aml_dec);
             out->aml_dec = NULL;
+            out->flush_first_write = true;
 
             uint64_t curr_time_ms = aml_audio_get_systime() / 1000;
             if (curr_time_ms > out->pause_time) {
@@ -6076,6 +6077,27 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
                         AM_LOGI("time_ms %" PRId64 " audiotrack switch, sleep %d ms", diff_time_ms, sleep_time_ms);
                         usleep(sleep_time_ms * 1000);
                     }
+                }
+            }
+        }
+    }
+
+    if (aml_out->flush_first_write && adev->is_netflix && eDolbyDcvLib == adev->dolby_lib_type) {
+        aml_out->flush_first_write = false;
+
+        if (!audio_is_linear_pcm(aml_out->hal_format) && aml_out->total_write_size) {
+            uint64_t curr_time_ms = aml_audio_get_systime() / 1000;
+            AM_LOGI("time_ms %" PRId64 ", pause_time %" PRId64 ", flush_time %" PRId64 "",
+                curr_time_ms, aml_out->pause_time, aml_out->flush_time);
+            if ((curr_time_ms > aml_out->pause_time) && (aml_out->flush_time >= aml_out->pause_time)) {
+                int sleep_time_ms = 0;
+                uint64_t diff_time_ms = curr_time_ms - aml_out->pause_time;
+                // for case : eleven will detect event "No data received for 200ms, switching to fake source".
+                // reduce the first audio data 32ms(ddp alsa start threshold is 42ms)
+                if (diff_time_ms < 180) {
+                    sleep_time_ms = 180 - diff_time_ms;
+                    AM_LOGI("time_ms %" PRId64 " audiotrack switch, sleep %d ms", diff_time_ms, sleep_time_ms);
+                    usleep(sleep_time_ms * 1000);
                 }
             }
         }
