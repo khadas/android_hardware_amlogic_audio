@@ -4485,7 +4485,9 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
             char *parm = strstr(kvpairs, "=");
             pthread_mutex_lock(&adev->lock);
             if (parm) {
-                if (strstr(parm+1, "-ac4_de")|| strstr(parm+1, "-at") || strstr(parm+1, "-pat") || strstr(parm+1, "-lang") ||
+                if (strstr(parm+1, "-atmos_lock")) {
+                    aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
+                } else if (strstr(parm+1, "-ac4_de")|| strstr(parm+1, "-at") || strstr(parm+1, "-pat") || strstr(parm+1, "-lang") ||
                 strstr(parm+1, "-lang2")) {
                     set_ms12_decoder_parameters(&(adev->ms12), parm+1);
                 } else {
