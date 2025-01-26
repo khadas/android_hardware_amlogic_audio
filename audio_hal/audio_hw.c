@@ -4489,7 +4489,15 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
                     aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
                 } else if (strstr(parm+1, "-ac4_de")|| strstr(parm+1, "-at") || strstr(parm+1, "-pat") || strstr(parm+1, "-lang") ||
                 strstr(parm+1, "-lang2")) {
-                    set_ms12_decoder_parameters(&(adev->ms12), parm+1);
+                    set_ms12_decoder_parameters(adev, parm+1);
+                } else if (strstr(parm+1, "-dap_dialogue_enhancer") || strstr(parm+1, "-dap_leveler")) {
+                    if ((adev->dolby_ms12_dap_init_mode == 1) && (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_X)) {
+                        //for OTT config X
+                        set_ms12_decoder_parameters(adev, parm+1);
+                    } else {
+                        //for TV/Soundbar config X/Z
+                        aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
+                    }
                 } else {
                     aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
                 }

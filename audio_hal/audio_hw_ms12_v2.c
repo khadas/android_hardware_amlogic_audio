@@ -748,38 +748,121 @@ void set_ms12_ac4_dialogue_enhancement(struct audio_stream_out *stream, int ac4_
              stream, aml_out->ms12_dec_handle, ac4_de, ret);
 }
 
-void set_ms12_decoder_parameters(struct dolby_ms12_desc *ms12_desc, char * parm)
+void set_ms12_content_volume_leveler(struct audio_stream_out *stream, int* volume_leveler)
+{// -dap_leveler
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_CONTENT_VOLUME_LEVELER, volume_leveler, 2 * sizeof(int));
+    }
+    ALOGI("stream:%p ms12_dec_handle:%p set volume_leveler to %d,%d. ret %d",
+             stream, aml_out->ms12_dec_handle, volume_leveler[0], volume_leveler[1], ret);
+}
+
+void set_ms12_content_dialogue_enhancer(struct audio_stream_out *stream, int* content_de)
+{// -dap_dialogue_enhancer
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_CONTENT_DIALOGUE_ENHANCER, content_de, 2 * sizeof(int));
+    }
+    ALOGI("stream:%p ms12_dec_handle:%p set content_de to %d,%d. ret %d",
+             stream, aml_out->ms12_dec_handle, content_de[0], content_de[1], ret);
+}
+
+void set_ms12_decoder_parameters(struct aml_audio_device *adev, char * parm)
 {
     char *saveptr = NULL;
     char *string_tok = strtok_r(parm, "-", &saveptr);
+    struct dolby_ms12_desc *ms12_desc = &(adev->ms12);
+    struct aml_stream_out * stream = NULL;
 
     while (string_tok) {
         if (string_tok) {
-            ALOGI("%s cmd =%s", __func__, string_tok);
+            ALOGI("%s() cmd =%s", __func__, string_tok);
         }
         if (strstr(string_tok, "ac4_de")) {
             int ac4_de = atoi(string_tok+7);
             ms12_desc->ac4_de = ac4_de;
             AM_LOGI("ac4_de=%d", ac4_de);
+            for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
+                stream = adev->active_outputs[i];
+                if (stream && stream->is_ms12_main_decoder && (stream->hal_internal_format == AUDIO_FORMAT_AC4)) {
+                    set_ms12_ac4_dialogue_enhancement((struct audio_stream_out *)stream, ac4_de);
+                }
+            }
         } else if (strstr(string_tok, "lang2")) {
             strncpy(ms12_desc->lang2, string_tok+6, 2);
             AM_LOGI("2nd lang=%s", ms12_desc->lang2);
+            for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
+                stream = adev->active_outputs[i];
+                if (stream && stream->is_ms12_main_decoder && (stream->hal_internal_format == AUDIO_FORMAT_AC4)) {
+                    set_ms12_ac4_2nd_preferred_language_code((struct audio_stream_out *)stream, ms12_desc->lang2);
+                }
+            }
         } else if (strstr(string_tok, "lang")) {
             strncpy(ms12_desc->lang, string_tok+5, 2);
             AM_LOGI("1st lang=%s", ms12_desc->lang);
+            for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
+                stream = adev->active_outputs[i];
+                if (stream && stream->is_ms12_main_decoder && (stream->hal_internal_format == AUDIO_FORMAT_AC4)) {
+                    set_ms12_ac4_1st_preferred_language_code((struct audio_stream_out *)stream, ms12_desc->lang);
+                }
+            }
         } else if (strstr(string_tok, "pat")) {
             int prefer_presentation_selection = atoi(string_tok+4);
             ms12_desc->pat = prefer_presentation_selection;
             AM_LOGI("prefer_selection_type=%d", prefer_presentation_selection);
+            for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
+                stream = adev->active_outputs[i];
+                if (stream && stream->is_ms12_main_decoder && (stream->hal_internal_format == AUDIO_FORMAT_AC4)) {
+                    set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language((struct audio_stream_out *)stream, prefer_presentation_selection);
+                }
+            }
         } else if (strstr(string_tok, "at")) {
             int ad_type = atoi(string_tok+3);
             ms12_desc->at = ad_type;
             AM_LOGI("ad_type=%d", ad_type);
+            for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
+                stream = adev->active_outputs[i];
+                if (stream && stream->is_ms12_main_decoder && (stream->hal_internal_format == AUDIO_FORMAT_AC4)) {
+                    set_ms12_ac4_preferred_associated_type((struct audio_stream_out *)stream, ad_type);
+                }
+            }
+        } else if (strstr(string_tok, "dap_dialogue_enhancer")) {
+            int dap_de_enable = atoi(string_tok+22);
+            int dap_de_amount = atoi(string_tok+24);
+            ms12_desc->dap_dialogue_enhancer[0] = dap_de_enable;
+            ms12_desc->dap_dialogue_enhancer[1] = dap_de_amount;
+            ALOGI("dap_dialogue_enhancer=%d,%d", dap_de_enable, dap_de_amount);
+            for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
+                stream = adev->active_outputs[i];
+                if (stream && stream->is_ms12_main_decoder) {
+                    set_ms12_content_dialogue_enhancer((struct audio_stream_out *)stream, ms12_desc->dap_dialogue_enhancer);
+                }
+            }
+        } else if (strstr(string_tok, "dap_leveler")) {
+            int dap_leveler_setting = atoi(string_tok+12);
+            int dap_leveler_amount = atoi(string_tok+14);
+            ms12_desc->dap_leveler[0] = dap_leveler_setting;
+            ms12_desc->dap_leveler[1] = dap_leveler_amount;
+            ALOGI("dap_leveler=%d,%d", dap_leveler_setting, dap_leveler_amount);
+            for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
+                stream = adev->active_outputs[i];
+                if (stream && stream->is_ms12_main_decoder) {
+                    set_ms12_content_volume_leveler((struct audio_stream_out *)stream, ms12_desc->dap_leveler);
+                }
+            }
         }
         string_tok = strtok_r(NULL, "-", &saveptr);
     }
     return;
 }
+
 
 static inline alsa_device_t usecase_device_adapter_with_ms12(alsa_device_t usecase_device, audio_format_t output_format)
 {
@@ -4909,6 +4992,10 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         dolby_ms12_set_heaac_default_dialnorm_value(adev->loudness_level);
     }
 
+    if ((adev->dolby_ms12_dap_init_mode == 1) && (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_X)) {
+        codec_info.s32DapContProc = 1;
+    }
+
     ms12->dap_pcm_frames = 0;
     ms12->stereo_pcm_frames = 0;
     ms12->measure_last_frame_us = 0;
@@ -4930,6 +5017,8 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language(stream, adev->ms12.pat);
         set_ms12_ac4_presentation_group_index(stream, media_presentation_id);
     }
+    set_ms12_content_volume_leveler(stream, adev->ms12.dap_leveler);
+    set_ms12_content_dialogue_enhancer(stream, adev->ms12.dap_dialogue_enhancer);
 
     aml_out->ms12_dec_handle->ms12_main_consume_bytes = 0;
     set_ms12_ad_mixing_enable(stream, associate_audio_mixing_enable);

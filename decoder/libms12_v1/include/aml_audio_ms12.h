@@ -168,6 +168,8 @@ struct dolby_ms12_desc {
      *                      Range: 0 to 12 dB (in 1 dB steps, default is 0 dB)
      */
     int ac4_de;
+    int dap_dialogue_enhancer[2];
+    int dap_leveler[2];
     /*
      *-dmx              * <int>   Downmix modes
      *                       0 = Lt/Rt (Default)

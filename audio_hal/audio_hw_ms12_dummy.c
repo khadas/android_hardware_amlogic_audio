@@ -149,6 +149,16 @@ void set_ms12_ac4_dialogue_enhancement(struct audio_stream_out *stream __unused,
     return;
 }
 
+void set_ms12_content_volume_leveler(struct audio_stream_out *stream __unused, int* volume_leveler __unused)
+{
+    return;
+}
+
+void set_ms12_content_dialogue_enhancer(struct audio_stream_out *stream __unused, int* content_de __unused)
+{
+    return;
+}
+
 void set_ms12_drc_boost_value_for_2ch_downmixed_output(struct dolby_ms12_desc *ms12 __unused, int boost __unused)
 {
     return;

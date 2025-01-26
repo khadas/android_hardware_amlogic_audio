@@ -413,7 +413,11 @@ void set_ms12_ac4_preferred_associated_type(struct audio_stream_out *stream, int
 
 void set_ms12_ac4_dialogue_enhancement(struct audio_stream_out *stream, int ac4_de);
 
-void set_ms12_decoder_parameters(struct dolby_ms12_desc *ms12_desc, char * parm);
+void set_ms12_content_volume_leveler(struct audio_stream_out *stream, int* volume_leveler);
+
+void set_ms12_content_dialogue_enhancer(struct audio_stream_out *stream, int* content_de);
+
+void set_ms12_decoder_parameters(struct aml_audio_device *adev, char * parm);
 
 /*
  *@brief set ms12 fade and pan parameter
