@@ -606,6 +606,8 @@ void PrintHelp(int gEffectIndex, char *name)
     }
 }
 
+}  // extern "C"
+
 int main(int argc,char **argv)
 {
     int i;
@@ -862,6 +864,4 @@ Error:
         }
     }
     return ret;
-}
-
 }
