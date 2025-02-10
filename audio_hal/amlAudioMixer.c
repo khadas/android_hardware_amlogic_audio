@@ -39,6 +39,7 @@
 #include "audio_hwsync_wrap.h"
 #include "audio_data_process.h"
 #include "audio_virtual_buf.h"
+#include "dolby_lib_api.h"
 
 #include "audio_hw.h"
 #include "audio_bt_hal.h"
@@ -2642,7 +2643,7 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
     }
 
     //inport + alsa + tuning + video  latency
-    if (is_dts) {
+    if (eDolbyMS12Lib == adev->dolby_lib_type_last) {
         alsa_latency_ms = out_get_alsa_latency_frames(stream)* 1000 / aml_out->config.rate;
     } else {
         inport_latency_ms = mixer_get_inport_latency_frames(audio_mixer, aml_out->inputPortID) * 1000 / aml_out->config.rate;
