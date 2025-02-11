@@ -62,6 +62,7 @@
 #include "aml_audio_ac3parser.h"
 #include "aml_audio_ac4parser.h"
 #include "aml_audio_heaacparser.h"
+#include "aml_audio_mpegparser.h"
 #include "audio_hw_resource_mgr.h"
 #include "device_patch.h"
 #include "dtv_private_object.h"
@@ -300,6 +301,10 @@ int audio_dtv_patch_parser_process_write(struct package *p_package,
             ad_data_buffer = instance->ad_remain_buf;
             ad_data_size =  p_package->ad_size + instance->ad_remain_size;
         }
+    } else {
+        if (instance->ad_remain_size) {
+            instance->ad_remain_size = 0;
+        }
     }
 
     if (instance->aformat == AUDIO_FORMAT_AC3 ||
@@ -481,6 +486,74 @@ int audio_dtv_patch_parser_process_write(struct package *p_package,
             instance->in_read_frame_size = ac4_info.frame_size;
         }
         ret = dtv_stream_out_write(stream_out, p_package->data, p_package->size);
+    } else if (instance->aformat == AUDIO_FORMAT_MP3 ||
+                                               instance->aformat == AUDIO_FORMAT_MP2) {
+        struct mpeg_parser_info mpeg_info = { 0 };
+        if (!instance->mpeg_parser_handle) {
+            ret = aml_mpeg_parser_open(&instance->mpeg_parser_handle);
+            if (ret != 0) {
+                AM_LOGE(" aml_mpeg_parser_open fail");
+            }
+        }
+
+        if (ad_data_size && !instance->ad_mpeg_parser_handle) {
+            aml_mpeg_parser_open(&instance->ad_mpeg_parser_handle);
+        }
+        while (p_package->size > used_size && !instance->input_thread_exit) {
+            int32_t main_frame_size = 0;
+            int32_t ad_frame_size = 0;
+            ret = aml_mpeg_parser_process(instance->mpeg_parser_handle,
+                                   p_package->data + used_size,
+                                   p_package->size - used_size,
+                                   &parser_used_size,
+                                   (void *)&main_frame_buffer,
+                                   &main_frame_size, &mpeg_info);
+            if (main_frame_size <= 0) {
+                if (aml_dev->debug_flag > 0)
+                    ALOGW("do not get main mpeg audio frames !!!");
+                break;
+            }
+
+            /*only the first frame has the correct pts*/
+            if (used_size != 0) {
+                audioBuffer->apts = DTVSYNC_INVALID_PTS;
+            } else {
+                if (p_package->pts == DTVSYNC_INVALID_PTS) {
+                    audioBuffer->apts = instance->dtvsync.last_package_pts;
+               }
+            }
+            used_size += parser_used_size;
+            instance->in_read_frame_size = main_frame_size;
+            if (aml_dev->debug_flag) {
+                ALOGD("p_package->pts %0" PRIx64 "",p_package->pts);
+                ALOGD("main size %d p_package->size %d used_size %d",main_frame_size, p_package->size, used_size);
+            }
+
+            if (dtv_audio_info->dual_decoder_support && ad_data_size > ad_used_size) {
+                ret = aml_mpeg_parser_process(instance->ad_mpeg_parser_handle,
+                                       (char *)ad_data_buffer + ad_used_size,
+                                       ad_data_size - ad_used_size,
+                                       &ad_parser_used_size,
+                                       (void *)&ad_frame_buffer,
+                                       &ad_frame_size, &mpeg_info);
+                ad_used_size += ad_parser_used_size;
+                if (aml_dev->debug_flag) {
+                    ALOGD("ad frame size %d total data size %d used_size %d",ad_frame_size, ad_data_size, ad_used_size);
+                }
+            }
+
+            if (ad_frame_buffer && ad_frame_size > 0) {
+                dtv_audio_info->ad_data = ad_frame_buffer;
+                dtv_audio_info->ad_size = ad_frame_size;
+            }
+
+            if (aml_dev->debug_flag) {
+                ALOGI("p_package->size %d main_frame_size %d ad p_package->size %d p_package->ad_size %d",
+                    p_package->size, main_frame_size, p_package->ad_size, ad_frame_size);
+            }
+
+            ret = dtv_stream_out_write(stream_out, main_frame_buffer, main_frame_size);
+        }
     } else {
          ret = dtv_stream_out_write(stream_out, p_package->data, p_package->size);
          if (ad_data_size) {
@@ -748,7 +821,7 @@ void *audio_dtv_patch_input_threadloop(void *data)
 
         /* get ad data */
         if (mAdEsData == NULL) {
-            if (dtv_audio_info->dual_decoder_support && VALID_PID(dtv_audio_info->ad_pid)) {
+            if (VALID_PID(dtv_audio_info->ad_pid)) {
                 nRet = Get_ADAudio_Es(demux_handle, &mAdEsData);
                 if (nRet != AM_AUDIO_Dmx_SUCCESS) {
                     if (aml_dev->debug_flag > 2)
@@ -1880,7 +1953,15 @@ int release_dtv_patch_l(struct aml_dtv_audio_instance *dtv_audio_instance)
         aml_ac4_parser_close(dtv_audio_instance->ac4_parser_handle);
         dtv_audio_instance->ac4_parser_handle = NULL;
     }
-    //aml_audio_free(dtv_audio_instance);
+
+    if (dtv_audio_instance->mpeg_parser_handle) {
+        aml_mpeg_parser_close(dtv_audio_instance->mpeg_parser_handle);
+        dtv_audio_instance->mpeg_parser_handle = NULL;
+    }
+    if (dtv_audio_instance->ad_mpeg_parser_handle) {
+        aml_mpeg_parser_close(dtv_audio_instance->ad_mpeg_parser_handle);
+        dtv_audio_instance->ad_mpeg_parser_handle = NULL;
+    }
 
     ALOGI("[audiohal_kpi]--%s Exit", __FUNCTION__);
     return 0;
@@ -2522,13 +2603,7 @@ ssize_t out_write_dtv_stream_for_tunerframework(struct audio_stream_out *stream,
                         dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_AD_ENABLE, val);
                         val = (path_id << DVB_DEMUX_ID_BASE | 100);
                         dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_AD_VOL_LEVEL, val);
-
-                        /*if (is_dolby_ms12_support_compression_format(dtv_audio_instance->aformat)) {
-                            cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_STOP);
-                            dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, cmd);
-                            cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_START);
-                            dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, cmd);
-                        }*/
+                        dmx_info->ad_package_status = AD_PACK_STATUS_HOLD;
                     } else {
                         ALOGV("current_metadata_unit->stream_id %d",current_metadata_unit->stream_id);
                     }
@@ -2542,13 +2617,6 @@ ssize_t out_write_dtv_stream_for_tunerframework(struct audio_stream_out *stream,
                         Stop_Dmx_AD_Audio(demux_handle);
                         Destroy_Dmx_AD_Audio(demux_handle);
                         ALOGI("current_metadata_unit->stream_id %d",current_metadata_unit->stream_id);
-
-                        /*if (is_dolby_ms12_support_compression_format(dtv_audio_instance->aformat)) {
-                            cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_STOP);
-                            dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, cmd);
-                            cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_START);
-                            dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, cmd);
-                        }*/
                     }
                 }
             }

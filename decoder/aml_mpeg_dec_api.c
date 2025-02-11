@@ -418,7 +418,7 @@ static int mad_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
     dump_mad_data(dec_pcm_data->buf, dec_pcm_data->data_len, "/data/audio/mad_main.pcm");
     aml_decoder_memcpy_by_audio_format(output_format, dec_pcm_data);
 
-    if (mad_dec->ad_decoder_supported ) {
+    if (mad_dec->ad_decoder_supported) {
         used_size = 0;
         int ad_in_size = aml_dec->ad_size;
         if (aml_dec->ad_size > 0) {
@@ -434,13 +434,9 @@ static int mad_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
             }
         }
 
-        if (ad_in_size && mad_dec->ad_need_cache_frames && dec_pcm_data->data_len) {
-            mad_dec->ad_need_cache_frames--;
-        }
-
         ad_dec_pcm_data->data_len = 0;
         ALOGV("mad_dec->ad_remain_size %d", mad_dec->ad_remain_size);
-        while (mad_dec->ad_remain_size > used_size && !mad_dec->ad_need_cache_frames && dec_pcm_data->data_len) {
+        while (mad_dec->ad_remain_size > used_size && dec_pcm_data->data_len) {
             int pcm_len = MAD_MAX_LENGTH;
             int decode_len = ad_mad_op->decode(ad_mad_op, (char *)(ad_dec_pcm_data->buf + ad_dec_pcm_data->data_len), &pcm_len, (char *)mad_dec->ad_remain_data + used_size, mad_dec->ad_remain_size - used_size);
             ALOGV("ad decode_len %d in %d pcm_len %d used_size %d", decode_len,  mad_dec->ad_remain_size, pcm_len, used_size);
@@ -569,6 +565,11 @@ int mad_decoder_config(aml_dec_t * aml_dec, aml_dec_config_type_t config_type, a
     switch (config_type) {
     case AML_DEC_CONFIG_AD_DECODER_ENABLE:
         mad_dec->ad_decoder_supported = dec_config->ad_decoder_supported;
+        if (mad_dec->ad_decoder_supported == 0) {
+            mad_dec->ad_remain_size = 0;
+            aml_dec->ad_dec_pcm_data.data_len = 0;
+        }
+
         ALOGI("dec_config->ad_decoder_supported %d",dec_config->ad_decoder_supported);
         break;
     case AML_DEC_CONFIG_MIXER_LEVEL: {

@@ -109,6 +109,8 @@ typedef struct aml_dtv_audio_instance {
     void *heaac_parser_handle;
     void *ad_heaac_parser_handle;
     void *ac4_parser_handle;
+    void *mpeg_parser_handle;
+    void *ad_mpeg_parser_handle;
     struct heaac_parser_info main_heaac_info;
     struct heaac_parser_info ad_heaac_info;
     int32_t PServerDev;

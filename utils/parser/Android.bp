@@ -21,6 +21,7 @@ cc_library_shared {
         "aml_ac3_parser.c",
         "aml_audio_heaacparser.c",
         "aml_audio_dtsparser.c",
+        "aml_audio_mpegparser.c",
     ],
 
     export_include_dirs: ["include"],

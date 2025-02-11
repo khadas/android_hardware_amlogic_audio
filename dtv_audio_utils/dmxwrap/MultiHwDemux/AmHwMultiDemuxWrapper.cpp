@@ -435,6 +435,7 @@ AM_DmxErrorCode_t AmHwMultiDemuxWrapper::AmDemuxWrapperOpenAD(int aid, AM_AV_AFo
        return AM_Dmx_ERROR;
     }
     AmDemuxWrapperSetADAudioParam(aid, afmt, pesmode);
+    Last_AD_EsData = NULL;
     return AM_Dmx_SUCCESS;
 }
 
@@ -464,6 +465,11 @@ AM_DmxErrorCode_t AmHwMultiDemuxWrapper::AmDemuxWrapperCloseAD() {
        return AM_Dmx_ERROR;
     }
     AmDmxDevice->AM_DMX_FreeFilter(mDemuxPara.aud_ad_fd);
+    if (Last_AD_EsData) {
+        aml_audio_free(Last_AD_EsData);
+        Last_AD_EsData = NULL;
+    }
+    clearPendingEsData(mAudioADEsDataQueue);
     return AM_Dmx_SUCCESS;
 }
 
@@ -644,7 +650,7 @@ mEsDataInfo* AmHwMultiDemuxWrapper::dequeueEsData(List<mEsDataInfo*>& mEsDataQue
     if (mEsDataQueue.empty()) {
         struct timespec ts;
         ts_wait_time(&ts, timeout);
-         int ret = pthread_cond_timedwait(&EsDataQueueCond, &EsDataQueueMutex, &ts);
+        int ret = pthread_cond_timedwait(&EsDataQueueCond, &EsDataQueueMutex, &ts);
         if (ret == TIMED_OUT) {
             ALOGV("dequeueEsData timeout !!!");
         }
