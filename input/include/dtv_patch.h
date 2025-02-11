@@ -157,5 +157,6 @@ int dtv_patch_get_latency(struct aml_audio_device *aml_dev);
 int dtv_patch_get_es_pts_dts_flag(struct aml_audio_device *aml_dev);
 int dtv_patch_get_cmd_close_status(struct aml_audio_device *aml_dev);
 int dtv_patch_get_decoder_fmt(struct aml_audio_device *aml_dev);
+int dtv_patch_get_ac4_acivie_res_id(struct aml_audio_device *aml_dev);
 
 #endif /* _DTV_PATCH_H_ */

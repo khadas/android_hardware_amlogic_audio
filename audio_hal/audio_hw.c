@@ -4852,13 +4852,13 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
     } else if (strstr (keys, "ac4_active_pres_id")) {
        int active_id_offset = -1;
 #ifndef AUDIO_HAL_DISABLE_MS12
-        if ((eDolbyMS12Lib == adev->dolby_lib_type) && (adev->ms12.input_config_format == AUDIO_FORMAT_AC4)) {
+        if (eDolbyMS12Lib == adev->dolby_lib_type) {
+#ifdef ENABLE_DVB_PATCH
             //should use the dolby_ms12_get_ac4_active_presentation() before or after get_dolby_ms12_cleanup()
             pthread_mutex_lock(&adev->ms12.lock);
-            if (adev->ms12.dolby_ms12_enable && (0 == dolby_ms12_get_ac4_active_presentation(&active_id_offset))) {
-                ALOGI ("dolby_ms12_get_ac4_active_presentation index offset is %d\n", active_id_offset);
-            }
+            active_id_offset = dtv_patch_get_ac4_acivie_res_id(adev);
             pthread_mutex_unlock(&adev->ms12.lock);
+#endif
         }
 #endif
         sprintf(temp_buf, "ac4_active_pres_id=%d", active_id_offset);
