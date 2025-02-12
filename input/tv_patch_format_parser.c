@@ -131,6 +131,11 @@ static audio_channel_mask_t get_dolby_channel_mask(const unsigned char *frameBuf
     }
 }
 
+int eArcIn_get_bit_depth_detection(struct aml_mixer_handle *mixer_handle)
+{
+    return aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_EARCRX_AUDIO_BIT_DEPTH);
+}
+
 int eArcIn_coding_type_detection(struct aml_mixer_handle *mixer_handle)
 {
     return aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_EARCRX_AUDIO_CODING_TYPE);
@@ -826,7 +831,7 @@ static void* audio_type_parse_threadloop(void *data)
     int last_cur_samplerate = HW_RESAMPLE_DISABLE;
     hdmiin_audio_packet_t cur_audio_packet = AUDIO_PACKET_NONE;
     int read_bytes = 0, read_back, nodata_count;
-    int type = LPCM;
+    int type = LPCM, bit_depth = -1;;
 
     /* check whether pcpd monitor module is enable */
     int chip_with_pcpd_monitor = aml_mixer_ctrl_get_int(audio_type_status->mixer_handle, AML_MIXER_ID_AUDIO_PCPD_MONITOR_ENABLE);
@@ -877,10 +882,19 @@ static void* audio_type_parse_threadloop(void *data)
             cur_samplerate = get_eArcIn_samplerate(audio_type_status->mixer_handle);
             audio_type_status->audio_samplerate = audio_transfer_samplerate(cur_samplerate);
             type = earc_coding_type_to_codec(eArcIn_coding_type_detection(audio_type_status->mixer_handle));
+            bit_depth = eArcIn_get_bit_depth_detection(audio_type_status->mixer_handle);
             // bypass multi-pcm HW resample, as some earcrx do not support
             if (type == MULTICH_LPCM && !audio_type_status->earcrx_hw_resample)
                 bypass_hw_resample = true;
+
+            //valid value of bit depth are 16/20/24.
+            if (bit_depth > 0 && audio_type_status->audio_bit_depth != bit_depth) {
+                AM_LOGI("audio_bit_depth change from %d to %d", audio_type_status->audio_bit_depth, bit_depth);
+                audio_type_status->audio_bit_depth = bit_depth;
+            }
         }
+        AM_LOGV(" input_dev:0x%x cur_samplerate:%d, type:%d, bit_depth:%d",
+            audio_type_status->input_dev, audio_type_status->audio_samplerate, type, bit_depth);
 
         if (cur_samplerate == -1)
             cur_samplerate = HW_RESAMPLE_48K;
@@ -1078,6 +1092,7 @@ int create_pthread_for_audio_type_parse(
     memset(audio_type_status, 0, sizeof(audio_type_parse_t));
     audio_type_status->running_flag = 1;
     audio_type_status->audio_type = LPCM;
+    audio_type_status->audio_bit_depth = 16;//default bit depth
     audio_type_status->audio_ch_mask = AUDIO_CHANNEL_OUT_STEREO;
     audio_type_status->mixer_handle = mixer;
     audio_type_status->input_dev = input_dev;
@@ -1241,6 +1256,15 @@ void audio_fmt_check(audio_type_parse_t *status, void *buffer, size_t bytes)
         memset(buffer, 0, bytes);
         audio_type_status->audio_type = audio_type_status->cur_audio_type;
     }
+}
+
+int audio_parse_get_audio_bit_depth(audio_type_parse_t *status)
+{
+    if (!status) {
+        ALOGV("%s, NULL pointer\n", __FUNCTION__);
+        return -1;
+    }
+    return (status->audio_bit_depth);
 }
 
 bool is_audio_parse_fmt_change(audio_type_parse_t *status)

@@ -5199,6 +5199,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         dolby_ms12_main_resume(stream);
     }
 
+    AM_LOGI(" -- exit --");
     return 0;
 }
 

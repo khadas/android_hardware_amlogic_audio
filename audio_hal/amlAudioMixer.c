@@ -1161,240 +1161,6 @@ static uint32_t hwsync_align_to_frame(uint32_t consumed_size, uint32_t frame_siz
     return consumed_size - (consumed_size % frame_size);
 }
 
-static int mixer_do_mixing_32bit(struct amlAudioMixer *audio_mixer)
-{
-    input_port *in_port_sys = audio_mixer->in_ports[AML_MIXER_INPUT_PORT_PCM_SYSTEM];
-    input_port *in_port_drct = audio_mixer->in_ports[AML_MIXER_INPUT_PORT_PCM_DIRECT];
-    output_port *out_port = NULL;
-    struct aml_audio_device *adev = audio_mixer->adev;
-    int16_t *data_sys, *data_drct, *data_mixed;
-    int mixing = 0, sys_only = 0, direct_only = 0;
-    int dirct_okay = 0, sys_okay = 0;
-    float dirct_vol = 1.0, sys_vol = 1.0;
-    int mixed_32 = 0;
-    size_t i = 0, mixing_len_bytes = 0;
-    size_t frames = 0;
-    size_t frames_written = 0;
-    float gain_speaker = adev->sink_gain[OUTPORT_SPEAKER];
-    aml_pcm_mixing_st *p_2ch_mixer = NULL;
-
-    MIXER_OUTPUT_PORT port_index = mixer_get_cur_outport(audio_mixer, &out_port);
-    if (port_index == MIXER_OUTPUT_PORT_INVAL) {
-        AM_LOGE("%s :mixer_get_cur_outport is fail", __func__);
-        return -1;
-    }
-    R_CHECK_POINTER_LEGAL(-1, out_port, "");
-    pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
-
-    if (!in_port_sys && !in_port_drct) {
-        AM_LOGE("sys or direct pcm must exist!!!");
-        return 0;
-    }
-
-    if (in_port_sys && in_port_sys->data_valid) {
-        sys_okay = 1;
-    }
-    if (in_port_drct && in_port_drct->data_valid) {
-        dirct_okay = 1;
-    }
-    if (sys_okay && dirct_okay) {
-        mixing = 1;
-    } else if (dirct_okay) {
-        AM_LOGV("only direct okay");
-        direct_only = 1;
-    } else if (sys_okay) {
-        sys_only = 1;
-    } else {
-        AM_LOGV("sys direct both not ready!");
-        return -EINVAL;
-    }
-
-    p_2ch_mixer = &audio_mixer->stereo_mixer;
-    R_CHECK_POINTER_LEGAL(-1, p_2ch_mixer->mixed_buf, "");
-    if (p_2ch_mixer->mixed_buf_size < MIXER_FRAME_COUNT * out_port->cfg.frame_size) {
-        ALOGE("mixed_buf_size is too small(%zu < %d)", p_2ch_mixer->mixed_buf_size, MIXER_FRAME_COUNT * out_port->cfg.frame_size);
-        return -1;
-    }
-
-    data_mixed = (int16_t *)out_port->data_buf;
-    memset(p_2ch_mixer->mixed_buf, 0 , MIXER_FRAME_COUNT * out_port->cfg.frame_size);
-    if (mixing) {
-        AM_LOGV("mixing");
-        data_sys = (int16_t *)in_port_sys->data;
-        data_drct = (int16_t *)in_port_drct->data;
-        mixing_len_bytes = in_port_drct->data_len_bytes;
-        //TODO: check if the two stream's frames are equal
-        if (DEBUG_DUMP) {
-            aml_dump_audio_bitstreams("/data/vendor/audiohal/audiodrct.raw",
-                    in_port_drct->data, in_port_drct->data_len_bytes);
-            aml_dump_audio_bitstreams("/data/vendor/audiohal/audiosyst.raw",
-                    in_port_sys->data, in_port_sys->data_len_bytes);
-        }
-        if (in_port_drct->is_hwsync && in_port_drct->bytes_to_insert < mixing_len_bytes) {
-            //retrieve_hwsync_header(audio_mixer, in_port_drct, out_port);
-        }
-
-        // insert data for direct hwsync case, only send system sound
-        if (in_port_drct->bytes_to_insert >= mixing_len_bytes) {
-            frames = mixing_len_bytes / in_port_drct->cfg.frame_size;
-            AM_LOGD("insert mixing data, need %zu, insert length %zu",
-                    in_port_drct->bytes_to_insert, mixing_len_bytes);
-            //memcpy(data_mixed, data_sys, mixing_len_bytes);
-            //memcpy(p_mixer->mixed_buf, data_sys, mixing_len_bytes);
-            if (DEBUG_DUMP) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/systbeforemix.raw",
-                        data_sys, in_port_sys->data_len_bytes);
-            }
-            frames_written = do_mixing_2ch(p_2ch_mixer->mixed_buf, data_sys,
-                frames, in_port_sys->cfg.format, out_port->cfg.format);
-            if (DEBUG_DUMP) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/sysAftermix.raw",
-                        p_2ch_mixer->mixed_buf, frames * FRAMESIZE_32BIT_STEREO);
-            }
-            if (is_TV(adev)) {
-                apply_volume(gain_speaker, p_2ch_mixer->mixed_buf,
-                    sizeof(uint32_t), frames * FRAMESIZE_32BIT_STEREO);
-            }
-
-            extend_channel_2_8(data_mixed, p_2ch_mixer->mixed_buf,
-                    frames, 2, 8);
-
-            if (DEBUG_DUMP) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/dataInsertMixed.raw",
-                        data_mixed, frames * out_port->cfg.frame_size);
-            }
-            in_port_drct->bytes_to_insert -= mixing_len_bytes;
-            in_port_sys->data_valid = 0;
-            set_outport_data_avail(out_port, frames * out_port->cfg.frame_size);
-        } else {
-            frames = mixing_len_bytes / in_port_drct->cfg.frame_size;
-            frames_written = do_mixing_2ch(p_2ch_mixer->mixed_buf, data_drct,
-                frames, in_port_drct->cfg.format, out_port->cfg.format);
-            if (DEBUG_DUMP)
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/tmpMixed0.raw",
-                    p_2ch_mixer->mixed_buf, frames * p_2ch_mixer->mixed_frame_size);
-            frames_written = do_mixing_2ch(p_2ch_mixer->mixed_buf, data_sys,
-                frames, in_port_sys->cfg.format, out_port->cfg.format);
-            if (DEBUG_DUMP)
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/tmpMixed1.raw",
-                    p_2ch_mixer->mixed_buf, frames * p_2ch_mixer->mixed_frame_size);
-            if (is_TV(adev)) {
-                apply_volume(gain_speaker, p_2ch_mixer->mixed_buf,
-                    sizeof(uint32_t), frames * FRAMESIZE_32BIT_STEREO);
-            }
-
-            extend_channel_2_8(data_mixed, p_2ch_mixer->mixed_buf,
-                    frames, 2, 8);
-
-            in_port_drct->data_valid = 0;
-            in_port_sys->data_valid = 0;
-            set_outport_data_avail(out_port, frames * out_port->cfg.frame_size);
-        }
-        if (DEBUG_DUMP) {
-            aml_dump_audio_bitstreams("/data/vendor/audiohal/data_mixed.raw",
-                out_port->data_buf, frames * out_port->cfg.frame_size);
-        }
-    }
-
-    if (sys_only) {
-        frames = in_port_sys->data_buf_frame_cnt;
-        AM_LOGV("sys_only, frames %zu", frames);
-        mixing_len_bytes = in_port_sys->data_len_bytes;
-        data_sys = (int16_t *)in_port_sys->data;
-        if (DEBUG_DUMP) {
-            aml_dump_audio_bitstreams("/data/vendor/audiohal/audiosyst.raw",
-                    in_port_sys->data, mixing_len_bytes);
-        }
-        // processing data and make conversion according to cfg
-        // processing_and_convert(data_mixed, data_sys, frames, in_port_sys->cfg, out_port->cfg);
-        frames_written = do_mixing_2ch(p_2ch_mixer->mixed_buf, data_sys,
-                frames, in_port_sys->cfg.format, out_port->cfg.format);
-        if (DEBUG_DUMP) {
-            aml_dump_audio_bitstreams("/data/vendor/audiohal/sysTmp.raw",
-                    p_2ch_mixer->mixed_buf, frames * FRAMESIZE_32BIT_STEREO);
-        }
-        if (is_TV(adev)) {
-            apply_volume(gain_speaker, p_2ch_mixer->mixed_buf,
-                sizeof(uint32_t), frames * FRAMESIZE_32BIT_STEREO);
-        }
-        if (DEBUG_DUMP) {
-            aml_dump_audio_bitstreams("/data/vendor/audiohal/sysvol.raw",
-                    p_2ch_mixer->mixed_buf, frames * FRAMESIZE_32BIT_STEREO);
-        }
-
-        extend_channel_2_8(data_mixed, p_2ch_mixer->mixed_buf, frames, 2, 8);
-
-        if (DEBUG_DUMP) {
-            aml_dump_audio_bitstreams("/data/vendor/audiohal/extendsys.raw",
-                    data_mixed, frames * out_port->cfg.frame_size);
-        }
-        in_port_sys->data_valid = 0;
-        set_outport_data_avail(out_port, frames * out_port->cfg.frame_size);
-    }
-
-    if (direct_only) {
-        AM_LOGV("direct_only");
-        //dirct_vol = get_inport_volume(in_port_drct);
-        mixing_len_bytes = in_port_drct->data_len_bytes;
-        data_drct = (int16_t *)in_port_drct->data;
-        AM_LOGV("direct_only, inport consumed %zu",
-                get_inport_consumed_size(in_port_drct));
-
-        if (in_port_drct->is_hwsync && in_port_drct->bytes_to_insert < mixing_len_bytes) {
-            //retrieve_hwsync_header(audio_mixer, in_port_drct, out_port);
-        }
-
-        if (DEBUG_DUMP) {
-            aml_dump_audio_bitstreams("/data/vendor/audiohal/audiodrct.raw",
-                    in_port_drct->data, mixing_len_bytes);
-        }
-        // insert 0 data to delay audio
-        if (in_port_drct->bytes_to_insert >= mixing_len_bytes) {
-            frames = mixing_len_bytes / in_port_drct->cfg.frame_size;
-            AM_LOGD("inserting direct_only, need %zu, insert length %zu",
-                    in_port_drct->bytes_to_insert, mixing_len_bytes);
-            memset(data_mixed, 0, mixing_len_bytes);
-            extend_channel_2_8(data_mixed, p_2ch_mixer->mixed_buf,
-                    frames, 2, 8);
-            in_port_drct->bytes_to_insert -= mixing_len_bytes;
-            set_outport_data_avail(out_port, frames * out_port->cfg.frame_size);
-        } else {
-            AM_LOGV("direct_only, vol %f", dirct_vol);
-            frames = mixing_len_bytes / in_port_drct->cfg.frame_size;
-            //cpy_16bit_data_with_gain(data_mixed, data_drct,
-            //        in_port_drct->data_len_bytes, dirct_vol);
-            AM_LOGV("direct_only, frames %zu, bytes %zu", frames, mixing_len_bytes);
-
-            frames_written = do_mixing_2ch(p_2ch_mixer->mixed_buf, data_drct,
-                frames, in_port_drct->cfg.format, out_port->cfg.format);
-            if (DEBUG_DUMP) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/dirctTmp.raw",
-                        p_2ch_mixer->mixed_buf, frames * FRAMESIZE_32BIT_STEREO);
-            }
-            if (is_TV(adev)) {
-                apply_volume(gain_speaker, p_2ch_mixer->mixed_buf,
-                    sizeof(uint32_t), frames * FRAMESIZE_32BIT_STEREO);
-            }
-
-            extend_channel_2_8(data_mixed, p_2ch_mixer->mixed_buf,
-                    frames, 2, 8);
-
-            if (DEBUG_DUMP) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/exDrct.raw",
-                        data_mixed, frames * out_port->cfg.frame_size);
-            }
-            in_port_drct->data_valid = 0;
-            set_outport_data_avail(out_port, frames * out_port->cfg.frame_size);
-        }
-    }
-
-    if (0) {
-        aml_dump_audio_bitstreams("/data/vendor/audiohal/data_mixed.raw",
-                out_port->data_buf, mixing_len_bytes);
-    }
-    return 0;
-}
-
 int do_ch_mux_data_mixing(aml_pcm_mixing_st *pMixer, input_port *in_port, size_t frames)
 {
     uint32_t *out_ch_tab = pMixer->main_channel_table;
@@ -1559,7 +1325,11 @@ static int mixer_config_multich_output(struct amlAudioMixer *audio_mixer, struct
 
     if ((mixer_max_channels != p_mixer_cfg->channelCnt) || (mixer_max_ch_mask != p_mixer_cfg->channelMask)) {
         memcpy(&mixer_cfg, out_port_cfg, sizeof(*out_port_cfg));
-        mixer_cfg.format = AUDIO_FORMAT_PCM_16_BIT;   // raw (IEC format) output always output 16bit pcm
+        if (get_primary_out_format(adev) == AUDIO_FORMAT_PCM_32_BIT) {
+            mixer_cfg.format = AUDIO_FORMAT_PCM_32_BIT;
+        } else {
+            mixer_cfg.format = AUDIO_FORMAT_PCM_16_BIT;  // raw (IEC format) output always output 16bit pcm
+        }
         mixer_cfg.channelCnt  = mixer_max_channels;
         mixer_cfg.channelMask = mixer_max_ch_mask;
         mixer_cfg.frame_size  = mixer_cfg.channelCnt * audio_bytes_per_sample(mixer_cfg.format);
@@ -1788,52 +1558,6 @@ int notify_mixer_exit(struct amlAudioMixer *audio_mixer)
     return 0;
 }
 
-#define THROTTLE_TIME_US 3000
-static void *mixer_32b_threadloop(void *data)
-{
-    struct amlAudioMixer *audio_mixer = data;
-    int ret = 0;
-    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
-
-    AM_LOGI("++start");
-
-    audio_mixer->exit_thread = 0;
-    prctl(PR_SET_NAME, "amlAudioMixer32");
-    aml_audio_set_cpu_affinity(true);
-    while (!audio_mixer->exit_thread) {
-        //pthread_mutex_lock(&audio_mixer->lock);
-        //mixer_procs_msg_queue(audio_mixer);
-        // processing throttle
-        struct timespec tval_new;
-        clock_gettime(CLOCK_MONOTONIC, &tval_new);
-        const uint32_t delta_us = tspec_diff_to_us(audio_mixer->tval_last_write, tval_new);
-        ret = mixer_inports_read(audio_mixer);
-        if (ret < 0) {
-            //usleep(5000);
-            AM_LOGV("data not enough, next turn");
-            notify_mixer_input_avail(audio_mixer);
-            continue;
-            //notify_mixer_input_avail(audio_mixer);
-            //continue;
-        }
-        notify_mixer_input_avail(audio_mixer);
-        AM_LOGV("do mixing");
-        mixer_do_mixing_32bit(audio_mixer);
-        uint64_t tpast_us = 0;
-        clock_gettime(CLOCK_MONOTONIC, &tval_new);
-        tpast_us = tspec_diff_to_us(audio_mixer->tval_last_write, tval_new);
-        // audio patching should not in this write
-        // TODO: fix me, make compatible with source output
-        if (!is_dev_patch_running(audio_mixer->adev)) {
-            mixer_output_write(audio_mixer);
-            mixer_update_tstamp(audio_mixer);
-        }
-    }
-
-    AM_LOGI("--");
-    return NULL;
-}
-
 uint32_t get_mixer_inport_count(struct amlAudioMixer *audio_mixer)
 {
     return __builtin_popcount(audio_mixer->inportsMasks);
@@ -1878,7 +1602,7 @@ static void mixer_config_low_latency_mode(struct amlAudioMixer *audio_mixer,
 }
 
 
-static void *mixer_16b_threadloop(void *data)
+static void *mixer_threadloop(void *data)
 {
     struct amlAudioMixer        *audio_mixer = data;
     struct audio_virtual_buf    *pstVirtualBuffer = NULL;
@@ -1894,9 +1618,9 @@ static void *mixer_16b_threadloop(void *data)
     audio_mixer->exit_thread = 0;
     audio_mixer->run_count = 0;
     audio_mixer->reset_virtual_buf = false;
-    prctl(PR_SET_NAME, "amlAudioMixer16");
+    prctl(PR_SET_NAME, "amlAudioMixer");
     aml_audio_set_cpu_affinity(true);
-    aml_set_thread_sched_priority("amlAudioMixer16", audio_mixer->out_mixer_tid, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY);
+    aml_set_thread_sched_priority("amlAudioMixer", audio_mixer->out_mixer_tid, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY);
     while (!audio_mixer->exit_thread) {
         mixer_config_low_latency_mode(audio_mixer, adev->aaudio_low_latency, &pstVirtualBuffer);
 
@@ -1931,7 +1655,7 @@ static void *mixer_16b_threadloop(void *data)
             } else {
                 buffer_frame_ns = MIXER_WRITE_PERIOD_TIME_NANO * 4;
             }
-            audio_virtual_buf_open((void **)&pstVirtualBuffer, "mixer_16bit_thread",
+            audio_virtual_buf_open((void **)&pstVirtualBuffer, "mixer_thread",
                     buffer_frame_ns, buffer_frame_ns, 0, 0);
             audio_virtual_buf_process((void *)pstVirtualBuffer, buffer_frame_ns);
         }
@@ -2112,11 +1836,8 @@ int pcm_mixer_thread_run(struct amlAudioMixer *audio_mixer)
     switch (format) {
     /*coverity[unterminated_case]*/
     case AUDIO_FORMAT_PCM_32_BIT:
-        //ret = pthread_create(&audio_mixer->out_mixer_tid, NULL, mixer_32b_threadloop, audio_mixer);
-        //break;
-        ALOGI("%s(), whatever 32bit output, mixing 16bit for 32 is for TV alsa output", __func__);
     case AUDIO_FORMAT_PCM_16_BIT:
-        ret = pthread_create(&audio_mixer->out_mixer_tid, NULL, mixer_16b_threadloop, audio_mixer);
+        ret = pthread_create(&audio_mixer->out_mixer_tid, NULL, mixer_threadloop, audio_mixer);
         break;
     default:
         AM_LOGE("format not supported");

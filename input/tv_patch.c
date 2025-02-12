@@ -73,7 +73,7 @@ void audio_digital_input_format_check(struct aml_audio_patch *patch)
             cur_aformat = get_primary_out_format(adev);
         }
         if (cur_aformat != patch->aformat || is_audio_parse_fmt_change(patch->audio_parse_para)) {
-            ALOGI ("HDMI/SPDIF input format changed from %#x to %#x   hal_format changed from %#x to %#x\n", patch->aformat, cur_aformat, aml_out->hal_format, cur_aformat);
+            ALOGI ("HDMI/SPDIF/EARCin input format changed from %#x to %#x   hal_format changed from %#x to %#x\n", patch->aformat, cur_aformat, aml_out->hal_format, cur_aformat);
             patch->aformat = cur_aformat;
             //FIXME: if patch audio format change, the hal_format need to redefine.
             //then the out_get_format() can get it.
@@ -369,6 +369,7 @@ void *audio_patch_input_threadloop(void *data)
     patch->in_buf_size = read_bytes = in->config.period_size * audio_stream_in_frame_size(&in->stream);
     patch->in_buf = aml_audio_calloc(1, patch->in_buf_size);
     if (!patch->in_buf) {
+        AM_LOGE("calloc failed,  patch->in_buf is null ");
         adev_close_input_stream(patch->dev, &in->stream);
         return (void *)0;
     }

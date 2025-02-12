@@ -1233,7 +1233,7 @@ int output_get_default_config(struct audioCfg *cfg, bool is_tv)
     cfg->is_tv = is_tv;
     cfg->is_automotive = false;
     cfg->channelCnt = 2;
-    if (is_tv) {
+    if (get_primary_out_format(aml_adev_get_handle()) == AUDIO_FORMAT_PCM_32_BIT) {
         cfg->format = AUDIO_FORMAT_PCM_32_BIT;
     } else {
         cfg->format = AUDIO_FORMAT_PCM_16_BIT;
@@ -1241,6 +1241,7 @@ int output_get_default_config(struct audioCfg *cfg, bool is_tv)
     cfg->sampleRate = 48000;
     cfg->channelMask = AUDIO_CHANNEL_OUT_STEREO;
     cfg->frame_size = cfg->channelCnt * audio_bytes_per_sample(cfg->format);
+
     AM_LOGD("is_tv:%d format:%x channels:%d frame_size:%d", is_tv, cfg->format, cfg->channelCnt, cfg->frame_size);
     return 0;
 }

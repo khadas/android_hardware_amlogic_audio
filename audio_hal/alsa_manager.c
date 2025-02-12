@@ -249,6 +249,10 @@ int aml_alsa_output_open(struct audio_stream_out *stream) {
             show_pcm_config(config, s, PCM_CONFIG_STR_LEN), path);
     struct pcm *pcm = adev->pcm_handle[device];
 
+    if (aml_out->alsa_output_format == AUDIO_FORMAT_PCM_32_BIT) {
+        config->format = PCM_FORMAT_S32_LE;
+    }
+
     //on some chip(S7D), MAT and Multiple Channel PCM(DAP-2ch + Non-DAP-2ch ...) use same sound card TDM-B
     //when soundbar mode is true, MS12 only output Stereo(non-dap) and DAP but no bitstream output.
     //when soundbar mode is false(use the OTT mode), MAT vi TDM-B and PCM vi TDM-C(2.0)

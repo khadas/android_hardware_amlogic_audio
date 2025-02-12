@@ -7728,6 +7728,7 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
     char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     dprintf(fd, "[AML_HAL] digital_audio_mode   : %10s   |  cur_out_devices   :    %s\n",
         digitalAudioModeType2Str(aml_dev->digital_audio_mode), aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
+    dprintf(fd, "[AML_HAL]      json config audio_process_bitwidth: %2d bit\n", aml_dev->board_config.audio_process_bitwidth);
     dprintf(fd, "[AML_HAL]      A2DP gain       : %10f |  patch_src         :    %s\n",
         aml_dev->sink_gain[OUTPORT_A2DP], patchSrc2Str(get_dev_patch_src(aml_dev)));
     dprintf(fd, "[AML_HAL]      SPEAKER gain    : %10f |  HDMI gain         :    %f\n",

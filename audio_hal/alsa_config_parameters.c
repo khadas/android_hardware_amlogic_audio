@@ -193,17 +193,19 @@ static void get_pcm_hardware_config_parameters(
 {
     struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
 
+    hardware_config->format = PCM_FORMAT_S32_LE;
     if (platform_is_tv == false) {
         if (channels <= 2) {
             hardware_config->channels = HARDWARE_CHANNEL_STEREO;
-            hardware_config->format = PCM_FORMAT_S16_LE;
         } else {
             hardware_config->channels = channels;
-            hardware_config->format = PCM_FORMAT_S32_LE;
+        }
+
+        if (get_primary_out_format(adev) != AUDIO_FORMAT_PCM_32_BIT && channels <= 2) {
+            hardware_config->format = PCM_FORMAT_S16_LE;
         }
     } else {
         hardware_config->channels = channels;
-        hardware_config->format = PCM_FORMAT_S32_LE;
     }
 
     hardware_config->rate = rate;//default sample rate = 48KHz

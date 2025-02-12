@@ -142,6 +142,7 @@ typedef struct audio_type_parse {
     bool pcpd_monitor_flag;
     bool earc_mute;
     bool earcrx_hw_resample;
+    int audio_bit_depth;
 } audio_type_parse_t;
 
 int create_pthread_for_audio_type_parse(
@@ -196,6 +197,8 @@ int audio_raw_data_parse(audio_type_parse_t *status, void *buffer, size_t bytes)
 
 int audio_parse_get_audio_samplerate(audio_type_parse_t *status);
 
+int eArcIn_get_bit_depth_detection(struct aml_mixer_handle *mixer_handle);
+
 int eArcIn_coding_type_detection(struct aml_mixer_handle *mixer_handle);
 
 bool eArcIn_get_cs_mute(struct aml_mixer_handle *mixer_handle);
@@ -206,6 +209,7 @@ int pcm_coding_type_to_channels(enum earc_audio_type type);
 int earc_coding_type_to_codec(enum earc_audio_type type);
 void audio_fmt_check(audio_type_parse_t *status, void *buffer, size_t bytes);
 
+int audio_parse_get_audio_bit_depth(audio_type_parse_t *status);
 bool is_audio_parse_fmt_change(audio_type_parse_t *status);
 int clear_audio_parse_fmt_change(audio_type_parse_t *status);
 
