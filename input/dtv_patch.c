@@ -1485,7 +1485,6 @@ static void unset_dtv_audio_datasource(aml_dtv_audio_instance_t *instance)
         }
         uio_deinit_new(&instance->uio_fd);
     }
-
 }
 static void set_dtv_audio_mediasync(aml_dtvsync_t *dtvsync, aml_dtv_audiopara_t *dtv_audio_info)
 {
@@ -2259,7 +2258,6 @@ int out_resume_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     return ret;
 }
 
-
 int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
 {
     int ret = 0,cmd = 0;
@@ -2271,10 +2269,10 @@ int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     aml_dtv_audiopara_t *dmx_info = &dtv_audio_context->instances[path_id].dtv_audio_info;
     aml_dtvsync_t *dtvsync = &dtv_audio_context->instances[path_id].dtvsync;
     void *demux_handle = dtv_audio_context->instances[path_id].demux_handle;
+    aml_dtv_audio_instance_t *dtv_audio_instance =  &get_dtv_audio_context(adev)->instances[path_id];
 
     int costtime_ms = 0;
     struct timespec curtime;
-
     clock_gettime(CLOCK_MONOTONIC, &curtime);
     costtime_ms = calc_time_interval_us(&aml_out->cbs_cmd_timestamp, &curtime) / 1000;
     clock_gettime(CLOCK_MONOTONIC, &aml_out->cbs_cmd_timestamp);
@@ -2282,11 +2280,14 @@ int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
 
     ALOGD("%s[%d]", __func__, __LINE__);
 
-
-    if (aml_out->stream_status != STREAM_STANDBY) {
+    //In the ATF case, Only open and close stream, the stream status will be
+    //set to STANDBY. However, during flushing the output and input data, ATF will not
+    //call standby api, we could not drop the output and input data.
+    if (aml_out->stream_status == STREAM_STANDBY) {
         ALOGD("%s[%d] aml_out->stream_status %d", __func__, __LINE__, aml_out->stream_status);
         return ret;
     }
+    dtv_package_list_flush(dtv_audio_instance->dtv_package_list);
     if (dmx_info->dual_decoder_support) {
         Stop_Dmx_AD_Audio(demux_handle);
         Start_Dmx_AD_Audio(demux_handle);
@@ -2294,17 +2295,12 @@ int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     Stop_Dmx_Main_Audio(demux_handle);
     Start_Dmx_Main_Audio(demux_handle);
     Flush_Dmx_Audio(demux_handle);
-
-    cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_STOP);
-    ret = dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, cmd);
-    if (dtvsync) {
-        aml_dtvsync_reset(dtvsync);
-    }
+    int val = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_RESET_OUTPUT);
+    dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, val);
     aml_out->standby = 1;
     if (aml_out->stream_status != STREAM_PAUSED || costtime_ms > 200) {
         return ret;
     }
-
     return ret;
 }
 
