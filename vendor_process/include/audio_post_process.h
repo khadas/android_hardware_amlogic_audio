@@ -76,6 +76,8 @@ struct aml_post_effect_info {
     const struct effect_insert_seq_desc *idesc;
 };
 
+typedef void (*AmlStreamProcessCallback)(void* userData, void* buffer, size_t bytes);
+
 struct aml_native_postprocess {
     int num_postprocessors;
     struct aml_post_effect_info postprocessors[MAX_POSTPROCESSORS];
@@ -113,8 +115,17 @@ struct aml_native_postprocess {
     struct audio_dynamic_PEQ_s *dynamic_PEQ;
     void *dynamic_PEQ_handle;
     int volume_section_index;
+
+    /* AIDL effect stream callback */
+    void *amlStreamOut;
+    AmlStreamProcessCallback processCallback;
 };
 
+/*
+* AIDL stream out process callback register
+*/
+void set_post_process_callback(struct aml_native_postprocess *native_postprocess, void *owner, AmlStreamProcessCallback callback);
+size_t aidl_audio_post_process(struct aml_native_postprocess *native_postprocess, void *in_buffer, size_t in_frames, audio_format_t format);
 /*
  *@brief audio_post_process
  * native_postprocess:

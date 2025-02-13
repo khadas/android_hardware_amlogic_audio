@@ -62,6 +62,8 @@ class AmlAudioStreamOut
     virtual status_t standby();
     virtual ~AmlAudioStreamOut();
 
+    void post_process(void *buffer, size_t bytes);
+
   protected:
     uint64_t mFramesWritten = 0; // reset by flush
     uint64_t mFramesWrittenAtStandby = 0;

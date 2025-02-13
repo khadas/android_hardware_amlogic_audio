@@ -66,10 +66,12 @@ void EffectContext::dupeFmqWithReopen(IEffect::OpenEffectReturn* effectRet) {
     if (!mInputMQ) {
         mInputMQ = std::make_shared<DataMQ>(mCommon.input.frameCount * mInputFrameSize /
                                             sizeof(float));
+        LOG(INFO) << __func__ << "Success mInputMQ";
     }
     if (!mOutputMQ) {
         mOutputMQ = std::make_shared<DataMQ>(mCommon.output.frameCount * mOutputFrameSize /
                                              sizeof(float));
+        LOG(INFO) << __func__ << "Success mOutputMQ";
     }
     dupeFmq(effectRet);
 }
@@ -79,6 +81,9 @@ void EffectContext::dupeFmq(IEffect::OpenEffectReturn* effectRet) {
         effectRet->statusMQ = mStatusMQ->dupeDesc();
         effectRet->inputDataMQ = mInputMQ->dupeDesc();
         effectRet->outputDataMQ = mOutputMQ->dupeDesc();
+        LOG(INFO) << __func__ << "Success";
+    } else {
+        LOG(INFO) << __func__ << "Fail!";
     }
 }
 
@@ -181,6 +186,7 @@ RetCode EffectContext::setCommon(const Parameter::Common& common) {
     }
 
     mCommon = common;
+    LOG(ERROR) << __func__;
     return RetCode::SUCCESS;
 }
 
@@ -214,18 +220,23 @@ RetCode EffectContext::updateIOFrameSize(const Parameter::Common& common) {
         mCommon.input.frameCount != common.input.frameCount) {
         mInputMQ.reset();
         needUpdateMq = true;
+        LOG(WARNING) << __func__ << " mInputMQ.reset()";
     }
     if (mOutputFrameSize != prevOutputFrameSize ||
         mCommon.output.frameCount != common.output.frameCount) {
         mOutputMQ.reset();
         needUpdateMq = true;
+        LOG(WARNING) << __func__ << " mOutputMQ.reset()";
     }
+
+    LOG(WARNING) << __func__ << " mInputMQ:" << mInputMQ << " mOutputMQ:" << mOutputMQ;
 
     if (needUpdateMq) {
         mWorkBuffer.resize(std::max(common.input.frameCount * mInputFrameSize / sizeof(float),
                                     common.output.frameCount * mOutputFrameSize / sizeof(float)));
         return notifyDataMqUpdate();
     }
+
     return RetCode::SUCCESS;
 }
 

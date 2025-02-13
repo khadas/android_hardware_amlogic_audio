@@ -8,9 +8,57 @@ package {
     default_applicable_licenses: ["hardware_amlogic_license"],
 }
 
+filegroup {
+    name: "effectClientFiles",
+    srcs: [
+        "amleffect/EffectProxy.cpp",
+        "amleffect/AmlEffectConversionHelperAidl.cpp",
+        "amleffect/AmlEffectUtils.cpp",
+        "amleffect/AmlAidlEffectFacoty.cpp",
+        "amleffect/AmlAidlEffectBuffer.cpp",
+        "amleffect/AmlAidlEffectConversion.cpp",
+        "amleffect/AmlEffectHalAidl.cpp",
+    ],
+}
+
+cc_defaults {
+    name: "aml_aidl_effect_client",
+    vendor: true,
+    defaults: [
+        "latest_android_media_audio_common_types_ndk_shared",
+        "latest_android_hardware_audio_core_ndk_shared",
+        "aidlaudioeffectservice_defaults_aml",
+    ],
+
+    shared_libs: [
+        "libbinder_ndk",
+        "libaudio_aidl_conversion_common_ndk",
+        "libaudio_aidl_conversion_effect_ndk",
+    ],
+
+    header_libs: [
+        "libaudioaidl_headers_aml",
+        "libaudio_aidl_conversion_common_util_cpp",
+        "libutils_headers",
+        "libexpectedutils_headers",
+        "libfmq-base",
+        "audio_aidl_conversion_common_util_default",
+        "libaudiohalimpl_headers",
+        "libaudiohal_headers",
+        "libaudioaidl_headers",
+        "libaudioutils_headers",
+        "libhardware_headers",
+        "libmedia_helper_headers",
+    ],
+    visibility: [
+        "//hardware/interfaces/audio/aidl/default",
+    ],
+}
+
 cc_library {
     name: "libaudioserviceamlogicimpl",
     defaults: [
+        "aml_aidl_effect_client",
         "aidlaudioservice_defaults",
         "latest_android_media_audio_common_types_ndk_shared",
         "latest_android_hardware_audio_core_ndk_shared",
@@ -19,6 +67,7 @@ cc_library {
     ],
     export_include_dirs: ["include"],
     srcs: [
+        ":effectClientFiles",
         "amlprimary/AmlAidlConversion.cpp",
         "amlprimary/AmlStream.cpp",
         "amlprimary/AmlModule.cpp",
@@ -36,6 +85,26 @@ cc_library {
         "libstagefright_foundation",
         "libhardware",
         "libaudioserviceexampleimpl",
+        "libbinder_ndk",
+        "libaudio_aidl_conversion_core_ndk",
+        "libaudio_aidl_conversion_effect_ndk",
+    ],
+    header_libs: [
+        "libaudio_aidl_conversion_common_util_cpp",
+        "libutils_headers",
+        "libexpectedutils_headers",
+        "libfmq-base",
+        "audio_aidl_conversion_common_util_default",
+        "libaudiohalimpl_headers",
+        "libaudiohal_headers",
+        "libaudioaidl_headers",
+        "libaudioutils_headers",
+        "libexpectedutils_headers",
+        "libhardware_headers",
+        "libmedia_helper_headers",
+        "libaudioaidl_headers_aml",
+        "libaudio_system_headers",
+        "libsystem_headers",
     ],
     cflags: [
         "-Wall",
@@ -52,6 +121,7 @@ cc_binary {
     init_rc: ["android.hardware.audio.service-aidl.amlogic.rc"],
     vintf_fragments: ["android.hardware.audio.service-aidl.xml"],
     defaults: [
+        "aml_aidl_effect_client",
         "aidlaudioservice_defaults",
         "latest_android_hardware_audio_core_sounddose_ndk_shared",
         "latest_android_hardware_audio_core_ndk_shared",
@@ -145,7 +215,4 @@ cc_library_headers {
     vendor_available: true,
     host_supported: true,
 }
-
-
-
 

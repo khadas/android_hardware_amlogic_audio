@@ -543,6 +543,102 @@ static int do_effect_process(struct aml_native_postprocess *native_postprocess, 
     return ret;
 }
 
+
+/*
+* AIDL effect processing APIs
+*/
+void set_post_process_callback(struct aml_native_postprocess *native_postprocess, void *owner, AmlStreamProcessCallback callback)
+{
+    if (native_postprocess->amlStreamOut != NULL && native_postprocess->processCallback != NULL) {
+        ALOGD("%s() already register aidl processing callback, return!", __func__);
+        return;
+    }
+
+    native_postprocess->amlStreamOut = owner;
+    native_postprocess->processCallback = callback;
+}
+
+size_t aidl_effect_process(struct aml_native_postprocess *native_postprocess, audio_buffer_t inBuffer, audio_buffer_t outBuffer)
+{
+    if (!native_postprocess->amlStreamOut || !native_postprocess->processCallback) {
+        ALOGE("%s() Error, AmlStream::process_callback is Null!", __func__);
+        return inBuffer.frameCount;
+    }
+
+    if ((inBuffer.raw == NULL) || (inBuffer.frameCount == 0)) {
+        ALOGE("%s() Invalid buffer, addr: %p, frameCount:%zu", __func__, inBuffer.raw, inBuffer.frameCount);
+        return inBuffer.frameCount;
+    }
+
+    void *owner = native_postprocess->amlStreamOut;
+    size_t bytes = inBuffer.frameCount * sizeof(int32_t) /*PCM32*/ * 2 /*2 channels*/;
+    void *raw = inBuffer.raw;
+    native_postprocess->processCallback(owner, raw, bytes);
+    outBuffer = inBuffer;
+
+    //ALOGD("%s() native_postprocess frameCount:%zu", __func__, inBuffer.frameCount);
+    return outBuffer.frameCount;
+}
+
+static int do_aidl_effect_process(struct aml_native_postprocess *native_postprocess, void *in_buffer, size_t in_frames)
+{
+    audio_buffer_t in_buf;
+    audio_buffer_t out_buf;
+    int ret = 0;
+
+    if (native_postprocess->src_format == native_postprocess->proc_format) {
+        in_buf.frameCount = out_buf.frameCount = in_frames;
+        in_buf.s32 = out_buf.s32 = (int32_t*)in_buffer;
+        //do effect process
+        ret = aidl_effect_process(native_postprocess, in_buf, out_buf);
+    }
+    else
+    {
+        void *pre_out_buffer = NULL;
+        size_t pre_out_frames = 0;
+        pre_process_stereo(native_postprocess, in_buffer, in_frames, &pre_out_buffer, &pre_out_frames);
+
+        //do effect process
+        if (pre_out_frames != 0) {
+            in_buf.frameCount = out_buf.frameCount = pre_out_frames;
+            in_buf.s32 = out_buf.s32 = (int32_t*)pre_out_buffer;
+
+            ret = aidl_effect_process(native_postprocess, in_buf, out_buf);
+
+            void *post_out_buf = in_buffer;
+            size_t post_out_frames = in_frames;
+            post_process_stereo(native_postprocess, out_buf.raw, out_buf.frameCount, post_out_buf, &post_out_frames);
+            if (post_out_frames != in_frames) {
+                ALOGW("%s() Warning! post_out_frames:%zu != in_frames:%zu", __func__, post_out_frames, in_frames);
+            }
+        }
+    }
+
+    return ret;
+}
+
+size_t aidl_audio_post_process(struct aml_native_postprocess *native_postprocess, void *in_buffer, size_t in_frames, audio_format_t format)
+{
+    int ret = 0, j = 0;
+    audio_buffer_t in_buf;
+    audio_buffer_t out_buf;
+    int frames = in_frames;
+
+    //ALOGD("%s() in_frames:%d format:%x", __func__, in_frames, format);
+
+    if (format != AUDIO_FORMAT_PCM_16_BIT && format != AUDIO_FORMAT_PCM_32_BIT) {
+        ALOGE("%s() Not support format:%x return!",__func__, format);
+        return frames;
+    }
+
+    pthread_mutex_lock(&native_postprocess->lock);
+    native_postprocess->src_format = format;
+    ret = do_aidl_effect_process(native_postprocess, in_buffer, in_frames);
+    pthread_mutex_unlock(&native_postprocess->lock);
+    return frames;
+}
+
+
 static int VirtualX_setparameter(struct aml_native_postprocess *native_postprocess, int param, int ch_num, int cmdCode)
 {
     effect_handle_t effect = native_postprocess->postprocessors[0].itfe;

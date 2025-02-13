@@ -26,6 +26,13 @@
 #include <amlprimary/AmlAidlConversion.h>
 #include <hardware/audio.h>
 
+#include <media/audiohal/EffectBufferHalInterface.h>
+#include <media/AidlConversionEffect.h>
+#include <utils/CallStack.h>
+#include <android-base/logging.h>
+#include "amleffect/AmlAidlEffectFactory.h"
+#include "amleffect/AmlAidlEffectBuffer.h"
+#include "amleffect/AmlEffectUtils.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;
@@ -43,6 +50,18 @@ using android::base::GetBoolProperty;
 
 using ::android::String8;
 using ::android::AudioParameter;
+using ::android::status_t;
+
+using namespace aidl::android::hardware::audio::effect;
+
+#include <execinfo.h>
+#include <unistd.h>
+
+void printBacktrace() {
+    void* buffer[100];
+    int nptrs = backtrace(buffer, sizeof(buffer) / sizeof(void*));
+    backtrace_symbols_fd(buffer, nptrs, STDERR_FILENO);
+}
 
 namespace aidl::android::hardware::audio::core {
 
@@ -64,8 +83,14 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
     AudioIoFlags primary_outputflags =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::PRIMARY));
     AudioIoFlags deepbuffer_outputflags =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::DEEP_BUFFER));
     mIsPrimaryOutput = (primary_outputflags == getContext().getFlags() || deepbuffer_outputflags ==  getContext().getFlags());
+
+    //register post-processing  callback
+    if (mHWStreamOut && (primary_outputflags == getContext().getFlags())) {
+        mHWStreamOut->set_callback(mHWStreamOut, (stream_callback_t)(&AmlStream::nativeCProcess), this);
+        ALOGD("%s() register post-processing: %p", __func__, reinterpret_cast<void*>(&AmlStream::nativeCProcess));
+    }
     LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
-    return ::android::OK ;
+    return ::android::OK;
 }
 
 ::android::status_t AmlStream::start() {
@@ -110,6 +135,9 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
             return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->start",halstatus);
         }
         ssize_t writeResult = mHWStreamOut->write(mHWStreamOut, buffer, frameCount * mFrameSizeBytes);
+        //AIDL effect test
+        //post_process(buffer, frameCount * mFrameSizeBytes);
+
         if (writeResult < 0) {
             return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->write",writeResult);
         }
@@ -308,6 +336,91 @@ ndk::ScopedAStatus AmlStream::setVendorParameters(
     } else {
         mHWStreamOut->common.set_parameters(&mHWStreamOut->common, param.toString().c_str());
     }
+    return ndk::ScopedAStatus::ok();
+}
+
+
+ndk::ScopedAStatus AmlStream::postProcess(void *buffer, size_t bytes)
+{
+    if (mEffectClientsMap.size() == 0) {
+        ndk::ScopedAStatus::ok();
+    }
+
+    for (auto it = mEffectClientsMap.begin(); it != mEffectClientsMap.end(); ++it) {
+        const ::android::sp<effect::AmlEffectHalAidl> amlEffect = it->second;
+        amlEffect->process();
+    }
+
+    return ndk::ScopedAStatus::ok();
+}
+
+void AmlStream::nativeCProcess(void* userData, void* buffer, size_t bytes) {
+    if (userData == nullptr) {
+        ALOGE("%s: Error userData is null!", __func__);
+        return;
+    }
+
+    AmlStream* stream = static_cast<AmlStream*>(userData);
+    stream->postProcess(buffer, bytes);
+}
+
+ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& effect)
+{
+    if (effect == nullptr) {
+        LOG(ERROR) << __func__ << ": Warning! effect is null, remaining effects:" << mEffectClientsMap.size();
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
+    AmlEffectKey key = effect->asBinder();
+    if (mEffectClientsMap.count(key) > 0) {
+        LOG(ERROR) << __func__ << ": Warning! Effect already added, remaining effects:" << mEffectClientsMap.size();
+        return ndk::ScopedAStatus::ok();
+    }
+
+    ::android::status_t ret = 0;
+    ::android::sp<effect::AmlEffectHalAidl> amlEffectClient;
+    ret = AmlAidlEffectFactory::getInstance().createEffectHalClient(effect,
+                                                            0,
+                                                            0,
+                                                            false,
+                                                            &amlEffectClient);
+    if (ret != 0) {
+        LOG(ERROR) << __func__ << ": create AmlEffectHalAidl Fail, return!";
+        return ndk::ScopedAStatus::ok();
+    }
+
+    ret = amlEffectClient->initAndSyncFwConfigs();
+    if (ret != 0) {
+        LOG(ERROR) << __func__ << ": AmlEffectHalAidl::init() Fail, return!";
+        return ndk::ScopedAStatus::ok();
+    }
+
+    mEffectClientsMap.insert({key, amlEffectClient});
+
+    ALOGD("%s: effect: %s, addr: %p, key: %p, remaining effects: %zu ",
+        __func__,  amlEffectClient->getEffectName().c_str(), effect.get(),  key.get(), mEffectClientsMap.size());
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus AmlStream::removeEffect(const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& effect)
+{
+    if (effect == nullptr) {
+        LOG(ERROR) << __func__ << ": Warning! effect is null, remaining effects:" << mEffectClientsMap.size();
+        return ndk::ScopedAStatus::ok();
+    }
+
+    char effectName[EFFECT_STRING_LEN_MAX] = "Unknown";
+    AmlAidlEffectFactory::getInstance().getEffectName(effect, effectName);
+    AmlEffectKey key = effect->asBinder();
+    if (mEffectClientsMap.count(key) == 0) {
+        ALOGW("%s: Warning! Can't find effect: %s, addr: %p, key: %p", __func__, effectName, effect.get(), key.get());
+        return ndk::ScopedAStatus::ok();
+    }
+
+    mEffectClientsMap.erase(key);
+
+    ALOGD("%s: Removed effect: %s, addr: %p, key: %p, remaining effects: %zu ",
+                __func__, effectName, effect.get(),  key.get(), mEffectClientsMap.size());
     return ndk::ScopedAStatus::ok();
 }
 

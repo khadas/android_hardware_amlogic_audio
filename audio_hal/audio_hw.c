@@ -3127,6 +3127,35 @@ err:
     return ret_val;
 }
 
+/*------------- AIDL Effect framework API ------------------------- */
+typedef void (*AmlStreamProcessCallback)(void* userData, void* buffer, size_t bytes);
+
+//It's not a real stream callback, we use this AOSP common API to pass AmlStream's callback to native C postprocessing
+int out_set_callback(struct audio_stream_out *stream, stream_callback_t callback, void *cookie)
+{
+    if (!stream) {
+        ALOGE("%s() Invalid stream! stream is NULL", __func__);
+        return 0;
+    }
+
+    if (!callback || !cookie) {
+        ALOGE("%s() Invalid callback!, callback: %p cookie: %p", __func__, callback, cookie);
+        return 0;
+    }
+
+    struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct aml_native_postprocess *nativeProcessMgr = &adev->native_postprocess;
+    AmlStreamProcessCallback postProcessCallback = (AmlStreamProcessCallback)callback;
+    void *callbackOwner = cookie;
+
+    set_post_process_callback(nativeProcessMgr, callbackOwner, postProcessCallback);
+
+    ALOGD("%s() callback:%p cookie:%p", __func__, (void*)callback, cookie);
+    return 0;
+}
+/*------------------ End of AIDL Effect framework APIs ----------------- */
+
 // open corresponding stream by flags, formats and others params
 static int adev_open_output_stream(struct audio_hw_device *dev,
                                 audio_io_handle_t handle,
@@ -3360,6 +3389,9 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->stream.flush = out_flush_new;
     out->stream.set_playback_rate_parameters = out_set_playback_rate_parameters;
     out->stream.get_playback_rate_parameters = out_get_playback_rate_parameters;
+    //fake stream callback for register post processing callback
+    out->stream.set_callback = out_set_callback;
+
     aml_audio_device_add(out->out_device, devices);
     out->flags = flags;
     out->volume_l = 1.0;
@@ -3480,8 +3512,8 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     *stream_out = &out->stream;
     adev->debug_flag = aml_audio_get_debug_flag();
 
-    AM_LOGI("result profile ch_mask:%#x rate:%d format:%s(%#x) streamType:%s", config->channel_mask,
-        config->sample_rate, audioFormat2Str(config->format), config->format, streamType2Str(out->streamType));
+    AM_LOGI("result profile ch_mask:%#x rate:%d format:%s(%#x) streamType:%s callback:%p", config->channel_mask,
+        config->sample_rate, audioFormat2Str(config->format), config->format, streamType2Str(out->streamType),  out->stream.set_callback);
     return 0;
 err:
     pthread_mutex_lock(&out->lock);
@@ -7451,7 +7483,6 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     }
     return ret;
 }
-
 
 int adev_open_output_stream_new(struct audio_hw_device *dev,
                                 audio_io_handle_t handle,

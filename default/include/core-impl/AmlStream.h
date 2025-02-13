@@ -22,11 +22,25 @@
 #include <hardware/audio.h>
 #include "core-impl/Stream.h"
 #include <media/AudioParameter.h>
+#include <vector>
+
+#include <aidl/android/hardware/audio/effect/IEffect.h>
+#include <aidl/android/hardware/audio/effect/IFactory.h>
+#include <aidl/android/media/audio/common/AudioChannelLayout.h>
+#include <android/binder_auto_utils.h>
+#include <fmq/AidlMessageQueue.h>
+#include <system/audio_aidl_utils.h>
+#include <system/audio_effects/aidl_effects_utils.h>
+#include <system/audio_effects/effect_uuid.h>
+
+#include "amleffect/AmlEffectHalAidl.h"
+
+//using ::aidl::android::hardware::audio::effect;
 
 namespace aidl::android::hardware::audio::core {
 
 class AmlStream : public StreamCommonImpl {
-  public:
+public:
     AmlStream(StreamContext* context, const Metadata& metadata,audio_stream_out_t* HWStreamOut,audio_stream_in_t* HWStreamIn,AmlModule* amlModule);
     ::android::status_t init(DriverCallbackInterface*) override;
     ::android::status_t drain(StreamDescriptor::DrainMode) override;
@@ -48,7 +62,22 @@ class AmlStream : public StreamCommonImpl {
     ndk::ScopedAStatus setVendorParameters(const std::vector<VendorParameter>& in_parameters,
                                            bool in_async) override;
 
-  protected:
+    //Effect APIs
+    using AmlEffectKey = ::ndk::SpAIBinder;
+    ndk::ScopedAStatus addEffect(
+      const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& in_effect)
+      override;
+
+    ndk::ScopedAStatus removeEffect(
+      const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& in_effect)
+      override;
+
+    ndk::ScopedAStatus postProcess(void *buffer, size_t bytes);
+
+    static void nativeCProcess(void* userData, void* buffer, size_t bytes);
+    //End of Effect APIs
+
+protected:
     const bool mIsAsynchronous;
     const size_t mBufferSizeFrames;
     const size_t mFrameSizeBytes;
@@ -60,6 +89,8 @@ class AmlStream : public StreamCommonImpl {
     audio_stream_in_t* mHWStreamIn;
     bool mIsPrimaryOutput = false;
     std::atomic<StreamDescriptor::State> AmlState = StreamDescriptor::State::STANDBY;
+
+    std::map<AmlEffectKey, ::android::sp<effect::AmlEffectHalAidl>> mEffectClientsMap;
 };
 
 class AmlStreamIn final : public StreamIn, public AmlStream, public StreamInHwGainHelper {

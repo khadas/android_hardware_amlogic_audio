@@ -22,6 +22,9 @@
 #include "effect-impl/EffectTypes.h"
 #include "include/effect-impl/EffectTypes.h"
 
+#include "amleffect/AmlEffectUtils.h"
+#define AML_DEBUG 0
+
 using aidl::android::hardware::audio::effect::IEffect;
 using aidl::android::hardware::audio::effect::kEventFlagDataMqNotEmpty;
 using aidl::android::hardware::audio::effect::kEventFlagNotEmpty;
@@ -71,7 +74,8 @@ ndk::ScopedAStatus EffectImpl::open(const Parameter::Common& common,
     mImplContext->dupeFmq(ret);
     RETURN_IF(createThread(getEffectNameWithVersion()) != RetCode::SUCCESS,
               EX_UNSUPPORTED_OPERATION, "FailedToCreateWorker");
-    LOG(INFO) << getEffectNameWithVersion() << __func__;
+
+              LOG(INFO) << " open() --- " << getEffectNameWithVersion() << __func__;
     return ndk::ScopedAStatus::ok();
 }
 
@@ -82,6 +86,18 @@ ndk::ScopedAStatus EffectImpl::reopen(OpenEffectReturn* ret) {
     // TODO: b/302036943 add reopen implementation
     RETURN_IF(!mImplContext, EX_NULL_POINTER, "nullContext");
     mImplContext->dupeFmqWithReopen(ret);
+    LOG(INFO) << " reopen()  " << getEffectNameWithVersion();
+
+    auto statusMQ = mImplContext->getStatusFmq();
+    auto inputMQ = mImplContext->getInputDataFmq();
+    auto outputMQ = mImplContext->getOutputDataFmq();
+    auto buffer = mImplContext->getWorkBuffer();
+
+    LOG(ERROR) << getEffectNameWithVersion() << __func__ << " mImplContext: " << mImplContext;
+    LOG(ERROR) << getEffectNameWithVersion() << __func__ << " statusMQ: " << statusMQ;
+    LOG(ERROR) << getEffectNameWithVersion() << __func__ << " inputMQ: " << inputMQ;
+    LOG(ERROR) << getEffectNameWithVersion() << __func__ << " outputMQ: " << outputMQ;
+    LOG(ERROR) << getEffectNameWithVersion() << __func__ << " buffer: " << buffer;
     return ndk::ScopedAStatus::ok();
 }
 
@@ -105,7 +121,7 @@ ndk::ScopedAStatus EffectImpl::close() {
         mImplContext.reset();
     }
 
-    LOG(INFO) << getEffectNameWithVersion() << __func__;
+    LOG(INFO) << getEffectNameWithVersion() << __func__ << "close() done!";
     return ndk::ScopedAStatus::ok();
 }
 
@@ -235,7 +251,7 @@ ndk::ScopedAStatus EffectImpl::getState(State* state) NO_THREAD_SAFETY_ANALYSIS 
 ndk::ScopedAStatus EffectImpl::command(CommandId command) {
     std::lock_guard lg(mImplMutex);
     RETURN_IF(mState == State::INIT, EX_ILLEGAL_STATE, "instanceNotOpen");
-
+    LOG(DEBUG) << getEffectNameWithVersion();
     switch (command) {
         case CommandId::START:
             RETURN_OK_IF(mState == State::PROCESSING);
@@ -244,6 +260,7 @@ ndk::ScopedAStatus EffectImpl::command(CommandId command) {
             RETURN_IF(notifyEventFlag(mDataMqNotEmptyEf) != RetCode::SUCCESS, EX_ILLEGAL_STATE,
                       "notifyEventFlagNotEmptyFailed");
             startThread();
+            LOG(DEBUG) << getEffectNameWithVersion() << " START done! " << toString(mState);
             break;
         case CommandId::STOP:
         case CommandId::RESET:
@@ -315,6 +332,8 @@ void EffectImpl::process() {
      * wait for the EventFlag without lock, it's ok because the mEfGroup pointer will not change
      * in the life cycle of workerThread (threadLoop).
      */
+    AML_LOGD("++%s", __func__);
+
     uint32_t efState = 0;
     if (!mEventFlag ||
         ::android::OK != mEventFlag->wait(mDataMqNotEmptyEf, &efState, 0 /* no timeout */,
@@ -337,13 +356,20 @@ void EffectImpl::process() {
         auto inputMQ = mImplContext->getInputDataFmq();
         auto outputMQ = mImplContext->getOutputDataFmq();
         auto buffer = mImplContext->getWorkBuffer();
+
         if (!inputMQ || !outputMQ) {
+            LOG(DEBUG) << "process() error, inputMQ and outputMQ is NULL";
             return;
         }
 
         assert(mImplContext->getWorkBufferSize() >=
                std::max(inputMQ->availableToRead(), outputMQ->availableToWrite()));
+
         auto processSamples = std::min(inputMQ->availableToRead(), outputMQ->availableToWrite());
+
+        AML_LOGD("%s: availableToRead: %d availableToWrite:%d", __func__,
+            inputMQ->availableToRead(), outputMQ->availableToWrite());
+
         if (processSamples) {
             inputMQ->read(buffer, processSamples);
             IEffect::Status status = effectProcessImpl(buffer, buffer, processSamples);
@@ -351,6 +377,7 @@ void EffectImpl::process() {
             statusMQ->writeBlocking(&status, 1);
         }
     }
+    AML_LOGD("--%s", __func__);
 }
 
 // A placeholder processing implementation to copy samples from input to output
@@ -358,6 +385,7 @@ IEffect::Status EffectImpl::effectProcessImpl(float* in, float* out, int samples
     for (int i = 0; i < samples; i++) {
         *out++ = *in++;
     }
+    AML_LOGD("%s: EffectImpl::effectProcessImpl", __func__);
     return {STATUS_OK, samples, samples};
 }
 

@@ -173,4 +173,3 @@ bool aml_get_codec_support(char* aformat)
     }
     return false;
 }
-

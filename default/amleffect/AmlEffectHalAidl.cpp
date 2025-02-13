@@ -1,0 +1,306 @@
+/*
+ * Copyright (C) 2022 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include <cstddef>
+#include <cstring>
+#define LOG_TAG "AmlEffectHalAidl"
+//#define LOG_NDEBUG 0
+//#define AML_DEBUG 0
+
+#include <memory>
+
+#include <audio_utils/primitives.h>
+#include <error/expected_utils.h>
+#include <system/audio.h>
+#include <system/audio_effects/effect_uuid.h>
+#include <utils/Log.h>
+#include <aidl/android/hardware/audio/effect/IEffect.h>
+#include <utils/Errors.h>
+
+#include "amleffect/AmlEffectHalAidl.h"
+#include "amleffect/AmlAidlEffectConversion.h"
+#include "amleffect/AmlAidlEffectBuffer.h"
+#include "amleffect/AmlEffectUtils.h"
+
+using ::aidl::android::hardware::audio::effect::CommandId;
+using ::aidl::android::hardware::audio::effect::Descriptor;
+using ::aidl::android::hardware::audio::effect::IEffect;
+using ::aidl::android::hardware::audio::effect::IFactory;
+using ::aidl::android::hardware::audio::effect::kEventFlagDataMqNotEmpty;
+using ::aidl::android::hardware::audio::effect::kEventFlagDataMqUpdate;
+using ::aidl::android::hardware::audio::effect::kEventFlagNotEmpty;
+using ::aidl::android::hardware::audio::effect::kReopenSupportedVersion;
+using ::aidl::android::hardware::audio::effect::State;
+using ::android::status_t;
+using ::android::sp;
+using ::android::EffectBufferHalInterface;
+
+
+namespace aidl::android::hardware::audio::effect {
+
+AmlEffectHalAidl::AmlEffectHalAidl(const std::shared_ptr<IEffect>& effect,
+                                int32_t sessionId,
+                                int32_t ioId,
+                                const Descriptor& desc,
+                                bool isProxyEffect)
+        : mEffect(effect),
+        mSessionId(sessionId),
+        mIoId(ioId),
+        mIsProxyEffect(isProxyEffect),
+        mEventFlagDataMqNotEmpty(kEventFlagDataMqNotEmpty)
+{
+    assert(mEffect != nullptr);
+    createAidlConversion(effect, sessionId, ioId, desc);
+    ALOGD("%s()", __func__);
+}
+
+AmlEffectHalAidl::~AmlEffectHalAidl() {
+    ALOGD("%s()", __func__);
+}
+
+::android::status_t AmlEffectHalAidl::initAndSyncFwConfigs()
+{
+    status_t cmdStatus = 0;
+    status_t status = 0;
+    uint32_t size =0;
+
+    effect_config_t  mUsingConfig;
+    effect_config_t  mConfig;
+    size = sizeof(effect_config_t);
+    status = this->command(EFFECT_CMD_GET_CONFIG,
+                                    0,
+                                    nullptr,
+                                    &size,
+                                    &mUsingConfig);
+    if (status == 0) {
+        mConfig = mUsingConfig;
+    } else {
+        mConfig = EffectConfigDefault;
+        ALOGW("%s() GET_CONFIG fail! using default config!", __func__);
+    }
+
+    //allocate and assign input / output buffer
+    const int PROCESSING_FRAME_COUNT = std::max(mConfig.inputCfg.buffer.frameCount, mConfig.outputCfg.buffer.frameCount);
+    const int numSamples = PROCESSING_FRAME_COUNT * 2 /* channels */;
+    ::android::sp<EffectBufferHalInterface> halInBuffer, halOutBuffer;
+    status = this->allocateBuffer(numSamples * sizeof(float), &halInBuffer);
+    if (status != 0) {
+        ALOGD("%s() allocateBuffer() numSamples:%d Fail, return!", __func__, numSamples);
+        return ::android::NO_MEMORY;
+    }
+    halOutBuffer = halInBuffer;
+    halInBuffer->setFrameCount(PROCESSING_FRAME_COUNT);
+    halOutBuffer->setFrameCount(PROCESSING_FRAME_COUNT);
+    this->setInBuffer(halInBuffer);
+    this->setOutBuffer(halOutBuffer);
+
+    size = sizeof(status_t);
+    status = this->command(EFFECT_CMD_INIT,
+                                        0,
+                                        NULL,
+                                        &size,
+                                        &cmdStatus);
+    if (status == 0) {
+        status = cmdStatus;
+    }
+
+    size = sizeof(int);
+    status = this->command(EFFECT_CMD_SET_CONFIG,
+                                            sizeof(mConfig),
+                                            &mConfig,
+                                            &size,
+                                            &cmdStatus);
+    if (status == ::android::NO_ERROR) {
+        status = cmdStatus;
+    }
+
+    dumpEffectConfig(&mConfig, "AmlEffectHalAidl::mConfig");
+    return status;
+}
+
+status_t AmlEffectHalAidl::createAidlConversion(std::shared_ptr<IEffect> effect,
+                                                int32_t sessionId,
+                                                int32_t ioId,
+                                                const Descriptor& desc)
+{
+    const auto& typeUuid = desc.common.id.type;
+    // For unknown UUID, use vendor extension implementation
+    mConversion = std::make_unique<::android::effect::AmlAidlConversionVendorExtension>(effect, sessionId, ioId, desc, mIsProxyEffect);
+    mEffectName = mConversion->getDescriptor().common.name;
+    ALOGI("%s: for %s", __func__, typeUuid.toString().c_str());
+    return 0;
+}
+
+// write to input FMQ here, wait for statusMQ STATUS_OK, and read from output FMQ
+status_t AmlEffectHalAidl::process() {
+    State state = State::INIT;
+    status_t ret = 0;
+
+    AML_LOGD("++%s()", __func__);
+
+    if (!mEffect->getState(&state).isOk() || (state != State::PROCESSING && state != State::DRAINING)) {
+        ALOGI("%s skipping process because it's %s", mEffectName.c_str(),
+              mConversion->isBypassing() ? "bypassing" : aidl::android::hardware::audio::effect::toString(state).c_str());
+        return -ENODATA;
+    }
+
+    const std::shared_ptr<::android::hardware::EventFlag> efGroup = mConversion->getEventFlagGroup();
+    if (!efGroup) {
+        ALOGE("%s invalid efGroup", mEffectName.c_str());
+        return ::android::INVALID_OPERATION;
+    }
+
+    // reopen if halVersion >= kReopenSupportedVersion and receive kEventFlagDataMqUpdate
+    //RETURN_STATUS_IF_ERROR(maybeReopen(efGroup));
+    const size_t samplesWritten = writeToHalInputFmqAndSignal(efGroup);
+    if (0 == samplesWritten) {
+        return ::android::INVALID_OPERATION;
+    }
+
+    ret = waitHalStatusFmq(samplesWritten);
+    if (ret != 0) {
+        ALOGE("%s() waitHalStatusFmq() fail!, ret:%d", __func__, ret);
+        return ret;
+    }
+
+    ret = readFromHalOutputFmq(samplesWritten);
+    if (ret != 0) {
+        ALOGE("%s() readFromHalOutputFmq() fail! ret:%d", __func__, ret);
+        return ret;
+    }
+
+    AML_LOGD("---%s()", __func__);
+    return ::android::OK;
+}
+
+size_t AmlEffectHalAidl::writeToHalInputFmqAndSignal(const std::shared_ptr<::android::hardware::EventFlag>& efGroup) const {
+    const auto inputQ = mConversion->getInputMQ();
+    if (!inputQ || !inputQ->isValid()) {
+        ALOGE("%s invalid input FMQ", mEffectName.c_str());
+        return 0;
+    }
+
+    const size_t fmqSpaceSamples = inputQ->availableToWrite();
+    const size_t samplesInBuffer = mInBuffer->audioBuffer()->frameCount * mConversion->getInputChannelCount();
+    const size_t samplesToWrite = std::min(fmqSpaceSamples, samplesInBuffer);
+    if (samplesToWrite == 0) {
+        ALOGE("%s -- not able to write, samplesInBuffer %zu, fmqSpaceSamples %zu mInBuffer.FrameCount %zu channels %zu", mEffectName.c_str(),
+            samplesInBuffer, fmqSpaceSamples, mInBuffer->audioBuffer()->frameCount, mConversion->getInputChannelCount());
+        return 0;
+    }
+
+    const float* const inputRawBuffer = static_cast<const float*>(mInBuffer->audioBuffer()->f32);
+    if (!inputQ->write(inputRawBuffer, samplesToWrite)) {
+        ALOGE("%s failed to write %zu samples to inputQ [avail %zu]", mEffectName.c_str(),
+            samplesToWrite, inputQ->availableToWrite());
+        return 0;
+    }
+
+    efGroup->wake(mEventFlagDataMqNotEmpty);
+    return samplesToWrite;
+}
+
+
+status_t AmlEffectHalAidl::waitHalStatusFmq(size_t samplesWritten) const {
+    const auto statusQ = mConversion->getStatusMQ();
+    if (const bool statusValid = statusQ && statusQ->isValid(); !statusValid) {
+        ALOGE("%s statusFMQ %s", mEffectName.c_str(), statusValid ? "valid" : "invalid");
+        return ::android::INVALID_OPERATION;
+    }
+
+    IEffect::Status retStatus{};
+    if (!statusQ->readBlocking(&retStatus, 1)) {
+        ALOGE("%s read status from status FMQ failed", mEffectName.c_str());
+        return ::android::INVALID_OPERATION;
+    }
+    if (retStatus.status != 0 || (size_t)retStatus.fmqConsumed != samplesWritten ||
+        retStatus.fmqProduced == 0) {
+        ALOGE("%s read status failed: %s, FMQ consumed %d (of %zu) produced %d",
+              mEffectName.c_str(), retStatus.toString().c_str(), retStatus.fmqConsumed,
+              samplesWritten, retStatus.fmqProduced);
+        return -1;
+    }
+
+    return 0;
+}
+
+status_t AmlEffectHalAidl::readFromHalOutputFmq(size_t samplesWritten) const {
+    const auto outputQ = mConversion->getOutputMQ();
+    if (const bool outputValid = outputQ && outputQ->isValid(); !outputValid) {
+        ALOGE("%s outputFMQ %s", mEffectName.c_str(), outputValid ? "valid" : "invalid");
+        return -1;
+    }
+
+    const size_t fmqProducedSamples = outputQ->availableToRead();
+    const size_t bufferSpaceSamples = mOutBuffer->audioBuffer()->frameCount * mConversion->getOutputChannelCount();
+    const size_t samplesToRead = std::min(fmqProducedSamples, bufferSpaceSamples);
+    if (samplesToRead == 0) {
+        ALOGE("%s unable to read, bufferSpace %zu, fmqProduced %zu samplesWritten %zu",
+              mEffectName.c_str(), bufferSpaceSamples, fmqProducedSamples, samplesWritten);
+        return -1;
+    }
+
+    float* const outputRawBuffer =  static_cast<float*>(mOutBuffer->audioBuffer()->f32);
+    float* fmqOutputBuffer = outputRawBuffer;
+    std::vector<float> tempBuffer;
+    // keep original data in the output buffer for accumulate mode or HapticGenerator effect
+    if (mConversion->mOutputAccessMode == EFFECT_BUFFER_ACCESS_ACCUMULATE || mIsHapticGenerator) {
+        tempBuffer.resize(samplesToRead, 0);
+        fmqOutputBuffer = tempBuffer.data();
+    }
+    // always read floating point data for AIDL
+    if (!outputQ->read(fmqOutputBuffer, samplesToRead)) {
+        ALOGE("%s failed to read %zu from outputQ to audioBuffer %p", mEffectName.c_str(),
+              samplesToRead, fmqOutputBuffer);
+        return -1;
+    }
+
+    return 0;
+}
+
+status_t AmlEffectHalAidl::command(uint32_t cmdCode, uint32_t cmdSize, void* pCmdData,
+    uint32_t* replySize, void* pReplyData) {
+    if (!mConversion) {
+        ALOGE("%s can not handle command %d when conversion not exist", __func__, cmdCode);
+        return ::android::INVALID_OPERATION;
+    }
+
+    return mConversion->handleCommand(cmdCode, cmdSize, pCmdData, replySize, pReplyData);
+}
+
+status_t AmlEffectHalAidl::allocateBuffer(size_t size, ::android::sp<EffectBufferHalInterface>* buffer) {
+    return AmlAidlEffectBuffer::allocate(size, buffer);
+}
+
+status_t AmlEffectHalAidl::mirrorBuffer(void* external, size_t size, sp<EffectBufferHalInterface>* buffer) {
+    return AmlAidlEffectBuffer::mirror(external, size, buffer);
+}
+
+
+status_t AmlEffectHalAidl::setInBuffer(const ::android::sp<::android::EffectBufferHalInterface>& buffer)
+{
+    mInBuffer = buffer;
+    return ::android::OK;
+}
+
+status_t AmlEffectHalAidl::setOutBuffer(const ::android::sp<::android::EffectBufferHalInterface>& buffer)
+{
+    mOutBuffer = buffer;
+    return ::android::OK;
+}
+
+} // namespace effect
+
