@@ -2018,6 +2018,7 @@ int dtv_patch_get_ac4_acivie_res_id(struct aml_audio_device *aml_dev) {
     aml_dtv_audio_instance_t *instance = &dtv_audio_context->instances[dtv_audio_context->dtv_demux_id];
     int ac4_active_presentation = -1;
     int ret = -1;
+#ifndef AUDIO_HAL_DISABLE_MS12
     if (instance->dtv_stream_out.stream_out && instance->aformat == AUDIO_FORMAT_AC4) {
         ret = aml_ms12_decoder_getparameter(&aml_dev->ms12, instance->dtv_stream_out.stream_out->ms12_dec_handle,
             MS12_CODEC_PARAMETER_AC4DE_ACTIVE_PRESENTATION,
@@ -2025,6 +2026,7 @@ int dtv_patch_get_ac4_acivie_res_id(struct aml_audio_device *aml_dev) {
         ALOGI("ac4_active_presentation %d instance->dtv_stream_out.stream_out->ms12_dec_handle %p",
             ac4_active_presentation, instance->dtv_stream_out.stream_out->ms12_dec_handle);
     }
+#endif
     return ac4_active_presentation;
 }
 
