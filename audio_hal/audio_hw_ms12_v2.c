@@ -5337,6 +5337,18 @@ int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12) {
         }
     }
 
+    //issue description:
+    //During play signals，Hot-plug in eARC HDMI cable，sound from speaker sudden change higher
+    //root cause:
+    //when TV connect the eARC, The hal will reconfig encoder,
+    //after 400ms, hal do routing for the eARC&speaker devices.
+    //it will call update_sink_format_after_hotplug() -> dolby_ms12_encoder_reconfig()
+    //if MAT-sink enable, the MS12_OUTPUT_MASK_SPEAKER is lost.
+    //MS12 OUTPUT MASK should add the DAP. That function:is_dolbyms12_dap_enable() finally determines to output DAP or not.
+    if (is_TV(adev) || is_SBR(adev)) {
+        output_config |= MS12_OUTPUT_MASK_SPEAKER;
+    }
+
     if (adev->is_netflix && adev->aaudio_low_latency) {
         // LLP only request pcm, turn off encoder to reduce cpu loading.
         output_config = MS12_OUTPUT_MASK_STEREO;
