@@ -917,7 +917,15 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
             pthread_mutex_unlock(&adev->lock);
             goto exit;
         }
-
+#ifdef ENABLE_DVB_PATCH
+        if (dtv_tuner_framework((struct audio_stream_out *)stream)) {
+            ret = out_set_params_for_tunerframework((struct audio_stream_out *)stream, parms);
+            if (ret >= 0) {
+                ALOGD("out_set_params_for_tunerframework (kv: %s)", kvpairs);
+                goto exit;
+            }
+        }
+#endif
         int presentation_id = -1;
         ret = str_parms_get_int(parms, AUDIO_PARAMETER_STREAM_PRESENTATION_ID, &presentation_id);
         if (ret >= 0) {

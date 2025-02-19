@@ -151,6 +151,7 @@ int out_set_volume_for_tunerframework(struct audio_stream_out *stream, float lef
 int out_set_playback_rate_parameters_for_tunerframework(struct audio_stream_out *stream, const audio_playback_rate_t *playbackRate);
 int out_get_playback_rate_parameters_for_tunerframework(struct audio_stream_out *stream, audio_playback_rate_t *playbackRate);
 int out_get_presentation_position_for_tunerframework (const struct audio_stream_out *stream, uint64_t *frames, struct timespec *timestamp);
+int out_set_params_for_tunerframework(struct audio_stream_out *stream,struct str_parms *parms);
 #endif
 
 int set_dtv_parameters(struct audio_hw_device *dev, struct str_parms *parms);

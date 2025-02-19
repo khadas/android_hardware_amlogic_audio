@@ -1481,7 +1481,6 @@ static void unset_dtv_audio_datasource(aml_dtv_audio_instance_t *instance)
         }
         uio_deinit_new(&instance->uio_fd);
     }
-    clean_dtv_audio_info(dtv_audio_info);
 
 }
 static void set_dtv_audio_mediasync(aml_dtvsync_t *dtvsync, aml_dtv_audiopara_t *dtv_audio_info)
@@ -1615,7 +1614,6 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                 dtv_audio_instance->mode = dtv_audio_info->output_mode;
                 dtv_audio_instance->dtv_aformat = dtv_audio_info->main_fmt;
                 dtv_audio_instance->dtv_has_video = dtv_audio_info->has_video;
-                dtv_audio_instance->demux_handle =  dtv_audio_instance->demux_handle;
                 dtv_audio_instance->update_stable_count = 0;
                 ALOGI("dtv_has_video %d demux_info->media_presentation_id %d",dtv_audio_instance->dtv_has_video,dtv_audio_info->media_presentation_id);
                 stop_dtv_patch(aml_dev);
@@ -1668,6 +1666,11 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                       __FUNCTION__);
                 release_dtv_output_stream_thread(dtv_audio_instance);
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_RELEASE;
+           } else if (cmd == AUDIO_DTV_PATCH_CMD_RESET_OUTPUT) {
+                release_dtv_output_stream_thread(dtv_audio_instance);
+                dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_PREPARED;
+                ALOGI("[audiohal_kpi]++%s now resetthe audio decoder now \n",
+                      __FUNCTION__);
            } else {
                 ALOGI("++%s line %d state unsupport state %d cmd %d !\n",
                       __FUNCTION__, __LINE__, dtv_audio_instance->dtv_audio_state, cmd);
@@ -1712,6 +1715,7 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                        aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
                    goto exit;
                }
+               clean_dtv_audio_info(dtv_audio_info);
                dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_IDLE;
             } else {
                 ALOGI("++%s line %d state unsupport state %d cmd %d !\n",
@@ -2558,31 +2562,23 @@ ssize_t out_write_dtv_stream_for_tunerframework(struct audio_stream_out *stream,
                 int main_fmt = android_fmt_convert_to_dmx_fmt(encodingFormat2AudioFormat(current_metadata_unit->flags));
                 int main_pid = current_metadata_unit->stream_id & 0xFFFF;
                 if (main_pid != dmx_info->main_pid || main_fmt != dmx_info->main_fmt) {
-                        cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_STOP);
-                        dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, cmd);
-                        Stop_Dmx_Main_Audio(demux_handle);
-                        Destroy_Dmx_Main_Audio(demux_handle);
-                        if (dmx_info->dual_decoder_support) {
-                            Stop_Dmx_AD_Audio(demux_handle);
-                            Destroy_Dmx_AD_Audio(demux_handle);
-                            /*need  clean dmx ad info when main dtv audiopath reset*/
-                            dmx_info->ad_pid = -1;
-                            dmx_info->dual_decoder_support = 0;
-                        }
-                        Close_Dmx_Audio(demux_handle);
-
-                        dmx_info->main_pid = main_pid;
-                        dmx_info->demux_id = (current_metadata_unit->stream_id >> 16)& 0xF;//demux id
-                        dmx_info->main_fmt = main_fmt;
-                        ALOGI("changed to main_pid %d  main_format %d stream_id %d ",dmx_info->main_pid, dmx_info->main_fmt, current_metadata_unit->stream_id);
-                        Open_Dmx_Audio(&demux_handle,dmx_info->demux_id, dmx_info->security_mem_level);
-                        Init_Dmx_Main_Audio(demux_handle, dmx_info->main_fmt, dmx_info->main_pid);
-                        Start_Dmx_Main_Audio(demux_handle);
-                        cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_START);
-                        dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, cmd);
-                    } else {
-                        //do nothing
+                    unset_dtv_audio_datasource(dtv_audio_instance);
+                    if (dmx_info->dual_decoder_support) {
+                        dmx_info->ad_pid = -1;
+                        dmx_info->dual_decoder_support = 0;
                     }
+                    dmx_info->main_pid = main_pid;
+                    dmx_info->demux_id = (current_metadata_unit->stream_id >> 16)& 0xF;//demux id
+                    dmx_info->main_fmt = main_fmt;
+                    ALOGI("changed to main_pid %d  main_format %d stream_id %d ",dmx_info->main_pid, dmx_info->main_fmt, current_metadata_unit->stream_id);
+                    set_dtv_audio_datasource(dtv_audio_instance);
+                    val = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_RESET_OUTPUT);
+                    dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, val);
+                    val = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_START);
+                    dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, val);
+                } else {
+                    //do nothing
+                }
             } else if (current_metadata_unit->broadcast_type == AUDIO_BROADCAST_AUDIO_DESCRIPTION) {
                 /*when switch to ad track, audio hal receive AUDIO_BROADCAST_AUDIO_DESCRIPTION event,
                 AUDIO_BROADCAST_AUDIO_DESCRIPTION means   dtv ad info changed, need enable ad function*/
@@ -2667,7 +2663,33 @@ int out_get_presentation_position_for_tunerframework (const struct audio_stream_
     ALOGI("%s(), not ready yet", __func__);
     return -EINVAL;
 }
+int out_set_params_for_tunerframework(struct audio_stream_out *stream,struct str_parms *parms) {
+    int ret = 0;
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct audio_hw_device *dev = (struct audio_hw_device *)(aml_out)->dev;
+    struct aml_audio_device *adev = (struct aml_audio_device *)dev;
+    int path_id = aml_out->demux_id;
+    aml_dtv_audio_instance_t *dtv_audio_instance =  &get_dtv_audio_context(adev)->instances[path_id];
+    aml_dtv_audiopara_t *dmx_info = &dtv_audio_instance->dtv_audio_info;
+    struct audio_stream_out *dtv_stream = (struct audio_stream_out *)(dtv_audio_instance->dtv_stream_out.stream_out);
 
+    int presentation_id = -1;
+    ret = str_parms_get_int(parms, AUDIO_PARAMETER_STREAM_PRESENTATION_ID, &presentation_id);
+    if (ret >= 0) {
+        ALOGI("presentation_id %d ", presentation_id);
+        presentation_id = (path_id << DVB_DEMUX_ID_BASE | presentation_id);
+        dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_MEDIA_PRESENTATION_ID, presentation_id);
+        int program_id = -1;
+        ret = str_parms_get_int (parms, AUDIO_PARAMETER_STREAM_PROGRAM_ID, &program_id);
+        if (ret >= 0) {
+            ALOGI("program_id %d ", program_id);
+            dmx_info->media_program_id = program_id;
+            //program_id = (path_id << DVB_DEMUX_ID_BASE | program_id);
+            //dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_MEDIA_PROGRAM_ID, program_id);
+        }
+    }
+    return ret;
+}
 #endif
 
 int set_dtv_parameters(struct audio_hw_device *dev, struct str_parms *parms)
