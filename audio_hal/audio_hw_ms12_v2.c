@@ -1075,6 +1075,7 @@ void set_ms12_decoder_mute(struct audio_stream_out *stream, bool b_mute, unsigne
         ALOGE("%s b_mute %d, duration %d fail ! (stream is NULL)", __func__, b_mute, duration);
         return;
     }
+    ALOGI("%s b_mute %d duration %d ms", __FUNCTION__, b_mute, duration);
     aml_out->is_decoder_muted = b_mute;
     aml_out->decoder_mute_duration = duration;
 }
@@ -6222,7 +6223,7 @@ static bool ms12_audio_data_detect_is_zero(const void *in_data, int samples, aud
 
 
 static bool ms12_config_decoder_mute(
-    struct aml_stream_out *aml_out, const char *p_data, const int data_frames, aml_data_format_t *p_data_format)
+    struct aml_stream_out *aml_out, const char *p_data __unused, const int data_frames __unused, aml_data_format_t *p_data_format)
 {
     int duration_ms = 0;
     float current_volume = 1.0;
@@ -6252,14 +6253,14 @@ static bool ms12_config_decoder_mute(
         ease_setting.start_volume = 0.0f;
         ease_setting.target_volume = current_volume;
     }
-
+#if 0
     is_zero_data = ms12_audio_data_detect_is_zero(p_data, data_frames * p_data_format->ch, p_data_format->format);
     if (ease_setting.ease_frames <= 0 && !is_zero_data) {
         AM_LOGI("stream:%p, mute %d, detected non_zero_data, ease_frames(%d) change to 512",
             aml_out, ms12_dec->is_muted, ease_setting.ease_frames);
         ease_setting.ease_frames = 512;
     }
-
+#endif
     AM_LOGI("stream:%p, mute %d, ease_frames=%d", aml_out, ms12_dec->is_muted, ease_setting.ease_frames);
     aml_audio_ease_config_frame(&aml_out->volume_easing, &ease_setting, p_data_format);
     return true;

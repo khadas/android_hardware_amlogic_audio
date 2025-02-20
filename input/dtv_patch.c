@@ -1165,9 +1165,13 @@ void update_dtv_audio_decoder_runtime_params(struct aml_stream_out *aml_out, aml
         }
 #endif
     }
-
     if (aml_out->offload_mute != dtv_audio_info->tv_mute) {
         aml_out->offload_mute = dtv_audio_info->tv_mute;
+#ifndef AUDIO_HAL_DISABLE_MS12
+        if (eDolbyMS12Lib == aml_dev->dolby_lib_type_last) {
+            set_ms12_decoder_mute(&aml_out->stream,  dtv_audio_info->tv_mute ? true: false, 0);
+        }
+#endif
     }
     float dtv_vol = dtv_audio_info->volume * dtv_get_volume_on_non_TV_device(aml_out);
     if (aml_out->volume_l != dtv_vol) {
@@ -1316,8 +1320,8 @@ void *audio_dtv_patch_output_threadloop(void *data)
     aml_out = (struct aml_stream_out *)stream_out;
     aml_out->is_eos = false;
     aml_out->output_speed = 1.0f;
-    aml_out->offload_mute = dtv_audio_info->tv_mute;
-    aml_out->volume_l = aml_out->volume_r = dtv_audio_info->volume;
+    aml_out->offload_mute = 0;
+    aml_out->volume_l = aml_out->volume_r = 0;
     aml_out->stream.set_volume(&aml_out->stream, aml_out->volume_l, aml_out->volume_r);
     aml_out->hwsync->mediasync = &instance->dtvsync;
     aml_out->dtvsync_enable =  property_get_int32("vendor.media.dtvsync.enable", 1);
