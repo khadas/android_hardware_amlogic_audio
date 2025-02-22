@@ -60,7 +60,7 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
       context->startStreamDataProcessor();
 }
 
-::android::status_t AmlStream::init() {
+::android::status_t AmlStream::init(DriverCallbackInterface*) {
     AudioIoFlags primary_outputflags =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::PRIMARY));
     AudioIoFlags deepbuffer_outputflags =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::DEEP_BUFFER));
     mIsPrimaryOutput = (primary_outputflags == getContext().getFlags() || deepbuffer_outputflags ==  getContext().getFlags());
