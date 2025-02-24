@@ -900,7 +900,7 @@ dtvsync_queue:
         }
         Dtvsync->last_queue_apts = dtv_package->pts;
         if (is_multi_demux) {
-            if ((dtv_package->pts_dts_flag & 0x0F) == DVB_AUDIO_ES_PTS_VALID) {
+            if ((dtv_package->pts_dts_flag & 0x0F) != DVB_AUDIO_ES_PTS_INVALID) {
                 audio_queue_info.apts = dtv_package->pts;
                 audio_queue_info.duration = Dtvsync->duration;
             } else {
@@ -1227,7 +1227,7 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
 
     //check package data to get first valid data
     if (!instance->package_checked_flag) {
-        if ((p_package->pts_dts_flag & 0x0F) == DVB_AUDIO_ES_PTS_VALID) {
+        if ((p_package->pts_dts_flag & 0x0F) != DVB_AUDIO_ES_PTS_INVALID) {
             instance->package_checked_flag = true;
         } else {
             ALOGI("dtv package pts_dts_flag %0x invalid, free the package.", p_package->pts_dts_flag );
@@ -1259,7 +1259,7 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
     data_arrive_jitter_ms = calc_time_interval_us(package_get_ts, &current_ts) / 1000;
     package_get_ts->tv_sec = current_ts.tv_sec;
     package_get_ts->tv_nsec = current_ts.tv_nsec;
-    if ((p_package->pts_dts_flag & 0x0F) == DVB_AUDIO_ES_PTS_VALID) {
+    if ((p_package->pts_dts_flag & 0x0F) != DVB_AUDIO_ES_PTS_INVALID) {
         data_pts_jitter_ms = DIFF_ABS(instance->dtvsync.last_package_pts,p_package->pts)/90;
     } else {
         data_pts_jitter_ms = 0;
@@ -1999,7 +1999,8 @@ int release_dtv_patch(struct aml_audio_patch *audio_patch)
 
 int dtv_patch_get_latency(struct aml_audio_device *aml_dev)
 {
-    struct aml_dtv_audio_instance *dtv_audio_instance = (struct aml_dtv_audio_instance *)get_dev_patch(aml_dev);
+    aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);
+    struct aml_dtv_audio_instance *dtv_audio_instance= &dtv_audio_context->instances[dtv_audio_context->dtv_demux_id];
     if (dtv_audio_instance == NULL) {
         ALOGI("dtv patch == NULL");
         return -1;
@@ -2044,7 +2045,8 @@ int dtv_patch_get_latency(struct aml_audio_device *aml_dev)
 }
 int dtv_patch_get_es_pts_dts_flag(struct aml_audio_device *aml_dev)
 {
-   struct aml_dtv_audio_instance *dtv_audio_instance = (struct aml_dtv_audio_instance *)get_dev_patch(aml_dev);
+    aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);
+    struct aml_dtv_audio_instance *dtv_audio_instance= &dtv_audio_context->instances[dtv_audio_context->dtv_demux_id];
     int pts_dts_flag;
     if (dtv_audio_instance == NULL) {
         //ALOGI("dtv patch == NULL");
