@@ -28,6 +28,7 @@
 #include <aml_volume_utils.h>
 #include <inttypes.h>
 #include <audio_utils/primitives.h>
+#include <audio_utils/format.h>
 
 #ifdef ENABLE_AEC_APP
 #include "audio_aec.h"
@@ -581,6 +582,7 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
     while (out_port->bytes_avail > 0) {
         // out_write_callbacks();
         if (aml_audio_device_contains_out_sco(adev->cur_out_devices)) {
+            size_t samples = out_port->bytes_avail / audio_bytes_per_sample(mixing_out_format);
             if (out_port->cfg.channelCnt == 1) {
                 in_data_config.channel_mask = AUDIO_CHANNEL_OUT_MONO;
             } else if (out_port->cfg.channelCnt == 2) {
@@ -591,11 +593,14 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
                 return out_port->bytes_avail;
             }
             in_data_config.sample_rate = mixing_out_rate;
-            in_data_config.format = mixing_out_format;
+            in_data_config.format = AUDIO_FORMAT_PCM_16_BIT;
+            ret = aml_audio_check_and_realloc((void **)&adev->out_16_buf, &adev->out_16_buf_size, out_port->bytes_avail);
+            R_CHECK_RET((int)ret, "alloc out_16_buf size:%zu fail", out_port->bytes_avail);
+            memcpy_by_audio_format(adev->out_16_buf, AUDIO_FORMAT_PCM_16_BIT, mixed_out_buffer, mixing_out_format, samples);
             if (is_TV(adev))
-                apply_volume(adev->sink_gain[OUTPORT_BT_SCO], mixed_out_buffer, sizeof(uint16_t),
-                    mixed_out_bytes);
-            ret = write_to_sco(adev, &in_data_config, mixed_out_buffer, mixed_out_bytes);
+                apply_volume(adev->sink_gain[OUTPORT_BT_SCO], adev->out_16_buf, sizeof(uint16_t),
+                    samples * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT));
+            ret = write_to_sco(adev, &in_data_config,  adev->out_16_buf, samples * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT));
             if (ret < 0) {
                 ALOGE("%s write_to_sco fail when insert", __func__);
                 break;
