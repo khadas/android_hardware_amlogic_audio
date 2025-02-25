@@ -18,6 +18,7 @@
 #include <tinyalsa/asoundlib.h>
 #include <aml_alsa_mixer.h>
 #include "aml_ac3_parser.h"
+#include "audio_clk_synchronizer.h"
 
 enum audio_type {
     NOT_READY = -1,
@@ -143,6 +144,10 @@ typedef struct audio_type_parse {
     bool earc_mute;
     bool earcrx_hw_resample;
     int audio_bit_depth;
+
+    enum locker_input_type locker_type;
+    bool locker_reset;
+    struct audio_clk_synchronizer *clk_sync;
 } audio_type_parse_t;
 
 int create_pthread_for_audio_type_parse(
@@ -212,5 +217,6 @@ void audio_fmt_check(audio_type_parse_t *status, void *buffer, size_t bytes);
 int audio_parse_get_audio_bit_depth(audio_type_parse_t *status);
 bool is_audio_parse_fmt_change(audio_type_parse_t *status);
 int clear_audio_parse_fmt_change(audio_type_parse_t *status);
+int audio_parser_clk_synchronizer_reset(audio_type_parse_t *status);
 
 #endif

@@ -133,6 +133,7 @@ cc_library_shared {
         "aml_peq.c",
         "aml_reverb.c",
         "aml_audio_uevent.c",
+        "pid_controller/pid_controller.c",
     ],
 
     shared_libs: [
@@ -164,6 +165,8 @@ cc_library_headers {
     export_include_dirs: [
         "include",
         "parser/include",
+        "ini/include",
+        "pid_controller/include",
     ],
 }
 

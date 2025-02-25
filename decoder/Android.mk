@@ -39,6 +39,7 @@ LOCAL_C_INCLUDES := \
    $(LOCAL_PATH)/../audio_hal \
    $(LOCAL_PATH)/../utils/parser/include \
    $(LOCAL_PATH)/../utils/cJSON \
+   $(LOCAL_PATH)/../utils/pid_controller/include
 
 
 #add dolby ms12support

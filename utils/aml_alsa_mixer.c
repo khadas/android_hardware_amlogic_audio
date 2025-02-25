@@ -130,6 +130,12 @@ static struct aml_mixer_list gAmlMixerList[] = {
     {AML_MIXER_ID_AED_RCH_VOLUME, "AED Rch volume"},
     {AML_MIXER_ID_HW_MIXER_VOLUME, "mixer vol"},
     {AML_MIXER_ID_TDMOUT_B_GAIN, "TDMOUT_B GAIN"},
+    {AML_MIXER_ID_AUDIO_LOCKER_DURATION, "audio locker duration"},
+    {AML_MIXER_ID_AUDIO_LOCKER_ENABLE, "audio locker enable"},
+    {AML_MIXER_ID_AUDIO_LOCKER_RESET, "audio locker sw reset"},
+    {AML_MIXER_ID_AUDIO_LOCKER_IN_SOURCE, "audio locker in src"},
+    {AML_MIXER_ID_AUDIO_LOCKER_OUT_SOURCE, "audio locker out src"},
+    {AML_MIXER_ID_AUDIO_LOCKER_CLOCK_COUNT, "locker clock count"},
 };
 
 static char *get_mixer_name_by_id(int mixer_id)

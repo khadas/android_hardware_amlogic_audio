@@ -146,6 +146,25 @@ bool eArcIn_get_cs_mute(struct aml_mixer_handle *mixer_handle)
     return !!aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_EARCRX_CS_MUTE);
 }
 
+bool is_earc_layoutb(enum earc_audio_type type)
+{
+    bool layoutb = false;
+
+    switch (type) {
+    case EARC_AC3_LAYOUT_B:
+    case EARC_EAC3_LAYOUT_B:
+    case EARC_MLP_LAYOUT_B:
+    case EARC_DTS_LAYOUT_B:
+    case EARC_DTS_HD_LAYOUT_B:
+        layoutb = true;
+        break;
+    default:
+        break;
+    }
+
+    return layoutb;
+}
+
 int earc_coding_type_to_codec(enum earc_audio_type type)
 {
     int audio_codec = 0;
@@ -845,6 +864,56 @@ static int resample_source_transfer_device_in(eMixerAudioResampleSource src)
     return dev;
 }
 
+static int check_anti_drift_function(audio_type_parse_t *type_parser)
+{
+    int ret = 0;
+
+    if (type_parser->input_dev == AUDIO_DEVICE_IN_HDMI_ARC) {
+        enum locker_input_type locker_type = aml_mixer_ctrl_get_int(type_parser->mixer_handle, AML_MIXER_ID_EARC_RX_ATTENDED_TYPE);
+
+        if (!is_clk_synchronizer_input_type_valid(locker_type)) {
+            AM_LOGE("INVALID locker input type %d", locker_type);
+            ret = -EINVAL;
+            goto err;
+        }
+
+        if (type_parser->locker_type != locker_type) {
+            type_parser->locker_type = locker_type;
+            if (type_parser->clk_sync) {
+                audio_clk_synchronizer_release(type_parser->clk_sync);
+                type_parser->clk_sync = NULL;
+            }
+        }
+
+        /* check to init clk synchronization */
+        if (type_parser->clk_sync == NULL && type_parser->locker_type == LOCKER_INPUT_ARC) {
+            type_parser->clk_sync = audio_clk_synchronizer_init_start(type_parser->mixer_handle, locker_type);
+        }
+
+        if (type_parser->clk_sync == NULL)
+            goto exit;
+
+        if (type_parser->locker_reset) {
+            audio_clk_synchronizer_reset(type_parser->clk_sync);
+            type_parser->locker_reset = false;
+        }
+
+        /* LPCM type will be synchronized by HW resampler */
+        if (type_parser->audio_type != LPCM) {
+            audio_clk_synchronizer_processing(type_parser->clk_sync);
+        }
+    }
+    return 0;
+
+err:
+    if (type_parser->clk_sync) {
+        audio_clk_synchronizer_release(type_parser->clk_sync);
+        type_parser->clk_sync = NULL;
+    }
+exit:
+    return ret;
+}
+
 #define WAIT_COUNT_MAX 10
 static void* audio_type_parse_threadloop(void *data)
 {
@@ -896,6 +965,8 @@ static void* audio_type_parse_threadloop(void *data)
     while (audio_type_status->running_flag) {
         bool bypass_hw_resample = false;
 
+        check_anti_drift_function(audio_type_status);
+
         if (audio_type_status->input_dev == AUDIO_DEVICE_IN_HDMI) {
             cur_audio_packet = get_hdmiin_audio_packet(audio_type_status->mixer_handle);
             cur_samplerate = get_hdmiin_samplerate(audio_type_status->mixer_handle);
@@ -934,8 +1005,14 @@ static void* audio_type_parse_threadloop(void *data)
                 AM_LOGD("Reset hdmiin/spdifin audio resample sr from %d to %d\n",
                     last_cur_samplerate, cur_samplerate);
             }
-            if (type != NOT_READY)
+
+            if (type != NOT_READY) {
                 last_cur_samplerate = cur_samplerate;
+                if (audio_type_status->clk_sync) {
+                    audio_clk_synchronizer_set_input_samplerate(audio_type_status->clk_sync, audio_type_status->audio_samplerate);
+                    AM_LOGI("update clk sync locker input samplerate: %d", audio_type_status->audio_samplerate);
+                }
+            }
         }
 
         if (audio_type_status->soft_parser && audio_type_status->in) {
@@ -1082,6 +1159,9 @@ static void* audio_type_parse_threadloop(void *data)
     if (resample_source_transfer_device_in(resamplesource) == audio_type_status->input_dev)
         enable_HW_resample(audio_type_status->mixer_handle, HW_RESAMPLE_DISABLE);
     audio_type_parse_release(audio_type_status);
+
+    if (audio_type_status->clk_sync)
+        audio_clk_synchronizer_release(audio_type_status->clk_sync);
 
     ALOGI("Exit thread loop for audio type parse!\n");
     return ((void *) 0);
@@ -1316,3 +1396,14 @@ int clear_audio_parse_fmt_change(audio_type_parse_t *status)
     return 0;
 }
 
+int audio_parser_clk_synchronizer_reset(audio_type_parse_t *status)
+{
+    if (!status) {
+        ALOGV("%s, NULL pointer\n", __FUNCTION__);
+        return -1;
+    }
+
+    status->locker_reset = true;
+
+    return 0;
+}

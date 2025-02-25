@@ -76,6 +76,8 @@ include $(BUILD_PREBUILT)
         ../input/tv_private_object.c \
         ../input/dtv_private_object.c \
         ../input/device_patch_mgr.c \
+        ../input/audio_locker.c \
+        ../input/audio_clk_synchronizer.c \
         aml_hfp.c \
         audio_hw_utils.c \
         audio_hwsync.c \
@@ -140,6 +142,7 @@ include $(BUILD_PREBUILT)
         $(LOCAL_PATH)/../aml_aq_hw \
         $(LOCAL_PATH)/../aml_aq_hw/ini \
         $(LOCAL_PATH)/../utils/cJSON \
+        $(LOCAL_PATH)/../utils/pid_controller/include \
         hardware/amlogic/audio/aml_adecs/include \
         hardware/amlogic/audio/utils/speed/include \
         hardware/amlogic/audio/utils/resampler/include \

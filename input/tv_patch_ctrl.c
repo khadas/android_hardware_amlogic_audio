@@ -366,6 +366,8 @@ bool check_tv_stream_signal(struct audio_stream_in *stream, struct aml_audio_pat
                 pcm_stop(in->pcm);
             patch->param_config.mute_log_cntr = 0;
             patch->param_config.mute_flag = false;
+            if (in->device & AUDIO_DEVICE_IN_HDMI_ARC)
+                audio_parser_clk_synchronizer_reset(patch->audio_parse_para);
         }
     }
 
@@ -663,9 +665,14 @@ static inline eMixerHwResample _sr_enum(int sr)
     }
 }
 
+int get_earcrx_samplerate_value(struct aml_mixer_handle *mixer_handle)
+{
+    return aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_EARCRX_AUDIO_SAMPLERATE);
+}
+
 eMixerHwResample get_eArcIn_samplerate(struct aml_mixer_handle *mixer_handle)
 {
-    int sr = aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_EARCRX_AUDIO_SAMPLERATE);
+    int sr = get_earcrx_samplerate_value(mixer_handle);
 
     /* eARC mix control does not return sample rate as enum type as HDMIIN and SPDIF */
     return _sr_enum(sr);
