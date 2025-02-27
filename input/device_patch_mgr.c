@@ -1119,6 +1119,11 @@ int set_tv_source_switch_parameters(struct audio_hw_device *dev, struct str_parm
             if (pAudPatchTmp == NULL) {
                 ALOGE("%s,There is no audio patch using tuner as input", __func__);
                 goto exit;
+            } else {
+                if (get_patch_by_handle_from_mgr(patch_manager, (aml_audio_patch_handle_t)pAudPatchTmp->id) != NULL) {
+                    ALOGE("%s,ATV have recreate the same id patch handle, therefore it no need to create", __func__);
+                    goto exit;
+                }
             }
             ret = patch_manager->create_patch(patch_manager,
                             SRC_ATV,
