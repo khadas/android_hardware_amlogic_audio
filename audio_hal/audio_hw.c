@@ -545,13 +545,12 @@ static size_t out_get_buffer_size (const struct audio_stream *stream)
             size = EAC3_PERIOD_SIZE;//one iec61937 packet size
         } else if (out->flags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) {
             size = (DEFAULT_PLAYBACK_PERIOD_SIZE << 3) + (DEFAULT_PLAYBACK_PERIOD_SIZE << 1);
-        }  else {
+        } else if (out->flags == AUDIO_OUTPUT_FLAG_DIRECT) {
+            size = DIRECT_DDP_BUFSIZE;
+        } else {
             /*Tunnel sync HEADER is 16 bytes*/
             if ((out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC) && out->hw_sync_mode) {
                 size = out->ddp_frame_size + TUNNEL_SYNC_HEADER_SIZE;
-            } else if (eDolbyDcvLib == adev->dolby_lib_type) {
-                /*fix issue SWPL-162010, same with offload size to fix amnuplayer audio breaks issue*/
-                size = (DEFAULT_PLAYBACK_PERIOD_SIZE << 3) + (DEFAULT_PLAYBACK_PERIOD_SIZE << 1);
             } else {
                 size = DIRECT_DDP_BUFSIZE;
             }
