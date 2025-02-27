@@ -1481,11 +1481,8 @@ static int out_flush_new (struct audio_stream_out *stream)
             }
             pthread_mutex_unlock(&ms12->lock);
         }
-    } else if (adev->useAudioMixer) {
-        struct amlAudioMixer *audio_mixer = NULL;
+    } else if (eDolbyDcvLib == adev->dolby_lib_type) {
         int ret = 0;
-        audio_mixer = adev->mixerData;
-
         if (out->pause_status == true) {
             // when pause status, set status prepare to avoid static pop sound
             ret = aml_alsa_output_stop(stream);
@@ -1507,9 +1504,12 @@ static int out_flush_new (struct audio_stream_out *stream)
                 }
             }
         }
-
-        if (out->inputPortID != -1 && audio_mixer) {
-            send_mixer_inport_message(audio_mixer, out->inputPortID, MSG_FLUSH);
+        if (adev->useAudioMixer) {
+            struct amlAudioMixer *audio_mixer = NULL;
+            audio_mixer = adev->mixerData;
+            if (out->inputPortID != -1 && audio_mixer) {
+                send_mixer_inport_message(audio_mixer, out->inputPortID, MSG_FLUSH);
+            }
         }
     } else {
         AM_LOGI(" code shouldn't run to here, do nothing");

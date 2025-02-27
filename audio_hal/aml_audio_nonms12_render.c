@@ -432,6 +432,28 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     }
                 }
 
+                //wrap this out pcm Buffer
+                {
+                    outPcmBuffer->pData = dec_data;
+                    outPcmBuffer->size = pcm_len;
+                    outPcmBuffer->apts = inBuffer->apts;
+                    outPcmBuffer->isAptsValid = inBuffer->isAptsValid;
+                    outPcmBuffer->bufFormat.channelCount = pcmDataFormat.channelCount;
+                    outPcmBuffer->bufFormat.channelMask = pcmDataFormat.channelMask;
+                    outPcmBuffer->bufFormat.format = pcmDataFormat.format;
+                    outPcmBuffer->bufFormat.sampleRate = pcmDataFormat.sampleRate;
+                    //AM_LOGI("aml_out:%p aml_out->inputPortID:%d channelCount:%d format:0x%x sampleRate:%d",
+                    //    aml_out, aml_out->inputPortID, outPcmBuffer->bufFormat.channelCount, outPcmBuffer->bufFormat.format, outPcmBuffer->bufFormat.sampleRate);
+                    if (eDolbyMS12Lib == adev->dolby_lib_type_last) {
+                        if (outPcmBuffer) {
+                            //AM_LOGI("pData:%p size:%zu apts:%"PRIu64" ms", buffer, bytes, apts/90);
+                            if (aml_out->hw_sync_mode && aml_out->hwsync && aml_out->hwsync->mediasync)
+                                aml_do_hwsync_action(stream, (void *)outPcmBuffer);
+                        }
+                    }
+                }
+
+
                 if (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF) {
                     if (is_TV(adev) && dec_pcm_data->data_ch > 2 && is_dts_format(aml_out->hal_internal_format)) {
                         AM_LOGW("DTS/Dolby PCM output setting may not correct. ret:%d ch:%d len:%d, force reset to 2ch",
@@ -473,19 +495,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         aml_dap_close(&(adev->ms12));
                 }
 
-                //wrap this out pcm Buffer
-                {
-                    outPcmBuffer->pData = dec_data;
-                    outPcmBuffer->size = pcm_len;
-                    outPcmBuffer->apts = inBuffer->apts;
-                    outPcmBuffer->isAptsValid = inBuffer->isAptsValid;
-                    outPcmBuffer->bufFormat.channelCount = pcmDataFormat.channelCount;
-                    outPcmBuffer->bufFormat.channelMask = pcmDataFormat.channelMask;
-                    outPcmBuffer->bufFormat.format = pcmDataFormat.format;
-                    outPcmBuffer->bufFormat.sampleRate = pcmDataFormat.sampleRate;
-                    //AM_LOGI("aml_out:%p aml_out->inputPortID:%d channelCount:%d format:0x%x sampleRate:%d",
-                    //    aml_out, aml_out->inputPortID, outPcmBuffer->bufFormat.channelCount, outPcmBuffer->bufFormat.format, outPcmBuffer->bufFormat.sampleRate);
-                }
+
                 if (aml_out->inputPortID == -1) {//need to init input port when stream first run here.
                     aml_out->audioCfg.channel_mask = outPcmBuffer->bufFormat.channelMask;//aml_out->hal_channel_mask;
                     aml_out->audioCfg.sample_rate = outPcmBuffer->bufFormat.sampleRate;
@@ -518,11 +528,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 else {
                     /* For MS12 lib with DTS output, no submixer exists */
                     if (eDolbyMS12Lib == adev->dolby_lib_type_last) {
-                        if (outPcmBuffer) {
-                            //AM_LOGI("pData:%p size:%zu apts:%"PRIu64" ms", buffer, bytes, apts/90);
-                            if (aml_out->hw_sync_mode && aml_out->hwsync && aml_out->hwsync->mediasync)
-                                aml_do_hwsync_action(stream, (void *)outPcmBuffer);
-                        }
+
                         struct aml_hw_mixer_buffer in_buf;
                         in_buf.data = dec_data;
                         in_buf.bytes = pcm_len;
