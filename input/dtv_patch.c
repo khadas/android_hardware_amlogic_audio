@@ -1847,12 +1847,12 @@ int release_dtv_cmd_process_thread(struct aml_dtv_audio_context *context)
     ALOGI("++%s ----\n", __FUNCTION__);
 
     context->cmd_process_thread_exit = 1;
-    deinit_cmd_list(&context->dtv_cmd_list);
+    pthread_cond_signal(&context->dtv_cmd_process_cond);
 
     pthread_join(context->audio_cmd_process_threadID, NULL);
     pthread_mutex_destroy(&context->dtv_cmd_process_mutex);
     pthread_cond_destroy(&context->dtv_cmd_process_cond);
-
+    deinit_cmd_list(&context->dtv_cmd_list);
     ALOGI("--%s", __FUNCTION__);
     return ret;
 }
