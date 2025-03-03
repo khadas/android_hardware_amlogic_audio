@@ -1346,6 +1346,60 @@ exit:
     return ret;
 }
 
+struct aml_audio_patch *get_patch_by_address(struct patch_manager *patch_mgr, const char *address)
+{
+
+      if (list_empty(&patch_mgr->patch_list)) {
+          ALOGE("No patch in list to release");
+          return NULL;
+      }
+      struct listnode *node = NULL;
+      struct audio_patch_set *patch_set = NULL;
+      struct audio_patch *patch = NULL;
+      void *aml_audio_patch = NULL;
+      /* find audio_patch in patch_set list */
+      list_for_each(node, &patch_mgr->patch_list) {
+          patch_set = node_to_item(node, struct audio_patch_set, list_node);
+          patch = &patch_set->audio_patch;
+          aml_audio_patch = patch_set->aml_audio_patch;
+          if (patch && strcmp((char *)patch->sources[0].ext.device.address,address) == 0) {
+              if (!aml_audio_patch) {
+                 ALOGI("aml_audio_patch null skip");
+                 continue;
+              }
+              AM_LOGI("patch set found id %d, patchset %p", patch->id, patch_set);
+              break;
+          }
+      }
+
+      if (!patch_set || !patch || !aml_audio_patch) {
+          AM_LOGE("Can't get patch in list");
+          return NULL;
+      }
+      return aml_audio_patch;
+
+}
+
+void set_source_gain_by_device_address(float gain, const char *address)
+{
+    struct aml_audio_device *aml_dev = aml_adev_get_handle();
+    struct patch_manager *patch_mgr = get_patch_manager(aml_dev);
+    struct aml_audio_patch *patch = get_patch_by_address(patch_mgr, address);
+    struct aml_stream_out *output_stream = NULL;
+    if (patch) {
+        if (patch->input_src == AUDIO_DEVICE_IN_TV_TUNER_DTV) {
+#ifdef ENABLE_DVB_PATCH
+            dtv_patch_set_volume_for_stream(patch, gain);
+#endif
+        } else {
+            if (patch->output_stream) {
+                patch->output_stream->stream.set_volume(&patch->output_stream->stream, gain, gain);
+            }
+        }
+    } else {
+        ALOGI("exception patch address %s", address);
+    }
+}
 
 void audio_patch_dump(struct audio_patch *patch, int fd)
 {

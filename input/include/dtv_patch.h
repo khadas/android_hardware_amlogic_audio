@@ -166,5 +166,5 @@ int dtv_patch_get_es_pts_dts_flag(struct aml_audio_device *aml_dev);
 int dtv_patch_get_cmd_close_status(struct aml_audio_device *aml_dev);
 int dtv_patch_get_decoder_fmt(struct aml_audio_device *aml_dev);
 int dtv_patch_get_ac4_acivie_res_id(struct aml_audio_device *aml_dev);
-
+int dtv_patch_set_volume_for_stream(struct aml_audio_patch *patch, float gain);
 #endif /* _DTV_PATCH_H_ */

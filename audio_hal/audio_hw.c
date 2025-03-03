@@ -8081,9 +8081,6 @@ static int adev_close(hw_device_t *device)
 static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct audio_port_config *config)
 {
     struct aml_audio_device *aml_dev = (struct aml_audio_device *) dev;
-    enum OUT_PORT outport = OUTPORT_SPEAKER;
-    enum IN_PORT inport = INPORT_HDMIIN;
-    int devs_nums = 1;
     bool need_ease = false;
 
     R_CHECK_POINTER_LEGAL(-EINVAL, config,);
@@ -8095,10 +8092,7 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
     struct listnode *node = NULL;
     bool found = false;
 
-    audio_devices_t out_device = config->ext.device.type;
     struct listnode *node_list = get_patch_list_from_mgr(aml_dev);
-    ALOGI("[%s] id:%d, dev:%s, role:%s, type:%s, gain:%d, index:%d", __func__, config->id, audioDevType2Str(out_device),
-            audioPortRole2Str(config->role), audioPortType2Str(config->type), config->gain.values[0], config->gain.index);
     if (config->type == AUDIO_PORT_TYPE_DEVICE) {
         list_for_each(node, node_list) {
             struct audio_patch_set *patch_set = node_to_item(node, struct audio_patch_set, list_node);
@@ -8134,23 +8128,24 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
         AM_LOGW("unsupported type:%s", audioPortType2Str(config->type));
         return -EINVAL;
     }
-
+    ALOGI("[%s] id:%d, dev:%s, role:%s, device:%s, gain:%d, index:%d", __func__, config->id,
+        audioDevType2Str(config->ext.device.type), audioPortRole2Str(config->role),
+        audioPortType2Str(config->type), config->gain.values[0], config->gain.index);
     if (!found) {
         AM_LOGW("no available patch was found.");
         return -EINVAL;
     }
 
-    if (config->type == AUDIO_PORT_TYPE_DEVICE && config->role == AUDIO_PORT_ROLE_SOURCE) {
+    if (config->role == AUDIO_PORT_ROLE_SOURCE) {
+        enum IN_PORT inport = INPORT_HDMIIN;
         android_dev_convert_to_hal_dev(config->ext.device.type, (int *)&inport);
         set_inport_gain(aml_dev, inport, DbToAmpl(config->gain.values[0] / 100.0));
-        char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
-        AM_LOGI("set src_gain[%s]: %f, cur_out_devices:%s", inputPort2Str(inport),
-            get_inport_gain(aml_dev, inport), aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
-        devs_nums = aml_audio_device_get_size(aml_dev->cur_out_devices);
-        out_device = aml_audio_device_get_one_ext_device(aml_dev->cur_out_devices);
-    }
-    if (devs_nums > 0) {
-        android_dev_convert_to_hal_dev(out_device, (int *)&outport);
+        AM_LOGI("set src_gain[%s]: %f (%s:%s)", inputPort2Str(inport), get_inport_gain(aml_dev, inport),
+            audioDevType2Str(config->ext.device.type), config->ext.device.address);
+        set_source_gain_by_device_address(DbToAmpl(config->gain.values[0] / 100.0), config->ext.device.address);
+    } else if (config->role == AUDIO_PORT_ROLE_SINK) {
+        enum OUT_PORT outport = OUTPORT_SPEAKER;
+        android_dev_convert_to_hal_dev(config->ext.device.type, (int *)&outport);
         aml_dev->sink_gain[outport] = DbToAmpl(config->gain.values[0] / 100.0);
         if (outport == OUTPORT_ANLG_DOCK_HEADSET || outport == OUTPORT_HDMI_ARC) {
             aml_dev->sink_gain[outport] = 1.0;
@@ -8158,6 +8153,43 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
         char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
         AM_LOGI("set sink_gain[%s]: %f, cur_out_devices:%s", outputPort2Str(outport),
             aml_dev->sink_gain[outport], aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
+
+        /* for both dev->dev and mixer->dev, start volume ease */
+        if (outport == OUTPORT_SPEAKER && aml_dev->last_sink_gain[outport] != aml_dev->sink_gain[outport] &&
+                aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
+            need_ease = true;
+            /* only start volume dependent peq for speaker */
+            set_volume_dependent_PEQ(&aml_dev->native_postprocess, config->gain.index);
+            if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
+                /*
+                 * The postgain value has an impact on the Volume Modeler and the Audio Regulator:
+                 * Volume Modeler: Uses the postgain value to select the appropriate frequency response curve
+                 * to maintain a consistent perceived timbre at different listening levels.
+                 * SP45: Postgain
+                 * Sets the amount of gain that is to be applied to the signal after exiting MS12.
+                 * Settings From -130 to +30 dB, in 0.0625 dB steps
+                 */
+                int dap_postgain = volume2Ms12DapPostgain(aml_dev->sink_gain[OUTPORT_SPEAKER]);
+                set_ms12_dap_postgain(&aml_dev->ms12, dap_postgain);
+            }
+        } else if (outport == OUTPORT_HEADPHONE && aml_dev->last_sink_gain[outport] != aml_dev->sink_gain[outport] &&
+                (aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
+                aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADSET))) {
+            need_ease = true;
+        }
+        if (need_ease) {
+            ALOGD("Start easing dev [%d]: vol last %f, vol new %f", outport, aml_dev->last_sink_gain[outport], aml_dev->sink_gain[outport]);
+            if (!aml_dev->volume_ease[outport].easing_init) {
+                if (!aml_audio_ease_init(&aml_dev->volume_ease[outport].ease)) {
+                    aml_dev->volume_ease[outport].ease->current_volume = aml_dev->last_sink_gain[outport];
+                    aml_dev->volume_ease[outport].easing_init = true;
+                }
+            }
+            if (aml_dev->volume_ease[outport].easing_init) {
+                aml_dev->volume_ease[outport].config_easing = true;
+            }
+            aml_dev->last_sink_gain[outport] = aml_dev->sink_gain[outport];
+        }
     }
 
     if (config->role == AUDIO_PORT_ROLE_SOURCE && eDolbyMS12Lib == aml_dev->dolby_lib_type && is_TV(aml_dev)) {
@@ -8170,44 +8202,6 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
             ALOGD("%s set source gain to ms12, volume-> values:%d, gain:%f", __func__,
                 config->gain.values[1], DbToAmpl(config->gain.values[1]/100));
         }
-    }
-
-    /* for both dev->dev and mixer->dev, start volume ease */
-    if (outport == OUTPORT_SPEAKER && aml_dev->last_sink_gain[outport] != aml_dev->sink_gain[outport] &&
-            aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
-        need_ease = true;
-        /* only start volume dependent peq for speaker */
-        set_volume_dependent_PEQ(&aml_dev->native_postprocess, config->gain.index);
-        if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
-            /*
-             * The postgain value has an impact on the Volume Modeler and the Audio Regulator:
-             * Volume Modeler: Uses the postgain value to select the appropriate frequency response curve
-             * to maintain a consistent perceived timbre at different listening levels.
-             * SP45: Postgain
-             * Sets the amount of gain that is to be applied to the signal after exiting MS12.
-             * Settings From -130 to +30 dB, in 0.0625 dB steps
-             */
-            int dap_postgain = volume2Ms12DapPostgain(aml_dev->sink_gain[OUTPORT_SPEAKER]);
-            set_ms12_dap_postgain(&aml_dev->ms12, dap_postgain);
-        }
-    } else if (outport == OUTPORT_HEADPHONE && aml_dev->last_sink_gain[outport] != aml_dev->sink_gain[outport] &&
-            (aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
-            aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADSET))) {
-        need_ease = true;
-    }
-
-    if (need_ease) {
-        ALOGD("Start easing dev [%d]: vol last %f, vol new %f", outport, aml_dev->last_sink_gain[outport], aml_dev->sink_gain[outport]);
-        if (!aml_dev->volume_ease[outport].easing_init) {
-            if (!aml_audio_ease_init(&aml_dev->volume_ease[outport].ease)) {
-                aml_dev->volume_ease[outport].ease->current_volume = aml_dev->last_sink_gain[outport];
-                aml_dev->volume_ease[outport].easing_init = true;
-            }
-        }
-        if (aml_dev->volume_ease[outport].easing_init) {
-            aml_dev->volume_ease[outport].config_easing = true;
-        }
-        aml_dev->last_sink_gain[outport] = aml_dev->sink_gain[outport];
     }
 
     return 0;

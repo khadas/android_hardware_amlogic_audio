@@ -121,7 +121,8 @@ typedef enum {
     AUDIO_DTV_PATCH_CMD_SET_PLAYBACK_MODE  = 33,
     AUDIO_DTV_PATCH_CMD_SET_MEDIA_PROGRAM_ID  = 34,
     AUDIO_DTV_PATCH_CMD_RESET_OUTPUT      = 35,
-    AUDIO_DTV_PATCH_CMD_NUM               = 36,
+    AUDIO_DTV_PATCH_CMD_SET_ADDRESS       = 36,
+    AUDIO_DTV_PATCH_CMD_NUM               = 37,
 } AUDIO_DTV_PATCH_CMD_TYPE;
 
 typedef enum  {
@@ -204,6 +205,7 @@ typedef struct aml_dtv_audiopara {
     uint8_t ad_placement;
     float  volume;
 	int playback_mode;
+    int address_id;
 } aml_dtv_audiopara_t;
 
 int dtv_package_list_flush(package_list *list);

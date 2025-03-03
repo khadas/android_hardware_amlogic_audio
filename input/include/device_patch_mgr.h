@@ -29,6 +29,31 @@ struct component_picture_mode;
 struct dtv_private_object;
 struct tv_private_object;
 typedef int aml_audio_patch_handle_t;
+typedef enum tv_source_input_e {
+    SOURCE_INVALID = -1,
+    SOURCE_TV = 100,
+    SOURCE_AV1,
+    SOURCE_AV2,
+    SOURCE_YPBPR1,
+    SOURCE_YPBPR2,
+    SOURCE_HDMI1,
+    SOURCE_HDMI2,
+    SOURCE_HDMI3,
+    SOURCE_HDMI4,
+    SOURCE_VGA,
+    SOURCE_MPEG,
+    SOURCE_DTV,
+    SOURCE_SVIDEO,
+    SOURCE_IPTV,
+    SOURCE_DUMMY,
+    SOURCE_SPDIF,
+    SOURCE_ADTV,
+    SOURCE_AUX,
+    SOURCE_ARC,
+    SOURCE_DTVKIT,
+    SOURCE_MAX,
+    SOURCE_DTVKIT_PIP = SOURCE_DTVKIT + 100,
+} tv_source_input_t;
 
 //get components defined in patch manager
 struct component_noise_gate *get_noise_gate_instance(struct aml_audio_device *adev);
@@ -126,5 +151,5 @@ void set_tv_source_mute(struct aml_audio_device *adev, int mute);
 void update_tv_source_gain(struct aml_audio_device *adev, struct audio_stream_out *stream);
 void set_tv_mute_flag(struct aml_audio_device *adev, int mute);
 int get_tv_mute_flag(struct aml_audio_device *adev);
-
+void set_source_gain_by_device_address(float gain, const char *address);
 #endif
