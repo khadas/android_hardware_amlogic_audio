@@ -76,8 +76,7 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
             return ::android::OK;
         }
         if (hasMmapFlag(getContext().getFlags())) {
-            ::android::status_t halstatus = mHWStreamOut->start(mHWStreamOut);
-            return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->start",halstatus);
+            return ::android::OK;
         }
         if (AmlState == StreamDescriptor::State::PAUSED) {
             ::android::status_t halstatus = mHWStreamOut->resume(mHWStreamOut);
@@ -106,6 +105,10 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
         }
         *actualFrameCount = readResult/mFrameSizeBytes;
     } else {
+        if (hasMmapFlag(getContext().getFlags())) {
+            ::android::status_t halstatus = mHWStreamOut->start(mHWStreamOut);
+            return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->start",halstatus);
+        }
         ssize_t writeResult = mHWStreamOut->write(mHWStreamOut, buffer, frameCount * mFrameSizeBytes);
         if (writeResult < 0) {
             return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->write",writeResult);
