@@ -122,6 +122,7 @@ typedef struct aml_dtv_audio_context {
     aml_dtv_audio_instance_t instances[DVB_DEMUX_SUPPORT_MAX_NUM];
     pthread_t audio_cmd_process_threadID;
     pthread_cond_t dtv_cmd_process_cond;
+	pthread_cond_t dtv_cmd_processed_cond;
     pthread_mutex_t dtv_cmd_process_mutex;
     struct cmd_node dtv_cmd_list;
     int cmd_process_thread_exit;
@@ -141,7 +142,7 @@ int out_resume_dtv_stream_for_tunerframework(struct audio_stream_out *stream);
 int out_start_dtv_stream_for_tunerframework(struct audio_stream_out *stream);
 int out_stop_dtv_stream_for_tunerframework(struct audio_stream_out *stream);
 int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream);
-int out_standby_dtv_stream_for_tunerframework(struct audio_stream_out *stream);
+int out_standby_dtv_stream_for_tunerframework(struct audio_stream *stream);
 ssize_t out_write_dtv_stream_for_tunerframework(struct audio_stream_out *stream, const void *buffer, size_t bytes);
 int out_get_audio_description_mix_level(struct audio_stream_out *stream, float *leveldB);
 int out_set_audio_description_mix_level(struct audio_stream_out *stream, const float leveldB);

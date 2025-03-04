@@ -30,6 +30,7 @@
 #include <tinyalsa/asoundlib.h>
 #include <audio_utils/primitives.h>
 #include <aml_android_utils.h>
+#include <audio_utils/channels.h>
 
 #include "audio_hw_ms12.h"
 #include "alsa_config_parameters.h"
@@ -6527,25 +6528,43 @@ static int ms12_decoder_sound_mode_process(struct aml_stream_out *aml_out, Aml_M
     if (aml_out == NULL || pstProcessInfo == NULL || pstProcessInfo->s32Channel <= 0) {
         return -1;
     }
+    if (is_dolby_ms12_support_compression_format (aml_out->hal_internal_format)) {
+        return -1;
+    }
     struct aml_audio_device *adev = aml_out->dev;
+    int sample_size = 2;
     if (is_dtv_stream_out(&aml_out->stream)) {
         audio_format_t output_format;
         switch (pstProcessInfo->s32InFrameType) {
         case PCM_INT16:
+            sample_size = 2;
             output_format = AUDIO_FORMAT_PCM_16_BIT;
             break;
         case PCM_INT32:
+            sample_size = 4;
             output_format = AUDIO_FORMAT_PCM_32_BIT;
             break;
         case PCM_FLOAT32:
-            output_format = AUDIO_FORMAT_PCM_FLOAT;
+            sample_size = 4;
+            output_format = AUDIO_FORMAT_PCM_32_BIT;
             break;
         default:
             output_format = AUDIO_FORMAT_PCM_16_BIT;
             break;
         }
-        if (pstProcessInfo->s32Channel == 2) {
+
+        if (pstProcessInfo->as32Acmod[0] == AML_DOLBY_ACMOD_STEREO) {
+            size_t in_buff_chans = 8;
+            size_t out_buff_chans = 2;
+            pstProcessInfo->u32InBufferSize = adjust_channels((const void* )pstProcessInfo->pu8InBuffer, in_buff_chans,
+                             (void*)pstProcessInfo->pu8InBuffer, out_buff_chans,
+                             sample_size, pstProcessInfo->u32InBufferSize);
             aml_audio_switch_output_mode((int16_t *)pstProcessInfo->pu8InBuffer, pstProcessInfo->u32InBufferSize, output_format, adev->sound_track_mode);
+            in_buff_chans = 2;
+            out_buff_chans = 8;
+            pstProcessInfo->u32InBufferSize = adjust_channels((const void* )pstProcessInfo->pu8InBuffer, in_buff_chans,
+                             (void*)pstProcessInfo->pu8InBuffer, out_buff_chans,
+                             sample_size, pstProcessInfo->u32InBufferSize);
         }
     }
     return 0;

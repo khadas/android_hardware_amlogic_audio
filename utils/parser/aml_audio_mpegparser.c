@@ -455,7 +455,7 @@ static int aml_mpeg_parser_process_internal(void *parser_handle, const void *in_
             *out_size    = phandle->output_size;
             *used_size   = buf_offset;
             phandle->output_size = frame_size;
-            AM_LOGI("OK framesize =%d used size=%d loop_cnt=%d *out_size=%d", frame_size, buf_offset, loop_cnt, *out_size);
+            ALOGV("OK framesize =%d used size=%d loop_cnt=%d *out_size=%d", frame_size, buf_offset, loop_cnt, *out_size);
             /*one frame has complete, need find next one*/
             phandle->buf_remain = 0;
             phandle->status     = PARSER_SYNCING;
@@ -466,7 +466,7 @@ static int aml_mpeg_parser_process_internal(void *parser_handle, const void *in_
             phandle->output_size = frame_size;
             /*move need_size bytes back to original buf*/
             *used_size  = buf_offset + need_size;
-            ALOGI("wrap frame size=%d used size=%d back size =%d loop_cnt=%d", frame_size, buf_offset, need_size, loop_cnt);
+            ALOGV("wrap frame size=%d used size=%d back size =%d loop_cnt=%d", frame_size, buf_offset, need_size, loop_cnt);
             if (*used_size <= 0) {
                 AM_LOGE("%s wrong used size =%d", __func__, *used_size);
                 phandle->buf_remain = 0;
@@ -513,6 +513,7 @@ int aml_mpeg_parser_process(void *parser_handle, void *in_buffer, int32_t numByt
     struct aml_mpeg_parser *phandle = (struct aml_mpeg_parser *)parser_handle;
     struct mpeg_parser_info parser_mepg_info = phandle->reserved_info;
     int32_t internal_used_size = 0;
+    *used_size = 0;
     int ret = -1;
     char *data_buffer = (char *)in_buffer;
 
