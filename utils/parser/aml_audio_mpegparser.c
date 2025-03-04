@@ -240,6 +240,7 @@ int aml_mpeg_parser_open(void **parser_handle)
     phandle->reserved_buf = (unsigned char *)aml_audio_calloc(1, MAX_MPEG_FRAME_LENGTH);
     if (NULL == phandle->reserved_buf) {
         AM_LOGE("handle error!");
+        aml_audio_free(phandle->buf);
         aml_audio_free(phandle);
         phandle = NULL;
         goto error;

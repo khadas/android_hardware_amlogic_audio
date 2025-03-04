@@ -1802,7 +1802,7 @@ ssize_t mixer_aux_buffer_write_wrap(struct audio_stream_out *stream, void *abuff
             if (aml_out->input_cache_rbuffer != NULL) {
                 if (ring_buffer_init(aml_out->input_cache_rbuffer, rbuffer_size) != 0) {
                     aml_audio_free(aml_out->input_cache_rbuffer);
-                    aml_out->input_cache_rbuffer == NULL;
+                    aml_out->input_cache_rbuffer = NULL;
                     ALOGE("%s : ring_buffer_init fail !", __func__);
                 }
             }
