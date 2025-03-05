@@ -110,6 +110,7 @@ typedef enum tv_standards_t
     SBTVD,//-24(LUFS/LKFS)
 } tv_standards_t;
 #define AUDIO_FIFO_THREAD_DEFAULT_PRIORITY 5
+#define AUDIO_FIFO_THREAD_HIGH_PRIORITY    7
 
 #define NETFLIX_FADEIN_MAX_DETECT_TIME_MS  2000
 

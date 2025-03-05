@@ -340,6 +340,7 @@ static void *outMmapThread(void *pArg) {
     struct dolby_ms12_desc      *ms12 = NULL;
     uint64_t                    u64BufferFrameNs = 0;
     int                         ret = 0;
+    int                         sched_priority = AUDIO_FIFO_THREAD_DEFAULT_PRIORITY;
 
     R_CHECK_POINTER_LEGAL(NULL, adev, "adev")
     R_CHECK_POINTER_LEGAL(NULL, pstManager, "pstManager")
@@ -347,8 +348,18 @@ static void *outMmapThread(void *pArg) {
     ms12 = &adev->ms12;
     u64BufferFrameNs = pstManager->u64WritePeriodTimeNano * pstManager->s32BufferBurstNum;
 
+    /*
+     * If cpux_affinity_support, mmap audio and ms12 will bind to apu(cpux).
+     * Sometimes(e.g. atmos playback start playing) ms12 will occupy apu about 20ms+,
+     * resulting in mmap audio can not be scheduled in time.
+     * So it is necessary to set mmap audio(IO thread) to high priority, avoid scheduling delay too long.
+    */
+    if (adev->board_config.cpux_affinity_support) {
+        sched_priority = AUDIO_FIFO_THREAD_HIGH_PRIORITY;
+    }
+
     prctl(PR_SET_NAME, (unsigned long)"outMmapThread");
-    aml_set_thread_sched_priority("outMmapThread", pstThread->threadId, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY);
+    aml_set_thread_sched_priority("outMmapThread", pstThread->threadId, sched_priority);
     aml_audio_set_cpu_affinity(true);
 
     while (false == pstThread->bExitThread) {
