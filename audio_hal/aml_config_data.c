@@ -82,6 +82,7 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         config->audio_Latency_Config = aml_get_jason_int_value("Audio_Latency_Config", 0);
         config->force_DDP_Config = aml_get_jason_int_value("Force_DDP_Config", 0);
         config->engineer_Mode_Audio_Config = aml_get_jason_int_value("Engineer_Mode_Audio_Config", 0);
+        config->ai_de_config = aml_get_jason_int_value("Effect_Ai_De_Config", 0);
         config->sbr_spk_ott_hbr_same_tdm = aml_get_jason_int_value("SBR_Speaker_OTT_HBR_Same_TDM", 0);
         /* End: Audio Setting UI/Core relevant configurations */
 
@@ -150,6 +151,10 @@ char * get_parameters_from_json_config(struct audio_board_config *board_config, 
     } else if (!strcmp(keys, "Engineer_Mode_Audio_Config")) {
         sprintf(temp_buf, "Engineer_Mode_Audio_Config=%s",
             (board_config->engineer_Mode_Audio_Config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
+    }  else if (!strcmp(keys, "Effect_Ai_De_Config")) {
+        sprintf(temp_buf, "Effect_Ai_De_Config=%s",
+             (board_config->ai_de_config == 1 ? "1" : "0"));
         return strdup(temp_buf);
     }
 

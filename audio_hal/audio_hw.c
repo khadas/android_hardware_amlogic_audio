@@ -107,6 +107,7 @@
 #include "component_noise_gate.h"
 #include "tv_private_object.h"
 #include "hdmirx_utils.h"
+#include "aml_audio_enhancement.h"
 
 #define ENABLE_NANO_NEW_PATH 1
 #if ENABLE_NANO_NEW_PATH
@@ -4973,6 +4974,12 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         if (temp_params != NULL) {
             return temp_params;
         }
+    } else if (strstr(keys, "audio_enhancement_gain")) {
+        sprintf(temp_buf, "audio_enhancement_gain=%d", aml_get_audio_enhancement_gain(&adev->native_postprocess));
+        return  strdup(temp_buf);
+    } else if (strstr(keys, "audio_enhancement_enable")) {
+        sprintf(temp_buf, "audio_enhancement_enable=%d", aml_get_audio_enhancement_enable(&adev->native_postprocess));
+        return  strdup(temp_buf);
     }
 
     if (eDTSXLib == adev->dts_lib_type) {
@@ -8025,6 +8032,7 @@ static int adev_close(hw_device_t *device)
     aml_audio_uevent_close();
 
     release_vendor_process_dynamic_PEQ(&adev->native_postprocess);
+    aml_close_audio_enhancement_module(&adev->native_postprocess);
     destroy_vendor_post_process(&adev->native_postprocess);
 
     aml_destroy_stream_manager(adev);

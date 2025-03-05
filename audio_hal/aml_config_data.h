@@ -105,10 +105,16 @@ struct audio_board_config {
     */
     int force_DDP_Config;
     /*
+      0: hide AI DE UI
+      1: display AI DE UI
+    */
+    int ai_de_config;
+    /*
       0: hide engineer Mode UI
       1: display engineer Mode UI
     */
     int engineer_Mode_Audio_Config;
+
     /*
       0: Soundbar, Speaker(8ch-PCM) vs HDMI(MAT), HBR do not use a same TDM.
       1: Soundbar, Speaker(8ch-PCM) vs HDMI(MAT), HBR use a same TDM.
