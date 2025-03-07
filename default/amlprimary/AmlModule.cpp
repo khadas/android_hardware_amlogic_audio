@@ -670,18 +670,19 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
     }
     auto result = Module::setAudioPortConfig(aml_suggested,out_suggested,_aidl_return);
 
-    // ALOGW("%s:  in_requested: %s out_suggested:%s",
-    //         __func__, in_requested.toString().c_str(),out_suggested->toString().c_str());
-    if (result.isOk()) {
+    if (result.isOk() && in_requested.gain.has_value() &&  in_requested.ext.getTag() == AudioPortExt::Tag::device) {
         struct audio_port_config halPortConfig;
-        ::android::status_t status = AmlAidlConversion::get_audio_port_config(*out_suggested,&halPortConfig);
+        ::android::status_t status = AmlAidlConversion::get_audio_port_config(in_requested,&halPortConfig);
         if (status == ::android::OK) {
-            // ::android::status_t halstatus = mHWDevice->set_audio_port_config(mHWDevice, &halPortConfig);
-            // if(halstatus != 0 && halstatus != -ENOSYS){
-            //     // LOG(DEBUG) << __func__ <<  ": mHWDevice set_audio_port_config:" << halstatus;
-            // }
+            ::android::status_t halstatus = mHWDevice->set_audio_port_config(mHWDevice, &halPortConfig);
+            if (halstatus != 0 ) {
+                LOG(DEBUG) << __func__ <<  ": mHWDevice set_audio_port_config fail:" << halstatus;
+            }
+        } else {
+            LOG(ERROR) << __func__ <<  ": AmlAidlConversion::get_audio_port_config fail:" << status;
         }
     }
+
     return result;
 }
 
