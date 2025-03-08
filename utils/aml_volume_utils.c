@@ -95,8 +95,12 @@ void apply_volume_fade(float *last_volume, float *volume, void *buf, int sample_
     int16_t *input16 = (int16_t *)buf;
     int32_t *input32 = (int32_t *)buf;
     unsigned int i = 0, j= 0;
-    float gain_step[8] =  {0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0};
-    float new_volume[8] = {1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0};
+    float gain_step[channels], new_volume[channels];
+    for (int i = 0; i < channels; i++) {
+        gain_step[i] = 0.0;
+        new_volume[i] = 1.0;
+    }
+
     if (channels == 0 || sample_size == 0) {
         return;
     }

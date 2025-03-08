@@ -4599,6 +4599,18 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
+    ret = str_parms_get_int(parms, "sbr_speaker_layout", &val);
+    if (ret >= 0) {
+        if (val >= AUDIO_CHANNEL_OUT_STEREO) {
+            adev->sbr_channel_masks = 0;
+            adev->sbr_channel_masks |= val;
+            ALOGI("[%s:%d] set sbr_speaker_layout = 0x%x.\n",__func__, __LINE__, val);
+        } else {
+            ALOGE("[%s:%d] invalid sbr_speaker_layout!",__func__, __LINE__);
+        }
+        goto exit;
+    }
+
     //If virtualX effect load libvx successfully
     //it's will set DTS decoder output mode and native_postprocess.libvx_running
     ret = str_parms_get_str(parms, "VX_SET_DTS_Mode", value, sizeof(value));
@@ -5888,6 +5900,11 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
                 reset_decoder = false;
             }
         }
+
+        if (adev->sbr_channel_masks != adev->sbr_channel_masks_last) {
+            adev->sbr_channel_masks_last = adev->sbr_channel_masks;
+            reset_decoder = true;
+        }
         /* For HDMI case, it needs to do reconfiguration for the output when the stream type changes. It needs to */
         /* reset ringbuffer of submix process to avoid noise happen for the remain data in ringbuffer. */
         if (adev->dolby_lib_type == eDolbyDcvLib && is_same_patch_src(adev, SRC_HDMIIN) && adev->useAudioMixer) {
@@ -6418,6 +6435,12 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
             need_reset_decoder = true;
             ALOGI ("%s() %d, HDMI input source, need reset decoder:%d", __func__, __LINE__, need_reset_decoder);
         }
+    }
+
+    /*Speaker layout changes, need reset the decoder*/
+    if (is_SBR_active(adev) && adev->sbr_channel_masks_last != adev->sbr_channel_masks) {
+        need_reconfig_output = true;
+        need_reset_decoder = true;
     }
 
     if (need_reconfig_output) {
@@ -8782,12 +8805,13 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     if (adev->dolby_lib_type_last != eDolbyMS12Lib) {
         adev->board_config.dolby_ms12_audio_config = -1;
     }
+    adev->sbr_channel_masks = adev->board_config.sbr_default_channel_masks;
+    adev->sbr_channel_masks_last = adev->sbr_channel_masks;
 
 #ifdef SUPPORT_KARAOKE
     /* karaoke config init by json and do other init */
     karaoke_project_init(adev);
 #endif
-
     /*set audio hal process bitwidth*/
     adev_config_process_bitwidth(adev);
 

@@ -235,9 +235,17 @@ static dtsx_config_params_t _dtsx_config_params = {
     .loudness_target[DTSX_OUTPUT_RAW] = -31,
     .loudness_target[DTSX_OUTPUT_HP] = -20,
     .neuralx_up_mix = 0,
-    .neox_down_mix = 1
+    .neox_down_mix = 1,
+    .sink_support_multich_pcm = 0,
+#ifndef TV_AUDIO_OUTPUT
+    .device_type = 0,
+#else
+    .device_type = 1,
+#endif
+    .sbr_channel_masks = AML_DTS_CHANNEL_MASK_2_0,
+    .sbr_channel = 2
 };
-
+static int _convert_channel_masks_from_android_to_dtsx(int chmasks, int *channel_count);
 static int _dtsx_syncword_scan(unsigned char *read_pointer, unsigned int *pTemp0);
 static int _dtsx_frame_scan(dtsx_dec_t *dts_dec);
 static int _dtsx_pcm_output(dtsx_dec_t *dtsx_dec);
@@ -269,6 +277,71 @@ static int _dtsx_hp_loudness_enable(dtsx_dec_t *dtsx_dec, int value);
 static int _dtsx_spk_loudness_target(dtsx_dec_t *dtsx_dec, int target);
 static int _dtsx_transcoder_loudness_target(dtsx_dec_t *dtsx_dec, int target);
 static int _dtsx_spk_loudness_target(dtsx_dec_t *dtsx_dec, int target);
+
+#define  ANDROID_CHANNEL_MASKS_MAX_NUM 14
+static const unsigned int _android_channel_masks[ANDROID_CHANNEL_MASKS_MAX_NUM] = {
+AUDIO_CHANNEL_OUT_FRONT_LEFT,    AUDIO_CHANNEL_OUT_FRONT_RIGHT,
+AUDIO_CHANNEL_OUT_FRONT_CENTER,  AUDIO_CHANNEL_OUT_LOW_FREQUENCY,
+
+AUDIO_CHANNEL_OUT_SIDE_LEFT,     AUDIO_CHANNEL_OUT_SIDE_RIGHT,
+AUDIO_CHANNEL_OUT_BACK_LEFT,     AUDIO_CHANNEL_OUT_BACK_RIGHT,
+
+AUDIO_CHANNEL_OUT_TOP_FRONT_LEFT,AUDIO_CHANNEL_OUT_TOP_FRONT_RIGHT, //x.x.4
+AUDIO_CHANNEL_OUT_TOP_BACK_LEFT, AUDIO_CHANNEL_OUT_TOP_BACK_RIGHT,
+
+AUDIO_CHANNEL_OUT_TOP_SIDE_LEFT, AUDIO_CHANNEL_OUT_TOP_SIDE_RIGHT  //x.x.2
+};
+
+static const unsigned int _dtsx_channel_masks_mapping[ANDROID_CHANNEL_MASKS_MAX_NUM] = {
+AML_DTS_MASK_SPEAKER_LEFT, /**< Left */
+AML_DTS_MASK_SPEAKER_RIGHT, /**< Right */
+AML_DTS_MASK_SPEAKER_CENTER, /**< Center */
+AML_DTS_MASK_SPEAKER_LFE1, /**< Low Frequency Effects 1 */
+
+AML_DTS_MASK_SPEAKER_Lss, /**< Left Surround on Side */
+AML_DTS_MASK_SPEAKER_Rss, /**< Right Surround on Side */
+AML_DTS_MASK_SPEAKER_Lsr, /**< Left Surround in Rear */
+AML_DTS_MASK_SPEAKER_Rsr, /**< Right Surround in Rear */  //7.1
+
+AML_DTS_MASK_SPEAKER_Lh, /**< Left Height in front */
+AML_DTS_MASK_SPEAKER_Rh, /**< Right Height in front */
+AML_DTS_MASK_SPEAKER_Lhr, /**< Left Height in Rear */
+AML_DTS_MASK_SPEAKER_Rhr, /**< Right Height in Rear */
+
+AML_DTS_MASK_SPEAKER_LS, /**< Left Surround */
+AML_DTS_MASK_SPEAKER_RS, /**< Right Surround */  //5.1
+};
+static int _convert_channel_masks_from_android_to_dtsx(int chmasks, int *channel_count) {
+    unsigned int dtsx_channel_masks = 0;
+    int num = 0;
+    for (int i = 0; i < ANDROID_CHANNEL_MASKS_MAX_NUM;) {
+        if (chmasks & _android_channel_masks[i]) {
+            if (i <= 3) {
+                dtsx_channel_masks |= _dtsx_channel_masks_mapping[i];
+                num++;
+            } else {
+                if ((_android_channel_masks[i] == AUDIO_CHANNEL_OUT_BACK_LEFT) && !(dtsx_channel_masks & AUDIO_CHANNEL_OUT_SIDE_LEFT)) {  //not exsit Lss/Rss, mapping to Ls/Rs
+                    dtsx_channel_masks |= _dtsx_channel_masks_mapping[ANDROID_CHANNEL_MASKS_MAX_NUM - 2];
+                    dtsx_channel_masks |= _dtsx_channel_masks_mapping[ANDROID_CHANNEL_MASKS_MAX_NUM - 1];
+                } else if (_android_channel_masks[i] == AUDIO_CHANNEL_OUT_TOP_SIDE_LEFT) {//if apk set x.x.2
+                    dtsx_channel_masks |= AML_DTS_MASK_SPEAKER_Lh;
+                    dtsx_channel_masks |= AML_DTS_MASK_SPEAKER_Rh;
+                } else {
+                    dtsx_channel_masks |= _dtsx_channel_masks_mapping[i];
+                    dtsx_channel_masks |= _dtsx_channel_masks_mapping[i + 1];
+                }
+                num += 2;
+            }
+        }
+        if (i <= 3)
+            i++;
+        else
+            i += 2;
+    }
+    *channel_count = num;
+    ALOGI("[%s:%d] channel count = %d, channel masks = 0x%x",__func__,__LINE__, *channel_count, dtsx_channel_masks);
+    return dtsx_channel_masks;
+}
 
 static void endian16_convert(void *buf, int size)
 {
@@ -1062,6 +1135,10 @@ static int _aml_dtsx_dualcore_init(dtsx_dec_t *p_dtsx_dec)
     snprintf(p_dtsx_dec->init_argv[cmd_count++], DTSX_PARAM_STRING_LEN, "dtsx_neuralxupmixenable=%d", p_config_params->neuralx_up_mix);
     snprintf(p_dtsx_dec->init_argv[cmd_count++], DTSX_PARAM_STRING_LEN, "dtsx_neoxdownmixenable=%d", p_config_params->neox_down_mix);
 
+    snprintf(p_dtsx_dec->init_argv[cmd_count++], DTSX_PARAM_STRING_LEN, "dtsx_device_type=%d", p_config_params->device_type);
+    snprintf(p_dtsx_dec->init_argv[cmd_count++], DTSX_PARAM_STRING_LEN, "dtsx_sbr_channel_masks=%d", p_config_params->sbr_channel_masks);
+    snprintf(p_dtsx_dec->init_argv[cmd_count++], DTSX_PARAM_STRING_LEN, "dtsx_sbr_channel=%d", p_config_params->sbr_channel);
+
     ret = (p_dtsx_dec->dtsxHandle.postprocess_init)(&p_dtsx_dec->p_dtsx_pp_inst, cmd_count, (const char **)(p_dtsx_dec->init_argv));
     if (ret != 0) {
         ALOGE("_aml_dts_decoder_process fail:%d", ret);
@@ -1115,7 +1192,6 @@ static int _dtsx_stream_type_mapping(unsigned int stream_type)
     return dts_type;
 }
 
-
 int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_config)
 {
     dtsx_dec_t *dtsx_dec = NULL;
@@ -1158,6 +1234,7 @@ int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_config)
     dtsx_dec->sink_support_multich_pcm = dtsx_config->sink_support_multich_pcm;
     _dtsx_config_params.loudness_enable[DTSX_OUTPUT_SPK] = adev->dts_x.dtsxHandle.config_params.loudness_enable[DTSX_OUTPUT_SPK];
     _dtsx_config_params.drc_enable[DTSX_OUTPUT_SPK] = adev->dts_x.dtsxHandle.config_params.drc_enable[DTSX_OUTPUT_SPK];
+    dtsx_dec->sbr_channel_masks = _convert_channel_masks_from_android_to_dtsx(dtsx_config->sbr_channel_masks, &dtsx_dec->sbr_channel);
     dtsx_dec->init_argv[0] = aml_audio_malloc(DTSX_PARAM_COUNT_MAX * DTSX_PARAM_STRING_LEN);
     if (dtsx_dec->init_argv[0] == NULL) {
         ALOGE("%s malloc argv memory failed!", __func__);
@@ -1188,6 +1265,12 @@ int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_config)
     p_config_params->core1_out_bitwidth = dtsx_dec->output_bitwidth;
     p_config_params->core2_out_bitwidth = dtsx_dec->output_bitwidth;
     p_config_params->sink_support_multich_pcm = dtsx_dec->sink_support_multich_pcm;
+    p_config_params->device_type = dtsx_dec->device_type;
+    p_config_params->sbr_channel_masks = dtsx_dec->sbr_channel_masks;
+    p_config_params->sbr_channel = dtsx_dec->sbr_channel;
+    if (p_config_params->device_type == SBR) {
+        p_config_params->neuralx_up_mix = true;
+    }
 
     ///< Update global settings.
     if (dtsx_dec->device_type == STB) {

@@ -45,6 +45,7 @@ struct audio_board_config {
     struct karaoke_config linein_kara_config; /* linein karaoke config */
 #endif
     int low_power;                /*when there is no audio playing, enter standby mode and close alsa device*/
+    int sbr_default_channel_masks;
     /*
       -1: Not support MS12
       0: config with Y

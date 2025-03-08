@@ -123,6 +123,10 @@ typedef struct dtsx_config_params_s {
     int core1_out_bitwidth;
     int core2_out_bitwidth;
     bool sink_support_multich_pcm;
+    int device_type;
+    int sbr_channel_masks;
+    int sbr_channel;
+
 } dtsx_config_params_t;
 
 typedef int (*Func_dtsx_decoder_init)(void **ppDtsInstance, unsigned int init_argc, const char *init_argv[]);
@@ -204,6 +208,8 @@ typedef struct dtsx_dec_s {
     int device_type;
     dtsx_decoder_func_t dtsxHandle;
     bool sink_support_multich_pcm;
+    int sbr_channel_masks;
+    int sbr_channel;
 } dtsx_dec_t;
 
 int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t * dec_config);

@@ -56,7 +56,7 @@ static bool aml_nonms12_stream_speed_process(struct aml_stream_out *aml_out,
 static void aml_audio_stream_volume_process(struct audio_stream_out *stream, void *buf, int sample_size, int channels, int bytes) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *aml_dev = aml_out->dev;
-    float volume[8],last_volume[8];
+    float volume[channels], last_volume[channels];
     volume[0]   = aml_out->volume_l;
     volume[1]   = aml_out->volume_r;
 
@@ -854,14 +854,19 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
 
         dtsx_config->output_bw = output_bitwidth;
 
-        if (is_STB(adev)) {
+        if (is_SBR_active(adev)) {
+            dtsx_config->device_type = SBR;
+            if (adev->sbr_channel_masks >= AUDIO_CHANNEL_OUT_STEREO)
+                dtsx_config->sbr_channel_masks = adev->sbr_channel_masks;
+            else
+                dtsx_config->sbr_channel_masks = AUDIO_CHANNEL_OUT_STEREO;
+        } else if (is_STB(adev)) {
             dtsx_config->device_type = STB;
             if (p_hdmi_descs->pcm_fmt.max_channels == 8 && adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_PCM) {
                 ALOGI("%s sink support multi-ch pcm, and dtsx decoder bus0 output multi-ch pcm when stream channel != 2", __func__);
                 dtsx_config->sink_support_multich_pcm = true;
             }
-        }
-        else
+        } else
             dtsx_config->device_type = TV;
 
         ALOGI("[%s:%d] digital_raw:%d, dual_output_flag:%d, is_iec61937:%d, is_dtscd:%d, passthroug:%d, is_hdmi_output:%d, sink_dev_type:%d output_bw:%d sink_support_multich_pcm %d",

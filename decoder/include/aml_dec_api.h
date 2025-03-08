@@ -210,6 +210,7 @@ typedef struct aml_dtsx_config {
     int device_type;
     void *dev;
     bool sink_support_multich_pcm;
+    int sbr_channel_masks;
 } aml_dtsx_config_t;
 
 typedef struct aml_pcm_config {
