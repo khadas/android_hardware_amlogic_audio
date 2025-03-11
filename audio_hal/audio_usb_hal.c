@@ -740,6 +740,7 @@ struct usb_out {
 
     void *mid_buffer[MID_BUFFER_NUM];
     size_t mid_buffer_size[MID_BUFFER_NUM];
+    aml_audio_resample_t* usb_resample_handle;
 };
 
 int usb_out_profile_init(struct usb_out *out, struct pcm_config *config, char *address)
@@ -762,7 +763,7 @@ int usb_out_profile_init(struct usb_out *out, struct pcm_config *config, char *a
     } else {
         out->proxy_config.rate = profile_get_default_sample_rate(&out->profile);
     }
-    // ONLY 48k for now
+
     out->proxy_config.format = profile_get_default_format(&out->profile);
     out->proxy_config.channels = profile_get_default_channel_count(&out->profile);
     out->proxy_config.period_count = config->period_count; // for pcm config comparing
@@ -800,6 +801,7 @@ struct usb_out *usb_out_open(struct pcm_config *config, // rate, format, channel
     }
 
     out->hal_config = *config;
+    out->usb_resample_handle = NULL;
 
     ret = usb_out_profile_init(out, config, address);
     if (ret != 0) {
@@ -834,6 +836,10 @@ void usb_out_close(struct usb_out *out)
             out->mid_buffer_size[i] = 0;
         }
     }
+    if (out->usb_resample_handle) {
+        aml_audio_resample_close(out->usb_resample_handle);
+        out->usb_resample_handle = NULL;
+    }
     free(out);
 }
 
@@ -847,9 +853,45 @@ bool usb_profile_changed(struct usb_out *out, audio_config_base_t*cfg)
             out->hal_config.rate != cfg->sample_rate);
 }
 
+static ssize_t usb_data_resample_process(struct usb_out *out,
+            const void *buffer, size_t bytes, const void **output_buffer) {
+    if (out == NULL || buffer == NULL || bytes == 0)
+        return 0;
+    ssize_t out_bytes = bytes;
+    *output_buffer = buffer;
+
+    if (out->usb_resample_handle == NULL || out->usb_resample_handle->resample_config.input_sr != out->hal_config.rate) {
+        audio_resample_config_t resample_cfg;
+        resample_cfg.aformat   = audio_format_from_pcm_format(out->proxy_config.format);
+        resample_cfg.channels  = out->proxy_config.channels;
+        resample_cfg.input_sr  = out->hal_config.rate;
+        resample_cfg.output_sr = out->proxy_config.rate;
+        if (out->usb_resample_handle == NULL) {
+            AM_LOGI("resample init, rate: %d -> %d, ch:%d format=%x", resample_cfg.input_sr, resample_cfg.output_sr,
+                resample_cfg.channels, resample_cfg.aformat);
+            int ret = aml_audio_resample_init(&out->usb_resample_handle, AML_AUDIO_SIMPLE_RESAMPLE, &resample_cfg);
+            if (ret < 0) {
+                AM_LOGE("Resampler is failed initialization !!!");
+                return 0;
+            }
+        } else {
+            AM_LOGI("resample reconfig, input_sr changed %d -> %d", out->usb_resample_handle->resample_config.input_sr, out->hal_config.rate);
+            memcpy(&out->usb_resample_handle->resample_config, &resample_cfg, sizeof(audio_resample_config_t));
+            aml_audio_resample_reset(out->usb_resample_handle);
+        }
+    }
+    if (!aml_audio_resample_process(out->usb_resample_handle, (void *)buffer, out_bytes)) {
+        out_bytes = out->usb_resample_handle->resample_size;
+        *output_buffer = out->usb_resample_handle->resample_buffer;
+    }
+    return out_bytes;
+}
+
 ssize_t usb_out_write(struct usb_out *out, const void *buffer, size_t bytes)
 {
     int ret;
+    const void *wr_buf = NULL;
+    wr_buf = buffer;
     size_t fr = bytes_to_frames(&out->hal_config, bytes);
     if (aml_get_debug_value()) {
         AM_LOGI("out=%p buffer=%p bytes=%zu fr=%zu", out, buffer, bytes, fr);
@@ -866,19 +908,19 @@ ssize_t usb_out_write(struct usb_out *out, const void *buffer, size_t bytes)
                                        fr * bytes_per_frame(&t));
 
         memcpy_by_audio_format(out->mid_buffer[i], audio_format_from_pcm_format(out->proxy_config.format), /*dst*/
-                               buffer, audio_format_from_pcm_format(st_cfg->format), /* src */
+                               wr_buf, audio_format_from_pcm_format(st_cfg->format), /* src */
                                fr * st_cfg->channels);
 
         AM_LOGV("format %d,%d -> %d,%d buffer %p,%zu -> %p,%zu",
                 st_cfg->format, audio_format_from_pcm_format(st_cfg->format),
                 out->proxy_config.format, audio_format_from_pcm_format(out->proxy_config.format),
-                buffer, bytes, out->mid_buffer[i], out->mid_buffer_size[i]);
-        buffer = out->mid_buffer[i];
+                wr_buf, bytes, out->mid_buffer[i], out->mid_buffer_size[i]);
+        wr_buf = out->mid_buffer[i];
         bytes = out->mid_buffer_size[i];
         st_cfg->format = out->proxy_config.format;
         i++;
         if (get_debug_value(AML_DUMP_AUDIOHAL_USB)) {
-            aml_dump_audio_bitstreams("/data/audio/usb1.raw", buffer, bytes);
+            aml_dump_audio_bitstreams("/data/audio/usb1.raw", wr_buf, bytes);
         }
     }
     if (st_cfg->channels != out->proxy_config.channels) {
@@ -887,22 +929,33 @@ ssize_t usb_out_write(struct usb_out *out, const void *buffer, size_t bytes)
 
         size_t sz = audio_bytes_per_sample(audio_format_from_pcm_format(st_cfg->format));
         // shift 2 int16_t to pick 2,3 ch instead of 0,1 ch
-        adjust_channels((void *)((char *)buffer + 2 * sz), st_cfg->channels, /* src*/
+        adjust_channels((void *)((char *)wr_buf + 2 * sz), st_cfg->channels, /* src*/
                         out->mid_buffer[i], out->proxy_config.channels, /* dst*/
                         sz, bytes);
 
         AM_LOGV("ch %d -> %d, buffer %p,%zu -> %p,%zu sz=%zu bytes=%zu",
                 st_cfg->channels, out->proxy_config.channels,
-                buffer, bytes, out->mid_buffer[i], out->mid_buffer_size[i],
+                wr_buf, bytes, out->mid_buffer[i], out->mid_buffer_size[i],
                 sz, bytes);
-        buffer = out->mid_buffer[i];
+        wr_buf = out->mid_buffer[i];
         bytes = out->mid_buffer_size[i];
         st_cfg->channels = out->proxy_config.channels;
         i++;
     }
+
     if (st_cfg->rate != out->proxy_config.rate) {
-        AM_LOGE("unsupported sample rate converting");
-        return bytes;
+        size_t resample_bytes = 0;
+        const void *resample_buf = NULL;
+
+        resample_bytes = usb_data_resample_process(out,
+            wr_buf, bytes, &resample_buf);
+        if (resample_bytes < 0) {
+            AM_LOGE("resample_bytes=%d", resample_bytes);
+            return 0;
+        }
+        wr_buf = resample_buf;
+        bytes = resample_bytes;
+        st_cfg->rate = out->proxy_config.rate;
     }
     if (memcmp(st_cfg, &out->proxy_config, sizeof(*st_cfg)) != 0) {
         char s0[PCM_CONFIG_STR_LEN], s1[PCM_CONFIG_STR_LEN];
@@ -911,12 +964,12 @@ ssize_t usb_out_write(struct usb_out *out, const void *buffer, size_t bytes)
                 show_pcm_config(&out->proxy_config, s1, PCM_CONFIG_STR_LEN));
         return bytes;
     }
-    ret = proxy_write(&out->proxy, buffer, bytes);
+    ret = proxy_write(&out->proxy, wr_buf, bytes);
     if (ret != 0) {
         AM_LOGE("fail to write to proxy");
     }
     if (get_debug_value(AML_DUMP_AUDIOHAL_USB)) {
-        aml_dump_audio_bitstreams("/data/audio/usb_final.raw", buffer, bytes);
+        aml_dump_audio_bitstreams("/data/audio/usb_final.raw", wr_buf, bytes);
     }
     return bytes;
 }
