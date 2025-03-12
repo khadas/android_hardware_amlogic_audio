@@ -917,31 +917,29 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
 }
 
 ndk::ScopedAStatus AmlModule::createMmapBuffer(
-        const ::aidl::android::hardware::audio::core::StreamContext& context,
-        ::aidl::android::hardware::audio::core::StreamDescriptor* desc) {
-    if (context.getFlags().getTag() == ::aidl::android::media::audio::common::AudioIoFlags::input) {
+        const AudioPortConfig& portConfig, int32_t bufferSizeFrames, int32_t frameSizeBytes,
+        MmapBufferDescriptor* mmap) {
+    if (portConfig.flags.value().getTag() == ::aidl::android::media::audio::common::AudioIoFlags::input) {
         LOG(DEBUG) << __func__ << " Stream is input return ok";
         return ndk::ScopedAStatus::ok();
     }
-    if (auto it = mAmlOutStreams.find(context.getMixPortHandle()); it != mAmlOutStreams.end()) {
+    const int32_t mixPortHandle = portConfig.ext.get<AudioPortExt::mix>().handle;
+    if (auto it = mAmlOutStreams.find(mixPortHandle); it != mAmlOutStreams.end()) {
         audio_stream_out_t* HWStreamOut = it->second;
-        LOG(DEBUG) << __func__ << " iohand:" << context.getMixPortHandle();
+        LOG(DEBUG) << __func__ << " iohand:" << mixPortHandle;
         struct audio_mmap_buffer_info halInfo;
-        ::android::status_t halstatus = HWStreamOut->create_mmap_buffer(HWStreamOut, context.getBufferSizeInFrames(), &halInfo);
+        ::android::status_t halstatus = HWStreamOut->create_mmap_buffer(HWStreamOut, bufferSizeFrames, &halInfo);
         if (halstatus == ::android::OK) {
-            LOG(DEBUG) << __func__ << " iohand:" << context.getMixPortHandle() << "frame size:" << context.getFrameSize()
-                       << "fd:"<< halInfo.shared_memory_fd << "buffer_size_frames:" << halInfo.buffer_size_frames << "burst_size_frames:" <<  halInfo.burst_size_frames << "BufferSizeInFrames:" << context.getBufferSizeInFrames();
+            LOG(DEBUG) << __func__ << " iohand:" << mixPortHandle << "frame size:" << frameSizeBytes
+                       << "fd:"<< halInfo.shared_memory_fd << "buffer_size_frames:" << halInfo.buffer_size_frames << "burst_size_frames:" <<  halInfo.burst_size_frames << "BufferSizeInFrames:" << bufferSizeFrames;
             bool applicationShareable = halInfo.flags & AUDIO_MMAP_APPLICATION_SHAREABLE || halInfo.buffer_size_frames < 0;
             halInfo.buffer_size_frames = abs(halInfo.buffer_size_frames);
             int flags  = halInfo.flags | (applicationShareable ?  AUDIO_MMAP_APPLICATION_SHAREABLE : NONE);
-            MmapBufferDescriptor mmap = {.sharedMemory.fd = ndk::ScopedFileDescriptor(std::move(halInfo.shared_memory_fd)),
-                                     .sharedMemory.size = context.getFrameSize() * halInfo.buffer_size_frames,
+            *mmap = {.sharedMemory.fd = ndk::ScopedFileDescriptor(std::move(halInfo.shared_memory_fd)),
+                                     .sharedMemory.size = frameSizeBytes * halInfo.buffer_size_frames,
                                      .burstSizeFrames = halInfo.burst_size_frames,
                                      .flags = flags};
-            desc->audio.set<StreamDescriptor::AudioBuffer::Tag::mmap>(std::move(mmap));
-            desc->frameSizeBytes = context.getFrameSize();
-            desc->bufferSizeFrames = halInfo.buffer_size_frames;
-            LOG(DEBUG) << __func__ << ": StreamDescriptor:" <<  desc->toString();
+            LOG(DEBUG) << __func__ << ": MmapBufferDescriptor:" <<  mmap->toString();
             return ndk::ScopedAStatus::ok();
         } else {
             LOG(ERROR) << __func__ << ": halstatus:" << halstatus;
@@ -949,7 +947,7 @@ ndk::ScopedAStatus AmlModule::createMmapBuffer(
         }
         return ndk::ScopedAStatus::ok();
     } else {
-        LOG(ERROR) << __func__ << ":ioHandle: " << context.getMixPortHandle() << "mAmlOutStreams not find return EX_ILLEGAL_ARGUMENT";
+        LOG(ERROR) << __func__ << ":ioHandle: " << mixPortHandle << "mAmlOutStreams not find return EX_ILLEGAL_ARGUMENT";
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
 }
