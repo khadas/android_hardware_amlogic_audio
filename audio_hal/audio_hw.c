@@ -3421,24 +3421,6 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
             get_sink_format((struct audio_stream_out *)out);
             out->aaudio_low_latency = true;
             adev->aaudio_low_latency_updated = true;
-        } else {
-            /* FIX :
-             * run nts test immediately after system boot up(don't operate any UI)
-             * the ARC audio patch is created when playback starting,
-             * it will be too late, causing avr output wav is cutting.
-            */
-            if (adev->is_netflix
-                && eDolbyMS12Lib == adev->dolby_lib_type
-                && is_arc_connected(adev)
-                && (devices & AUDIO_DEVICE_OUT_HDMI_ARC)
-                && !aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI_ARC)) {
-                AM_LOGI("netflix : manualy aml_audio_output_routing to arc");
-                void* temp_devices = NULL;
-                aml_audio_device_create(&temp_devices);
-                aml_audio_device_add(temp_devices, AUDIO_DEVICE_OUT_HDMI_ARC);
-                aml_audio_output_routing(adev, temp_devices);
-                aml_audio_device_destroy(&temp_devices);
-            }
         }
     }
 
