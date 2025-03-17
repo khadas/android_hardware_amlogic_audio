@@ -2202,6 +2202,7 @@ int nego_sample_rate(int input_rate, audio_format_t fmt, void* devices)
     int rate;
     const int *a;
     size_t n; // sample rate list
+    struct aml_audio_device *adev = adev_get_handle();
 
     if (aml_audio_device_to_mask(devices) == AUDIO_DEVICE_OUT_HDMI) {
         audio_profile_cap_t *audio_cap_item = get_edid_support_audio_format(fmt);
@@ -2223,12 +2224,14 @@ int nego_sample_rate(int input_rate, audio_format_t fmt, void* devices)
     rate = close_one(input_rate, a, n);
     rate = MAX(rate, 48000);
 #define ARRAY_STR_LEN 64
-    char s1[ARRAY_STR_LEN];
-    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
-    AM_LOGV("tag=rate input rate=%d fmt=0x%x device=%s sup_sampling_rates='%s' -> rate=%d",
-            input_rate, fmt, aml_audio_device_to_string(devices, strBuf),
-            show_int_array(a, n, '|', s1, ARRAY_STR_LEN),
-            rate);
+    if (adev->debug_flag) {
+        char s1[ARRAY_STR_LEN];
+        char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        AM_LOGI("tag=rate input rate=%d fmt=0x%x device=%s sup_sampling_rates='%s' -> rate=%d",
+                input_rate, fmt, aml_audio_device_to_string(devices, strBuf),
+                show_int_array(a, n, '|', s1, ARRAY_STR_LEN),
+                rate);
+    }
     return rate;
 }
 
