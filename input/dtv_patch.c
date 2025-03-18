@@ -201,7 +201,8 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
             }
             dtv_audio_info->mixing_level = (val * 64 - 32 * 100) / 100; //[0,100] mapping to [-32,32]
             ALOGI("mixing_level set to %d\n", dtv_audio_info->mixing_level);
-            audio_format_t source_format = aml_fmt_convert_to_android_fmt(dtv_audio_info->ad_fmt);
+            /*for ac4 stream has no ad fmt, so use main_fmt instead*/
+            audio_format_t source_format = aml_fmt_convert_to_android_fmt(dtv_audio_info->main_fmt);
             if (!is_dolby_ms12_support_compression_format(source_format)) {
                  //for shine ad menu dolby low -10 medium 0 high 10 match -6db 0db 6db
                  dtv_audio_info->mixing_level = adapt_mixing_level_db(dtv_audio_info->mixing_level);
