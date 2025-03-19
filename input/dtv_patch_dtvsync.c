@@ -263,31 +263,40 @@ bool aml_dtvsync_audioprocess(aml_dtvsync_t *p_dtvsync, int64_t apts, int64_t cu
     if (p_dtvsync) {
         pthread_mutex_lock(&p_dtvsync->ms_lock);
         ret = mediasync_wrap_AudioProcess(p_dtvsync->mediasync, apts, cur_apts, tunit, asyncPolicy);
+#if 0
+     if (property_get_bool("vendor.dtv.audio.debug.audiopolicy", false)) {
+         asyncPolicy->audiopolicy = MEDIASYNC_AUDIO_INSERT;
+         asyncPolicy->param1  = property_get_int32("vendor.dtv.audio.debug.insert", 200 * 1000);
+     }
+#endif
         pthread_mutex_unlock(&p_dtvsync->ms_lock);
     }
     return ret;
 }
 
-bool aml_dtvsync_insertpcm(struct audio_stream_out *stream, audio_format_t format __unused, int time_ms, bool is_ms12)
+bool aml_dtvsync_insertpcm(struct audio_stream_out *stream, audio_format_t format, int time_ms, bool is_ms12 __unused)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
-    int insert_size = 0, times = 0;
+    int insert_size = 0, ret = 0;
     void *output_buf;
-    insert_size =  192 * time_ms;
+    int channel_count = 2;
+    int sample_rate = 48;
+    int sample_bytes = audio_bytes_per_sample(format);
+    insert_size =  sample_bytes * sample_rate * channel_count * time_ms;
 
     output_buf = aml_audio_calloc(1, insert_size);
     if (!output_buf) {
        ALOGI("[%s:%d] malloc failed" ,__FUNCTION__,__LINE__);
+       return true;
     }
 
-    memset(output_buf, 0, insert_size);
+    ret = out_write_pcm_to_AudioMixer(stream, output_buf, insert_size, NULL);
 
-    if (!is_ms12) {
-        out_write_pcm_to_AudioMixer(stream, output_buf, insert_size, NULL);
-    } else {
-        aml_audio_ms12_process_wrapper(stream, output_buf, insert_size);
+    if (ret < 0) {
+        ALOGI(" %s written to audioMxier error:%d", __FUNCTION__, ret);
     }
+
     aml_audio_free(output_buf);
     output_buf = NULL;
     return true;
@@ -324,43 +333,27 @@ bool aml_audio_spdif_insertpcm(struct audio_stream_out *stream,  void **spdifout
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     int insert_size = 0;
-    int t1 = 0;
-    int one_frame_size = 32 * 192;
-    void *one_frame_buffer = aml_audio_calloc(1,one_frame_size);
-    if (!one_frame_buffer) {
+    int channel_count = 2;
+    int sample_rate = 48;
+    audio_format_t output_format = get_primary_out_format(aml_out->dev);
+    int sample_bytes = audio_bytes_per_sample(output_format);
+    insert_size =  sample_bytes * sample_rate * channel_count * time_ms;
+    void *frame_buffer = aml_audio_calloc(1,insert_size);
+    if (!frame_buffer) {
         ALOGE("one_frame_buffer _malloc fail");
         return false;
     }
 
-    insert_size =  192 * time_ms;
+    aml_audio_spdifout_process(*spdifout_handle, frame_buffer, insert_size);
 
-    if (insert_size <=  one_frame_size) {
-        memset(one_frame_buffer, 0, one_frame_size);
-        aml_audio_spdifout_process(*spdifout_handle, one_frame_buffer, insert_size);
-        return true;
-    }
-
-    if (one_frame_size != 0) {
-        t1 = insert_size / one_frame_size;
-    } else  {
-        ALOGI("fatal error one_frame_size is 0\n");
-        return false;
-    }
-
-    ALOGI("t1=%d\n", t1);
-
-    for (int i = 0; i < t1; i++) {
-        memset(one_frame_buffer, 0, one_frame_size);
-        aml_audio_spdifout_process(*spdifout_handle, one_frame_buffer, one_frame_size);
-    }
-    aml_audio_free(one_frame_buffer);
+    aml_audio_free(frame_buffer);
     return true;
 }
 
 int aml_dtvsync_nonms12_process_insert(struct audio_stream_out *stream,
                                     struct mediasync_audio_policy *p_policy)
 {
-    int insert_time_ms = 0;
+    int insert_time_ms = 0, once_ms = 32;
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
     aml_dec_t *aml_dec = aml_out->aml_dec;
@@ -379,14 +372,19 @@ int aml_dtvsync_nonms12_process_insert(struct audio_stream_out *stream,
             ALOGI("input exit, break now\n");
             break;
         }
-
-        aml_dtvsync_insertpcm(stream, AUDIO_FORMAT_PCM_16_BIT, 32, false);
+        if (insert_time_ms < once_ms) {
+           once_ms = insert_time_ms;
+        }
+        insert_time_ms -= once_ms;
+        audio_format_t output_format = get_primary_out_format(adev);
+        aml_dtvsync_insertpcm(stream, output_format, once_ms, false);
 
         if (audio_is_linear_pcm(aml_dec->format) && raw_in_data->data_ch > 2) {
-            aml_audio_spdif_insertpcm(stream, &aml_out->spdifout_handle, 32);
+            aml_audio_spdif_insertpcm(stream, &aml_out->spdifout_handle, once_ms);
         }
 
-        if (aml_out->optical_format != AUDIO_FORMAT_PCM_16_BIT) {
+        if (aml_out->optical_format != AUDIO_FORMAT_PCM_16_BIT &&
+            aml_out->optical_format != AUDIO_FORMAT_PCM_32_BIT) {
 
             if (aml_dec->format == AUDIO_FORMAT_E_AC3 || aml_dec->format == AUDIO_FORMAT_AC3) {
                 if (adev->dual_spdif_support) {
@@ -395,29 +393,26 @@ int aml_dtvsync_nonms12_process_insert(struct audio_stream_out *stream,
                         aml_out->sink_format == AUDIO_FORMAT_E_AC3) {
 
                         aml_dtvsync_spdif_insertraw(stream,  &aml_out->spdifout_handle,
-                                                32, 0);//insert non-IEC packet
+                                                once_ms, 0);//insert non-IEC packet
                     }
 
                     /*output dd data to spdif*/
                     aml_dtvsync_spdif_insertraw(stream,  &aml_out->spdifout2_handle,
-                                            32, 1);
+                                            once_ms, 1);
                 } else {
                     if (aml_dec->format == AUDIO_FORMAT_E_AC3 &&
                         aml_out->sink_format == AUDIO_FORMAT_E_AC3) {
 
                         aml_dtvsync_spdif_insertraw(stream,  &aml_out->spdifout_handle,
-                                                32, 0);//insert non-IEC packet
+                                                once_ms, 0);//insert non-IEC packet
                     } else {
                         aml_dtvsync_spdif_insertraw(stream,  &aml_out->spdifout_handle,
-                                                32, 1);
+                                                once_ms, 1);
                     }
                 }
             }
         }
-
-        insert_time_ms -= 32;
-
-    } while (insert_time_ms  > 0);
+    } while (insert_time_ms > 0);
 
     ALOGI("after insert time\n");
     return 0;
