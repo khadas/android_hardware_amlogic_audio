@@ -1774,20 +1774,42 @@ int dtv_get_ms12_port_latency(struct audio_stream_out *stream, enum OUT_PORT por
     int ret = -1;
     int latency_ms = 0;
     char *prop_name = NULL;
+
+    bool is_earc = is_earc_connected(adev);
+
     switch (port)  {
         case OUTPORT_HDMI_ARC:
         {
-            if (output_format == AUDIO_FORMAT_AC3) {
-                latency_ms = AVSYNC_MS12_DTV_HDMI_ARC_OUT_DD_LATENCY;
-                prop_name = AVSYNC_MS12_DTV_HDMI_ARC_OUT_DD_LATENCY_PROPERTY;
-            }
-            else if (output_format == AUDIO_FORMAT_E_AC3) {
-                latency_ms = AVSYNC_MS12_DTV_HDMI_ARC_OUT_DDP_LATENCY;
-                prop_name = AVSYNC_MS12_DTV_HDMI_ARC_OUT_DDP_LATENCY_PROPERTY;
-            }
-            else {
-                latency_ms = AVSYNC_MS12_DTV_HDMI_ARC_OUT_PCM_LATENCY;
-                prop_name = AVSYNC_MS12_DTV_HDMI_ARC_OUT_PCM_LATENCY_PROPERTY;
+            if (is_earc) {
+                if (output_format == AUDIO_FORMAT_AC3) {
+                    latency_ms = AVSYNC_MS12_DTV_HDMI_EARC_OUT_DD_LATENCY;
+                    prop_name = AVSYNC_MS12_DTV_HDMI_EARC_OUT_DD_LATENCY_PROPERTY;
+                }
+                else if (output_format == AUDIO_FORMAT_E_AC3) {
+                    latency_ms = AVSYNC_MS12_DTV_HDMI_EARC_OUT_DDP_LATENCY;
+                    prop_name = AVSYNC_MS12_DTV_HDMI_EARC_OUT_DDP_LATENCY_PROPERTY;
+                }
+                else if (output_format == AUDIO_FORMAT_MAT) {
+                    latency_ms = AVSYNC_MS12_DTV_HDMI_EARC_OUT_MAT_LATENCY;
+                    prop_name = AVSYNC_MS12_DTV_HDMI_EARC_OUT_MAT_LATENCY_PROPERTY;
+                }
+                else {
+                    latency_ms = AVSYNC_MS12_DTV_HDMI_EARC_OUT_PCM_LATENCY;
+                    prop_name = AVSYNC_MS12_DTV_HDMI_EARC_OUT_PCM_LATENCY_PROPERTY;
+                }
+            } else {
+                if (output_format == AUDIO_FORMAT_AC3) {
+                    latency_ms = AVSYNC_MS12_DTV_HDMI_ARC_OUT_DD_LATENCY;
+                    prop_name = AVSYNC_MS12_DTV_HDMI_ARC_OUT_DD_LATENCY_PROPERTY;
+                }
+                else if (output_format == AUDIO_FORMAT_E_AC3) {
+                    latency_ms = AVSYNC_MS12_DTV_HDMI_ARC_OUT_DDP_LATENCY;
+                    prop_name = AVSYNC_MS12_DTV_HDMI_ARC_OUT_DDP_LATENCY_PROPERTY;
+                }
+                else {
+                    latency_ms = AVSYNC_MS12_DTV_HDMI_ARC_OUT_PCM_LATENCY;
+                    prop_name = AVSYNC_MS12_DTV_HDMI_ARC_OUT_PCM_LATENCY_PROPERTY;
+                }
             }
             break;
         }
