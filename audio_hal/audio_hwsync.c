@@ -142,6 +142,7 @@ void aml_audio_hwsync_init(audio_hwsync_t *p_hwsync, struct aml_stream_out  *out
     p_hwsync->version_num = 0;
     p_hwsync->wait_video_done = false;
     p_hwsync->play_rate = 0.0f;
+    p_hwsync->dtv_dec_offset_base = 0;
 
     memset(p_hwsync->pts_tab, 0, sizeof(apts_tab_t)*HWSYNC_APTS_NUM);
     pthread_mutex_init(&p_hwsync->lock, NULL);

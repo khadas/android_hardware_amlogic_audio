@@ -1727,6 +1727,16 @@ int dolby_ms12_main_process(
     dolby_ms12_create_dec_handle(stream);
     ms12_dec = aml_out->ms12_dec_handle;
 
+#ifdef ENABLE_DVB_PATCH
+    if (is_dtv_stream_out(stream) && is_heaac_format) {
+        if (aml_out->is_ms12_main_decoder && (ms12_dec->codec_info.u32AudioFormat != aml_out->hal_format))  {
+            ALOGI("dtv aac format change from %#x to %#x, reset the decoder!", ms12_dec->codec_info.u32AudioFormat, aml_out->hal_format);
+            dolby_ms12_main_close(stream);
+            aml_out->hwsync->dtv_dec_offset_base = aml_out->hwsync->payload_offset;
+        }
+    }
+#endif
+
     pthread_mutex_lock(&ms12_dec->main_lock);
     if (ms12->dolby_ms12_enable && !aml_out->is_ms12_main_decoder) {
         dolby_ms12_main_open(stream);
@@ -4270,7 +4280,7 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
 
         /*aac stream may be reset during the playing, we need calculate consume basing on the offset*/
         if (is_aac_format(audio_format)) {
-            consume_payload += ms12->dtv_decoder_offset_base;
+            consume_payload += aml_out->hwsync->dtv_dec_offset_base;
         }
 
         if (aml_out->hal_rate != 48000 && aml_out->hal_rate !=0) {
