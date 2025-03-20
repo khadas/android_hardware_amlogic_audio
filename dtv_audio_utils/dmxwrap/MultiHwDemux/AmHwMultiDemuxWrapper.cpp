@@ -464,6 +464,10 @@ AM_DmxErrorCode_t AmHwMultiDemuxWrapper::AmDemuxWrapperCloseAD() {
        ALOGE("AmDmxDevice is NULL");
        return AM_Dmx_ERROR;
     }
+    {
+        TSPMutex::Autolock l(mAudioADEsDataQueueLock);
+        clearPendingEsData(mAudioADEsDataQueue);
+    }
     AmDmxDevice->AM_DMX_FreeFilter(mDemuxPara.aud_ad_fd);
     if (Last_AD_EsData) {
         aml_audio_free(Last_AD_EsData);
