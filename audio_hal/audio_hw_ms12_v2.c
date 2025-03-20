@@ -4651,6 +4651,14 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
                 }
 
                 aml_dtvsync->last_lookup_apts = apts;
+                aml_out->last_dec_consume_payload = consume_payload;
+                if (apts > delay_pts_diff) {
+                    new_apts = apts - delay_pts_diff;
+                } else {
+                    new_apts = 0;
+                }
+            } else if (aml_out->last_dec_consume_payload == consume_payload) {
+                apts = aml_dtvsync->last_lookup_apts;
                 if (apts > delay_pts_diff) {
                     new_apts = apts - delay_pts_diff;
                 } else {
@@ -5509,6 +5517,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     aml_out->is_ms12_main_decoder = true;
     aml_out->last_dec_out_pcm_frame = 0;
     aml_out->last_dec_out_frame = 0;
+    aml_out->last_dec_consume_payload = 0;
 
     ms12_dec->is_bypass_ms12 = is_ms12_passthrough(stream);
     ms12_dec->resume_state = MS12_RESUME_NONE;

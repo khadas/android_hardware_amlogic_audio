@@ -817,6 +817,7 @@ struct aml_stream_out {
     uint64_t last_hwsync_header_pts;
     uint64_t last_dec_out_frame;
     uint64_t last_dec_out_pcm_frame;
+    uint64_t last_dec_consume_payload;
     struct audio_config out_cfg;
     uint64_t us_used_last_write;
     bool offload_mute;
