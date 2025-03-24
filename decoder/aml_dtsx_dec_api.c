@@ -1396,6 +1396,10 @@ int dtsx_decoder_release_patch(aml_dec_t *aml_dec)
         aml_audio_resample_close(dtsx_dec->resample_handle);
         dtsx_dec->resample_handle = NULL;
     }
+    if (dtsx_dec->sample_convert_buf) {
+        aml_audio_free(dtsx_dec->sample_convert_buf);
+        dtsx_dec->sample_convert_buf = NULL;
+    }
     ring_buffer_release(&dtsx_dec->input_ring_buf);
     ring_buffer_release(&dtsx_dec->spdif_ring_buffer);
 

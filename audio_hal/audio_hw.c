@@ -906,7 +906,7 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
         ALOGE("%s, ret:%d, hw_sync_mode:%s", __func__, ret, out->hw_sync_mode?"is true":"is false");
     }
 
-    if (eDolbyMS12Lib == adev->dolby_lib_type || adev->ms12.dap_only_enable) {
+    if (eDolbyMS12Lib == adev->dolby_lib_type_last) {
         ret = str_parms_get_str(parms, "ms12_runtime", value, sizeof(value));
         if (ret >= 0) {
             char *parm = strstr(kvpairs, "=");
@@ -4523,7 +4523,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     }
 
 #ifndef AUDIO_HAL_DISABLE_MS12
-    if (eDolbyMS12Lib == adev->dolby_lib_type || adev->ms12.dap_only_enable) {
+    if (eDolbyMS12Lib == adev->dolby_lib_type_last) {
         ret = str_parms_get_str(parms, "ms12_runtime", value, sizeof(value));
         if (ret >= 0) {
             char *parm = strstr(kvpairs, "=");

@@ -363,7 +363,16 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 aml_audio_stream_volume_process(stream, dec_data, audio_bytes_per_sample(output_format), dec_pcm_data->data_ch, pcm_len);
 
                 if ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF)) {
-                   //Do nothing
+                    ///< VX will do donwmix 2ch after audio_VX_post_process(), otherwise other sound effects should be 2ch pcm.
+                    ///< TODO: Need to cover soundbar case.
+                    if (is_TV(adev) && dec_pcm_data->data_ch > 2) {
+                        AM_LOGW("PCM output setting may mismatch. ch:%d len:%d, force reset to 2ch for TV",
+                                dec_pcm_data->data_ch, dec_pcm_data->data_len);
+                        pcm_len = pcm_len / dec_pcm_data->data_ch * 2;
+                        dec_pcm_data->data_ch = 2;
+                        pcmDataFormat.channelCount = 2;
+                        pcmDataFormat.channelMask = audio_channel_out_mask_from_count(pcmDataFormat.channelCount);
+                    }
                 } else {
                     if (dec_pcm_data->data_ch == 6 || dec_pcm_data->data_ch == 8) {
                         //the output_format follow dts decoder output format
@@ -386,6 +395,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     }
                 }
 
+                /* Do speed processing. */
                 if (dtv_stream_flag && aml_out->output_speed && !is_float_equal(aml_out->output_speed, 1.0f)) {
                     speed_enable = true;
                     speed_select = aml_out->output_speed;
@@ -453,48 +463,42 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     }
                 }
 
+                /* Do hw mixing. */
+                ///< TODO: Hw mixing should be done before VX. HW mixing module needs to support 2ch and multi-channel mixing.
+                struct aml_hw_mixer_buffer in_buf;
+                size_t n_dap_used_bytes = 0;
+                in_buf.data = dec_data;
+                in_buf.bytes = pcm_len;
+                in_buf.format = output_format;
+                struct aml_hw_mixer_buffer out_buf;
+                out_buf.data = NULL;
+                out_buf.bytes = 0;
+                //using primary output format as hw mixer output format
+                out_buf.format = get_primary_out_format(adev);
+                aml_hw_mixer_mixing_by_format(&adev->hw_mixer, &in_buf, &out_buf);
 
-                if (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF) {
-                    if (is_TV(adev) && dec_pcm_data->data_ch > 2 && is_dts_format(aml_out->hal_internal_format)) {
-                        AM_LOGW("DTS/Dolby PCM output setting may not correct. ret:%d ch:%d len:%d, force reset to 2ch",
-                                ret, dec_pcm_data->data_ch, dec_pcm_data->data_len);
-                        pcm_len = pcm_len / dec_pcm_data->data_ch * 2;
-                        dec_pcm_data->data_ch = 2;
-                        pcmDataFormat.channelCount = 2;
-                        pcmDataFormat.channelMask = audio_channel_out_mask_from_count(pcmDataFormat.channelCount);
-                    }
-                }  else if (adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP && eDolbyMS12Lib == adev->dolby_lib_type_last) {
+                if (adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP && eDolbyMS12Lib == adev->dolby_lib_type_last) {
                     if (dec_pcm_data->data_ch == 2) {
                         /* amlogic simple dap(stereo pcm input) init and process */
                         int pp_ret = 0;
                         if (!adev->ms12.dap_only_enable) {
-                            pp_ret = aml_dap_open(aml_out, AUDIO_FORMAT_PCM_16_BIT, AUDIO_CHANNEL_OUT_STEREO, OUTPUT_ALSA_SAMPLERATE);
+                            pp_ret = aml_dap_open(aml_out, out_buf.format, AUDIO_CHANNEL_OUT_STEREO, OUTPUT_ALSA_SAMPLERATE);
                             if (pp_ret) {
-                                ALOGE("%s line %d pp_ret error %d lxs debug!\n", __func__, __LINE__, pp_ret);
+                                AM_LOGE("aml_dap_open failed. pp_ret:%d\n", pp_ret);
                             }
-                        }
-                        else {
+                        } else {
                             size_t n_dap_used_bytes = 0;
-                            pp_ret = aml_dap_process(stream, (char*)dec_data, pcm_len, &n_dap_used_bytes);
+                            if (out_buf.bytes > 0)
+                                pp_ret = aml_dap_process(stream, (char*)out_buf.data, out_buf.bytes, &n_dap_used_bytes);
                             if (pp_ret) {
-                                ALOGI("%s line %d pp_ret %d lxs debug!\n", __func__, __LINE__, pp_ret);
+                                AM_LOGI("aml_dap_process error:%d\n", pp_ret);
                             }
-                        }
-                    } else {
-                        if (is_TV(adev)) {
-                            AM_LOGW("DTS pcm output setting through DAP may mismatch. ret:%d ch:%d len:%d, force reset to 2ch for TV",
-                                    ret, dec_pcm_data->data_ch, dec_pcm_data->data_len);
-                            pcm_len = pcm_len / dec_pcm_data->data_ch * 2;
-                            dec_pcm_data->data_ch = 2;
-                            pcmDataFormat.channelCount = 2;
-                            pcmDataFormat.channelMask = audio_channel_out_mask_from_count(pcmDataFormat.channelCount);
                         }
                     }
                 } else {
                     if (adev->ms12.dap_only_enable)
                         aml_dap_close(&(adev->ms12));
                 }
-
 
                 if (aml_out->inputPortID == -1) {//need to init input port when stream first run here.
                     aml_out->audioCfg.channel_mask = outPcmBuffer->bufFormat.channelMask;//aml_out->hal_channel_mask;
@@ -523,30 +527,12 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 }
 
                 if (adev->ms12.dap_only_enable) {
-                    ;//do nothing here.
+                    ; ///< PCM is output via the MS12 thread.
                 }
                 else {
-                    /* For MS12 lib with DTS output, no submixer exists */
-                    if (eDolbyMS12Lib == adev->dolby_lib_type_last) {
-
-                        struct aml_hw_mixer_buffer in_buf;
-                        in_buf.data = dec_data;
-                        in_buf.bytes = pcm_len;
-                        in_buf.format = output_format;
-                        struct aml_hw_mixer_buffer out_buf;
-                        out_buf.data = NULL;
-                        out_buf.bytes = 0;
-                        //using primary output format as hw mixer output format
-                        out_buf.format = get_primary_out_format(adev);
-                        aml_hw_mixer_mixing_by_format(&adev->hw_mixer, &in_buf, &out_buf);
-                        if (out_buf.bytes > 0) {
-                            data_info.audio_format = out_buf.format;
-                            data_info.channel_mask = audio_channel_out_mask_from_count(dec_pcm_data->data_ch);
-                            ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, out_buf.data, out_buf.bytes, &data_info);
-                        }
-                    } else if (adev->useAudioMixer) {
+                    if (adev->useAudioMixer) {
                         if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
-                            check_audio_level("after process", dec_data, pcm_len);
+                            check_audio_level("after process", out_buf.data, out_buf.bytes);
                         }
                         aml_out->hwsync_header_stripped = true;
                         useAudioMixer = true;
@@ -555,13 +541,12 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                                 (aml_audio_device_contains_out_a2dp(adev->out_device) || aml_audio_device_contains_out_usb(adev->out_device)) &&
                                 ((adev->in_device & AUDIO_DEVICE_IN_HDMI) || (adev->in_device & AUDIO_DEVICE_IN_LINE))){
                             } else {
-                                tv_in_write(stream, dec_data, pcm_len);
-                                memset((char *)dec_data, 0, pcm_len);
+                                tv_in_write(stream, out_buf.data, out_buf.bytes);
+                                memset((char *)out_buf.data, 0, out_buf.bytes);
                             }
                         }
 
-                       {
-
+                        {
                             //config audioCfg with decoder output format of AudioBuffer
                             aml_out->audioCfg.format = outPcmBuffer->bufFormat.format;
                             aml_out->audioCfg.channel_mask = outPcmBuffer->bufFormat.channelMask;
@@ -571,16 +556,10 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                                 AM_LOGI(" written to audioMxier error:%d", ret);
                                 break;
                             }
+
                         }
                     } else { /*no submix */
                         //AM_LOGI("aml_hw_mixer -> hw_mix -> audio_output");
-                        struct aml_hw_mixer_buffer in_buf;
-                        in_buf.data = dec_data;
-                        in_buf.bytes = pcm_len;
-                        in_buf.format = output_format;
-                        struct aml_hw_mixer_buffer out_buf;
-                        out_buf.format = get_primary_out_format(adev);
-                        aml_hw_mixer_mixing_by_format(&adev->hw_mixer, &in_buf, &out_buf);
                         if (out_buf.bytes > 0) {
                             data_info.audio_format = out_buf.format;
                             data_info.channel_mask = audio_channel_out_mask_from_count(dec_pcm_data->data_ch);
