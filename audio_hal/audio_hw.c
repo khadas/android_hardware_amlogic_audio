@@ -5849,8 +5849,7 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
             audiohal_send_msg_2_ms12(&adev->ms12, MS12_MESG_TYPE_RESET_MS12_ENCODER);
             pthread_mutex_unlock(&adev->lock);
             /* if ms12 reconfig, do avsync */
-            acquire_dev_patch_lock(adev);
-            if (ret == 0 && is_dev_patch_exist(adev) &&
+            if (aml_out->is_tv_src_stream && ret == 0 && is_dev_patch_exist(adev) &&
                 (is_same_patch_src(adev, SRC_HDMIIN) ||
                  is_same_patch_src(adev, SRC_ATV) ||
                  is_same_patch_src(adev, SRC_LINEIN))) {
@@ -5858,7 +5857,6 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
                 tv_set_ease(aml_out, EaseIn);
                 ALOGI("set ms12, then do avsync!");
             }
-            release_dev_patch_lock(adev);
         }
     } else {
         bool is_compatible = false;
