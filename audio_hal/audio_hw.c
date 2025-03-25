@@ -7733,7 +7733,9 @@ int adev_create_audio_patch(struct audio_hw_device *dev,
         (src_config->ext.device.type == AUDIO_DEVICE_IN_BLUETOOTH_BLE) ||
         (src_config->ext.device.type == AUDIO_DEVICE_IN_BUILTIN_MIC) ||
         (src_config->ext.device.type == AUDIO_DEVICE_IN_ECHO_REFERENCE) ||
-        (src_config->ext.device.type == AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET)) {
+        (src_config->ext.device.type == AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET) ||
+        (src_config->ext.device.type == AUDIO_DEVICE_IN_USB_DEVICE) ||
+        (src_config->ext.device.type == AUDIO_DEVICE_IN_USB_HEADSET)) {
         ALOGD("voice search is in use, bypass adev_create_audio_patch()!!\n");
         //we can't return error to application because it maybe process the error .
 #ifdef AUDIOHAL_ENABLE_AIDL
