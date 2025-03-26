@@ -500,7 +500,6 @@ static int dra_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
     }
     dec_pcm_data->data_sr  = pAudioInfo.samplerate;
     dec_pcm_data->data_ch  = pAudioInfo.channels;
-    dec_pcm_data->data_format  = dra_config->dra_format;
     if (dec_pcm_data->data_len != ad_dec_pcm_data->data_len) {
         ALOGV("dec_pcm_data->data_len %d ad_dec_pcm_data->data_len %d", dec_pcm_data->data_len , ad_dec_pcm_data->data_len);
     }

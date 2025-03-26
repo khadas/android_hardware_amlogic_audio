@@ -2375,6 +2375,8 @@ int android_fmt_convert_to_dmx_fmt(audio_format_t android_fmt) {
             return ACODEC_FMT_PCM_S16LE;
         case AUDIO_FORMAT_AC4:
             return ACODEC_FMT_AC4;
+        case AUDIO_FORMAT_DRA:
+            return ACODEC_FMT_DRA;
         default:
             return ACODEC_FMT_NULL;
     }
@@ -2416,7 +2418,7 @@ audio_format_t tunerhal_fmt_to_native_fmt(int audioFormat) {
     case TUNERHAL_VORBIS:
         return AUDIO_FORMAT_VORBIS;
     case TUNERHAL_DRA:
-        return AUDIO_FORMAT_INVALID;
+        return AUDIO_FORMAT_DRA;
     default:
         return AUDIO_FORMAT_INVALID;
     }
