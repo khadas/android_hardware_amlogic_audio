@@ -942,6 +942,8 @@ struct aml_stream_out {
     struct ring_buffer *input_cache_rbuffer;
     int input_cache_frames;
     int input_start_threshold;
+    bool check_preempt_done;
+    bool is_preempted;
 };
 
 #ifdef LOWPOWER_DSP_FFV
