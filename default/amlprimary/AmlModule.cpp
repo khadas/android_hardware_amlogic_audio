@@ -559,42 +559,54 @@ ndk::ScopedAStatus AmlModule::generateHwAvSyncId(int32_t* _aidl_return) {
 }
 
 ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, AudioPatch* _aidl_return) {
+    bool isUpdatePatch = false;
+    auto& patches = getConfig().patches;
+    auto existing = patches.end();
+    if (in_requested.id != 0) {
+        existing = findById<AudioPatch>(patches, in_requested.id);
+        if (existing != patches.end()) {
+            isUpdatePatch = true;
+        }
+    }
+
     auto result = Module::setAudioPatch(in_requested,_aidl_return);
     auto& configs = getConfig().portConfigs;
     std::vector<int32_t> missingIds;
     if (result.isOk()) {
         auto sources = selectByIds<AudioPortConfig>(configs, in_requested.sourcePortConfigIds, &missingIds);
-        if (!missingIds.empty()) {
-            LOG(ERROR) << __func__ << ": following source port config ids not found: "
-                   << ::android::internal::ToString(missingIds);
-            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-        }
-
         std::unique_ptr<audio_port_config[]> halSources;
         if (::android::status_t status = AmlAidlConversion::audioPortConfigsToHal(sources,&halSources,true); status != ::android::OK) {
-             LOG(ERROR) << __func__ << ": sources  audioPortConfigsToHal fail"
+            LOG(ERROR) << __func__ << ": sources  audioPortConfigsToHal fail"
                    << ::android::internal::ToString(missingIds);
             Module::resetAudioPatch(_aidl_return->id);
             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
         }
 
         auto sinks = selectByIds<AudioPortConfig>(configs, in_requested.sinkPortConfigIds, &missingIds);
-        if (!missingIds.empty()) {
-            LOG(ERROR) << __func__ << ": following sink port config ids not found: "
-                   << ::android::internal::ToString(missingIds);
-            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-        }
         std::unique_ptr<audio_port_config[]> halSinks;
         if (::android::status_t status = AmlAidlConversion::audioPortConfigsToHal(sinks,&halSinks,false); status != ::android::OK) {
-             LOG(ERROR) << __func__ << ": following source port config ids not found: "
+            LOG(ERROR) << __func__ << ": sinks audioPortConfigsToHal fail: "
                    << ::android::internal::ToString(missingIds);
             Module::resetAudioPatch(_aidl_return->id);
             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
         }
+
+        if (isUpdatePatch) {
+            std::set<int32_t> oldsourcePortConfigIds(existing->sourcePortConfigIds.begin(),existing->sourcePortConfigIds.end());
+            std::set<int32_t> oldsinkPortConfigIds(existing->sinkPortConfigIds.begin(),existing->sinkPortConfigIds.end());
+            std::set<int32_t> newsourcePortConfigIds(_aidl_return->sourcePortConfigIds.begin(), _aidl_return->sourcePortConfigIds.end());
+            std::set<int32_t> newsinkPortConfigIds(_aidl_return->sinkPortConfigIds.begin(), _aidl_return->sinkPortConfigIds.end());
+            if (oldsourcePortConfigIds == newsourcePortConfigIds && oldsinkPortConfigIds == newsinkPortConfigIds) {
+                LOG(DEBUG) << __func__ << ":is same audiopatch return,existing patch :" << existing->toString() << ",_aidl_return:"<< _aidl_return->toString();
+                return result;
+            }
+            LOG(DEBUG) << __func__ << ":is update audiopatch mHWDevice release_audio_patch first patch id :" << in_requested.id;
+            ::android::status_t halstatus = mHWDevice->release_audio_patch(mHWDevice, static_cast<audio_patch_handle_t>(in_requested.id));
+        }
+
         audio_patch_handle_t halPatch = _aidl_return->id;
-        LOG(DEBUG) << __func__ << ":  mHWDevice->create_audio_patch" << " halPatch start" << halPatch;
+        LOG(DEBUG) << __func__ << ":  mHWDevice->create_audio_patch" << "patch id:" << halPatch;
         ::android::status_t halstatus = mHWDevice->create_audio_patch(mHWDevice, sources.size(), &halSources[0], sinks.size(), &halSinks[0], &halPatch);
-        LOG(DEBUG) << __func__ << ": mHWDevice->create_audio_patchl  halstatus:" << halstatus;
         if (halstatus != 0) {
             LOG(ERROR) << __func__ << ": mHWDevice->create_audio_patchl fail halstatus: Module::resetAudioPatch _aidl_return->id" << _aidl_return->id;
             Module::resetAudioPatch(_aidl_return->id);
