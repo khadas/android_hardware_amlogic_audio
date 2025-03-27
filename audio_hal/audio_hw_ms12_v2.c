@@ -823,6 +823,20 @@ void set_ms12_decoder_sleep_time(struct audio_stream_out *stream, int time_us)
              stream, aml_out->ms12_dec_handle, time_us, ret);
 }
 
+void set_ms12_decoder_continuous_mute(struct audio_stream_out *stream, int mute)
+{
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_MUTE, &mute, sizeof(mute));
+    }
+    ALOGI("stream:%p ms12_dec_handle:%p set decoder continuous mute %d. ret %d",
+             stream, aml_out->ms12_dec_handle, mute, ret);
+}
+
 void set_ms12_decoder_parameters(struct aml_audio_device *adev, char * parm)
 {
     char *saveptr = NULL;
