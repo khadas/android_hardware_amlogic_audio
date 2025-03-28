@@ -762,7 +762,8 @@ ssize_t hw_write (struct audio_stream_out *stream
                 }
             }
         }
-        aml_out->stream_status = STREAM_HW_WRITING;
+        if (ret == 0)
+            aml_out->stream_status = STREAM_HW_WRITING;
     }
 
     if (eDolbyMS12Lib == adev->dolby_lib_type && !is_bypass_dolbyms12(stream)) {
@@ -890,6 +891,8 @@ ssize_t hw_write (struct audio_stream_out *stream
                 }
             }
         }
+    } else {
+        usleep(5000);
     }
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
         latency_frames = aml_audio_out_get_ms12_latency_frames(stream);
