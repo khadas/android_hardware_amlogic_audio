@@ -199,6 +199,17 @@ void dtv_audio_sync_nonms12_pts_update(struct audio_stream_out *stream, dec_data
     }
 }
 
+int get_dtv_sound_channel_mode(struct audio_stream_out *stream) {
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    int path_id = aml_out->demux_id;
+    aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(adev);
+    aml_dtv_audiopara_t *dtv_audio_info = &dtv_audio_context->instances[path_id].dtv_audio_info;
+
+    return dtv_audio_info->output_mode;
+}
+
+
 dtvsync_process_res dtv_audio_sync_non_ms12_process(struct audio_stream_out *stream, void *abuffer) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
@@ -218,7 +229,6 @@ dtvsync_process_res dtv_audio_sync_non_ms12_process(struct audio_stream_out *str
     if (aml_out->offload_mute) {
         memset(outPcmBuffer->pData, 0, outPcmBuffer->size);
     }
-    aml_audio_switch_output_mode((int16_t *)outPcmBuffer->pData, outPcmBuffer->size, aml_dec->output_format, dtv_audio_info->output_mode);
 
     if (dtvsync) {
         int alsa_latency = 90 *(out_get_alsa_latency_frames(stream)  * 1000) / aml_out->config.rate;
