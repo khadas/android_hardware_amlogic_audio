@@ -6085,6 +6085,18 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     }
     R_CHECK_POINTER_LEGAL(-1, buffer,);
 
+    /* DTS needs update in decode flow, because the update type of DTS depend on its' license,  rather than Android defined natively dts format. */
+    /* For Dolby stream, if MM ac4 stream update audio format at here, for some special ac4 streams, audio info banner can pop up late. */
+    /* So, except for MM ac4 stream update after ac4 parser,*/
+    /* other Dolby stream(sunch as: DD/DDP/MAT/TRUE_HD stream under MM/HDMI-IN/DTV, ac4 stream under HDMI-IN/DTV) update audio format at here to display audio info banner. */
+    if (!is_dts_format(aml_out->hal_internal_format) && (aml_out->hal_internal_format != AUDIO_FORMAT_AC4)) {
+        update_audio_format(adev, aml_out->hal_internal_format);
+    }
+
+    if ((aml_out->hal_internal_format == AUDIO_FORMAT_AC4) && is_tv_stream_out(aml_out)) {
+        update_audio_format(adev, aml_out->hal_format);
+    }
+
     //this is a temp solution for DTS dca
     //dca not support multi instance, drop these data
     if ((AUDIO_FORMAT_DTS == aml_out->hal_internal_format || AUDIO_FORMAT_DTS_HD == aml_out->hal_internal_format)
@@ -7371,11 +7383,6 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     }
 
     aml_audio_trace_int("out_write_new", 0);
-
-    /* update audio format to display audio info banner.*/
-    /* DTS needs earlier update in decode flow */
-    if (!is_dts_format(aml_out->hal_internal_format) && (aml_out->hal_internal_format != AUDIO_FORMAT_AC4))
-        update_audio_format(adev, aml_out->hal_internal_format);
 
     if (ret > 0) {
         aml_out->total_write_size += ret;

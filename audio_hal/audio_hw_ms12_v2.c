@@ -1903,6 +1903,7 @@ int dolby_ms12_main_process(
                     ALOGE("wrong ac4 frame size");
                     goto exit;
                 }
+                /*MM ac4 stream update audio format to display audio info banner*/
                 update_audio_format(adev, ms12_hal_format);
 
             }

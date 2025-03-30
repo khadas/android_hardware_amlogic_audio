@@ -1146,11 +1146,16 @@ static int update_audio_hal_info(struct aml_audio_device *adev, audio_format_t f
 #endif
     bool is_headphone_x = 0;
     bool is_dolby_atmos_off = 0;
+    struct aml_stream_out * stream = NULL;
 
     if (is_dolby_ms12_support_compression_format(format)) {
         update_threshold = DOLBY_FMT_UPDATE_THRESHOLD;
-        if ((format == AUDIO_FORMAT_AC4) && (!is_same_patch_src(adev, SRC_DTV))) {
-            update_threshold = DOLBY_AC4_FMT_UPDATE_THRESHOLD;
+        if (format == AUDIO_FORMAT_AC4) {
+            for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
+                stream = adev->active_outputs[i];
+                if (stream && stream->is_ms12_main_decoder && (!is_tv_stream_out(stream)))
+                    update_threshold = DOLBY_AC4_FMT_UPDATE_THRESHOLD;
+            }
         }
     } else if (is_dts_format(format)) {
         update_threshold = DTS_FMT_UPDATE_THRESHOLD;
