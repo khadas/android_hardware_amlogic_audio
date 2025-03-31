@@ -5097,40 +5097,6 @@ static int nbytes_of_dolby_ms12_downmix_output_pcm_frame()
     return pcm_out_channels*bytes_per_sample;
 }
 
-static void patch_set_ms12_start_threshold(struct aml_audio_device *adev, audio_format_t fmt) {
-    struct aml_audio_patch *patch = get_dev_patch(adev);
-    audio_devices_t src = patch->input_src;
-    bool set_start_threshold = false;
-    int start_threshold = 0;
-
-    if (src != AUDIO_DEVICE_IN_HDMI && src != AUDIO_DEVICE_IN_HDMI_ARC) {
-        ALOGI("%s line %d out port not need to set start threshold out", __FUNCTION__, __LINE__);
-        return;
-    }
-
-    if ((fmt == AUDIO_FORMAT_AC3) || (fmt == AUDIO_FORMAT_E_AC3)) {
-        dolby_ms12_set_enforce_timeslice(true);
-        ALOGI("hdmi/arc in ddp/dd case, use enforce timeslice");
-    }
-
-    if ((src == AUDIO_DEVICE_IN_HDMI) && (fmt == AUDIO_FORMAT_AC3 || fmt == AUDIO_FORMAT_E_AC3 ||
-        fmt == AUDIO_FORMAT_E_AC3_JOC || fmt == AUDIO_FORMAT_MAT)) {
-        set_start_threshold = true;
-        start_threshold = 1536;
-    } else if (patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC && (fmt == AUDIO_FORMAT_AC3 || fmt == AUDIO_FORMAT_E_AC3 || fmt == AUDIO_FORMAT_E_AC3_JOC)) {
-        set_start_threshold = true;
-        start_threshold = 1792;//duration of DD/DDP is 1536(32ms), the start threshold must be larger than 1536.
-    }
-
-    if (set_start_threshold) {
-        struct dolby_ms12_desc *ms12 = &(adev->ms12);
-        /* For MAT HBR, set ms12 start threshold about 2 frames */
-        set_ms12_set_main_start_threshold(ms12, start_threshold);
-        ALOGI("hdmi/arc in ddp/mat case, set start threshold %d", start_threshold);
-    }
-    return;
-}
-
 void dolby_ms12_create_dec_handle(struct audio_stream_out *stream) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct dolby_ms12_dec_desc *dec_handle = NULL;
@@ -5267,9 +5233,6 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         set_ms12_ac4_presentation_group_index(stream, media_presentation_id);
     }
 
-    if (patch) {
-        patch_set_ms12_start_threshold(adev, hal_internal_format);
-    }
     if (patch && patch->input_src == AUDIO_DEVICE_IN_HDMI) {
         if ((hal_internal_format == AUDIO_FORMAT_AC3) || (hal_internal_format == AUDIO_FORMAT_E_AC3)) {
             codec_info.s32EnforceTimeslice = 1;
@@ -5306,6 +5269,25 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language(stream, adev->ms12.pat);
         set_ms12_ac4_presentation_group_index(stream, media_presentation_id);
     }
+
+    if (patch && (patch->input_src == AUDIO_DEVICE_IN_HDMI || patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC)) {
+        if (hal_internal_format == AUDIO_FORMAT_AC3 ||
+            hal_internal_format == AUDIO_FORMAT_E_AC3 ||
+            hal_internal_format == AUDIO_FORMAT_E_AC3_JOC ||
+            hal_internal_format == AUDIO_FORMAT_MAT) {
+
+            int start_threshold = 1536;
+            if (patch->input_src == AUDIO_DEVICE_IN_HDMI)
+                start_threshold = 1536;
+            else if (patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC)
+                start_threshold = 1792;
+
+            /* For MAT HBR, set ms12 start threshold about 2 frames */
+            set_ms12_set_main_start_threshold(stream, start_threshold);
+            ALOGI("hdmi/arc/earc in ddp/mat case, set start threshold %d", start_threshold);
+        }
+    }
+
     set_ms12_content_volume_leveler(stream, adev->ms12.dap_leveler);
     set_ms12_content_dialogue_enhancer(stream, adev->ms12.dap_dialogue_enhancer);
 
@@ -6214,13 +6196,15 @@ void set_ms12_scheduler_sleep(struct dolby_ms12_desc *ms12, bool enable_sleep)
     }
 }
 
-void set_ms12_set_main_start_threshold(struct dolby_ms12_desc *ms12, int start_threshold)
+void set_ms12_set_main_start_threshold(struct audio_stream_out *stream, int start_threshold)
 {
-    char parm[64] = "";
-
-    sprintf(parm, "%s %d", "-main_start_threshold", start_threshold);
-    if ((strlen(parm)) > 0 && ms12) {
-        aml_ms12_update_runtime_params(ms12, parm);
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle,
+            MS12_CODEC_PARAMETER_MAIN_START_THRESHOLD, &start_threshold, sizeof(start_threshold));
     }
 }
 
