@@ -71,6 +71,7 @@ typedef struct _aml_mmap_audio_client_st {
     struct audioCfg                 stCfg;
     enum aml_mmap_audio_status_t    status;
     bool                            bBufferReady;
+    bool                            bMute;
     pthread_mutex_t                 statusMutex;
 } aml_mmap_audio_client_st;
 
@@ -88,6 +89,7 @@ typedef struct _aml_mmap_audio_manager_st {
     bool                            bUseThread;
     aml_mmap_thread_param_st        stThreadParam;
     bool                            bSupportDmaBuffer;
+    bool                            bNetflixStreamMute;
 } aml_mmap_audio_manager_st;
 
 
@@ -822,6 +824,7 @@ void* mmap_audio_new_manager(bool is_ms12)
     pstManager->s32WriteSizeFrame = MMAP_WRITE_SIZE_FRAME;
     pstManager->s32BufferBurstNum = MMAP_BUFFER_BURSTS_NUM;
     pstManager->u64WritePeriodTimeNano = MMAP_WRITE_PERIOD_TIME_NANO;
+    pstManager->bNetflixStreamMute = false;
 
     if (is_ms12) {
         pstManager->bUseThread = true;
@@ -951,6 +954,7 @@ int mmap_audio_register_client(void *pstManager, struct aml_stream_out *aml_out)
     pstMmapClient->u32BytesAvail = 0;
     pstMmapClient->u32FramesAvail = 0;
     pstMmapClient->stStream = aml_out;
+    pstMmapClient->bMute = false;
     memcpy(&pstMmapClient->stCfg, &audio_cfg, sizeof(audio_cfg));
     pstMmapClient->status = MMAP_INIT;
     pstMmapClient->bBufferReady = false;
@@ -1122,7 +1126,7 @@ static void mmap_audio_set_buffer_ready(void *pstManager, int client_id, bool bu
 }
 
 
-static int mmap_audio_process_client_data(aml_mmap_audio_client_st *pstMmapClient, int frames)
+static int mmap_audio_process_client_data(aml_mmap_audio_manager_st *pstMmapManager, aml_mmap_audio_client_st *pstMmapClient, int frames)
 {
     if (pstMmapClient == NULL || frames <= 0) {
         return -1;
@@ -1214,6 +1218,19 @@ static int mmap_audio_process_client_data(aml_mmap_audio_client_st *pstMmapClien
     pstMmapClient->u32BytesAvail = u32BurstSizeByte;
     pstMmapClient->u32FramesAvail = frames;
 
+    if (pstMmapManager->bNetflixStreamMute && out->is_netflix_src_stream) {
+        if (!pstMmapClient->bMute) {
+            if (out->hal_format == AUDIO_FORMAT_PCM_32_BIT) {
+                audio_fade_func_32bit(pu8TempBufferAddr, u32BurstSizeByte, 0, out->hal_ch);
+            } else {
+                audio_fade_func_16bit(pu8TempBufferAddr, u32BurstSizeByte, 0, out->hal_ch);
+            }
+            pstMmapClient->bMute = true;
+        } else {
+            memset(pu8TempBufferAddr, 0, u32BurstSizeByte);
+        }
+    }
+
     // NTS AUDIO-AGGRPLAYDELAY
     // All ui audio data should be played and stop-start latency still be short.
     pthread_mutex_lock(&pstMmapClient->statusMutex);
@@ -1254,7 +1271,7 @@ int mmap_audio_process_data(void *pstManager, int frames)
     for (client_id = 0; client_id < AML_MMAP_AUDIO_CLIENT_MAX_NUM; client_id++) {
         pstMmapClient = pstMmapManager->pstClientList[client_id];
         if (pstMmapClient && pstMmapClient->stStream) {
-            process_frames = mmap_audio_process_client_data(pstMmapClient, frames);
+            process_frames = mmap_audio_process_client_data(pstMmapManager, pstMmapClient, frames);
             if (process_frames > 0) {
                 ret_frames = process_frames;
                 pstMmapManager->u32ProcessFrames = process_frames;
@@ -1436,3 +1453,11 @@ int mmap_audio_read_client_data(void *pstManager, int client_id, uint8_t *pu8Dat
     return u32CopyBytes;
 }
 
+void mmap_audio_set_netflix_stream_mute(void *pstManager, bool mute)
+{
+    aml_mmap_audio_manager_st *pstMmapManager = pstManager;
+    if (pstMmapManager == NULL) {
+        return;
+    }
+    pstMmapManager->bNetflixStreamMute = mute;
+}

@@ -78,5 +78,6 @@ int mmap_audio_get_burst_info(void *pstMananger, int32_t *ps32WriteSizeFrame, in
 
 bool mmap_audio_has_active_client(void *pstMananger);
 int mmap_audio_max_client_num();
+void mmap_audio_set_netflix_stream_mute(void *pstManager, bool mute);
 
 #endif

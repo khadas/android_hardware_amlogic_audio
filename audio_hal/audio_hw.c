@@ -4216,6 +4216,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
             } else {
                 set_ms12_set_compressor_profile(ms12, MS12_COMPRESSOR_STANDARD_FILM);
             }
+            mmap_audio_set_netflix_stream_mute(adev->mmap_audio_manager, !val);
 
             if (adev->is_netflix) {
                 aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_RUNNING);
@@ -4296,6 +4297,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         if (ret >= 0) {
             ALOGI("%s ignore the continuous_audio_mode!\n", __func__ );
             adev->is_netflix = val;
+            mmap_audio_set_netflix_stream_mute(adev->mmap_audio_manager, !val);
             goto exit;
         }
     }
