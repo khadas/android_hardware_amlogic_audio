@@ -867,7 +867,7 @@ static ssize_t usb_data_resample_process(struct usb_out *out,
         resample_cfg.input_sr  = out->hal_config.rate;
         resample_cfg.output_sr = out->proxy_config.rate;
         if (out->usb_resample_handle == NULL) {
-            AM_LOGI("resample init, rate: %d -> %d, ch:%d format=%x", resample_cfg.input_sr, resample_cfg.output_sr,
+            AM_LOGI("resample init, rate: %u -> %u, ch:%d format=%x", resample_cfg.input_sr, resample_cfg.output_sr,
                 resample_cfg.channels, resample_cfg.aformat);
             int ret = aml_audio_resample_init(&out->usb_resample_handle, AML_AUDIO_SIMPLE_RESAMPLE, &resample_cfg);
             if (ret < 0) {
@@ -875,7 +875,7 @@ static ssize_t usb_data_resample_process(struct usb_out *out,
                 return 0;
             }
         } else {
-            AM_LOGI("resample reconfig, input_sr changed %d -> %d", out->usb_resample_handle->resample_config.input_sr, out->hal_config.rate);
+            AM_LOGI("resample reconfig, input_sr changed %u -> %u", out->usb_resample_handle->resample_config.input_sr, out->hal_config.rate);
             memcpy(&out->usb_resample_handle->resample_config, &resample_cfg, sizeof(audio_resample_config_t));
             aml_audio_resample_reset(out->usb_resample_handle);
         }
@@ -950,7 +950,7 @@ ssize_t usb_out_write(struct usb_out *out, const void *buffer, size_t bytes)
         resample_bytes = usb_data_resample_process(out,
             wr_buf, bytes, &resample_buf);
         if (resample_bytes < 0) {
-            AM_LOGE("resample_bytes=%d", resample_bytes);
+            AM_LOGE("resample_bytes=%zu", resample_bytes);
             return 0;
         }
         wr_buf = resample_buf;

@@ -390,7 +390,7 @@ int aml_audio_enhancement_module_process(void *handle, audio_buffer_t *inBuf, au
         ALOGI("realloc output_ringbuffer for for audio enhancement failed, new size:%d", output_rbuffer->size);
     }
 
-    ALOGV("%s(): src_frame_size:%d, inBuf.frameCount:%d, ringbuffer read space:%d, process_buffer:%p src_data_bytes:%d",
+    ALOGV("%s(): src_frame_size:%u, inBuf.frameCount:%zu, ringbuffer read space:%d, process_buffer:%p src_data_bytes:%u",
             __func__, src_frame_size, inBuf->frameCount, get_buffer_read_space(input_rbuffer),
             pAudioEnhancementModule->process_buffer, src_data_bytes);
 
@@ -452,7 +452,7 @@ int aml_audio_enhancement_module_process(void *handle, audio_buffer_t *inBuf, au
             }
         }
 
-        ALOGV("%s(): src_frame_size:%d, inBuf.frameCount:%d, output_rbuffer write space:%d",
+        ALOGV("%s(): src_frame_size:%u, inBuf.frameCount:%zu, output_rbuffer write space:%d",
             __func__, src_frame_size, inBuf->frameCount, get_buffer_write_space(output_rbuffer));
 
         ring_buffer_write(output_rbuffer, u8PackedOutBuf, process_byte, UNCOVER_WRITE);
