@@ -134,6 +134,11 @@ void* aml_audio_debug_malloc(size_t size, const char * file_name, uint32_t line)
     if (pointer == NULL) {
         return NULL;
     }
+
+    if (gaudio_malloc_handle == NULL) {
+        return pointer;
+    }
+
     malloc_node = (struct aml_malloc_node *)malloc(sizeof(struct aml_malloc_node));
     if (malloc_node == NULL) {
         free(pointer);
@@ -161,6 +166,11 @@ void* aml_audio_debug_realloc(void* pointer, size_t bytes, const char * file_nam
     if (new_pointer == NULL) {
         return NULL;
     }
+
+    if (gaudio_malloc_handle == NULL) {
+        return pointer;
+    }
+
     malloc_node = (struct aml_malloc_node *)malloc(sizeof(struct aml_malloc_node));
     if (malloc_node == NULL) {
         free(new_pointer);
@@ -186,6 +196,11 @@ void* aml_audio_debug_calloc(size_t nmemb, size_t bytes, const char * file_name,
     if (pointer == NULL) {
         return NULL;
     }
+
+    if (gaudio_malloc_handle == NULL) {
+        return pointer;
+    }
+
     malloc_node = (struct aml_malloc_node *)malloc(sizeof(struct aml_malloc_node));
     if (malloc_node == NULL) {
         free(pointer);
@@ -203,7 +218,7 @@ void* aml_audio_debug_calloc(size_t nmemb, size_t bytes, const char * file_name,
 
 void aml_audio_debug_free(void* pointer)
 {
-    if (pointer) {
+    if (pointer && gaudio_malloc_handle) {
         remove_malloc_item(pointer);
     }
     free(pointer);
