@@ -313,7 +313,7 @@ ndk::ScopedAStatus AmlModule::openInputStream(const OpenInputStreamArguments& in
             portConfigIt->sampleRate.value().value, &minimumStreamBufferSizeFrames).isOk()) {
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
     }
-    if ((AmlbufferSizeFrames >= aml_in_args.bufferSizeFrames) && (minimumStreamBufferSizeFrames == aml_in_args.bufferSizeFrames)) {
+    if (((int64_t)AmlbufferSizeFrames >= aml_in_args.bufferSizeFrames) && (minimumStreamBufferSizeFrames == aml_in_args.bufferSizeFrames)) {
         aml_in_args.bufferSizeFrames = AmlbufferSizeFrames;
     }
     LOG(DEBUG) << __func__ << ":mHWDevice open_input_stream succeed ioHandle:" << ioHandle << ", in_buffer_size:" << in_buffer_size
