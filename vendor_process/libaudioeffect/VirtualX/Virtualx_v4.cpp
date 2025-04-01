@@ -65,6 +65,8 @@ extern "C" {
 #define MAX_AEQ_BAND_NUM                ( 5   )
 #define AM_ARRAY_SIZE(_a)    (sizeof(_a)/sizeof((_a)[0]))
 #define DC_MODE_NUM_MAX                   4
+#define PCM_FADE_MUTE_COUNT               8
+#define PCM_FADE_FRAME_LENGTH             3072
 
 #if defined(__LP64__)
 #define LIBVX_PATH_A "/vendor/lib64/soundfx/libvxv4.so"
@@ -206,6 +208,12 @@ typedef struct vxdata_s {
     Advanced_cfg advancedUserCfg;
 } vxdata;
 
+struct SimpleFadeIn {
+    bool enable;
+    int mute_count;
+    size_t fade_length;
+    size_t fade_frames;
+};
 
 /* DTS VX V4 context */
 typedef struct vxContext_s {
@@ -230,7 +238,52 @@ typedef struct vxContext_s {
     int32_t                         left_process_pBuffer[VIRTUALX_FRAME_SIZE * VIRTUALX_MAX_IN_CHANNELS];
     bool                            vx_effect_enable;
     vxdata                          gvxdata;
+    //fade processing
+    SimpleFadeIn fadeInIns;
 } vxContext;
+
+void start_pcm_fade_in(struct SimpleFadeIn *fadeIn, int muteCount, int frameCount)
+{
+    fadeIn->enable = true;
+    fadeIn->mute_count = muteCount;
+    fadeIn->fade_length = frameCount;
+    fadeIn->fade_frames = 0;
+    ALOGD("%s() mute_count:%d frames:%d", __func__, muteCount, frameCount);
+}
+
+void pcm_fade_in(struct SimpleFadeIn *fadeIn, int32_t *buffer, size_t frame_count) {
+    if (!fadeIn || !buffer || !fadeIn->enable || fadeIn->fade_length == 0 || frame_count == 0) {
+        return;
+    }
+
+    size_t fade_length = fadeIn->fade_length;
+    float factor = 0.0;
+
+    if (fadeIn->mute_count != 0) {
+        memset(buffer, 0, frame_count * sizeof(int32_t) * 2 /*channel*/);
+        fadeIn->mute_count--;
+        goto _exit;
+    }
+
+    for (size_t i = 0; i < frame_count * 2; i += 2) {
+        factor = (float)fadeIn->fade_frames / (float) fade_length;
+        if (factor >= 1.0000) {
+            factor = 1.0000;
+        }
+        buffer[i] = (int32_t)(buffer[i] * factor);
+        buffer[i + 1] = (int32_t)(buffer[i + 1] * factor);
+        fadeIn->fade_frames++;
+    }
+
+    if (fadeIn->fade_frames >= fade_length) {
+       fadeIn->enable = false;
+       fadeIn->fade_frames = 0;
+    }
+
+_exit:
+    ALOGD("%s() Enable:%d muteCount:%d fadeFrames:%zu fadeLength:%zu factor:%.3f\n", __func__,
+        fadeIn->enable, fadeIn->mute_count, fadeIn->fade_frames, fade_length, factor);
+}
 
 /**************************** VX V4 parameters APIs***************************************/
 enum vx_param_mode_t {
@@ -2743,7 +2796,11 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
                 if (paramIndex == VIRTUALX_PARAM_ENABLE) {
                     setParameters(String8("Effect_enable=VX_OFF"));
                 }
+
+                Virtualx_reset(pContext);
             }
+
+            start_pcm_fade_in(&pContext->fadeInIns, PCM_FADE_MUTE_COUNT, PCM_FADE_FRAME_LENGTH);
 
             ALOGI("Set VirtualX: %s value:%d ret:%d", value ? "Enable" : "Disable", value, ret);
             break;
@@ -3161,10 +3218,10 @@ static int Virtualx_release(vxContext *pContext)
 }
 
 #ifdef DEBUG_VX
-static int getprop_bool(const char *path)
+int getprop_bool(const char *path)
 {
-    char buf[PROPERTY_VALUE_MAX];
-    int ret = -1;
+    char buf[PROPERTY_VALUE_MAX] = {'\0'};
+    int ret = 0;
 
     ret = property_get(path, buf, NULL);
     if (ret > 0) {
@@ -3211,6 +3268,18 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
 
     if (!data->enable || !pContext->gVXLibHandler) {
         if (inBuffer->raw == outBuffer->raw) {
+            if (pContext->fadeInIns.enable) {
+                pcm_fade_in(&pContext->fadeInIns, out, vx_frameCount);
+#ifdef DEBUG_VX
+                if (VX_prop) {
+                    FILE *dump_fp = fopen("/data/vendor/audiohal/audio_vx_in_fade.pcm", "a+");
+                    if (dump_fp != NULL) {
+                        fwrite((void*)out, 1, vx_frameCount * sizeof(int32_t) * 2, dump_fp);
+                        fclose(dump_fp);
+                    }
+                }
+#endif
+            }
             return 0;
         }
 
@@ -3265,24 +3334,11 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
 
         (pContext->gVirtualxapi.vx_v4_process)(pContext->ppMappedInCh, pContext->ppMappedOutCh);
 
-#ifdef DEBUG_VX
-        int32_t *output = out;
-#endif
         for (int sampleCount = 0; sampleCount < VIRTUALX_FRAME_SIZE; sampleCount++) {
             //TODO: should match different output channel
             *out++  = pContext->ppMappedOutCh[0][sampleCount];
             *out++  = pContext->ppMappedOutCh[1][sampleCount];
         }
-
-#ifdef DEBUG_VX
-        if (VX_prop) {
-            FILE *dump_fp = fopen("/data/vendor/audiohal/audio_vx_output.pcm", "a+");
-            if (dump_fp != NULL) {
-                fwrite((void*)output, 1, VIRTUALX_FRAME_SIZE * 2 * sizeof(int32_t), dump_fp);
-                fclose(dump_fp);
-            }
-        }
-#endif
     }
 
     out = (int32_t *)outBuffer->raw;
@@ -3303,6 +3359,29 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
     if (pContext->left_process_bytes > 0) {
         memcpy(pContext->left_process_pBuffer, (int8_t *)out + (vx_frameCount * sizeof(int32_t) * pContext->effect_ch_out), pContext->left_process_bytes);
     }
+
+    if (pContext->fadeInIns.enable) {
+        pcm_fade_in(&pContext->fadeInIns, out, vx_frameCount);
+#ifdef DEBUG_VX
+        if (VX_prop) {
+            FILE *dump_fp = fopen("/data/vendor/audiohal/audio_vx_out_fade.pcm", "a+");
+            if (dump_fp != NULL) {
+                fwrite((void*)out, 1, vx_frameCount * sizeof(int32_t) * 2, dump_fp);
+                fclose(dump_fp);
+            }
+        }
+#endif
+    }
+
+#ifdef DEBUG_VX
+    if (VX_prop) {
+        FILE *dump_fp = fopen("/data/vendor/audiohal/audio_vx_end_output.pcm", "a+");
+        if (dump_fp != NULL) {
+            fwrite((void*)out, 1, vx_frameCount * 2 * sizeof(int32_t), dump_fp);
+            fclose(dump_fp);
+        }
+    }
+#endif
 
     outBuffer->frameCount = vx_frameCount;
 
