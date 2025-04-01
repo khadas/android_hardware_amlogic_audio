@@ -14,6 +14,7 @@ LOCAL_SHARED_LIBRARIES := \
     libutils \
     libamaudioutils \
     libaudioutils \
+    libamaudioutils_boot
 
 LOCAL_HEADER_LIBRARIES := \
     libeigen \

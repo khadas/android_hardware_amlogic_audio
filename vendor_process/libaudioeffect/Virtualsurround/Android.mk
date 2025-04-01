@@ -11,7 +11,8 @@ LOCAL_SHARED_LIBRARIES := \
     libdl \
     libutils \
     libaudioutils \
-    libamaudioutils
+    libamaudioutils \
+    libamaudioutils_boot
 
 LOCAL_STATIC_LIBRARIES := \
     libmusicbundle

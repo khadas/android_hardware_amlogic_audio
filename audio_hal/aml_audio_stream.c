@@ -421,6 +421,7 @@ void get_sink_format(struct audio_stream_out *stream)
     }
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
+    adev->sink_format_updating = true;
     /*set default value for sink_audio_format/optical_audio_format*/
     audio_format_t sink_audio_format = AUDIO_FORMAT_PCM_16_BIT;
     audio_format_t optical_audio_format = AUDIO_FORMAT_PCM_16_BIT;
@@ -432,6 +433,10 @@ void get_sink_format(struct audio_stream_out *stream)
     get_sink_pcm_capability(adev);
 
     adev->bDVEnable = get_sink_dv_capability();
+
+    // After all sink capability updated
+    adev->sink_format_updating = false;
+
     char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     char str2Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     AM_LOGI("out:%p out devices:%s cur_out_devices:%s format:%s(%#x) digital_mode(%s) sink cap:%s(%#x)", aml_out,
