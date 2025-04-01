@@ -334,6 +334,17 @@ void do_patch_source_routing(struct patch_manager *patch_mgr, audio_devices_t in
     }
 }
 
+void release_atv_audio_patch(struct aml_audio_device *aml_dev)
+{
+    struct audio_patch *AudPatchTmp = NULL;
+    struct patch_manager *patch_manager = aml_dev->patch_manager;
+
+    get_audio_patch_by_src_dev(&aml_dev->hw_device, AUDIO_DEVICE_IN_TV_TUNER, &AudPatchTmp);
+    if (AudPatchTmp) {
+        patch_manager->release_patch(patch_manager, PATCH_TYPE_TV, AudPatchTmp->id);
+    }
+}
+
 static int create_patch_internal(struct patch_manager *patch_mgr,
                                  int patch_src,
                                  audio_devices_t src_device,
@@ -391,6 +402,12 @@ static int create_patch_internal(struct patch_manager *patch_mgr,
         break;
 #ifdef ENABLE_DVB_PATCH
     case PATCH_TYPE_DTV:
+        if (is_dev_patch_running(patch_mgr->adev) && is_same_patch_src(patch_mgr->adev, SRC_ATV)) {
+            // this is to handle atv->dtv case
+            ALOGI("%s, atv->dtv", __func__);
+            release_atv_audio_patch(patch_mgr->adev);
+        }
+
         ret = create_dtv_patch((struct aml_audio_patch **)&patch_set_new->aml_audio_patch,
                  AUDIO_DEVICE_IN_TV_TUNER_DTV, AUDIO_DEVICE_OUT_SPEAKER);
         if (ret == 0) {
@@ -933,20 +950,18 @@ int patch_mgr_create_patch(struct aml_audio_device *aml_dev,
                 audioDevType2Str(sink_config->ext.device.type), sink_config->id, patchSrc2Str(patch_source));
             char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
             AM_LOGI("hal input port:%s, all output dev:%s", inputPort2Str(inport), aml_audio_device_to_string(aml_dev->out_device, str1Buf));
-            if (patch_source != SRC_ATV) {
-                ret = patch_mgr->create_patch(patch_mgr,
-                                              patch_source, src_config->ext.device.type,
-                                              aml_audio_device_to_mask(aml_dev->cur_out_devices),
-                                              (patch_source == SRC_DTV) ? PATCH_TYPE_DTV:PATCH_TYPE_TV,
-                                              handle);
-                if (ret != 0) {
-                    unregister_audio_patch(dev, patch_set);
-                    patch_set = NULL;
-                    ret = -EINVAL;
-                    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
-                    AM_LOGE("create tv patch failed, all_out_devices:%s.",
-                        aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
-                }
+            ret = patch_mgr->create_patch(patch_mgr,
+                                          patch_source, src_config->ext.device.type,
+                                          aml_audio_device_to_mask(aml_dev->cur_out_devices),
+                                          (patch_source == SRC_DTV) ? PATCH_TYPE_DTV:PATCH_TYPE_TV,
+                                          handle);
+            if (ret != 0) {
+                unregister_audio_patch(dev, patch_set);
+                patch_set = NULL;
+                ret = -EINVAL;
+                char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+                AM_LOGE("create tv patch failed, all_out_devices:%s.",
+                    aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
             }
         } else if (src_config->type == AUDIO_PORT_TYPE_MIX) {  /* 2. mix to device audio patch */
             AM_LOGI("Patch %d: mix(io:%d) -> dev[%s(id:%d)]", *handle, src_config->ext.mix.handle,

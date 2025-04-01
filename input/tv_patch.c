@@ -453,7 +453,7 @@ void *audio_patch_input_threadloop(void *data)
 
         bytes_avail = read_bytes;
         /* if audio is unstable, don't read data from hardware */
-        stable_flag = check_tv_stream_signal(&in->stream);
+        stable_flag = check_tv_stream_signal(&in->stream, patch);
         if (aml_dev->tv_mute || !stable_flag) {
             /* case 1:we need keep read from arc so the format will be keep stable */
             /* case 2:For data type detect of hardware, it needs to read data from driver to help detecting quickly if it is HBR stream.   */
@@ -495,7 +495,7 @@ void *audio_patch_input_threadloop(void *data)
                     memset(patch->in_buf, 0, bytes_avail);
                 }
 
-                if (!check_tv_stream_signal(&in->stream)) {
+                if (!check_tv_stream_signal(&in->stream, patch)) {
                     memset(patch->in_buf, 0, bytes_avail);
                 }
             }

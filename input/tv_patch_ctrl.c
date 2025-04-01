@@ -280,10 +280,9 @@ void aml_check_pic_mode(struct aml_audio_patch *patch)
 }
 
 bool signal_status_check(audio_devices_t in_device, int *mute_time,
-                        struct audio_stream_in *stream) {
+                        struct audio_stream_in *stream, struct aml_audio_patch *patch) {
     struct aml_stream_in *in = (struct aml_stream_in *) stream;
     struct aml_audio_device *adev = in->dev;
-    struct aml_audio_patch *patch = get_dev_patch(adev);
     hdmiin_audio_packet_t last_audio_packet = patch->param_config.last_audio_packet_type;
     int pre_data_type = patch->param_config.data_type;
     bool is_audio_packet_changed = false, is_data_changed = false;
@@ -362,14 +361,13 @@ bool signal_status_check(audio_devices_t in_device, int *mute_time,
     return true;
 }
 
-bool check_tv_stream_signal(struct audio_stream_in *stream)
+bool check_tv_stream_signal(struct audio_stream_in *stream, struct aml_audio_patch *patch)
 {
     struct aml_stream_in *in = (struct aml_stream_in *)stream;
     struct aml_audio_device *adev = in->dev;
-    struct aml_audio_patch* patch = get_dev_patch(adev);
     int in_mute = 0;
     bool stable = true;
-    stable = signal_status_check(adev->in_device, &patch->param_config.mute_mdelay, stream);
+    stable = signal_status_check(adev->in_device, &patch->param_config.mute_mdelay, stream, patch);
     if (!stable) {
         if (patch->param_config.mute_log_cntr == 0)
             ALOGI("%s: audio is unstable, mute channel", __func__);

@@ -26,13 +26,13 @@ bool is_HBR_stream(struct audio_stream_in *stream);
 bool is_game_mode(struct aml_audio_device *aml_dev);
 void aml_check_pic_mode(struct aml_audio_patch *patch);
 bool signal_status_check(audio_devices_t in_device, int *mute_time,
-                         struct audio_stream_in *stream);
+                         struct audio_stream_in *stream, struct aml_audio_patch *patch);
 
 /*
 *@brief check tv signal need to mute or not
 * return false if signal need to mute
 */
-bool check_tv_stream_signal (struct audio_stream_in *stream);
+bool check_tv_stream_signal (struct audio_stream_in *stream, struct aml_audio_patch *patch);
 
 /*
 *@brief check digital-in signal need to mute(PAUSE/MUTE) or not
