@@ -657,14 +657,6 @@ void set_ms12_mch_enable(struct dolby_ms12_desc *ms12, bool enable)
     }
 }
 
-void set_ms12_main_volume(struct dolby_ms12_desc *ms12, float volume) {
-    //if (fabs(ms12->main_volume - volume) > 1e-06) {
-        dolby_ms12_set_main_volume(volume);
-        ms12->main_volume = volume;
-        //ALOGI("%s line %d main_volume %f\n", __func__, __LINE__, ms12->main_volume);
-    //}
-}
-
 int set_ms12_fadein_max_detect_time_ms(int time_ms)
 {
     return dolby_ms12_set_fadein_max_detect_time_ms(time_ms);
@@ -1492,7 +1484,6 @@ int get_the_dolby_ms12_prepared(
     ms12->do_easing = false;
     ms12->is_muted = false;
     ms12->b_legacy_ddpout    = dolby_ms12_get_ddp_5_1_out();
-    set_ms12_main_volume(ms12, 1.0f);
     ALOGI("%s line %d set ms12 main volume as 1.0\n", __func__, __LINE__);
     ms12->dtv_decoder_offset_base = dtv_decoder_offset_base;
     ALOGI("set ms12 sys pos =%" PRId64 "", ms12->sys_audio_base_pos);
@@ -2687,13 +2678,6 @@ static ssize_t aml_ms12_spdif_output_new (struct audio_stream_out *stream,
     bitstream_desc->audio_format = output_format;
     bitstream_desc->sub_format = sub_format;
 
-    if (bitstream_desc->is_bypass_ms12) {
-        if (ms12->main_volume < FLOAT_ZERO) {
-            aml_audio_spdifout_mute(bitstream_desc->spdifout_handle, 1);
-        } else {
-            aml_audio_spdifout_mute(bitstream_desc->spdifout_handle, 0);
-        }
-    }
     ret = aml_audio_spdifout_process(bitstream_desc->spdifout_handle, buffer, byte);
 
     /*it is earc output*/
@@ -2851,7 +2835,7 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
         bitstream_out->audio_format = output_format;
         pthread_mutex_lock(&adev->bitstream_lock);
         if (bitstream_out->spdifout_handle) {
-            if (ms12->main_volume < FLOAT_ZERO) {
+            if (aml_out->volume_l < FLOAT_ZERO) {
                 aml_audio_spdifout_mute(bitstream_out->spdifout_handle, 1);
             } else {
                 aml_audio_spdifout_mute(bitstream_out->spdifout_handle, 0);
@@ -3100,7 +3084,7 @@ int dolby_truehd_bypass_process(struct audio_stream_out *stream, void *buffer, s
          */
         pthread_mutex_lock(&adev->bitstream_lock);
         if (bitstream_out->spdifout_handle) {
-            if (ms12->main_volume < FLOAT_ZERO) {
+            if (aml_out->volume_l < FLOAT_ZERO) {
                 aml_audio_spdifout_mute(bitstream_out->spdifout_handle, 1);
             } else {
                 aml_audio_spdifout_mute(bitstream_out->spdifout_handle, 0);
@@ -3224,7 +3208,7 @@ int mat_bypass_process(struct audio_stream_out *stream, void *buffer, size_t byt
          * control the mute flag to mute/unmute the spdif out.
          */
         if (bitstream_out->spdifout_handle) {
-            if (ms12->main_volume < FLOAT_ZERO) {
+            if (aml_out->volume_l < FLOAT_ZERO) {
                 aml_audio_spdifout_mute(bitstream_out->spdifout_handle, 1);
             } else {
                 aml_audio_spdifout_mute(bitstream_out->spdifout_handle, 0);
@@ -6310,7 +6294,6 @@ int aml_dap_open(
     ms12->is_muted = false;
     ms12->b_legacy_ddpout = dolby_ms12_get_ddp_5_1_out();
     ms12->dap_only_enable = true;
-    set_ms12_main_volume(ms12, 1.0f);
     ALOGI("%s line %d set ms12 main volume as 1.0\n", __func__, __LINE__);
     ms12->dtv_decoder_offset_base = 0;
     ALOGI("set ms12 sys pos =%" PRId64 "", ms12->sys_audio_base_pos);

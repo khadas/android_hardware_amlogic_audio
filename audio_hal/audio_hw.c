@@ -1160,7 +1160,7 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
 
     /*
      *The Dolby format(dd/ddp/ac4/true-hd/mat) and direct&UI-PCM(stereo or multi PCM)
-     *use set_ms12_main_volume to control it.
+     *use ms12 main volume to control it.
      *The volume about mixer-PCM is controlled by AudioFlinger
      */
     if ((eDolbyMS12Lib == adev->dolby_lib_type) &&
@@ -1187,8 +1187,6 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
         //to set the main volume to 1.0, so we will use
         //sink gain for volume adjust.
         if (!is_AC4_stream_with_pcm_sink_on_stb(out)) {
-            //set_ms12_main_volume(&adev->ms12, out->volume_l);
-
             // Fix : [ASDK14][7142]volume_shaper:the first wave is clipped
             if (is_asdk_test && !adev->is_netflix && !out->first_volume_set && !is_float_equal(left, 0.0f)) {
                 uint64_t curr_time_us = aml_audio_get_systime();
@@ -1203,7 +1201,6 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
             ALOGI("%s line %d set ms12 main volume as %f\n", __func__, __LINE__, out->volume_l);
         }
         else {
-            //set_ms12_main_volume(&adev->ms12, 1.0f);
             aml_volume_shaper_add(&out->volume_shaper, 1.0f, 0);
             ALOGI("%s line %d set ms12 main volume as 1.0\n", __func__, __LINE__);
             if (adev->ms12_out) {
@@ -7821,7 +7818,6 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
         aml_dev->sink_gain[OUTPORT_A2DP], patchSrc2Str(get_dev_patch_src(aml_dev)));
     dprintf(fd, "[AML_HAL]      SPEAKER gain    : %10f |  HDMI gain         :    %f\n",
         aml_dev->sink_gain[OUTPORT_SPEAKER], aml_dev->sink_gain[OUTPORT_HDMI]);
-    dprintf(fd, "[AML_HAL]      ms12 main volume: %10f\n", aml_dev->ms12.main_volume);
     dprintf(fd, "[AML_HAL]      ms12 main mute  : %10d\n", aml_dev->ms12.is_muted);
 
     dprintf(fd, "[AML_HAL]      PCM(AAC/HEAAC/MPEG-L1~L3) data only do pre attenuation for DTV-patch&System PCM on DRC-RF mode\n");
@@ -8187,7 +8183,6 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
             pthread_mutex_lock(&aml_dev->lock);
              /* Raw data from hdmi, alexa voice case, the souece stream need duck about 20dB */
             ALOGI("%s line %d set ms12 main volume %f\n", __func__, __LINE__, DbToAmpl(config->gain.values[1]/100));
-            set_ms12_main_volume(&aml_dev->ms12, DbToAmpl(config->gain.values[1]/100));
             pthread_mutex_unlock(&aml_dev->lock);
             ALOGD("%s set source gain to ms12, volume-> values:%d, gain:%f", __func__,
                 config->gain.values[1], DbToAmpl(config->gain.values[1]/100));

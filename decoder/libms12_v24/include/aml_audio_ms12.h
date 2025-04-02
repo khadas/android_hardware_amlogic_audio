@@ -301,7 +301,6 @@ struct dolby_ms12_desc {
     uint64_t ms12_main_consume_bytes;
     bool b_legacy_ddpout;
     void *iec61937_ddp_buf;
-    float main_volume;
     uint64_t first_in_frame_pts;
     uint64_t last_synced_frame_pts;
     uint64_t out_synced_frame_count;

@@ -773,6 +773,8 @@ void aml_stream_out_dump(struct aml_stream_out *aml_out, int fd)
         dprintf(fd, "\t\t-is tv source stream: %s\n", aml_out->is_tv_src_stream?"true":"false");
         dprintf(fd, "\t\t-stream status:%d %s\n", aml_out->stream_status, stream_status_2_string[aml_out->stream_status]);
         dprintf(fd, "\t\t-standby: %s\n", aml_out->standby?"true":"false");
+        dprintf(fd, "\t\t-volume: %f\n", aml_out->volume_l);
+        dprintf(fd, "\t\t-mute: %d\n", aml_out->is_decoder_muted);
 
         uint64_t frames;
         struct timespec timestamp;

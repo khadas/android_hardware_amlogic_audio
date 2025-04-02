@@ -109,10 +109,6 @@ void set_ms12_chmod_lock(struct dolby_ms12_desc *ms12 __unused, bool is_lock_on 
 {
     return;
 }
-void set_ms12_main_volume(struct dolby_ms12_desc *ms12 __unused, float volume __unused) {
-    return;
-}
-
 
 void set_ms12_ac4_presentation_group_index(struct audio_stream_out *stream __unused, int index __unused)
 {
