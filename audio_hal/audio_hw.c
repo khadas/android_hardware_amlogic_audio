@@ -3726,7 +3726,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
 
     pthread_mutex_unlock(&out->lock);
 
-    if (is_output_device_muted(adev, AUDIO_DEVICE_OUT_SPEAKER, true)) {
+    if (!out->is_tv_src_stream && is_output_device_muted(adev, AUDIO_DEVICE_OUT_SPEAKER, true)) {
         set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPEAKER, false, true);
     }
 
@@ -4852,7 +4852,8 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         ALOGD("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (!strcmp(keys, "hal_param_tv_mute")) {
-        sprintf(temp_buf, "hal_param_tv_mute = %d", adev->tv_mute);
+        int tv_mute = get_tv_mute_flag(adev);
+        sprintf(temp_buf, "hal_param_tv_mute = %d", tv_mute);
         return strdup(temp_buf);
     } else if (strstr (keys, "dialogue_enhancement") ) {
         sprintf(temp_buf, "dialogue_enhancement=%d", adev->ms12.ac4_de);

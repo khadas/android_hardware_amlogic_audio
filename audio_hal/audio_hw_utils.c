@@ -3265,10 +3265,10 @@ void aml_alsa_pcm_info_dump(struct pcm* pcm, int fd)
     dprintf(fd, "\t\tbuffer_size:%d\n", pcm_get_buffer_size(pcm));
 
     dprintf(fd, "\tsw_params:\n");
-    dprintf(fd, "\t\tstart_threshold:%d\n", alsa_config.start_threshold);
-    dprintf(fd, "\t\tstop_threshold:%d\n", alsa_config.stop_threshold);
-    dprintf(fd, "\t\tsilence_threshold:%d\n", alsa_config.silence_threshold);
-    dprintf(fd, "\t\tsilence_size:%d\n", alsa_config.silence_size);
+    dprintf(fd, "\t\tstart_threshold:%lu\n", alsa_config.start_threshold);
+    dprintf(fd, "\t\tstop_threshold:%lu\n", alsa_config.stop_threshold);
+    dprintf(fd, "\t\tsilence_threshold:%lu\n", alsa_config.silence_threshold);
+    dprintf(fd, "\t\tsilence_size:%lu\n", alsa_config.silence_size);
 
     dprintf(fd, "\tstatus:\n");
     dprintf(fd, "\t\tstate:%s\n", (status.state < ARRAY_SIZE(state_map) ? state_map[status.state].str : "UNKNOWN"));

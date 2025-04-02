@@ -253,7 +253,7 @@ struct pcm {
     int prepared:1;
     int underruns;
     unsigned int buffer_size;
-    unsigned int boundary;
+    unsigned long boundary;
     char error[PCM_ERROR_MAX];
     struct pcm_config config;
     struct snd_pcm_mmap_status *mmap_status;
@@ -980,7 +980,7 @@ struct pcm *pcm_open(unsigned int card, unsigned int device,
         return pcm;
     }
     ALOGI("%s(): card=%d device=%d flag=0x%x "
-          "cfg=(fmt=%d rt=%u ch=%u period=%u*%u thr=%u-%u-%u sil_sz=%u avail_min=%d) fd=%d",
+          "cfg=(fmt=%d rt=%u ch=%u period=%u*%u thr=%lu-%lu-%lu sil_sz=%lu avail_min=%d) fd=%d",
           __func__, card, device, flags,
           config->format, config->rate, config->channels,
           config->period_size, config->period_count,
@@ -1091,8 +1091,13 @@ struct pcm *pcm_open(unsigned int card, unsigned int device,
     sparams.silence_size = config->silence_size;
     pcm->boundary = sparams.boundary = pcm->buffer_size;
 
-    while (pcm->boundary * 2 <= INT_MAX - pcm->buffer_size)
+    while (pcm->boundary * 2 <= LONG_MAX - pcm->buffer_size)
         pcm->boundary *= 2;
+
+    if (!(pcm->flags & PCM_IN))
+        config->silence_size = sparams.silence_size = pcm->boundary;
+
+    ALOGI("%s(): silence_size=%lu boundary=%lu", __func__, sparams.silence_size, pcm->boundary);
 
     if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_SW_PARAMS, &sparams)) {
         oops(pcm, errno, "cannot set sw params");

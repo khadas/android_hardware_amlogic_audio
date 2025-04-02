@@ -457,7 +457,7 @@ void *audio_patch_input_threadloop(void *data)
         bytes_avail = read_bytes;
         /* if audio is unstable, don't read data from hardware */
         stable_flag = check_tv_stream_signal(&in->stream, patch);
-        if (aml_dev->tv_mute || !stable_flag) {
+        if (!stable_flag) {
             /* case 1:we need keep read from arc so the format will be keep stable */
             /* case 2:For data type detect of hardware, it needs to read data from driver to help detecting quickly if it is HBR stream.   */
             if ((in->device & AUDIO_DEVICE_IN_HDMI_ARC) && patch->arc_layout_b) {
@@ -835,7 +835,7 @@ void *audio_patch_output_threadloop(void *data)
             if (patch->input_src == AUDIO_DEVICE_IN_HDMI) {
                 stream_check_reconfig_param(stream_out);
             }
-
+            update_tv_source_gain(aml_dev, stream_out);
             out_write_new(stream_out, patch->out_buf, ret);
 
         } else {
@@ -1018,7 +1018,6 @@ int release_tv_patch(struct aml_audio_patch *patch)
         exit_pthread_for_audio_type_parse(patch->audio_parse_threadID,&patch->audio_parse_para);
     ring_buffer_release(&patch->aml_ringbuffer);
     release_tvin_buffer(patch);
-    set_output_device_mute(aml_dev, AUDIO_DEVICE_OUT_SPEAKER, false, true);
     aml_audio_free(patch);
     //set_dev_patch(aml_dev, NULL);
     aml_dev->audio_patch_2_af_stream = true;

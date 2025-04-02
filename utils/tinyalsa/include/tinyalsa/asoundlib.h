@@ -107,10 +107,10 @@ struct pcm_config {
      * silence_threshold : 0
      * silence_size      : 0
      */
-    unsigned int start_threshold;
-    unsigned int stop_threshold;
-    unsigned int silence_threshold;
-    unsigned int silence_size;
+    unsigned long start_threshold;
+    unsigned long stop_threshold;
+    unsigned long silence_threshold;
+    unsigned long silence_size;
 
     /* Minimum number of frames available before pcm_mmap_write() will actually
      * write into the kernel buffer. Only used if the stream is opened in mmap mode

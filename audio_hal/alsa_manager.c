@@ -1025,7 +1025,7 @@ int aml_alsa_output_open_new(void **handle, aml_stream_config_t * stream_config,
     ALOGI("%s, audio open card(%d), device(%d) \n", __func__, card, pcm_index);
     ALOGI("ALSA open configs: channels %d format %d period_count %d period_size %d rate %d \n",
           config->channels, config->format, config->period_count, config->period_size, config->rate);
-    ALOGI("ALSA open configs: threshold start %u stop %u silence %u silence_size %d avail_min %d \n",
+    ALOGI("ALSA open configs: threshold start %lu stop %lu silence %lu silence_size %lu avail_min %d \n",
           config->start_threshold, config->stop_threshold, config->silence_threshold, config->silence_size, config->avail_min);
 
     pcm = pcm_open(card, pcm_index, PCM_OUT, config);
@@ -1417,7 +1417,7 @@ char *show_pcm_config(struct pcm_config *cfg, char *s, size_t len)
         snprintf(s, len, "(nil)");
     } else {
         // should < STR_CFG_LEN
-        snprintf(s, len, "(fmt=%d,rt=%d,ch=%d,period=%d*%d,thr=%d-%d,sil=%d-%d,avail_min=%d)",
+        snprintf(s, len, "(fmt=%d,rt=%d,ch=%d,period=%d*%d,thr=%lu-%lu,sil=%lu-%lu,avail_min=%d)",
                  cfg->format, cfg->rate, cfg->channels,
                  cfg->period_count, cfg->period_size,
                  cfg->start_threshold, cfg->stop_threshold,

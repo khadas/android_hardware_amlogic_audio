@@ -556,7 +556,7 @@ static int32_t start_hfp(struct aml_audio_device *adev,
     pcm_config_hfp.stop_threshold = pcm_config_hfp.period_size * pcm_config_hfp.period_count;
     pcm_config_hfp.avail_min = 0;
 
-    ALOGD("%s: PCM info (rx: %d tx: %d asm: rx:%d tx:%d)",
+    ALOGD("%s: PCM info (rx: %d tx: %d asm: rx:%lu tx:%lu)",
 	       __func__, pcm_config_hfp.rate, pcm_config_hfp.format, pcm_config_hfp.start_threshold,pcm_config_hfp.stop_threshold);
 
     //select_devices(adev);//maybe for device special route

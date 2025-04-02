@@ -136,7 +136,7 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
         case AUDIO_DTV_PATCH_CMD_SET_MUTE:
             ALOGE ("Amlogic_HAL - %s: TV-Mute:%d.", __FUNCTION__,val);
             dtv_audio_info->tv_mute = val;
-            adev->tv_mute = val;
+            set_tv_mute_flag(adev, val);
             break;
         case AUDIO_DTV_PATCH_CMD_SET_VOLUME:
             dtv_volume_switch = (float)val / 100; // val range is [0, 100], conversion range is [0, 1]
@@ -2925,7 +2925,17 @@ int set_dtv_parameters(struct audio_hw_device *dev, struct str_parms *parms)
 
     ret = str_parms_get_int(parms, "hal_param_tv_mute", &val);
     if (ret >= 0) {
-        dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_MUTE, val);
+        struct aml_audio_device *aml_dev = (struct aml_audio_device *) dev;
+
+        if ((is_same_patch_src(aml_dev, SRC_HDMIIN)) || (is_same_patch_src(aml_dev, SRC_ATV)) ||
+            (is_same_patch_src(aml_dev, SRC_LINEIN))) {
+             if (val)
+                 set_tv_source_mute(aml_dev, true);
+             else
+                 set_tv_source_mute(aml_dev, false);
+        } else {
+             dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_MUTE, val);
+        }
         goto exit;
     }
 

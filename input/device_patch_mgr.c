@@ -84,6 +84,9 @@ typedef struct patch_manager
     enum patch_src_assort active_patch_source;
     //patch source status of audio patch
     bool patch_is_active_status;
+    bool update_src_gain;
+    float source_gain;
+    int tv_mute;
 } patch_manager;
 
 
@@ -1377,5 +1380,46 @@ void audio_patch_list_dump(struct patch_manager *patch_manager, int fd)
         }
         i++;
     }
+}
+
+void set_tv_source_mute(struct aml_audio_device *adev, bool mute)
+{
+    struct patch_manager *patch_manager = get_patch_manager(adev);
+
+    if (mute) {
+        patch_manager->source_gain = 0.0;
+    } else {
+        patch_manager->source_gain = 1.0;
+    }
+    /* If it mute or unmute tv source, it needs to set mute flag to value true. */
+    patch_manager->update_src_gain = true;
+    ALOGI("%s: update src gain %d source gain %f", __func__, patch_manager->update_src_gain, patch_manager->source_gain);
+}
+
+void update_tv_source_gain(struct aml_audio_device *adev, struct audio_stream_out *stream)
+{
+    struct patch_manager *patch_manager = get_patch_manager(adev);
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+
+    /* Update TV source gain here. After updating the source gain, it needs to clear the mute flag. */
+    if (patch_manager->update_src_gain) {
+        aml_out->stream.set_volume(&aml_out->stream, patch_manager->source_gain, patch_manager->source_gain);
+        patch_manager->update_src_gain = false;
+        ALOGI("%s: source gain %f", __func__, patch_manager->source_gain);
+    }
+}
+
+void set_tv_mute_flag(struct aml_audio_device *adev, int mute)
+{
+    struct patch_manager *patch_manager = get_patch_manager(adev);
+
+    patch_manager->tv_mute = mute;
+}
+
+int get_tv_mute_flag(struct aml_audio_device *adev)
+{
+    struct patch_manager *patch_manager = get_patch_manager(adev);
+
+    return patch_manager->tv_mute;
 }
 

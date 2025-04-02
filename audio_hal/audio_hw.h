@@ -501,7 +501,6 @@ struct aml_audio_device {
     bool is_netflix;
 
     int need_reset_ringbuffer;
-    unsigned int tv_mute;
 
     bool mute_start;
     bool compensate_video_enable;
