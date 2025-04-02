@@ -831,8 +831,8 @@ char*  get_hdmi_sink_cap_new(const char *keys, audio_format_t format, struct aml
         /*check dolby truehd*/
         audio_cap_item = get_edid_support_audio_format(AUDIO_FORMAT_MAT);
         if (audio_cap_item) {
-            /*dep_value is only 5(v1.5, Bit[2:0] in Byte3 will be set 0/1) bit*/
-            audio_cap_item->dep_value = audio_cap_item->dep_value & 0b111;
+            /*dep_value is only 5(v1.5, Bit[4:0] in Byte3 will be set 0/1) bit*/
+            audio_cap_item->dep_value = audio_cap_item->dep_value & 0b11111;
             /*
              * when cat /sys/class/amhdmitx/amhdmitx0/aud_cap,
              * eg: "AML_MAT, 8 ch, 44.1/48/88.2/96/176.4/192 kHz, DepValue 0x1"
@@ -855,7 +855,7 @@ char*  get_hdmi_sink_cap_new(const char *keys, audio_format_t format, struct aml
                 if (report_aml_truehd)
                     size += sprintf(aud_cap + size, "|%s", "AUDIO_FORMAT_DOLBY_TRUEHD|AUDIO_FORMAT_MAT_1_0|AUDIO_FORMAT_MAT_2_0");
                 p_hdmi_descs->mat_fmt.is_support = 1;
-
+                p_hdmi_descs->mat_fmt.enforce_single_oa_element = 1;
             } else if (audio_cap_item->dep_value == 0x0) {
                 //Byte3 bit0:0 bit1:0
                 //eg: "MAT, 8 ch, 48/96/192 kHz, DepValue 0x0"
@@ -863,17 +863,23 @@ char*  get_hdmi_sink_cap_new(const char *keys, audio_format_t format, struct aml
                     size += sprintf(aud_cap + size, "|%s", "AUDIO_FORMAT_DOLBY_TRUEHD|AUDIO_FORMAT_MAT_1_0");
                 p_hdmi_descs->mat_fmt.is_support = 0;//fixme about the mat_fmt.is_support
 
-            } else if ((audio_cap_item->dep_value == 0x3) || (audio_cap_item->dep_value == 0x4)) {
+            } else if ((audio_cap_item->dep_value == 0x3) ||
+                (audio_cap_item->dep_value == 0x4) ||
+                (audio_cap_item->dep_value == 0x7) ||
+                (audio_cap_item->dep_value == 0xf)) {
                 //Byte3 bit0:0 bit1:1
                 //eg: "MAT, 8 ch, 48 kHz, DepValue 0x3"
                 //eg: "MAT, 8 ch, 48 kHz, DepValue 0x4"
+                //eg: "MAT, 8 ch, 48 kHz, DepValue 0x7"
+                //eg: "MAT, 8 ch, 48 kHz, DepValue 0xf"
                 if (report_aml_truehd)
                     size += sprintf(aud_cap + size, "|%s", "AUDIO_FORMAT_DOLBY_TRUEHD|AUDIO_FORMAT_MAT_1_0|AUDIO_FORMAT_MAT_2_0|AUDIO_FORMAT_MAT_2_1");
                 p_hdmi_descs->mat_fmt.is_support = 1;
-
+                p_hdmi_descs->mat_fmt.enforce_single_oa_element = 0;
             } else {
                 ALOGE("%s line %d MAT SAD Byte3 bit0&bit1 is invalid!", __func__, __LINE__);
                 p_hdmi_descs->mat_fmt.is_support = 0;
+                p_hdmi_descs->mat_fmt.enforce_single_oa_element = 0;
             }
         }
 
