@@ -499,6 +499,7 @@ void *audio_patch_input_threadloop(void *data)
                 }
 
                 if (!check_tv_stream_signal(&in->stream, patch)) {
+                    ring_buffer_reset(ringbuffer);
                     memset(patch->in_buf, 0, bytes_avail);
                 }
             }

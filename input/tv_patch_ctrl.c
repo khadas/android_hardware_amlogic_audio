@@ -315,7 +315,10 @@ bool signal_status_check(audio_devices_t in_device, int *mute_time,
 
         if ((!hw_stable) || is_audio_packet_changed || hw_format_change || hw_sample_rate_change || is_data_changed || adev->reset_hpd) {
             /* HBR audio is stable about 1s */
-            *mute_time = 500;
+            /* increase this mute time for fixing noise,
+             * switch resolution in game mode for SWPL-207750.
+             */
+            *mute_time = 600;//500;
 
             /* when reset hpd, it takes 2s for audio to be stable */
             if (adev->reset_hpd) {
@@ -370,7 +373,7 @@ bool check_tv_stream_signal(struct audio_stream_in *stream, struct aml_audio_pat
     stable = signal_status_check(adev->in_device, &patch->param_config.mute_mdelay, stream, patch);
     if (!stable) {
         if (patch->param_config.mute_log_cntr == 0)
-            ALOGI("%s: audio is unstable, mute channel", __func__);
+            ALOGI("%s: audio is unstable, mute channel  mute_mdelay:%d", __func__, patch->param_config.mute_mdelay);
         if (patch->param_config.mute_log_cntr++ >= 100)
             patch->param_config.mute_log_cntr = 0;
         clock_gettime(CLOCK_MONOTONIC, &patch->param_config.mute_start_ts);
