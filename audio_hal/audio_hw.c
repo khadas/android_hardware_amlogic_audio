@@ -4115,9 +4115,9 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     if (ret >= 0 ) {
         ALOGI ("[%s:%d] set spdif output enable:%d", __func__, __LINE__, val);
         if (val == 0) {
-            do_output_device_routing(adev, AUDIO_DEVICE_OUT_SPDIF, false);
+            set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPDIF, true, false);
         } else {
-            do_output_device_routing(adev, AUDIO_DEVICE_OUT_SPDIF, true);
+            set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPDIF, false, false);
         }
         adev->spdif_enable = (val == 0) ? false : true;
         goto exit;
