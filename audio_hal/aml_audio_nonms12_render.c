@@ -365,7 +365,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 if ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF)) {
                     ///< VX will do donwmix 2ch after audio_VX_post_process(), otherwise other sound effects should be 2ch pcm.
                     ///< TODO: Need to cover soundbar case.
-                    if (is_TV(adev) && dec_pcm_data->data_ch > 2) {
+                    if (is_TV(adev) && dec_pcm_data->data_ch > 2 && is_dts_format(aml_out->hal_internal_format)) {
                         AM_LOGW("PCM output setting may mismatch. ch:%d len:%d, force reset to 2ch for TV",
                                 dec_pcm_data->data_ch, dec_pcm_data->data_len);
                         pcm_len = pcm_len / dec_pcm_data->data_ch * 2;
@@ -374,7 +374,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         pcmDataFormat.channelMask = audio_channel_out_mask_from_count(pcmDataFormat.channelCount);
                     }
                 } else {
-                    if (dec_pcm_data->data_ch == 6 || dec_pcm_data->data_ch == 8) {
+                    if (is_dts_format(aml_out->hal_internal_format) && (dec_pcm_data->data_ch == 6 || dec_pcm_data->data_ch == 8)) {
                         //the output_format follow dts decoder output format
                         ret = audio_VX_post_process(VX_postprocess, (int16_t *)dec_data, pcm_len, output_format);
                         if (ret > 0) {
