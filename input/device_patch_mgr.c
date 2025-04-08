@@ -976,19 +976,27 @@ int patch_mgr_create_patch(struct aml_audio_device *aml_dev,
     else if (sink_config->type == AUDIO_PORT_TYPE_MIX) /* sink config categorization -2 */
     {
         if (src_config->type == AUDIO_PORT_TYPE_DEVICE) { /* 3.device to mix audio patch */
-            ret = android_dev_convert_to_hal_dev(src_config->ext.device.type, (int *)&inport);
+            audio_devices_t src_device_type = AUDIO_DEVICE_NONE;
+            //fix for aidl vts case.
+            //STB platform can't create tv patch,as it not have tv/i2s4hdmi device.
+            if (is_STB(aml_dev) && src_config->ext.device.type == AUDIO_DEVICE_IN_TV_TUNER) {
+                src_device_type = AUDIO_DEVICE_IN_TV_TUNER_DTV;
+            } else {
+                src_device_type = src_config->ext.device.type;
+            }
+            ret = android_dev_convert_to_hal_dev(src_device_type, (int *)&inport);
             if (ret != 0) {
-                AM_LOGE("device->mix patch: unsupport input dev:%#x.", src_config->ext.device.type);
+                AM_LOGE("device->mix patch: unsupport input dev:%#x.", src_device_type);
                 unregister_audio_patch(dev, patch_set);
                 patch_set = NULL;
             }
-            patch_source = get_patch_source(aml_dev, src_config->ext.device.type, PATCH_ROUTE_DEV_MIX);
-            AM_LOGI("Patch %d: dev[%s(id:%d)] -> mix(io:%d), patch_src:%s", *handle, audioDevType2Str(src_config->ext.device.type),
+            patch_source = get_patch_source(aml_dev, src_device_type, PATCH_ROUTE_DEV_MIX);
+            AM_LOGI("Patch %d: dev[%s(id:%d)] -> mix(io:%d), patch_src:%s", *handle, audioDevType2Str(src_device_type),
                 src_config->id, sink_config->ext.mix.handle, patchSrc2Str(patch_source));
             {
                 aml_dev->dev2mix_patch = true;
                 ret = patch_mgr->create_patch(patch_mgr,
-                                  patch_source, src_config->ext.device.type,
+                                  patch_source, src_device_type,
                                   aml_audio_device_to_mask(aml_dev->cur_out_devices),
                                   (patch_source == SRC_DTV) ? PATCH_TYPE_DTV:PATCH_TYPE_TV,
                                   handle);
