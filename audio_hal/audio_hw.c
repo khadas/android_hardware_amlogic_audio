@@ -4916,7 +4916,11 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
             set_dev_pic_mode(adev, PQ_STANDARD);
             ALOGE("%s() unsupport value %s choose pic mode (default) standard\n", __func__, value);
         }
-        ALOGI("%s(), set pic mode to: %d\n", __func__, get_dev_pic_mode(adev));
+        if (get_dev_pic_mode(adev) == PQ_GAME)
+            adev->native_postprocess.effect_ctrl.is_low_latency_mode = true;
+        else
+            adev->native_postprocess.effect_ctrl.is_low_latency_mode = false;
+        ALOGI("%s(), set pic mode to: %d is_low_latency_mode %d\n", __func__, get_dev_pic_mode(adev), adev->native_postprocess.effect_ctrl.is_low_latency_mode);
         goto exit;
     }
 
@@ -8952,6 +8956,8 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         if (eDolbyMS12Lib == adev->dolby_lib_type && !adev->ms12.dolby_ms12_enable) {
             adev_ms12_prepare((struct audio_hw_device *)adev);
         }
+        if (is_TV(adev))
+            update_edid_information(adev);
         goto err;
     }
     aml_audio_debug_malloc_open();
@@ -9371,6 +9377,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->effect_ctrl.vx_enable = 0;
     adev->effect_ctrl.effect_mode = EFFECT_MODE_OFF;
     adev->native_postprocess.effect_ctrl.effect_mode = EFFECT_MODE_OFF;
+    adev->native_postprocess.effect_ctrl.is_low_latency_mode = false;
     pthread_mutex_unlock(&adev_mutex);
 
     adev->aaudio_low_latency = false;

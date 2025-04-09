@@ -355,6 +355,21 @@ exit:
     return status;
 }
 
+bool check_vx_effect_in_low_latency_mode(struct aml_native_postprocess *native_postprocess, effect_handle_t effect, int index)
+{
+    if (native_postprocess->effect_ctrl.is_low_latency_mode && (index == 0)) {
+        char *name_VX = "VirtualX_V4";
+        effect_descriptor_t tmpdesc;
+
+        (*effect)->get_descriptor(effect, &tmpdesc);
+        if (0 == strcmp(tmpdesc.name, name_VX)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 /*
 Data path:
   case 1: src_format != proc_format
@@ -394,9 +409,10 @@ size_t audio_post_process(struct aml_native_postprocess *native_postprocess, voi
     for (j = 0; j < native_postprocess->num_postprocessors; j++) {
         effect_handle_t effect = native_postprocess->postprocessors[j].itfe;
         const struct aml_post_effect_info *effectInfo = &native_postprocess->postprocessors[j];
+        bool bypass_vx = check_vx_effect_in_low_latency_mode(native_postprocess, effect, j);
         if (effect && (*effect) && (*effect)->process && in_buffer) {
             if ((native_postprocess->libvx_running && (native_postprocess->effect_in_ch == 6 || native_postprocess->effect_in_ch == 8) && j == 0) ||
-                  (((native_postprocess->effect_ctrl.effect_mode == EFFECT_MODE_AUTO) && !(native_postprocess->effect_ctrl.is_dts)) && j == 0)) {
+                  (((native_postprocess->effect_ctrl.effect_mode == EFFECT_MODE_AUTO) && !(native_postprocess->effect_ctrl.is_dts)) && j == 0)  || bypass_vx) {
 
                 /* skip multi channel processing for dts streaming in VX */
                 continue;

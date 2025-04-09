@@ -64,6 +64,7 @@ struct aml_post_effect_ctrl {
     int vx_enable;
     enum audio_effect_mode effect_mode;
     bool is_dts;
+    bool is_low_latency_mode;
 };
 
 struct aml_post_effect_info {

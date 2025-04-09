@@ -337,6 +337,7 @@ int aml_fast_mixer_inport_add(void *fast_mixer, aml_fast_mixer_inport_param_st *
     memcpy(&new_port->param, param, sizeof(*param));
     pthread_mutex_init(&new_port->apts_lock, NULL);
     pthread_mutex_init(&new_port->msg_lock, NULL);
+    list_init(&new_port->msg_list);
     pthread_mutex_unlock(&mixer->lock);
 
     if (aml_audio_ease_init(&new_port->vol_ease) != 0) {
@@ -354,7 +355,6 @@ int aml_fast_mixer_inport_add(void *fast_mixer, aml_fast_mixer_inport_param_st *
         ALOGE("%s aml_fast_mixer_init_buffer fail !", __func__);
         goto error_init_buffer;
     }
-    list_init(&new_port->msg_list);
     new_port->first_read = true;
     new_port->state = AML_FAST_MIXER_INPORT_ACTIVE;
     AM_LOGI("port_id %d success !", port_id);
@@ -475,6 +475,17 @@ static aml_fast_mixer_inport_message_t *fast_mixer_get_inport_message(aml_fast_m
     return p_msg;
 }
 
+static bool fast_mixer_inport_message_empty(aml_fast_mixer_inport_st *port)
+{
+    bool empty = true;
+
+    pthread_mutex_lock(&port->msg_lock);
+    if (!list_empty(&port->msg_list)) {
+        empty = false;
+    }
+    pthread_mutex_unlock(&port->msg_lock);
+    return empty;
+}
 
 static int fast_mixer_remove_inport_message(aml_fast_mixer_inport_st *port, aml_fast_mixer_inport_message_t *p_msg)
 {
@@ -1339,7 +1350,7 @@ int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes, const struc
         if (input_port == NULL) {
             continue;
         }
-        if (list_empty(&input_port->msg_list)) {
+        if (fast_mixer_inport_message_empty(input_port)) {
             if (input_port->state == AML_FAST_MIXER_INPORT_IDLE
                 || input_port->state == AML_FAST_MIXER_INPORT_PAUSED
                 || input_port->state == AML_FAST_MIXER_INPORT_FLUSHED

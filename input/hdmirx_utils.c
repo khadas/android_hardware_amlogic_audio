@@ -624,8 +624,16 @@ int update_edid_after_edited_audio_sad(struct audio_hw_device *dev)
         int available_edid_len = hdmi_desc->EDID_length;
         update_DTS_decoding_cap_for_dts_and_dtshd_sad(hdmi_desc->target_EDID_array, EDID_cur_array, &available_edid_len);
 
-        /* update the AVR's EDID */
-        write_new_edid_to_hdmirx(dev, (void *)&EDID_cur_array[0], available_edid_len);
+        if (hdmi_desc->EDID_length > 0) {
+            memmove((EDID_cur_array + TLV_HEADER_SIZE + SAD_SIZE), (EDID_cur_array + TLV_HEADER_SIZE), hdmi_desc->EDID_length);
+            memcpy((EDID_cur_array + TLV_HEADER_SIZE), edid_of_pcm, EDID_LENGTH_OF_PCM);
+            available_edid_len += EDID_LENGTH_OF_PCM;
+
+            /* update the AVR's EDID */
+            write_new_edid_to_hdmirx(dev, (void *)&EDID_cur_array[0], available_edid_len);
+        } else {
+            write_default_edid_to_hdmirx(dev, hdmi_desc->EDID_length);
+        }
         AM_LOGI("Bypass mode!, update AVR EDID(Except DTS edid).");
     } else if (AML_DIGITAL_AUDIO_MODE_AUTO == adev->digital_audio_mode) {
         /* get the default EDID audio array */

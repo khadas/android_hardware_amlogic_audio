@@ -97,6 +97,16 @@ struct tv_param_config
     hdmiin_audio_packet_t audio_packet_type_tmp;
 };
 
+struct low_latency_param
+{
+    int s32PostMixPortId;
+    bool is_mixer_inited;
+    bool none_pcm_stream;
+    pthread_mutex_t game_mode_mutex;
+    void *stPostMixer;
+    struct pcm *pcm;
+};
+
 struct aml_audio_patch
 {
     struct audio_hw_device *dev;
@@ -189,6 +199,7 @@ struct aml_audio_patch
     /* This variable is used to save data size that read from hdmi input driver. */
     /* And this data hasn't been sent to the ringbuffer yet. It has been saved in the temp buffer.*/
     int data_read_from_alsa;
+    struct low_latency_param game_mode_param;
 };
 
 void create_tvin_buffer(struct aml_audio_patch *patch);

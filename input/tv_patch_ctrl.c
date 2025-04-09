@@ -56,9 +56,12 @@
 #include "audio_data_process.h"
 #include "tv_private_object.h"
 #include "audio_hw_ms12_v2.h"
+#include "aml_fast_mixer.h"
+#include "aml_audio_device_manager.h"
 
 #define INVALID_TYPE                -1
 #define MINUS_3_DB_IN_FLOAT M_SQRT1_2 // -3dB = 0.70710678
+#define AUDIO_CHANNEL_OUT_MASK         0x3u
 
 typedef enum AML_INPUT_STREAM_CONFIG_TYPE {
     AML_INPUT_STREAM_CONFIG_TYPE_CHANNELS   = 0,
@@ -210,7 +213,9 @@ bool is_game_mode(struct aml_audio_device *aml_dev, struct aml_audio_patch *patc
     if (!is_same_patch_src(aml_dev, SRC_HDMIIN) ||
         !patch ||
         (patch && (patch->input_src != AUDIO_DEVICE_IN_HDMI ||
-        patch->IEC61937_format == true))) {
+        patch->IEC61937_format == true)) ||
+        (!(aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) &&
+        !(aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE)))) {
         return false;
     }
 
@@ -536,6 +541,9 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
         if (!stream_in->standby) {
             do_input_standby(stream_in);
         }
+        if (aml_dev->dolby_lib_type == eDolbyMS12Lib && !is_game_mode(aml_dev, patch)) {
+            hdmiin_gamemode_audio_stream_deinit(aml_dev, patch);
+        }
         s32Ret = start_input_stream(stream_in);
         stream_in->standby = 0;
         if (s32Ret < 0) {
@@ -547,6 +555,9 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
         }
 
         reconfig_dev_pic_mode_in(aml_dev, false);
+        if (aml_dev->dolby_lib_type == eDolbyMS12Lib && is_game_mode(aml_dev, patch)) {
+            hdmiin_gamemode_audio_stream_init(stream_in, patch, aml_dev->hal_post_mixer);
+        }
     }
 
     return 0;
@@ -579,17 +590,13 @@ int stream_check_reconfig_param(struct audio_stream_out *stream)
                 reconfig_dev_pic_mode_ms12(adev, true);
             }
         }
-        if (adev->dolby_lib_type == eDolbyDcvLib && adev->useAudioMixer)
-            tv_obj->gamemode_reconfig_alsa = true;
-        else if (adev->dolby_lib_type == eDolbyMS12Lib && continuous_mode(adev) && ms12->dolby_ms12_enable) {
-            alsa_out_reconfig_params((struct audio_stream_out *)adev->ms12_out);
-            ms12_close_all_spdifout(ms12);
-        } else
-           alsa_out_reconfig_params(stream);
+        if (adev->dolby_lib_type == eDolbyDcvLib) {
+            if (adev->useAudioMixer)
+                tv_obj->gamemode_reconfig_alsa = true;
+            else
+                alsa_out_reconfig_params(stream);
+        }
         reconfig_dev_pic_mode_out(adev, false);
-
-        if (adev->dolby_lib_type == eDolbyMS12Lib)
-            dolby_ms12_main_flush(stream);
     }
     return 0;
 }
@@ -1002,3 +1009,188 @@ void enable_tv_avsync(struct aml_stream_out *out, bool do_avsync)
     patch->need_do_avsync = do_avsync;
 }
 
+#define WAIT_COUNT_MAX 5  /* max 50ms timeout for PCM stream */
+int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* buffer, int bytes)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *) callback_data;
+    struct low_latency_param *game_mode_param = get_game_mode_param(adev);
+    int frame_size = 0;
+    int ret = 0;
+    size_t read_bytes = 0;
+    audio_format_t OutFormat = get_primary_out_format(adev);
+
+    if (OutFormat == AUDIO_FORMAT_PCM_16_BIT)
+        frame_size = 4;
+    else if (OutFormat == AUDIO_FORMAT_PCM_32_BIT)
+        frame_size = 8;
+
+    pthread_mutex_lock(&game_mode_param->game_mode_mutex);
+    if (game_mode_param->none_pcm_stream) {
+        ALOGE("game mode stream change to raw");
+        pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
+        return 0;
+    }
+
+    if (game_mode_param->pcm && (is_tv_mute(adev) || drop_enable)) {
+        ret = pcm_ioctl(game_mode_param->pcm, SNDRV_PCM_IOCTL_RESET, 0);
+        if (ret < 0) {
+            ALOGE("cannot reset pcm!");
+        }
+        pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
+        return 0;
+    }
+
+    if ((game_mode_param->s32PostMixPortId >= 0) && is_tv_game_mode(adev)) {
+
+        if (game_mode_param->is_mixer_inited) {
+            game_mode_param->is_mixer_inited = false;
+            ALOGI("%s The first time of read data", __FUNCTION__);
+            pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
+            return 0;
+        }
+
+        if (game_mode_param->pcm) {
+            char  *read_buf = (char *)buffer;
+            int ret = 0;
+            int nodata_count = 0;
+            struct pcm *pcm_handle = game_mode_param->pcm;
+            unsigned int read_frames = 0;
+
+            while (read_bytes < bytes) {
+
+                if (pcm_handle == NULL) {
+                    pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
+                    ALOGE("%s pcm_handle is NULL", __FUNCTION__);
+                    return 0;
+                }
+
+                read_frames = pcm_bytes_to_frames(pcm_handle, bytes - read_bytes);
+                ret = pcm_readi(pcm_handle, (unsigned char *)buffer + read_bytes, read_frames);
+                if (ret >= 0) {
+                    int ret_bytes = pcm_frames_to_bytes(pcm_handle, ret);
+                    nodata_count = 0;
+                    read_bytes += ret_bytes;
+                    /* Return 0 when all data are captured */
+                    if (read_bytes == bytes)
+                        ret = 0;
+                    ALOGV("pcm_handle:%p, ret:%d read_bytes:%zu, bytes:%zu ",
+                    pcm_handle, ret_bytes, read_bytes, bytes);
+                } else if (errno != EAGAIN) {
+                    pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
+                    ALOGD("%s:%d, pcm_read fail, ret:%#x, error info:%s",
+                        __func__, __LINE__, ret, strerror(errno));
+                    memset((void*)buffer,0,bytes);
+                    return 0;
+                } else {
+                    /* For some input device, the input stream sample rate and channel can't response the real data size,
+                       so add a multiply factor */
+                    /* coverity[overflow_sink] */
+                    usleep((bytes - read_bytes) * 1000 / frame_size / 48 / 2);
+
+                    nodata_count++;
+                    if (nodata_count >= WAIT_COUNT_MAX) {
+                        pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
+                        //AM_LOGW("read timeout, in:%p read_bytes:%zu need:%zu", in, read_bytes, bytes);
+                        memset((void*)buffer, 0, bytes);
+                        return 0;
+                    }
+                }
+            }
+        }
+
+        if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+            aml_dump_audio_bitstreams("/data/vendor/audiohal/tv_read_of_game_mode.raw", buffer, read_bytes);
+        }
+    }else {
+        memset((void*)buffer, 0, bytes);
+        pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
+        return 0;
+    }
+    pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
+
+    return read_bytes;
+}
+
+int hdmiin_gamemode_audio_stream_init(struct aml_stream_in *stream_in, struct aml_audio_patch *patch, void *post_mixer)
+{
+    if (patch->game_mode_param.s32PostMixPortId < 0) {
+        aml_fast_mixer_inport_param_st mixer_param;
+        struct audioCfg audio_cfg;
+        struct aml_audio_device *adev = stream_in->dev;
+
+        memset(&audio_cfg, 0, sizeof(audio_cfg));
+        audio_cfg.sampleRate = stream_in->config.rate;
+        audio_cfg.channelCnt = stream_in->config.channels;
+        audio_cfg.channelMask = AUDIO_CHANNEL_OUT_MASK;
+        audio_cfg.format = stream_in->hal_format;
+        audio_cfg.frame_size = audio_bytes_per_frame(stream_in->config.channels, stream_in->hal_format);
+
+        AM_LOGI("%s game mode stream config sampleRate %d channelCnt %d channelMask %#x format %#x frame_size %d",
+                 __FUNCTION__, audio_cfg.sampleRate, audio_cfg.channelCnt,
+                 audio_cfg.channelMask, audio_cfg.format, audio_cfg.frame_size);
+
+        memset(&mixer_param, 0, sizeof(mixer_param));
+        memcpy(&mixer_param.config, &audio_cfg, sizeof(mixer_param.config));
+        mixer_param.mixer_type = AML_FAST_MIX_TYPE_SW;
+        mixer_param.start_threshold_frame = 2 * LOW_LATENCY_PLAYBACK_PERIOD_SIZE;
+        mixer_param.buffer_frame_count = 2 * 2 * LOW_LATENCY_PLAYBACK_PERIOD_SIZE;
+        mixer_param.estimate_buffer_level = false;
+        mixer_param.read_callback = game_mode_data_read_callback;
+        mixer_param.callback_data = adev;
+
+        patch->game_mode_param.stPostMixer = post_mixer;
+        patch->game_mode_param.is_mixer_inited = false;
+        patch->game_mode_param.none_pcm_stream = false;
+        aml_enter_hdmi_game_mode(adev);
+        usleep(30* 1000);
+        if (stream_in->pcm)
+            patch->game_mode_param.pcm = stream_in->pcm;
+        patch->game_mode_param.s32PostMixPortId = aml_fast_mixer_inport_add(post_mixer, &mixer_param);
+        if (patch->game_mode_param.s32PostMixPortId < 0) {
+            AM_LOGE("%s Add game mode mixer inport fail !", __FUNCTION__);
+            patch->game_mode_param.stPostMixer = NULL;
+        } else {
+            patch->game_mode_param.is_mixer_inited = true;
+            set_game_mode_param(adev, patch, true);
+            hdmiin_gamemode_audio_set_stream_state(patch, true);
+            AM_LOGI("%s Add game mode mixer inport successfully (port id %d)", __FUNCTION__, patch->game_mode_param.s32PostMixPortId);
+        }
+    } else {
+        AM_LOGD("%s Already add game mode mixer inport (port id %d)", __FUNCTION__, patch->game_mode_param.s32PostMixPortId);
+    }
+
+    return 0;
+}
+
+void hdmiin_gamemode_audio_set_stream_state(struct aml_audio_patch *patch, bool enable)
+{
+    if (patch->game_mode_param.s32PostMixPortId >= 0) {
+        if (enable) {
+            aml_fast_mixer_inport_send_message( patch->game_mode_param.stPostMixer,  patch->game_mode_param.s32PostMixPortId, AML_FAST_MIXER_MSG_RESUME);
+        } else {
+            aml_fast_mixer_inport_send_message(patch->game_mode_param.stPostMixer, patch->game_mode_param.s32PostMixPortId, AML_FAST_MIXER_MSG_PAUSE);
+            usleep(10 * 1000);
+        }
+    }
+}
+
+int hdmiin_gamemode_audio_stream_deinit(struct aml_audio_device *adev, struct aml_audio_patch *patch)
+{
+
+    if (patch->game_mode_param.s32PostMixPortId < 0) {
+        AM_LOGD("%s Does not add game mode mixer inport", __FUNCTION__);
+    } else {
+        AM_LOGI("Remove game mode mixer inport (port id %d)", patch->game_mode_param.s32PostMixPortId);
+
+        hdmiin_gamemode_audio_set_stream_state(patch, false);
+
+        aml_fast_mixer_inport_remove(adev->hal_post_mixer, patch->game_mode_param.s32PostMixPortId);
+        aml_exit_hdmi_game_mode(adev);
+        patch->game_mode_param.s32PostMixPortId = -1;
+        patch->game_mode_param.stPostMixer = NULL;
+        patch->game_mode_param.none_pcm_stream = false;
+        set_game_mode_param(adev, patch, false);
+    }
+
+    return 0;
+}

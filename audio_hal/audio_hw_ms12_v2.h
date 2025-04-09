@@ -56,6 +56,7 @@
 //       resulting ms12 continuous thread wait for the lock, then alsa underrun and audio gap happen.
 // Increase alsa buffer level to reduce audio gap probability.
 #define MS12_ALSA_NETFLIX_DEFAULT_LIMIT_FRAME  1280 // 26 ms
+#define MS12_HDMI_IN_ALSA_LOW_LIMIT_FRAME   (3*256)   // 16 ms
 
 #define MS12_OUTPUT_STABLE_COUNTER        7         // 37.33ms (256*7/48)
 

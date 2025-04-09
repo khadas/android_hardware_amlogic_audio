@@ -60,6 +60,7 @@
 #include "audio_avsync_table_aml_ms12_v1.h"
 #else
 #include "audio_avsync_table_aml_ms12_v2.h"
+#include "audio_hw_ms12_v2.h"
 #endif
 #include "tv_private_object.h"
 #include "dtv_private_object.h"
@@ -72,7 +73,7 @@
 #include "aml_audio_sysfs.h"
 #include "aml_audio_device_manager.h"
 #include "aml_audio_ms12_sync.h"
-
+#include "audio_hw_ms12_common.h"
 
 #ifdef LOG_NDEBUG_FUNCTION
 #define LOGFUNC(...) ((void)0)
@@ -4455,3 +4456,30 @@ void aml_alsa_clear_mat_buf_calcu_ms()
     g_mat_alsa_level.calculate_count = 0;
     pthread_mutex_unlock(&g_mat_alsa_level.lock);
 }
+
+void aml_enter_hdmi_game_mode(struct aml_audio_device *adev)
+{
+    ALOGI("%s enter", __func__);
+    set_ms12_alsa_limit_frame(&adev->ms12, MS12_HDMI_IN_ALSA_LOW_LIMIT_FRAME);
+    set_ms12_full_dap_disable(&adev->ms12, true);
+    ALOGI("%s leave", __func__);
+}
+
+void aml_exit_hdmi_game_mode(struct aml_audio_device *adev)
+{
+    ALOGI("%s enter", __func__);
+    if (adev->aaudio_low_latency) {
+        ALOGI("%s : aaudio_low_latency mode, leave", __func__);
+        return;
+    }
+
+    if (adev->ms12.dolby_ms12_enable
+        && !is_arc_connected(adev)
+        && adev->is_ui_force_dap_disable == false
+        && adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) {
+        set_ms12_full_dap_disable(&adev->ms12, false);
+    }
+    set_ms12_alsa_limit_frame(&adev->ms12, MS12_ALSA_DEFAULT_LIMIT_FRAME);
+    ALOGI("%s leave", __func__);
+}
+

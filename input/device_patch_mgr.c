@@ -87,6 +87,7 @@ typedef struct patch_manager
     float source_gain;
     int tv_mute;
     bool is_game_mode;
+    struct low_latency_param game_mode_param;
 } patch_manager;
 
 
@@ -929,6 +930,8 @@ int init_patch_manager(struct aml_audio_device *adev)
     patch_mgr->patch_is_active_status = false;
     patch_mgr->valid = false;
     patch_mgr->is_game_mode = false;
+    patch_mgr->game_mode_param.is_mixer_inited =  false;
+    patch_mgr->game_mode_param.s32PostMixPortId = -1;
     patch_mgr->create_patch = create_patch_internal;
     patch_mgr->release_patch = release_patch_internal;
     pthread_mutex_init(&patch_mgr->lock, NULL);
@@ -1579,5 +1582,39 @@ void set_tv_game_mode(struct aml_audio_device *adev, bool enable)
 bool is_tv_game_mode(struct aml_audio_device *adev)
 {
     return is_tv_game_mode_mgr(adev->patch_manager);
+}
+
+void set_game_mode_param(struct aml_audio_device *adev, struct aml_audio_patch *patch, bool flag)
+{
+    struct patch_manager *patch_manager = get_patch_manager(adev);
+
+    if (flag) {
+        patch_manager->game_mode_param.is_mixer_inited = patch->game_mode_param.is_mixer_inited;
+        patch_manager->game_mode_param.s32PostMixPortId = patch->game_mode_param.s32PostMixPortId;
+        patch->game_mode_param.is_mixer_inited = false;
+        if (patch->game_mode_param.pcm)
+            patch_manager->game_mode_param.pcm = patch->game_mode_param.pcm;
+    } else {
+        patch_manager->game_mode_param.s32PostMixPortId = patch->game_mode_param.s32PostMixPortId;
+        patch_manager->game_mode_param.pcm = NULL;
+    }
+    patch_manager->game_mode_param.none_pcm_stream = patch->game_mode_param.none_pcm_stream;
+}
+
+struct low_latency_param *get_game_mode_param(struct aml_audio_device *adev)
+{
+    struct patch_manager *patch_manager = get_patch_manager(adev);
+
+    return &patch_manager->game_mode_param;
+}
+
+void update_game_mode_stream_info(struct aml_audio_device *adev, struct aml_audio_patch *patch)
+{
+    struct patch_manager *patch_manager = get_patch_manager(adev);
+
+    ALOGI("%s game mode none_pcm_stream %d", __func__, patch->game_mode_param.none_pcm_stream);
+
+    patch_manager->game_mode_param.none_pcm_stream = patch->game_mode_param.none_pcm_stream;
+    patch_manager->game_mode_param.pcm = NULL;
 }
 

@@ -387,6 +387,15 @@ int teardown_input_format_change(struct aml_audio_patch *patch, struct audio_str
             patch->param_config.change_to_none_HBR = true;
             ALOGI("%s Change to none HBR stream %d", __func__, patch->param_config.change_to_none_HBR);
         }
+
+        if (get_dev_pic_mode(aml_dev) == PQ_GAME && (!audio_is_linear_pcm(patch->aformat) ||
+             old_aml_in->tv_param.change_to_HBR_stream)) {
+            pthread_mutex_lock(&patch->game_mode_param.game_mode_mutex);
+            patch->game_mode_param.none_pcm_stream = true;
+            update_game_mode_stream_info(aml_dev, patch);
+            pthread_mutex_unlock(&patch->game_mode_param.game_mode_mutex);
+        }
+
     }
     do_input_standby(old_aml_in);
     adev_close_input_stream(patch->dev, old_stream);
@@ -430,6 +439,7 @@ void *audio_patch_input_threadloop(void *data)
     patch->mdelay = 0;
     int old_chip_with_hw_det = check_chip_name("t5d", 3, &aml_dev->alsa_mixer);
     unsigned char *buffer = NULL;
+    patch->game_mode_param.s32PostMixPortId = -1;
 
     ALOGI("++%s", __FUNCTION__);
 
@@ -549,16 +559,19 @@ void *audio_patch_input_threadloop(void *data)
         /* SW resampler may change the buffer pointer */
         buffer = patch->in_buf;
 
+        pthread_mutex_lock(&patch->game_mode_param.game_mode_mutex);
         if (in->standby) {
             ret = start_input_stream(in);
             if (ret >= 0) {
                 in->standby = 0;
             } else {
                 AM_LOGE(" start_input_stream failed, and continue next !");
+                pthread_mutex_unlock(&patch->game_mode_param.game_mode_mutex);
                 usleep(1000);
                 continue;
             }
         }
+        pthread_mutex_unlock(&patch->game_mode_param.game_mode_mutex);
 
         bytes_avail = read_bytes;
         /* if audio is unstable, don't read data from hardware */
@@ -583,19 +596,26 @@ void *audio_patch_input_threadloop(void *data)
                 buffer = input_stream_do_resample(&in->stream, patch->in_buf, &bytes_avail);
             }else {
                 if (is_tv_mute(aml_dev)) {
-                    clear_buffer_for_avsync(patch);
+                    clear_buffer_for_avsync();
                     enable_tv_mute(aml_dev, false);
                 }
 
                 aml_audio_trace_int("input_read_thread", read_bytes);
-                ret = aml_alsa_input_read(&in->stream, patch->in_buf, read_bytes);
+
+                if (aml_dev->dolby_lib_type == eDolbyMS12Lib && is_game_mode(aml_dev, patch)) {
+                    usleep(LOW_LATENCY_CAPTURE_PERIOD_SIZE / 48 * 1000);
+                    memset(patch->in_buf, 0, read_bytes);
+                } else {
+                    ret = aml_alsa_input_read(&in->stream, patch->in_buf, read_bytes);
+                    if (ret < 0) {
+                        AM_LOGE("alsa read fail: %s", strerror(ret));
+                        usleep(1000);
+                        continue;
+                    }
+                }
+
                 aml_audio_trace_int("input_read_thread", 0);
 
-                if (ret < 0) {
-                    AM_LOGE("alsa read fail: %s", strerror(ret));
-                    usleep(1000);
-                    continue;
-                }
                 if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
                     aml_dump_audio_bitstreams("/data/vendor/audiohal/tv_read.raw", patch->in_buf, read_bytes);
                 }
@@ -705,6 +725,12 @@ void *audio_patch_input_threadloop(void *data)
     patch->output_thread_exit = 1;
     /* If quit input thread, there is no need to wait data for output thread. */
     pthread_cond_signal(&patch->cond);
+
+    if (aml_dev->dolby_lib_type == eDolbyMS12Lib &&
+        aml_dev->native_postprocess.effect_ctrl.is_low_latency_mode) {
+        hdmiin_gamemode_audio_stream_deinit(aml_dev, patch);
+        aml_dev->native_postprocess.effect_ctrl.is_low_latency_mode = false;
+    }
 
     /* converity[deref_after_free] */
     adev_close_input_stream(patch->dev, &in->stream);
@@ -1093,6 +1119,7 @@ int create_tv_patch(struct aml_audio_patch **patch,
     pthread_mutex_init(&tv_patch->mutex, NULL);
     pthread_mutex_init(&tv_patch->patch_lock, NULL);
     pthread_cond_init(&tv_patch->cond, NULL);
+    pthread_mutex_init(&tv_patch->game_mode_param.game_mode_mutex, NULL);
 
     tv_patch->in_sample_rate = 48000;
     tv_patch->in_chanmask = AUDIO_CHANNEL_IN_STEREO;
@@ -1196,6 +1223,7 @@ int release_tv_patch(struct aml_audio_patch *patch)
     if (IS_DIGITAL_IN_HW(patch->input_src))
         exit_pthread_for_audio_type_parse(patch->audio_parse_threadID,&patch->audio_parse_para);
     pthread_mutex_destroy(&patch->patch_lock);
+    pthread_mutex_destroy(&patch->game_mode_param.game_mode_mutex);
     ring_buffer_release(&patch->aml_ringbuffer);
     release_tvin_buffer(patch);
     aml_audio_free(patch);

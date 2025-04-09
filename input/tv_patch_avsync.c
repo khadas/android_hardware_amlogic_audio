@@ -180,7 +180,7 @@ static inline audio_format_t check_format_for_cal_latency(audio_format_t format)
         return AUDIO_FORMAT_PCM_16_BIT;
 }
 
-int clear_buffer_for_avsync(struct aml_audio_patch *patch)
+int clear_buffer_for_avsync()
 {
     struct aml_audio_device *aml_dev = (struct aml_audio_device *)adev_get_handle();
     int ret = 0;
@@ -188,15 +188,7 @@ int clear_buffer_for_avsync(struct aml_audio_patch *patch)
     if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useAudioMixer) {
         aml_reset_inport_buf(aml_dev);
     }
-    if ((audio_is_linear_pcm(patch->aformat)) && is_game_mode(aml_dev, patch)) {
-        ring_buffer_reset(&patch->aml_ringbuffer);
-        if (aml_dev->pcm_handle[I2S_DEVICE]) {
-            ret = pcm_ioctl(aml_dev->pcm_handle[I2S_DEVICE], SNDRV_PCM_IOCTL_RESET, 0);
-            if (ret < 0) {
-                AM_LOGE("cannot reset pcm!");
-            }
-        }
-    }
+
     return 0;
 }
 

@@ -5497,6 +5497,17 @@ static int dolby_ms12_sleep(struct aml_audio_device *adev, struct dolby_ms12_des
         sleep_time_us = 0;
     }
 
+    if (is_tv_game_mode(adev)) {
+        /* 666us means that it will check alsa buffer level every 32 frames. 48 frames equals 1ms. */
+        /* 32 frames equals 666us. Set this value to to make ms12 check alsa buffer more frequently */
+        /* so that it can keep alsa buffer level more accurate.*/
+        sleep_time_us = 666;
+        if (alsa_delay_frame < ms12->alsa_limit_frame/2) {
+           // alsa buffer level too low, need to speed up
+           sleep_time_us = 0;
+        }
+    }
+
     if (sleep_time_us > 0) {
         usleep(sleep_time_us);
     }
@@ -6352,7 +6363,6 @@ int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12) {
     if ((adev->dev_ms12_version == eDolbyMS12_V282) && (output_config & MS12_OUTPUT_MASK_MAT)) {
         set_ms12_mat_enforce_single_oa_element(ms12, hdmi_descs->mat_fmt.enforce_single_oa_element);
     }
-
 
     /* SWPL-152241 [legacyDevice] play Dolby_Atmos_ChannelCheck_321_ddp.mp4 Lb/Rb no silent */
     /* dumpsys media.audio_flinger

@@ -17,6 +17,8 @@
 #ifndef _TV_PATCH_CTRL_H_
 #define _TV_PATCH_CTRL_H_
 
+#define ALSA_LEVEL_OF_GAME_MODE        (3 * LOW_LATENCY_PLAYBACK_PERIOD_SIZE)   /* 16ms */
+#define ALSA_LEVEL_OF_STANDARD_MODE    (20 * 48)   /* 20ms */
 
 /*==================================input commands=========================================*/
 int input_stream_channels_adjust(struct audio_stream_in *stream,
@@ -89,6 +91,8 @@ bool is_hdmi_in_hw_format_change(struct audio_stream_in *stream, struct aml_audi
 bool is_data_packet_changed(struct aml_stream_in *stream_in);
 bool is_earcrx_support_hw_multi_ch_resample(struct aml_mixer_handle *alsa_mixer);
 void enable_tv_avsync(struct aml_stream_out *out, bool do_avsync);
-
+int hdmiin_gamemode_audio_stream_init(struct aml_stream_in *stream_in, struct aml_audio_patch *patch, void *post_mixer);
+void hdmiin_gamemode_audio_set_stream_state(struct aml_audio_patch *patch, bool enable);
+int hdmiin_gamemode_audio_stream_deinit(struct aml_audio_device *adev, struct aml_audio_patch *patch);
 #endif /* _TV_PATCH_CTRL_H_ */
 
