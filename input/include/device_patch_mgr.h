@@ -49,7 +49,7 @@ bool is_dev_patch_running(struct aml_audio_device *adev);
 void set_dev_patch_running(struct aml_audio_device *adev, bool enable);
 
 void set_dev_patch_src(struct aml_audio_device *adev, enum patch_src_assort patch_src);
-
+void set_tv_dev_patch_src(struct aml_audio_device *adev, enum patch_src_assort patch_src);
 int get_dev_patch_src(struct aml_audio_device *adev);
 
 bool is_same_patch_src(struct aml_audio_device *adev, enum patch_src_assort patch_src);

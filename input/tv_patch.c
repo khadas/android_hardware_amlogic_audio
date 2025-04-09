@@ -1020,7 +1020,7 @@ int release_tv_patch(struct aml_audio_patch *patch)
     //set_dev_patch(aml_dev, NULL);
     aml_dev->audio_patch_2_af_stream = true;
     stop_dtv_patch(aml_dev);
-    set_dev_patch_src(aml_dev, SRC_INVAL);
+    set_tv_dev_patch_src(aml_dev, SRC_INVAL);
     /* when exit audio HAL patch, set src gain to default: media */
     if (aml_dev->useAudioMixer) {
         float src_gain = aml_audio_get_s_gain_by_src(aml_dev, SRC_OTHER);
