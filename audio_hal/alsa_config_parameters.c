@@ -234,8 +234,8 @@ static void get_pcm_hardware_config_parameters(
         }
     } else {
         hardware_config->period_size = LOW_LATENCY_PERIOD_SIZE;
-        hardware_config->period_count = LOW_LATENCY_PLAYBACK_PERIOD_COUNT;
-        hardware_config->start_threshold = hardware_config->period_size * 2;
+        hardware_config->period_count = LOW_LATENCY_PLAYBACK_PERIOD_COUNT * 2;
+        hardware_config->start_threshold = hardware_config->period_size * 3;
     }
 
     hardware_config->avail_min = 0;

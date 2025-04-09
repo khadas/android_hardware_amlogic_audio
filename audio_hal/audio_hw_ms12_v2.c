@@ -5258,21 +5258,23 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     }
 
     if (patch && (patch->input_src == AUDIO_DEVICE_IN_HDMI || patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC)) {
-        if (hal_internal_format == AUDIO_FORMAT_AC3 ||
-            hal_internal_format == AUDIO_FORMAT_E_AC3 ||
-            hal_internal_format == AUDIO_FORMAT_E_AC3_JOC ||
-            hal_internal_format == AUDIO_FORMAT_MAT) {
-
-            int start_threshold = 1536;
-            if (patch->input_src == AUDIO_DEVICE_IN_HDMI)
-                start_threshold = 1536;
-            else if (patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC)
-                start_threshold = 1792;
-
-            /* For MAT HBR, set ms12 start threshold about 2 frames */
-            set_ms12_set_main_start_threshold(stream, start_threshold);
-            ALOGI("hdmi/arc/earc in ddp/mat case, set start threshold %d", start_threshold);
+        int start_threshold = 1536;
+        if (patch->input_src == AUDIO_DEVICE_IN_HDMI) {
+            start_threshold = 1536;
         }
+        else if (patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC) {
+            start_threshold = 1792;
+        }
+
+        if (hal_internal_format == AUDIO_FORMAT_PCM_16_BIT || hal_internal_format == AUDIO_FORMAT_PCM_32_BIT) {
+            if (patch->input_src == AUDIO_DEVICE_IN_HDMI && is_game_mode(adev))
+                start_threshold = 256 * 2;
+            else
+                start_threshold = 0;
+        }
+        /* For MAT HBR, set ms12 start threshold about 2 frames */
+        set_ms12_set_main_start_threshold(stream, start_threshold);
+        ALOGI("hdmi/arc/earc in ddp/mat case, set start threshold %d", start_threshold);
     }
 
     set_ms12_content_volume_leveler(stream, adev->ms12.dap_leveler);
