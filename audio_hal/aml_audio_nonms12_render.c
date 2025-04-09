@@ -670,9 +670,7 @@ bool aml_decoder_output_compatible(struct audio_stream_out *stream, audio_format
     if ((aml_out->aml_dec->format == AUDIO_FORMAT_AC3)
         || (aml_out->aml_dec->format == AUDIO_FORMAT_E_AC3)) {
         aml_dcv_config_t* dcv_config = &aml_out->dec_config.dcv_config;
-        if (((optical_format == AUDIO_FORMAT_PCM_16_BIT) && (dcv_config->digital_raw > AML_DEC_CONTROL_DECODING))
-            || ((optical_format == AUDIO_FORMAT_E_AC3) && (dcv_config->digital_raw != AML_DEC_CONTROL_RAW))
-            || (optical_format == AUDIO_FORMAT_AC3 && dcv_config->decoding_mode != DDP_DECODE_MODE_SINGLE)) {
+        if ((optical_format == AUDIO_FORMAT_AC3 && dcv_config->decoding_mode != DDP_DECODE_MODE_SINGLE)) {
                 is_compatible = false;
         }
     } else if (is_dts_format(aml_out->aml_dec->format)) {
@@ -683,11 +681,6 @@ bool aml_decoder_output_compatible(struct audio_stream_out *stream, audio_format
              * To simplify the process, the decoder is reinitialized every time.
              * */
             return false;
-        } else {
-            aml_dca_config_t* dca_config = &aml_out->dec_config.dca_config;
-            if ((optical_format == AUDIO_FORMAT_PCM_16_BIT) && (dca_config->digital_raw > AML_DEC_CONTROL_DECODING)) {
-                is_compatible = false;
-            }
         }
     }
 
