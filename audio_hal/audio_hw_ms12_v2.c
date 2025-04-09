@@ -1210,7 +1210,7 @@ static void set_dolby_ms12_dap_init_mode(struct aml_audio_device *adev)
 static void set_dolby_ms12_downmix_mode(struct aml_audio_device *adev)
 {
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
-    int downmix_mode = DOWNMIX_MODE_LoRo; // set the Lo/Ro as default mode
+    int downmix_mode = ms12->dmx; //adev_set_parameter() wi KVP:hal_param_dmx_mode=0/1
     char buf[PROPERTY_VALUE_MAX] = {'\0'};
     int ret = -1;
     int value = 0;
@@ -1227,8 +1227,10 @@ static void set_dolby_ms12_downmix_mode(struct aml_audio_device *adev)
             /* for HE-AAC, currently, it is not used at all. */
             downmix_mode = DOWNMIX_MODE_ARIB;
         }
+        ALOGI("%s property %s get %s mode.", __func__, MS12_DOWNMIX_MODE_PROPERTY, buf);
     }
 
+    ALOGI("%s set %d(Lt/Rt[0], Lo/Ro[1], ARIB[2])", __func__, downmix_mode);
     dolby_ms12_set_downmix_modes(downmix_mode);
 }
 
