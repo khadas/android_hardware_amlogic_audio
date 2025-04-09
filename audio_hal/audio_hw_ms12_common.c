@@ -748,7 +748,7 @@ void dynamic_get_dolby_ms12_drc_parameters(struct aml_audio_device *adev, struct
     int dolby_ms12_dap_drc_mode = DOLBY_DRC_RF_MODE;
 
     bool is_dtv_patch = is_dtv_patch_exist(adev);
-    bool is_local_out_bitstream = !get_dev_patch(adev) && (adev->sink_format > AUDIO_FORMAT_PCM_16_BIT);
+    bool is_local_out_bitstream = !is_tv_active_stream() && (adev->sink_format > AUDIO_FORMAT_PCM_16_BIT);
 
     if (!ms12) {
         ALOGE("%s() input ms12 is NULL!\n", __FUNCTION__);

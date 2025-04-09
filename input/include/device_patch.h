@@ -185,6 +185,7 @@ struct aml_audio_patch
     int ringbuffer_size;
     struct tv_param_config param_config;
     struct sync_audio_policy async_policy;
+    pthread_mutex_t patch_lock;
 };
 
 void create_tvin_buffer(struct aml_audio_patch *patch);

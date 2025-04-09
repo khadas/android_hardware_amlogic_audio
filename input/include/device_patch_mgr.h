@@ -153,4 +153,7 @@ void update_tv_source_gain(struct aml_audio_device *adev, struct audio_stream_ou
 void set_tv_mute_flag(struct aml_audio_device *adev, int mute);
 int get_tv_mute_flag(struct aml_audio_device *adev);
 void set_source_gain_by_device_address(float gain, const char *address);
+void set_tv_game_mode(struct aml_audio_device *adev, bool enable);
+bool is_tv_game_mode(struct aml_audio_device *adev);
+
 #endif

@@ -716,6 +716,18 @@ typedef struct aml_stream_speed_info {
     int local_buf_used_bytes;
 } aml_stream_speed_info_t;
 
+struct tv_stream_param {
+    hdmiin_audio_packet_t audio_packet_type;
+    hdmiin_audio_packet_t cur_audio_packet_type;
+    int read_mul_factor;
+    bool is_HBR_stream;
+    bool change_to_HBR_stream;
+    bool need_reconfig_output;
+    bool need_reset_decoder;
+    int last_sample_rate;
+    struct aml_audio_patch *patch;
+};
+
 struct aml_stream_out {
     struct audio_stream_out stream;
     struct aml_streamout_base base;
@@ -971,6 +983,7 @@ struct aml_stream_out {
     //downmix use for multi ch pcm.
     aml_pcm_downmix_st data_downmix;
     int ac4_pres_group_idx;//[ac4] Presentation group index
+    struct tv_stream_param tv_param;
 };
 
 #ifdef LOWPOWER_DSP_FFV
@@ -984,14 +997,6 @@ struct dsp_ffv_in {
 #endif
 
 #define MAX_PREPROCESSORS 3 /* maximum one AGC + one NS + one AEC per input stream */
-
-struct tv_stream_param {
-    hdmiin_audio_packet_t audio_packet_type;
-    hdmiin_audio_packet_t cur_audio_packet_type;
-    int read_mul_factor;
-    bool is_HBR_stream;
-    bool change_to_HBR_stream;
-};
 
 struct aml_stream_in {
     struct audio_stream_in stream;
@@ -1320,6 +1325,7 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
 void adev_close_output_stream_new(struct audio_hw_device *dev, struct audio_stream_out *stream);
 
 ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer);
+void switch_to_nonms12_case (struct aml_audio_device *adev);
 
 /* 'bytes' are the number of bytes written to audio FIFO, for which 'timestamp' is valid.
  * 'available' is the number of frames available to read (for input) or yet to be played

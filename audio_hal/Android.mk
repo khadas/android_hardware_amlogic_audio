@@ -107,7 +107,6 @@ include $(BUILD_PREBUILT)
         ../aml_aq_hw/audio_eq_drc_parser.c \
         ../aml_aq_hw/ini/dictionary.c \
         ../aml_aq_hw/ini/iniparser.c \
-        aml_audio_dev2mix_process.c \
         earc_utils.c \
         aml_audio_ms12_render.c \
         aml_audio_nonms12_render.c \

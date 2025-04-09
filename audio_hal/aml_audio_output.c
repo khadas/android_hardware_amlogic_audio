@@ -33,7 +33,6 @@
 #include "aml_dump_debug.h"
 #include "alsa_device_parser.h"
 #include "audio_hw_utils.h"
-#include "aml_audio_dev2mix_process.h"
 #include "dolby_lib_api.h"
 #include "aml_audio_report.h"
 #include "aml_audio_sysfs.h"

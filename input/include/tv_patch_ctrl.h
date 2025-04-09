@@ -20,9 +20,9 @@
 
 /*==================================input commands=========================================*/
 int input_stream_channels_adjust(struct audio_stream_in *stream,
-                        void* buffer, size_t bytes, bool downmix);
+                        struct aml_audio_patch *patch, size_t bytes, bool downmix);
 void *input_stream_do_resample(struct audio_stream_in *stream, void *buffer, int *bytes);
-bool is_game_mode(struct aml_audio_device *aml_dev);
+bool is_game_mode(struct aml_audio_device *aml_dev, struct aml_audio_patch *patch);
 void aml_check_pic_mode(struct aml_audio_patch *patch);
 bool signal_status_check(audio_devices_t in_device, int *mute_time,
                          struct audio_stream_in *stream, struct aml_audio_patch *patch);
@@ -37,7 +37,7 @@ bool check_tv_stream_signal (struct audio_stream_in *stream, struct aml_audio_pa
 *@brief check digital-in signal need to mute(PAUSE/MUTE) or not
 * return false if signal need to mute
 */
-bool check_digital_in_stream_signal(struct audio_stream_in *stream);
+bool check_digital_in_stream_signal(struct audio_stream_in *stream, struct aml_audio_patch *patch);
 
 /*
  * @brief set HDMIIN audio mode: "SPDIF", "I2S", "TDM"
@@ -53,9 +53,9 @@ enum hdmiin_audio_mode {
 enum hdmiin_audio_mode get_hdmiin_audio_mode(struct aml_mixer_handle *mixer_handle);
 
 
-void audio_raw_data_continuous_check(struct aml_audio_device *aml_dev, audio_type_parse_t *status, char *buffer, int size);
+void audio_raw_data_continuous_check(struct aml_audio_device *aml_dev, struct aml_audio_patch *patch, audio_type_parse_t *status, char *buffer, int size);
 int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
-                                       struct aml_stream_in *stream_in,
+                                       struct aml_stream_in *stream_in, struct aml_audio_patch *patch,
                                        ring_buffer_t *ringbuffer, int buffer_size);
 
 int stream_check_reconfig_param(struct audio_stream_out *stream);
@@ -74,20 +74,21 @@ int set_spdifin_pao(struct aml_mixer_handle *mixer_handle,int enable);
 
 /*@brief check the hdmi rx audio stability by HW register */
 bool is_hdmi_in_stable_hw(struct audio_stream_in *stream);
-bool is_spdif_in_stable_hw(struct audio_stream_in *stream);
-bool is_earc_in_status_change(struct audio_stream_in *stream);
+bool is_spdif_in_stable_hw(struct audio_stream_in *stream, struct aml_audio_patch *patch);
+bool is_earc_in_status_change(struct audio_stream_in *stream, struct aml_audio_patch *patch);
 bool is_earcrx_stable(struct aml_mixer_handle *mixer_handle);
 
 /*@brief check the hdmi rx audio format stability by SW parser */
-bool is_hdmi_in_stable_sw(struct audio_stream_in *stream);
+bool is_hdmi_in_stable_sw(struct audio_stream_in *stream, struct aml_audio_patch *patch);
 /*@brief check the ATV audio stability by HW register */
 bool is_atv_in_stable_hw(struct audio_stream_in *stream);
 /*@brief check the AV audio stability by HW register */
 bool is_av_in_stable_hw(struct audio_stream_in *stream);
-bool is_hdmi_in_sample_rate_changed(struct audio_stream_in *stream);
-bool is_hdmi_in_hw_format_change(struct audio_stream_in *stream);
+bool is_hdmi_in_sample_rate_changed(struct audio_stream_in *stream, struct aml_audio_patch *patch);
+bool is_hdmi_in_hw_format_change(struct audio_stream_in *stream, struct aml_audio_patch *audio_patch);
 bool is_data_packet_changed(struct aml_stream_in *stream_in);
 bool is_earcrx_support_hw_multi_ch_resample(struct aml_mixer_handle *alsa_mixer);
+void enable_tv_avsync(struct aml_stream_out *out, bool do_avsync);
 
 #endif /* _TV_PATCH_CTRL_H_ */
 

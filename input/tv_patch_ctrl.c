@@ -88,11 +88,10 @@ static inline int find_61937_sync_word(char *buffer, int size)
 }
 
 /* expand channels or contract channels*/
-int input_stream_channels_adjust(struct audio_stream_in *stream, void* buffer, size_t bytes, bool downmix)
+int input_stream_channels_adjust(struct audio_stream_in *stream, struct aml_audio_patch *patch, size_t bytes, bool downmix)
 {
     struct aml_stream_in *in = (struct aml_stream_in *)stream;
     struct aml_audio_device *adev = in->dev;
-    struct aml_audio_patch *patch = get_dev_patch(adev);
     /* for earc layoutB which should discard 6 ch data for every 8ch */
     int norminal_channel_cnt = 0;
     int ret = -1;
@@ -143,11 +142,11 @@ int input_stream_channels_adjust(struct audio_stream_in *stream, void* buffer, s
                 in->input_tmp_buffer, AUDIO_FORMAT_PCM_16_BIT, samples);
             Downmix_foldFrom7Point1((float *)in->input_tmp_buffer,
                 (float *)in->input_tmp_buffer, samples >> 3, false);
-            memcpy_by_audio_format(buffer, AUDIO_FORMAT_PCM_16_BIT,
+            memcpy_by_audio_format(patch->in_buf, AUDIO_FORMAT_PCM_16_BIT,
                 in->input_tmp_buffer, AUDIO_FORMAT_PCM_FLOAT, output_samples);
         } else {
             adjust_channels(in->input_tmp_buffer, norminal_channel_cnt,
-                buffer, channel_count, 2, read_bytes);
+                patch->in_buf, channel_count, 2, read_bytes);
         }
     } else if (in->config.format == PCM_FORMAT_S32_LE) {
         if (downmix) {
@@ -157,11 +156,11 @@ int input_stream_channels_adjust(struct audio_stream_in *stream, void* buffer, s
                 in->input_tmp_buffer, AUDIO_FORMAT_PCM_32_BIT, samples);
             Downmix_foldFrom7Point1((float *)in->input_tmp_buffer,
                 (float *)in->input_tmp_buffer, samples >> 3, false);
-            memcpy_by_audio_format(buffer, AUDIO_FORMAT_PCM_32_BIT,
+            memcpy_by_audio_format(patch->in_buf, AUDIO_FORMAT_PCM_32_BIT,
                 in->input_tmp_buffer, AUDIO_FORMAT_PCM_FLOAT, output_samples);
         } else {
             adjust_channels(in->input_tmp_buffer, norminal_channel_cnt,
-                buffer, channel_count, 4, read_bytes);
+                patch->in_buf, channel_count, 4, read_bytes);
         }
     }
     return ret;
@@ -206,16 +205,16 @@ void *input_stream_do_resample(struct audio_stream_in *stream, void *buffer, int
     return buf_ret;
 }
 
-bool is_game_mode(struct aml_audio_device *aml_dev)
+bool is_game_mode(struct aml_audio_device *aml_dev, struct aml_audio_patch *patch)
 {
     if (!is_same_patch_src(aml_dev, SRC_HDMIIN) ||
-        !is_dev_patch_exist(aml_dev) ||
-        (is_dev_patch_valid(aml_dev) && is_dev_patch_exist(aml_dev) && (get_dev_patch(aml_dev)->input_src != AUDIO_DEVICE_IN_HDMI ||
-        get_dev_patch(aml_dev)->IEC61937_format == true))) {
+        !patch ||
+        (patch && (patch->input_src != AUDIO_DEVICE_IN_HDMI ||
+        patch->IEC61937_format == true))) {
         return false;
     }
 
-    return (is_dev_patch_valid(aml_dev) && get_dev_patch(aml_dev) && get_dev_patch(aml_dev)->pic_mode == PQ_GAME);
+    return (patch && patch->pic_mode == PQ_GAME);
 }
 
 void aml_check_pic_mode(struct aml_audio_patch *patch)
@@ -286,8 +285,8 @@ bool signal_status_check(audio_devices_t in_device, int *mute_time,
                                          (cur_audio_packet == AUDIO_PACKET_HBR)) &&
                                         (last_audio_packet != cur_audio_packet));
         bool hw_stable = is_hdmi_in_stable_hw(stream);
-        bool hw_format_change = is_hdmi_in_hw_format_change(stream);
-        bool hw_sample_rate_change = is_hdmi_in_sample_rate_changed(stream);
+        bool hw_format_change = is_hdmi_in_hw_format_change(stream, patch);
+        bool hw_sample_rate_change = is_hdmi_in_sample_rate_changed(stream, patch);
 
         if ((!hw_stable) || is_audio_packet_changed || hw_format_change || hw_sample_rate_change || is_data_changed || adev->reset_hpd) {
             /* HBR audio is stable about 1s */
@@ -322,13 +321,13 @@ bool signal_status_check(audio_devices_t in_device, int *mute_time,
         return false;
     }
     if ((in_device & AUDIO_DEVICE_IN_SPDIF) &&
-            !is_spdif_in_stable_hw(stream)) {
+            !is_spdif_in_stable_hw(stream, patch)) {
         *mute_time = 1000;
         return false;
     }
 
     if ((in_device & AUDIO_DEVICE_IN_HDMI_ARC) &&
-            !is_earc_in_status_change(stream)) {
+            !is_earc_in_status_change(stream, patch)) {
         *mute_time = 1000;
         return false;
     }
@@ -391,11 +390,10 @@ bool check_tv_stream_signal(struct audio_stream_in *stream, struct aml_audio_pat
     return true;
 }
 
-bool check_digital_in_stream_signal(struct audio_stream_in *stream)
+bool check_digital_in_stream_signal(struct audio_stream_in *stream, struct aml_audio_patch *patch)
 {
     struct aml_stream_in *in = (struct aml_stream_in *) stream;
     struct aml_audio_device *aml_dev = in->dev;
-    struct aml_audio_patch *patch = get_dev_patch(aml_dev);
     audio_type_parse_t *audio_type_status = (audio_type_parse_t *)patch->audio_parse_para;
     enum audio_type cur_audio_type = LPCM;
 
@@ -421,12 +419,11 @@ bool check_digital_in_stream_signal(struct audio_stream_in *stream)
     return true;
 }
 
-void audio_raw_data_continuous_check(struct aml_audio_device *aml_dev, audio_type_parse_t *status, char *buffer, int size)
+void audio_raw_data_continuous_check(struct aml_audio_device *aml_dev, struct aml_audio_patch *patch, audio_type_parse_t *status, char *buffer, int size)
 {
     audio_type_parse_t *audio_type_status = status;
-    struct aml_audio_patch* patch = get_dev_patch(aml_dev);
 
-    if (!audio_type_status || !get_dev_patch(aml_dev)) {
+    if (!audio_type_status || !patch) {
         return;
     }
 
@@ -502,7 +499,7 @@ int in_reset_config_param(struct aml_stream_in *in, AML_INPUT_STREAM_CONFIG_TYPE
 }
 
 int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
-                                       struct aml_stream_in *stream_in,
+                                       struct aml_stream_in *stream_in, struct aml_audio_patch *patch,
                                        ring_buffer_t *ringbuffer, int buffer_size)
 {
     int ring_buffer_size = buffer_size;
@@ -525,7 +522,7 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
     if (pic_mode_reconfig_in) {
         int play_buffer_size = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
 
-        if (is_game_mode(aml_dev)) {
+        if (is_game_mode(aml_dev, patch)) {
             period_size = LOW_LATENCY_CAPTURE_PERIOD_SIZE;
             buf_size = 2 * audio_stream_in_frame_size(&stream_in->stream) * LOW_LATENCY_PLAYBACK_PERIOD_SIZE;
         } else if (stream_in->tv_param.is_HBR_stream) {
@@ -536,7 +533,7 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
             buf_size = audio_stream_in_frame_size(&stream_in->stream) * 2 * 2 * play_buffer_size * PATCH_PERIOD_COUNT;
         }
         ALOGD("%s(), game pic mode %d, period size %d",
-                __func__, is_game_mode(aml_dev), period_size);
+                __func__, is_game_mode(aml_dev, patch), period_size);
         stream_in->config.period_size = period_size;
         if (!stream_in->standby) {
             do_input_standby(stream_in);
@@ -571,15 +568,18 @@ int stream_check_reconfig_param(struct audio_stream_out *stream)
     if (pic_mode_reconfig_out) {
         ALOGD("%s(), game mode reconfig out", __func__);
         if (ms12->dolby_ms12_enable && !is_bypass_dolbyms12(stream)) {
-            get_hardware_config_parameters(&(adev->ms12_config),
-                AUDIO_FORMAT_PCM_16_BIT,
-                bd_config->default_alsa_ch,
-                ms12->output_samplerate,
-                out->is_tv_platform,
-                continuous_mode(adev),
-                is_game_mode(adev));
+            if (out->is_tv_src_stream) {
+                struct aml_audio_patch *patch = out->tv_param.patch;
+                get_hardware_config_parameters(&(adev->ms12_config),
+                    AUDIO_FORMAT_PCM_16_BIT,
+                    bd_config->default_alsa_ch,
+                    ms12->output_samplerate,
+                    out->is_tv_platform,
+                    continuous_mode(adev),
+                    is_game_mode(adev, patch));
 
-            reconfig_dev_pic_mode_ms12(adev, true);
+                reconfig_dev_pic_mode_ms12(adev, true);
+            }
         }
         if (adev->dolby_lib_type == eDolbyDcvLib && adev->useAudioMixer)
             tv_obj->gamemode_reconfig_alsa = true;
@@ -838,11 +838,10 @@ bool is_hdmi_in_stable_hw(struct audio_stream_in *stream)
     return true;
 }
 
-bool is_hdmi_in_stable_sw (struct audio_stream_in *stream)
+bool is_hdmi_in_stable_sw (struct audio_stream_in *stream, struct aml_audio_patch *patch)
 {
     struct aml_stream_in *in = (struct aml_stream_in *) stream;
     struct aml_audio_device *aml_dev = in->dev;
-    struct aml_audio_patch *patch = get_dev_patch(aml_dev);
     audio_format_t fmt;
 
     /* now, only hdmiin->(spk, hp, arc) cases init the soft parser thread
@@ -889,11 +888,10 @@ bool is_av_in_stable_hw(struct audio_stream_in *stream)
     return true;
 }
 
-static int eArcIn_audio_format_detection(struct audio_stream_in *stream)
+static int eArcIn_audio_format_detection(struct audio_stream_in *stream, struct aml_audio_patch *patch)
 {
     struct aml_stream_in *in = (struct aml_stream_in *)stream;
     struct aml_audio_device *aml_dev = in->dev;
-    struct aml_audio_patch *patch = get_dev_patch(aml_dev);
     int type = 0;
     int audio_code = 0;
 
@@ -908,11 +906,10 @@ static int eArcIn_audio_format_detection(struct audio_stream_in *stream)
     return earc_coding_type_to_codec(type);
 }
 
-bool is_spdif_in_stable_hw(struct audio_stream_in *stream)
+bool is_spdif_in_stable_hw(struct audio_stream_in *stream, struct aml_audio_patch *patch)
 {
     struct aml_stream_in *in = (struct aml_stream_in *) stream;
     struct aml_audio_device *aml_dev = in->dev;
-    struct aml_audio_patch *patch = get_dev_patch(aml_dev);
     int type = aml_mixer_ctrl_get_int (&aml_dev->alsa_mixer, AML_MIXER_ID_SPDIFIN_AUDIO_TYPE);
 
     if (type > PAUSE || type < LPCM) {
@@ -934,11 +931,10 @@ bool is_earcrx_stable(struct aml_mixer_handle *alsa_mixer)
     return !!aml_mixer_ctrl_get_int(alsa_mixer, AML_MIXER_ID_EARCRX_STABLE);
 }
 
-bool is_earc_in_status_change(struct audio_stream_in *stream)
+bool is_earc_in_status_change(struct audio_stream_in *stream, struct aml_audio_patch *patch)
 {
     struct aml_stream_in *in = (struct aml_stream_in *)stream;
     struct aml_audio_device *aml_dev = in->dev;
-    struct aml_audio_patch *patch = get_dev_patch(aml_dev);
     int stable = 0, type = 0;
 
     stable = is_earcrx_stable(&aml_dev->alsa_mixer);
@@ -947,7 +943,7 @@ bool is_earc_in_status_change(struct audio_stream_in *stream)
         return false;
     }
 
-    type = eArcIn_audio_format_detection(stream);
+    type = eArcIn_audio_format_detection(stream, patch);
     if (type == NOT_READY) {
         AM_LOGV("%s(), in type is not ready yet", __func__);
         patch->arc_layout_b = patch->last_layout_b;
@@ -961,11 +957,10 @@ bool is_earc_in_status_change(struct audio_stream_in *stream)
     return true;
 }
 
-bool is_hdmi_in_sample_rate_changed(struct audio_stream_in *stream)
+bool is_hdmi_in_sample_rate_changed(struct audio_stream_in *stream, struct aml_audio_patch *patch)
 {
     struct aml_stream_in *in = (struct aml_stream_in *) stream;
     struct aml_audio_device *aml_dev = in->dev;
-    struct aml_audio_patch *patch = get_dev_patch(aml_dev);
     int last_hdmi_in_samplerate = patch->param_config.hdmi_in_samplerate;
 
     int samplerate = aml_mixer_ctrl_get_int(&aml_dev->alsa_mixer, AML_MIXER_ID_HDMI_IN_SAMPLERATE);
@@ -977,11 +972,10 @@ bool is_hdmi_in_sample_rate_changed(struct audio_stream_in *stream)
     return false;
 }
 
-bool is_hdmi_in_hw_format_change(struct audio_stream_in *stream)
+bool is_hdmi_in_hw_format_change(struct audio_stream_in *stream, struct aml_audio_patch *audio_patch)
 {
     struct aml_stream_in *in = (struct aml_stream_in *) stream;
     struct aml_audio_device *aml_dev = in->dev;
-    struct aml_audio_patch *audio_patch = get_dev_patch(aml_dev);
     audio_type_parse_t *audio_type_status = (audio_type_parse_t *)audio_patch->audio_parse_para;
     int type = 0;
     bool ret = false;
@@ -1002,3 +996,11 @@ bool is_earcrx_support_hw_multi_ch_resample(struct aml_mixer_handle *alsa_mixer)
 {
     return aml_mixer_ctrl_get_int(alsa_mixer, AML_MIXER_ID_AML_CHIP_ID) >= 0x36;
 }
+
+void enable_tv_avsync(struct aml_stream_out *out, bool do_avsync)
+{
+    struct aml_audio_patch *patch = out->tv_param.patch;
+
+    patch->need_do_avsync = do_avsync;
+}
+

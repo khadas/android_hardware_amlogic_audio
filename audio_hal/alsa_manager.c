@@ -180,7 +180,7 @@ int aml_alsa_output_open(struct audio_stream_out *stream) {
                 , aml_out->config.rate
                 , aml_out->is_tv_platform
                 , continuous_mode(adev)
-                , is_game_mode(adev));
+                , is_tv_game_mode(adev));
             switch (output_format) {
                 case AUDIO_FORMAT_E_AC3:
                     device = DIGITAL_DEVICE;
@@ -199,8 +199,8 @@ int aml_alsa_output_open(struct audio_stream_out *stream) {
         if (aml_out->dual_output_flag && adev->optical_format != AUDIO_FORMAT_PCM_16_BIT) {
             device = I2S_DEVICE;
             config->rate = MM_FULL_POWER_SAMPLING_RATE;
-            audio_patch = get_dev_patch(adev);
-            if (is_dev_patch_exist(adev)&& IS_DIGITAL_IN_HW(audio_patch->input_src) && is_dts_format(aml_out->hal_internal_format)) {
+            if (aml_out->is_tv_src_stream && aml_out->tv_param.patch &&
+                IS_DIGITAL_IN_HW(aml_out->tv_param.patch->input_src) && is_dts_format(aml_out->hal_internal_format)) {
                 // do nothing, the start_threshold was set in mixer_main_buffer_write()
             } else {
                 config->start_threshold = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
@@ -222,7 +222,7 @@ int aml_alsa_output_open(struct audio_stream_out *stream) {
             config = &config_raw;
             device = DIGITAL_DEVICE;
             path = "dcv/nonpcm";
-        } else if (is_game_mode(adev) && (aml_out->hal_format == AUDIO_FORMAT_PCM_16_BIT) &&
+        } else if (is_tv_game_mode(adev) && (aml_out->hal_format == AUDIO_FORMAT_PCM_16_BIT) &&
                                   (aml_out->alsa_output_format == AUDIO_FORMAT_PCM_16_BIT)) {
             get_hardware_config_parameters(&(adev->dcv_config),
                                  AUDIO_FORMAT_PCM_16_BIT,
@@ -230,7 +230,7 @@ int aml_alsa_output_open(struct audio_stream_out *stream) {
                                     aml_out->config.rate,
                                  aml_out->is_tv_platform,
                                     continuous_mode(adev),
-                                     is_game_mode(adev));
+                                     is_tv_game_mode(adev));
             config = &(adev->dcv_config);
             path = "dcv/game";
         } else if (config->rate > MM_FULL_POWER_SAMPLING_RATE) {
@@ -814,7 +814,6 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
                         size_t bytes) {
     struct aml_stream_in *in = (struct aml_stream_in *)stream;
     struct aml_audio_device *aml_dev = in->dev;
-    struct aml_audio_patch *audio_patch = get_dev_patch(aml_dev);
     char  *read_buf = (char *)buffer;
     int ret = 0;
     size_t  read_bytes = 0;
@@ -822,12 +821,11 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
     struct pcm *pcm_handle = in->pcm;
 
     while (read_bytes < bytes) {
-        if (in->is_tv_src_stream &&
-            is_dev_patch_valid(aml_dev) &&
-            is_dev_patch_exist(aml_dev) && audio_patch &&
-            audio_patch->input_thread_exit) {
-            memset((void*)buffer, 0, bytes);
-            return 0;
+        if (in->is_tv_src_stream) {
+            if (in->tv_param.patch && in->tv_param.patch->input_thread_exit) {
+                memset((void*)buffer, 0, bytes);
+                return 0;
+            }
         }
 
         pcm_handle = in->pcm;
@@ -1005,10 +1003,10 @@ int aml_alsa_output_open_new(void **handle, aml_stream_config_t * stream_config,
     rate     = stream_config->config.sample_rate;
     if (audio_is_linear_pcm(format))
         get_hardware_config_parameters(config, format, bd_config->default_alsa_ch, rate, platform_is_tv,
-                continuous_mode(adev), is_game_mode(adev));
+                continuous_mode(adev), is_tv_game_mode(adev));
     else
         get_hardware_config_parameters(config, format, channels, rate, platform_is_tv,
-                continuous_mode(adev), is_game_mode(adev));
+                continuous_mode(adev), is_tv_game_mode(adev));
     /*when eARC output MAT, should increase the mat output buffer.*/
     if (aml_audio_device_contains_out_arc(adev->cur_out_devices)
         && (format == AUDIO_FORMAT_MAT || format == AUDIO_FORMAT_DOLBY_TRUEHD)) {
@@ -1127,38 +1125,6 @@ size_t aml_alsa_output_write_new(void *handle, const void *buffer, size_t bytes)
         ALOGW("[%s:%d] invalid param, bytes:%zu",
             __func__, __LINE__, bytes);
         return -1;
-    }
-
-    /*SWPL-91704
-     * There is underrun when play dolby truehd stream,
-     * because the input and output is not match in mat dec, we need
-     * to get its latency and insert such data to avoid the underrun.
-     * The original start threshold is 42 ms, it need 2 frame and begin
-     * to play, so we add another 32ms and the mat delay
-     */
-    if (eDolbyMS12Lib == adev->dolby_lib_type)
-    {
-        struct aml_audio_patch *patch = get_dev_patch(adev);
-        if ((alsa_handle->write_cnt == 0)
-            && patch
-            && is_dev_patch_running(adev)
-            && is_same_patch_src(adev, SRC_HDMIIN)
-            && (patch->aformat == AUDIO_FORMAT_MAT)
-            && (adev->sink_format == alsa_handle->format)
-            && (alsa_handle->format != AUDIO_FORMAT_MAT)) {
-
-            int rate_multiply = 1;
-            int aml_mat_dec_delay = get_ms12_mat_dec_delay();
-            int insert_ms = 32 + aml_mat_dec_delay;
-            int rate = alsa_handle->config.rate;
-            if (alsa_handle->format == AUDIO_FORMAT_E_AC3) {
-                rate_multiply = 4;
-            }
-            int insert_frames = insert_ms * (rate / 1000) * rate_multiply;
-            int insert_bytes = pcm_frames_to_bytes(alsa_handle->pcm, insert_frames);
-            ALOGI("Insert zero data at the beginning =%d mat_dec_delay=%d", insert_bytes, aml_mat_dec_delay);
-            pcm_write_insert_zero(alsa_handle->pcm, insert_bytes);
-        }
     }
 
     {

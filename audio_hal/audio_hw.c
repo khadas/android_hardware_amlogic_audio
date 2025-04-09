@@ -91,7 +91,6 @@
 #include "tv_patch_ctrl.h"
 #include "tv_patch.h"
 #include "hdmirx_utils.h"
-#include "aml_audio_dev2mix_process.h"
 
 #include "aml_math_utils.h"
 #include "aml_audio_ms12_render.h"
@@ -389,7 +388,7 @@ static void select_mode (struct aml_audio_device *adev)
     return;
 }
 
-static void switch_to_nonms12_case (struct aml_audio_device *adev) {
+void switch_to_nonms12_case (struct aml_audio_device *adev) {
 
     adev->switching_dolby_lib = true;
     if (adev->ms12.dolby_ms12_enable) {
@@ -2680,7 +2679,6 @@ static ssize_t in_read_from_hw(struct audio_stream_in *stream, void* buffer, siz
     struct aml_audio_device *adev = in->dev;
     int channel_count = audio_channel_count_from_in_mask(in->hal_channel_mask);
     size_t in_frames = bytes / audio_stream_in_frame_size(&in->stream);
-    struct aml_audio_patch* patch = get_dev_patch(adev);
     size_t cur_in_bytes, cur_in_frames;
     ALOGV("%s(): stream: %p, source: %d, bytes %zu in_frames:%zu in->devices %0x", __func__, in, in->source, bytes, in_frames, in->device);
 
@@ -2739,12 +2737,6 @@ static ssize_t in_read_from_hw(struct audio_stream_in *stream, void* buffer, siz
             in->standby = 0;
         }
     }
-
-#if 0
-    if (adev->dev_to_mix_parser != NULL) {
-        bytes = aml_dev2mix_parser_process(in, buffer, bytes);
-    }
-#endif
 
     if (adev->dev2mix_patch) {
         float source_gain = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
@@ -5998,11 +5990,11 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
             audiohal_send_msg_2_ms12(&adev->ms12, MS12_MESG_TYPE_RESET_MS12_ENCODER);
             pthread_mutex_unlock(&adev->lock);
             /* if ms12 reconfig, do avsync */
-            if (aml_out->is_tv_src_stream && ret == 0 && is_dev_patch_exist(adev) &&
+            if (aml_out->is_tv_src_stream && ret == 0 &&
                 (is_same_patch_src(adev, SRC_HDMIIN) ||
                  is_same_patch_src(adev, SRC_ATV) ||
                  is_same_patch_src(adev, SRC_LINEIN))) {
-                get_dev_patch(adev)->need_do_avsync = true;
+                enable_tv_avsync(aml_out, true);
                 tv_set_ease(aml_out, EaseIn);
                 ALOGI("set ms12, then do avsync!");
             }
@@ -6187,14 +6179,12 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
-    struct aml_audio_patch *patch = get_dev_patch(adev);
     int case_cnt;
     int ret = -1;
     void *output_buffer = NULL;
     size_t output_buffer_bytes = 0;
     bool need_reconfig_output = false;
     bool need_reset_decoder = true;
-    bool need_reconfig_samplerate = false;
     void   *write_buf = NULL;
     size_t  write_bytes = 0;
     size_t  hwsync_cost_bytes = 0;
@@ -6474,43 +6464,17 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         if (aml_out->digital_input_fmt_change) {
             ALOGI("%s(), hdmi input format changed", __func__);
             memset((void *)buffer, 0, bytes);
-            need_reconfig_output = true;
-            need_reset_decoder = true;
-            need_reconfig_samplerate = true;
-            if (is_dts_format(aml_out->hal_internal_format)) {
-                /*when switch from ms12 to dts, we should clean ms12 first*/
-                if (adev->dolby_lib_type == eDolbyMS12Lib) {
-                    switch_to_nonms12_case(adev);
-                    aml_out->restore_dolby_lib_type = true;
-                }
-            }
-
-#ifdef ADD_AUDIO_DELAY_INTERFACE
-            // fixed switch between RAW and PCM noise, drop delay residual data
-            aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF);
-            aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_RAW);
-            aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_B_RAW);
-            aml_audio_delay_clear(AML_DELAY_OUTPORT_ALL);
-#endif
-            // HDMI input && HDMI ARC output case, when input format change, output format need also change
-            // for example: hdmi input DD+ => DD,  HDMI ARC DD +=> DD
-            // so we need to notify to reset spdif output format here.
-            // adev->spdif_encoder_init_flag will be checked elsewhere when doing output.
-            // and spdif_encoder will be initialize by correct format then.
-            if (aml_out->spdifenc_init) {
-                aml_spdif_encoder_close(aml_out->spdifenc_handle);
-                aml_out->spdifenc_handle = NULL;
-                aml_out->spdifenc_init = false;
-            }
-        } else {
-            need_reconfig_samplerate = false;
+            need_reconfig_output = aml_out->tv_param.need_reconfig_output;
+            need_reset_decoder = aml_out->tv_param.need_reset_decoder;
+            aml_out->tv_param.need_reconfig_output = false;
+            aml_out->tv_param.need_reset_decoder = false;
+            aml_out->digital_input_fmt_change = false;
         }
-        aml_out->digital_input_fmt_change = false;
     } else if (aml_out->hal_format == AUDIO_FORMAT_IEC61937 && !aml_out->iec_check) {
         /* parsing sub format in IEC61937 for local MM playback case */
         audio_channel_mask_t cur_ch_mask;
         int package_size;
-        int cur_audio_type = audio_type_parse(write_buf, write_bytes, &package_size, &cur_ch_mask);
+        int cur_audio_type = audio_type_parse(NULL, write_buf, write_bytes, &package_size, &cur_ch_mask);
         cur_aformat = audio_type_convert_to_android_audio_format_t(cur_audio_type);
         ALOGI("cur_aformat:%0x cur_audio_type:%d", cur_aformat, cur_audio_type);
 #if 0
@@ -6573,39 +6537,6 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     }
 
     aml_out->input_bytes_size += write_bytes;
-    if (aml_out->is_tv_src_stream && (adev->dtslib_bypass_enable || adev->dcvlib_bypass_enable)) {
-        int cur_samplerate = audio_parse_get_audio_samplerate(patch->audio_parse_para);
-        if (cur_samplerate != patch->input_sample_rate || need_reconfig_samplerate) {
-            ALOGI ("HDMI/SPDIF input samplerate from %d to %d, or need_reconfig_samplerate\n",
-                    patch->input_sample_rate, cur_samplerate);
-            patch->input_sample_rate = cur_samplerate;
-            if (patch->aformat == AUDIO_FORMAT_DTS ||  patch->aformat == AUDIO_FORMAT_DTS_HD) {
-                if (aml_out->hal_format == AUDIO_FORMAT_IEC61937) {
-                    if (cur_samplerate == 44100 || cur_samplerate == 32000) {
-                        aml_out->config.rate = cur_samplerate;
-                    } else {
-                        aml_out->config.rate = 48000;
-                    }
-                }
-            } else if (patch->aformat == AUDIO_FORMAT_AC3) {
-                if (aml_out->hal_format == AUDIO_FORMAT_IEC61937) {
-                    aml_out->config.rate = cur_samplerate;
-                }
-            } else if (patch->aformat == AUDIO_FORMAT_E_AC3) {
-                if (aml_out->hal_format == AUDIO_FORMAT_IEC61937) {
-                    if (cur_samplerate == 192000 || cur_samplerate == 176400) {
-                        aml_out->config.rate = cur_samplerate / 4;
-                    } else {
-                        aml_out->config.rate = cur_samplerate;
-                    }
-                }
-            } else {
-                aml_out->config.rate = 48000;
-            }
-            ALOGI("adev->dtslib_bypass_enable :%d,adev->dcvlib_bypass_enable:%d, aml_out->config.rate :%d\n",adev->dtslib_bypass_enable,
-            adev->dcvlib_bypass_enable,aml_out->config.rate);
-        }
-    }
 
     /*
      *when disable_pcm_mixing is true, the 7.1ch DD+ could not be process with Dolby MS12
@@ -6849,7 +6780,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
 
             const void *source = buffer;
             int source_bytes = bytes;
-            bool is_local_out_bitstream = !get_dev_patch(adev) && (adev->sink_format > AUDIO_FORMAT_PCM_16_BIT);
+            bool is_local_out_bitstream = !is_tv_active_stream() && (adev->sink_format > AUDIO_FORMAT_PCM_16_BIT);
 
             pcm_data_do_pre_attenuation(
                 source

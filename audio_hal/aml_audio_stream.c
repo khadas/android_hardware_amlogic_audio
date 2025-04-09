@@ -813,7 +813,7 @@ int aml_dev_dump_latency(struct aml_audio_device *aml_dev, int fd)
     dprintf(fd, "\n-------------[AML_HAL] audio patch Latency-----------------------\n");
 
     if (patch && patch->patch_src != SRC_DTV) {
-        aml_dev_sample_audio_path_latency(aml_dev, NULL);
+        aml_dev_sample_audio_path_latency(aml_dev, patch, NULL);
         dprintf(fd, "[AML_HAL]      audio patch latency         : %6d ms\n", patch->audio_latency.ringbuffer_latency);
         dprintf(fd, "[AML_HAL]      audio spk tuning latency    : %6d ms\n", patch->audio_latency.user_tune_latency);
         dprintf(fd, "[AML_HAL]      audio submixer buffer latency  : %6d ms\n", patch->audio_latency.smringbuffer_latency);

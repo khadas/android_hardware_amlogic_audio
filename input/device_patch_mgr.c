@@ -87,6 +87,7 @@ typedef struct patch_manager
     bool update_src_gain;
     float source_gain;
     int tv_mute;
+    bool is_game_mode;
 } patch_manager;
 
 
@@ -348,6 +349,15 @@ static inline bool is_dtv_patch_exist_mgr(struct patch_manager *patch_mgr)
     return found;
 }
 
+static inline void set_tv_game_mode_mgr(struct patch_manager *patch_mgr, bool enable)
+{
+    patch_mgr->is_game_mode = enable;
+}
+
+static inline bool is_tv_game_mode_mgr(struct patch_manager *patch_mgr)
+{
+    return (patch_mgr->is_game_mode ? true : false);
+}
 
 void do_patch_source_routing(struct patch_manager *patch_mgr, audio_devices_t input_device)
 {
@@ -917,6 +927,7 @@ int init_patch_manager(struct aml_audio_device *adev)
     patch_mgr->active_patch_source = SRC_INVAL;
     patch_mgr->patch_is_active_status = false;
     patch_mgr->valid = false;
+    patch_mgr->is_game_mode = false;
     patch_mgr->create_patch = create_patch_internal;
     patch_mgr->release_patch = release_patch_internal;
     pthread_mutex_init(&patch_mgr->lock, NULL);
@@ -1268,8 +1279,8 @@ int set_tv_source_switch_parameters(struct audio_hw_device *dev, struct str_parm
                 ALOGE("%s,There is no audio patch using HDMI as input", __func__);
                 goto exit;
             }
-
-            if (get_dev_patch(adev) && get_dev_patch(adev)->input_src != AUDIO_DEVICE_IN_HDMI) {
+            struct aml_audio_patch *patch = get_patch_by_handle_from_mgr(patch_manager, (aml_audio_patch_handle_t)pAudPatchTmp->id);
+            if (patch && patch->input_src != AUDIO_DEVICE_IN_HDMI) {
                 ALOGE("%s, input src != AUDIO_DEVICE_IN_HDMI", __func__);
                 goto exit;
             }
@@ -1291,7 +1302,7 @@ int set_tv_source_switch_parameters(struct audio_hw_device *dev, struct str_parm
                                     &pAudPatchTmp->id);
                 }
             }
-            struct aml_audio_patch *patch = get_dev_patch(adev);
+            patch = get_patch_by_handle_from_mgr(patch_manager, (aml_audio_patch_handle_t)pAudPatchTmp->id);
             if (patch) {
                 patch->is_dvi_signal = true;
             }
@@ -1303,7 +1314,8 @@ int set_tv_source_switch_parameters(struct audio_hw_device *dev, struct str_parm
                 ALOGE("%s,There is no audio patch using HDMI as input", __func__);
                 goto exit;
             }
-            if (get_dev_patch(adev) && get_dev_patch(adev)->input_src != AUDIO_DEVICE_IN_LINE) {
+            struct aml_audio_patch *patch = get_patch_by_handle_from_mgr(patch_manager, (aml_audio_patch_handle_t)pAudPatchTmp->id);
+            if (patch && patch->input_src != AUDIO_DEVICE_IN_LINE) {
                 ALOGE("%s, pAudPatchTmp->sources[0].ext.device.type != AUDIO_DEVICE_IN_HDMI", __func__);
                 goto exit;
             }
@@ -1325,7 +1337,7 @@ int set_tv_source_switch_parameters(struct audio_hw_device *dev, struct str_parm
                 }
             }
 
-            struct aml_audio_patch *patch = get_dev_patch(adev);
+            patch = get_patch_by_handle_from_mgr(patch_manager, (aml_audio_patch_handle_t)pAudPatchTmp->id);
             if (patch) {
                 patch->is_dvi_signal = false;
             }
@@ -1524,5 +1536,15 @@ int get_tv_mute_flag(struct aml_audio_device *adev)
     struct patch_manager *patch_manager = get_patch_manager(adev);
 
     return patch_manager->tv_mute;
+}
+
+void set_tv_game_mode(struct aml_audio_device *adev, bool enable)
+{
+    set_tv_game_mode_mgr(adev->patch_manager, enable);
+}
+
+bool is_tv_game_mode(struct aml_audio_device *adev)
+{
+    return is_tv_game_mode_mgr(adev->patch_manager);
 }
 

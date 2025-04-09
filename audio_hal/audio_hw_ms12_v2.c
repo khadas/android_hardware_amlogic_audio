@@ -77,6 +77,7 @@
 
 //dolby truehd parser
 #include "aml_audio_truehdparser.h"
+#include "tv_patch.h"
 
 #define DDP_MAX_BUFFER_SIZE 2560//dolby ms12 input buffer threshold
 #define CONVERT_ONEDB_TO_GAIN  1.122018f
@@ -1438,14 +1439,6 @@ int get_the_dolby_ms12_prepared(
     // This lead volume is louder, it is uncorrect.
     //set_dolby_ms12_drc_parameters(input_format, output_config);
 
-    if (is_dev_patch_valid(adev) && is_dev_patch_exist(adev) && get_dev_patch(adev)->input_src == AUDIO_DEVICE_IN_HDMI) {
-        if (!adev->continuous_audio_mode &&
-            ((input_format == AUDIO_FORMAT_AC3) || (input_format == AUDIO_FORMAT_E_AC3))) {
-            dolby_ms12_set_enforce_timeslice(true);
-            ALOGI("hdmi in ddp/dd case, use enforce timeslice");
-        }
-    }
-
     if (input_sample_rate != OUTPUT_ALSA_SAMPLERATE &&
         (aml_out->streamType == STREAM_PCM_HWSYNC || aml_out->streamType == STREAM_PCM_DIRECT)
         && !is_multi_channel_pcm((struct audio_stream_out *)aml_out)) {
@@ -1502,7 +1495,7 @@ int get_the_dolby_ms12_prepared(
             , ms12->output_samplerate
             , out->is_tv_platform
             , continuous_mode(adev)
-            , is_game_mode(adev));
+            , is_tv_game_mode(adev));
 
         //n bytes of downmix output pcm frame, 16bits_per_sample / stereo, it value is 4bytes.
         ms12->nbytes_of_dmx_output_pcm_frame = nbytes_of_dolby_ms12_downmix_output_pcm_frame();
@@ -1652,11 +1645,14 @@ Err_Timer_Create:
     return ret;
 }
 
-static inline bool is_hdmiin_source_for_audio_patch(struct aml_audio_device *adev)
+static inline bool is_hdmiin_source_for_audio_patch(struct aml_stream_out *aml_out)
 {
-    struct aml_audio_patch *patch =  get_dev_patch(adev);
-    bool is_hdmiin_input_src = (patch && (patch->input_src == AUDIO_DEVICE_IN_HDMI));
+    bool is_hdmiin_input_src = false;
 
+    if (aml_out->is_tv_src_stream) {
+        struct aml_audio_patch *patch =  aml_out->tv_param.patch;
+        bool is_hdmiin_input_src = (patch && (patch->input_src == AUDIO_DEVICE_IN_HDMI));
+    }
     return is_hdmiin_input_src;
 }
 
@@ -1678,7 +1674,7 @@ bool is_ms12_passthrough(struct audio_stream_out *stream) {
     is_truehd_supported = ((adev->sink_format == AUDIO_FORMAT_MAT) || (adev->sink_format == AUDIO_FORMAT_DOLBY_TRUEHD));
 
     /* source is HDMI-IN, the mat can do passthrough when MAT is supported in sink*/
-    if (is_hdmiin_source_for_audio_patch(adev)) {
+    if (is_hdmiin_source_for_audio_patch(aml_out)) {
         is_bypass_truehd = is_mat && is_truehd_supported;
     }
     /* source is local playback, the truehd can do passthrough when MAT is supported in sink*/
@@ -4787,16 +4783,16 @@ Aml_MS12_SyncPolicy_t ms12_hdmi_sync_callback(void *priv_data, unsigned long lon
     struct audio_stream_out *stream_out = (struct audio_stream_out *)aml_out;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
-    struct aml_audio_patch *patch = get_dev_patch(adev);
     struct sync_audio_policy *async_policy = NULL;
     Aml_MS12_SyncPolicy_t audio_sync_policy = {MS12_SYNC_AUDIO_NORMAL_OUTPUT, 0, 0};
     int ret = 0;
     audio_format_t audio_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
     int delay_frame = 0;
-    bool do_sync_flag = is_same_patch_src(adev, SRC_HDMIIN) && patch;
 
-    if (do_sync_flag) {
-        if (patch->output_thread_exit) {
+    if (aml_out->is_tv_src_stream && is_same_patch_src(adev, SRC_HDMIIN)) {
+        struct aml_audio_patch *patch = aml_out->tv_param.patch;
+
+        if (patch && patch->output_thread_exit) {
             ALOGI("%s output_thread_exit", __func__);
             return audio_sync_policy;
         }
@@ -5585,11 +5581,15 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     }
 #endif
 
-    if (patch && patch->input_src == AUDIO_DEVICE_IN_HDMI) {
-        if ((hal_internal_format == AUDIO_FORMAT_AC3) || (hal_internal_format == AUDIO_FORMAT_E_AC3)) {
-            codec_info.s32EnforceTimeslice = 1;
-            ALOGI("hdmi in ddp/dd case, use enforce timeslice");
+    if (aml_out->is_tv_src_stream) {
+        struct aml_audio_patch *audiopatch = aml_out->tv_param.patch;
+        if (audiopatch && audiopatch->input_src == AUDIO_DEVICE_IN_HDMI) {
+            if ((hal_internal_format == AUDIO_FORMAT_AC3) || (hal_internal_format == AUDIO_FORMAT_E_AC3)) {
+                codec_info.s32EnforceTimeslice = 1;
+                ALOGI("hdmi in ddp/dd case, use enforce timeslice");
+            }
         }
+        set_start_threshold_for_ms12(aml_out);
     }
 
     //for OTT config X
@@ -5624,26 +5624,6 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         set_ms12_aac_default_dialnorm(stream, adev->loudness_level);
     }
 
-    if (patch && (patch->input_src == AUDIO_DEVICE_IN_HDMI || patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC)) {
-        int start_threshold = 1536;
-        if (patch->input_src == AUDIO_DEVICE_IN_HDMI) {
-            start_threshold = 1536;
-        }
-        else if (patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC) {
-            start_threshold = 1792;
-        }
-
-        if (hal_internal_format == AUDIO_FORMAT_PCM_16_BIT || hal_internal_format == AUDIO_FORMAT_PCM_32_BIT) {
-            if (patch->input_src == AUDIO_DEVICE_IN_HDMI && is_game_mode(adev))
-                start_threshold = 256 * 2;
-            else
-                start_threshold = 0;
-        }
-        /* For MAT HBR, set ms12 start threshold about 2 frames */
-        set_ms12_set_main_start_threshold(stream, start_threshold);
-        ALOGI("hdmi/arc/earc in ddp/mat case, set start threshold %d", start_threshold);
-    }
-
     set_ms12_content_volume_leveler(stream, adev->ms12.dap_leveler);
     set_ms12_content_dialogue_enhancer(stream, adev->ms12.dap_dialogue_enhancer);
 
@@ -5663,7 +5643,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         ALOGI("%s set dtv sync callback %p", __func__, stream);
     } else
 #endif
-    if (is_same_patch_src(adev, SRC_HDMIIN) && patch) {
+    if (aml_out->is_tv_src_stream && is_same_patch_src(adev, SRC_HDMIIN)) {
         aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_SYNC, ms12_hdmi_sync_callback, (void *)stream);
     } else {
         aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_SYNC, ms12_sync_callback, (void *)stream);
@@ -5783,7 +5763,7 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
         }
 
         /*the main stream is closed, we should update the sink format now*/
-        if ((adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS) && !get_dev_patch(adev)) {
+        if ((adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS) && !is_tv_stream_out(aml_out)) {
             if (adev->active_outputs[STREAM_PCM_NORMAL]) {
                 get_sink_format(&adev->active_outputs[STREAM_PCM_NORMAL]->stream);
             } else if (adev->active_outputs[STREAM_PCM_DEEP_BUF]) {
@@ -6658,7 +6638,7 @@ int aml_dap_open(
             , ms12->output_samplerate
             , out->is_tv_platform
             , false
-            , is_game_mode(adev));
+            , is_tv_game_mode(adev));
 
         //n bytes of downmix output pcm frame, 16bits_per_sample / stereo, it value is 4 bytes.
         ms12->nbytes_of_dmx_output_pcm_frame = nbytes_of_dolby_ms12_downmix_output_pcm_frame();

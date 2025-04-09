@@ -55,6 +55,7 @@
 #include "spdif_encoder_api.h"
 #include "audio_port.h"
 #include "aml_audio_device_manager.h"
+#include "audio_hw_ms12_v2.h"
 
 void audio_digital_input_format_check(struct aml_audio_patch *patch)
 {
@@ -89,32 +90,6 @@ void audio_digital_input_format_check(struct aml_audio_patch *patch)
             aml_out->hal_internal_format = cur_aformat;
             aml_out->hal_channel_mask = audio_parse_get_audio_channel_mask (patch->audio_parse_para);
             ALOGI ("%s hal_channel_mask %#x, mode_reconfig_flag %d\n", __FUNCTION__, aml_out->hal_channel_mask, patch->mode_reconfig_flag);
-            if (is_dts_format(aml_out->hal_internal_format)) {
-                if (aml_out->hal_internal_format == AUDIO_FORMAT_DTS_HD) {
-                    /* For DTS-HD case, needs enlarge buffer and start threshold to anti-xrun */
-                    patch->dts_pcm_config.period_count = 12;
-                    patch->dts_pcm_config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
-                    // The maximum dts-hd frame duration is 4096 frames, needs to be greater than this to avoid underruns at the start.
-                    patch->dts_pcm_config.start_threshold = 4608; // 4096 + 512
-                } else {
-                    // reset to default
-                    patch->dts_pcm_config.period_count = DEFAULT_PLAYBACK_PERIOD_CNT;
-                    patch->dts_pcm_config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
-                    patch->dts_pcm_config.start_threshold = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
-                }
-
-                if (audio_parse_get_audio_type_direct(patch->audio_parse_para) == DTSCD ) {
-                    patch->is_dtscd = true;
-                } else {
-                    patch->is_dtscd = false;
-                }
-            } else {
-                adev->dolby_lib_type = adev->dolby_lib_type_last;
-                // reset to default
-                patch->dts_pcm_config.period_count = DEFAULT_PLAYBACK_PERIOD_CNT;
-                patch->dts_pcm_config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
-                patch->dts_pcm_config.start_threshold = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
-            }
             /* reset audio patch ringbuffer */
             ring_buffer_reset(&patch->aml_ringbuffer);
             adev->spdif_encoder_init_flag = false;
@@ -230,6 +205,107 @@ bool check_stream_reconfigure(struct aml_stream_in *stream_in, struct aml_audio_
      }
 
      return false;
+}
+
+void update_tv_stream_info(struct aml_audio_device *adev, struct audio_stream_out *stream, struct aml_audio_patch *patch)
+{
+    struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
+    bool need_reconfig_samplerate = false;
+
+    if (aml_out->digital_input_fmt_change) {
+        ALOGI("%s() update tv stream configuration", __func__);
+        aml_out->tv_param.need_reconfig_output = true;
+        aml_out->tv_param.need_reset_decoder = true;
+        need_reconfig_samplerate = true;
+        if (is_dts_format(aml_out->hal_internal_format)) {
+            /*when switch from ms12 to dts, we should clean ms12 first*/
+            if (adev->dolby_lib_type == eDolbyMS12Lib) {
+                switch_to_nonms12_case(adev);
+                aml_out->restore_dolby_lib_type = true;
+            }
+        }
+
+#ifdef ADD_AUDIO_DELAY_INTERFACE
+        // fixed switch between RAW and PCM noise, drop delay residual data
+        aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF);
+        aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_RAW);
+        aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_B_RAW);
+        aml_audio_delay_clear(AML_DELAY_OUTPORT_ALL);
+#endif
+        // HDMI input && HDMI ARC output case, when input format change, output format need also change
+        // for example: hdmi input DD+ => DD,  HDMI ARC DD +=> DD
+        // so we need to notify to reset spdif output format here.
+        // adev->spdif_encoder_init_flag will be checked elsewhere when doing output.
+        // and spdif_encoder will be initialize by correct format then.
+        if (aml_out->spdifenc_init) {
+            aml_spdif_encoder_close(aml_out->spdifenc_handle);
+            aml_out->spdifenc_handle = NULL;
+            aml_out->spdifenc_init = false;
+        }
+    } else {
+        need_reconfig_samplerate = false;
+    }
+
+    if (adev->dtslib_bypass_enable || adev->dcvlib_bypass_enable) {
+        int cur_samplerate = audio_parse_get_audio_samplerate(patch->audio_parse_para);
+        if (cur_samplerate != patch->input_sample_rate || need_reconfig_samplerate) {
+            ALOGI ("HDMI/SPDIF input samplerate from %d to %d, or need_reconfig_samplerate\n",
+                    patch->input_sample_rate, cur_samplerate);
+            patch->input_sample_rate = cur_samplerate;
+            if (patch->aformat == AUDIO_FORMAT_DTS ||  patch->aformat == AUDIO_FORMAT_DTS_HD) {
+                if (aml_out->hal_format == AUDIO_FORMAT_IEC61937) {
+                    if (cur_samplerate == 44100 || cur_samplerate == 32000) {
+                        aml_out->config.rate = cur_samplerate;
+                    } else {
+                        aml_out->config.rate = 48000;
+                    }
+                }
+            } else if (patch->aformat == AUDIO_FORMAT_AC3) {
+                if (aml_out->hal_format == AUDIO_FORMAT_IEC61937) {
+                    aml_out->config.rate = cur_samplerate;
+                }
+            } else if (patch->aformat == AUDIO_FORMAT_E_AC3) {
+                if (aml_out->hal_format == AUDIO_FORMAT_IEC61937) {
+                    if (cur_samplerate == 192000 || cur_samplerate == 176400) {
+                        aml_out->config.rate = cur_samplerate / 4;
+                    } else {
+                        aml_out->config.rate = cur_samplerate;
+                    }
+                }
+            } else {
+                aml_out->config.rate = 48000;
+            }
+            ALOGI("adev->dtslib_bypass_enable :%d,adev->dcvlib_bypass_enable:%d, aml_out->config.rate :%d\n",adev->dtslib_bypass_enable,
+            adev->dcvlib_bypass_enable,aml_out->config.rate);
+        }
+    }
+}
+
+void set_start_threshold_for_ms12(struct aml_stream_out *aml_out)
+{
+    audio_format_t hal_internal_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
+    struct aml_audio_patch *patch = aml_out->tv_param.patch;
+    struct aml_audio_device *adev = aml_out->dev;
+
+    if (patch && (patch->input_src == AUDIO_DEVICE_IN_HDMI || patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC)) {
+        int start_threshold = 1536;
+        if (patch->input_src == AUDIO_DEVICE_IN_HDMI) {
+            start_threshold = 1536;
+        }
+        else if (patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC) {
+            start_threshold = 1792;
+        }
+
+        if (hal_internal_format == AUDIO_FORMAT_PCM_16_BIT || hal_internal_format == AUDIO_FORMAT_PCM_32_BIT) {
+            if (patch->input_src == AUDIO_DEVICE_IN_HDMI && is_game_mode(adev, patch))
+                start_threshold = 256 * 2;
+            else
+                start_threshold = 0;
+        }
+        /* For MAT HBR, set ms12 start threshold about 2 frames */
+        set_ms12_set_main_start_threshold(&aml_out->stream, start_threshold);
+        ALOGI("hdmi/arc/earc in ddp/mat case, set start threshold %d", start_threshold);
+    }
 }
 
 /*==================================patch & threadloops=========================================*/
@@ -373,6 +449,7 @@ void *audio_patch_input_threadloop(void *data)
         adev_close_input_stream(patch->dev, &in->stream);
         return (void *)0;
     }
+    in->tv_param.patch = patch;
 
     prctl(PR_SET_NAME, (unsigned long)"audio_input_patch");
     aml_set_thread_sched_priority("audio_input_patch", patch->audio_input_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 1);
@@ -390,14 +467,18 @@ void *audio_patch_input_threadloop(void *data)
 
         if ((patch->format_change && !patch->input_teardown_over) || check_stream_reconfigure(in, patch)) {
             struct audio_stream_in *new_stream = NULL;
+            pthread_mutex_lock(&patch->patch_lock);
             ret = teardown_input_format_change(patch, (struct audio_stream_in *)in, &new_stream);
             if (ret == 0) {
                 in = (struct aml_stream_in *)new_stream;
                 patch->input_teardown_over = true;
+                in->tv_param.patch = patch;
             } else {
                 AM_LOGE("old stream or new stream is NULL");
+                pthread_mutex_unlock(&patch->patch_lock);
                 break;
             }
+            pthread_mutex_unlock(&patch->patch_lock);
             //notify input teardown OK
             pthread_cond_signal(&patch->cond);
             AM_LOGE("---input handle format change over, ret:%d", ret);
@@ -422,7 +503,8 @@ void *audio_patch_input_threadloop(void *data)
         }
 
         aml_check_pic_mode(patch);
-        if (!is_game_mode(aml_dev)) {
+        set_tv_game_mode(aml_dev, is_game_mode(aml_dev, patch));
+        if (!is_game_mode(aml_dev, patch)) {
             read_bytes = DEFAULT_CAPTURE_PERIOD_SIZE * audio_stream_in_frame_size(&in->stream) * period_mul;
         } else {
             read_bytes = LOW_LATENCY_CAPTURE_PERIOD_SIZE * audio_stream_in_frame_size(&in->stream);
@@ -463,7 +545,7 @@ void *audio_patch_input_threadloop(void *data)
             /* case 1:we need keep read from arc so the format will be keep stable */
             /* case 2:For data type detect of hardware, it needs to read data from driver to help detecting quickly if it is HBR stream.   */
             if ((in->device & AUDIO_DEVICE_IN_HDMI_ARC) && patch->arc_layout_b) {
-                input_stream_channels_adjust(&in->stream, patch->in_buf, read_bytes, false);
+                input_stream_channels_adjust(&in->stream, patch, read_bytes, false);
             } else {
                 aml_alsa_input_read(&in->stream, patch->in_buf, read_bytes);
                 enable_tv_mute(aml_dev, true);
@@ -473,9 +555,9 @@ void *audio_patch_input_threadloop(void *data)
         } else {
             if (is_same_patch_src(aml_dev, SRC_HDMIIN) && in->tv_param.audio_packet_type == AUDIO_PACKET_AUDS && in->config.channels != 2) {
                 /* we now don't downmix multich pcm of input */
-                input_stream_channels_adjust(&in->stream, patch->in_buf, read_bytes, false);
+                input_stream_channels_adjust(&in->stream, patch, read_bytes, false);
             } else if ((in->device & AUDIO_DEVICE_IN_HDMI_ARC) && (patch->arc_layout_b || in->config.channels > 2)) {
-                input_stream_channels_adjust(&in->stream, patch->in_buf, read_bytes, false);
+                input_stream_channels_adjust(&in->stream, patch, read_bytes, false);
                 buffer = input_stream_do_resample(&in->stream, patch->in_buf, &bytes_avail);
             }else {
                 if (is_tv_mute(aml_dev)) {
@@ -496,7 +578,7 @@ void *audio_patch_input_threadloop(void *data)
                     aml_dump_audio_bitstreams("/data/vendor/audiohal/tv_read.raw", patch->in_buf, read_bytes);
                 }
 
-                if (IS_DIGITAL_IN_HW(patch->input_src) && !check_digital_in_stream_signal(&in->stream)) {
+                if (IS_DIGITAL_IN_HW(patch->input_src) && !check_digital_in_stream_signal(&in->stream, patch)) {
                     memset(patch->in_buf, 0, bytes_avail);
                 }
 
@@ -538,7 +620,7 @@ void *audio_patch_input_threadloop(void *data)
                 if (patch->input_src == AUDIO_DEVICE_IN_HDMI)
                 {
                     pthread_mutex_lock(&in->lock);
-                    reconfig_read_param_through_hdmiin(aml_dev, in, ringbuffer, ring_buffer_size);
+                    reconfig_read_param_through_hdmiin(aml_dev, in, patch, ringbuffer, ring_buffer_size);
                     pthread_mutex_unlock(&in->lock);
                 }
 
@@ -645,10 +727,35 @@ int teardown_output_format_change(struct aml_audio_patch *patch, struct audio_st
     *new_stream = stream_out;
 
     if (is_dts_format(new_aml_out->hal_internal_format)) {
+        if (new_aml_out->hal_internal_format == AUDIO_FORMAT_DTS_HD) {
+            /* For DTS-HD case, needs enlarge buffer and start threshold to anti-xrun */
+            patch->dts_pcm_config.period_count = 12;
+            patch->dts_pcm_config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
+            // The maximum dts-hd frame duration is 4096 frames, needs to be greater than this to avoid underruns at the start.
+            patch->dts_pcm_config.start_threshold = 4608; // 4096 + 512
+        } else {
+            // reset to default
+            patch->dts_pcm_config.period_count = DEFAULT_PLAYBACK_PERIOD_CNT;
+            patch->dts_pcm_config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
+            patch->dts_pcm_config.start_threshold = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
+        }
+
+        if (audio_parse_get_audio_type_direct(patch->audio_parse_para) == DTSCD ) {
+            patch->is_dtscd = true;
+        } else {
+            patch->is_dtscd = false;
+        }
+
         new_aml_out->config.period_count = patch->dts_pcm_config.period_count;
         new_aml_out->config.period_size = patch->dts_pcm_config.period_size;
         new_aml_out->config.start_threshold = patch->dts_pcm_config.start_threshold;
         new_aml_out->is_dtscd = patch->is_dtscd;
+    } else {
+        aml_dev->dolby_lib_type = aml_dev->dolby_lib_type_last;
+        // reset to default
+        patch->dts_pcm_config.period_count = DEFAULT_PLAYBACK_PERIOD_CNT;
+        patch->dts_pcm_config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
+        patch->dts_pcm_config.start_threshold = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
     }
 
     new_aml_out->digital_input_fmt_change = patch->format_change;
@@ -725,6 +832,9 @@ void *audio_patch_output_threadloop(void *data)
 
     out = (struct aml_stream_out *)stream_out;
     out->digital_input_fmt_change = false;
+    out->tv_param.need_reconfig_output = false;
+    out->tv_param.need_reset_decoder = false;
+    out->tv_param.patch = patch;
     patch->out_buf_size = write_bytes = out->config.period_size * audio_stream_out_frame_size(&out->stream);
     patch->out_buf = aml_audio_calloc(1, patch->out_buf_size);
     patch->output_stream = (struct aml_stream_out *)stream_out;
@@ -753,6 +863,7 @@ void *audio_patch_output_threadloop(void *data)
                 patch->output_stream = (struct aml_stream_out *)new_stream_out;
                 patch->output_teardown_over = true;
                 write_bytes = out->config.period_size * audio_stream_out_frame_size(&out->stream);
+                out->tv_param.patch = patch;
             }
             AM_LOGI("---output handle format change done, ret:%d", ret);
         }
@@ -776,7 +887,7 @@ void *audio_patch_output_threadloop(void *data)
         else
             period_mul = 1;
 
-        if (is_game_mode(aml_dev))
+        if (is_game_mode(aml_dev, patch))
             write_bytes = LOW_LATENCY_PLAYBACK_PERIOD_SIZE * audio_stream_out_frame_size(&out->stream);
 
         //easily to complete the ac3/eac3 iec61937 one frame.
@@ -803,7 +914,9 @@ void *audio_patch_output_threadloop(void *data)
         }
         pthread_mutex_unlock(&patch->mutex);
 
+        pthread_mutex_lock(&patch->patch_lock);
         audio_digital_input_format_check(patch);
+        pthread_mutex_unlock(&patch->patch_lock);
 
         ALOGV("%s(), ringbuffer level read after wait-- %d",
               __func__, get_buffer_read_space(ringbuffer));
@@ -814,7 +927,7 @@ void *audio_patch_output_threadloop(void *data)
                      is_same_patch_src(aml_dev, SRC_HDMIIN) ||
                      is_same_patch_src(aml_dev, SRC_LINEIN))) {
 
-                if (!is_game_mode(aml_dev)) {
+                if (!is_game_mode(aml_dev, patch)) {
                     aml_dev_try_avsync(patch);
                     ring_buffer_clear(ringbuffer);
                     if (patch->skip_frames) {
@@ -839,6 +952,7 @@ void *audio_patch_output_threadloop(void *data)
                 stream_check_reconfig_param(stream_out);
             }
             update_tv_source_gain(aml_dev, stream_out);
+            update_tv_stream_info(aml_dev, stream_out, patch);
 
             {//loop write buff data
                 int32_t left_bytes = ret;
@@ -931,6 +1045,7 @@ int create_tv_patch(struct aml_audio_patch **patch,
     //set_dev_patch(aml_dev, patch);
     aml_dev->foreground_stream_type = FG_STREAM_TYPE_PATCH;
     pthread_mutex_init(&tv_patch->mutex, NULL);
+    pthread_mutex_init(&tv_patch->patch_lock, NULL);
     pthread_cond_init(&tv_patch->cond, NULL);
 
     tv_patch->in_sample_rate = 48000;
@@ -949,8 +1064,8 @@ int create_tv_patch(struct aml_audio_patch **patch,
         tv_patch->need_do_avsync = true;
 
     if (tv_patch->out_format == AUDIO_FORMAT_PCM_16_BIT) {
-        ALOGE("%s: init audio ringbuffer game %d", __func__, is_game_mode(aml_dev));
-        if (!is_game_mode(aml_dev))
+        ALOGE("%s: init audio ringbuffer game %d", __func__, is_game_mode(aml_dev, tv_patch));
+        if (!is_game_mode(aml_dev, tv_patch))
             ret = ring_buffer_init(&tv_patch->aml_ringbuffer, 4 * 2 * play_buffer_size * PATCH_PERIOD_COUNT);
         else
             ret = ring_buffer_init(&tv_patch->aml_ringbuffer, 2 * 4 * LOW_LATENCY_PLAYBACK_PERIOD_SIZE);
@@ -997,9 +1112,6 @@ int create_tv_patch(struct aml_audio_patch **patch,
         subMixingSetSrcGain(aml_dev, src_gain);
     }
 
-    //set_dev_patch(aml_dev, patch);
-    /* Use flag to indicate that patch struct is ready.  TBD */
-    validate_dev_patch(aml_dev);
     ALOGD("%s: exit", __func__);
 
     return 0;
@@ -1030,6 +1142,8 @@ int release_tv_patch(struct aml_audio_patch *patch)
     invalidate_dev_patch(aml_dev);
     //tv_do_ease_out(aml_dev);
     //tv_set_ease(aml_out, EaseOut);
+    if (patch->input_src == AUDIO_DEVICE_IN_HDMI && is_tv_game_mode(aml_dev))
+        set_tv_game_mode(aml_dev, false);
 
     patch->input_thread_exit = 1;
     pthread_join(patch->audio_input_threadID, NULL);
@@ -1037,6 +1151,7 @@ int release_tv_patch(struct aml_audio_patch *patch)
     pthread_join(patch->audio_output_threadID, NULL);
     if (IS_DIGITAL_IN_HW(patch->input_src))
         exit_pthread_for_audio_type_parse(patch->audio_parse_threadID,&patch->audio_parse_para);
+    pthread_mutex_destroy(&patch->patch_lock);
     ring_buffer_release(&patch->aml_ringbuffer);
     release_tvin_buffer(patch);
     aml_audio_free(patch);

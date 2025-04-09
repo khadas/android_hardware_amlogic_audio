@@ -196,7 +196,6 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
     bool try_again = false;
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
-    struct aml_audio_patch *patch = get_dev_patch(adev);
     struct aml_native_postprocess *VX_postprocess = &adev->native_postprocess;
     struct aml_mixer_handle *mixer_handle = &(adev->alsa_mixer);
     audio_type_parse_t *audio_type_status = NULL;
@@ -226,9 +225,6 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 
     aml_dec_t *aml_dec = aml_out->aml_dec;
 
-    if (patch != NULL) {
-        audio_type_status = (audio_type_parse_t *)patch->audio_parse_para;
-    }
 
     if (aml_dec) {
         void *dec_data = NULL;
@@ -319,13 +315,11 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 dec_data = (void *)dec_pcm_data->buf;
                 pcm_len = dec_pcm_data->data_len;
 
-                if (patch) {
-                    if (patch->sample_rate != dec_pcm_data->data_sr) {
+                if (is_tv_stream_out(aml_out)) {
+                    if (aml_out->tv_param.last_sample_rate != dec_pcm_data->data_sr)
                         adev->sink_format_changed = true;
-                    }
-                    patch->sample_rate = dec_pcm_data->data_sr;
+                    aml_out->tv_param.last_sample_rate = dec_pcm_data->data_sr;
                 }
-
                 /* For dts certification:
                  * DTS 88.2K/96K pcm direct output case.
                  * If the PCM after decoding is 88.2k/96k, then direct output.
@@ -428,17 +422,25 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 }
 
                 if (is_tv_stream_out(aml_out)) {
-                    if (patch && patch->need_do_avsync) {
-                         memset(dec_data, 0, pcm_len);
+                    if (aml_out->is_tv_src_stream) {
+                        struct aml_audio_patch *audio_patch = aml_out->tv_param.patch;
+                        if (audio_patch && audio_patch->need_do_avsync)
+                            memset(dec_data, 0, pcm_len);
+                        else
+                            tv_do_ease(aml_out, dec_data, pcm_len);
+
+                        if (audio_patch) {
+                            audio_type_status = (audio_type_parse_t *)audio_patch->audio_parse_para;
+
+                            /* if audio channel status changes to "NONAUDIO", software parser doesn't detect audio format change, mute audio */
+                            if (is_same_patch_src(adev, SRC_HDMIIN) && audio_type_status &&
+                                    audio_type_status->soft_parser && audio_patch->IEC61937_format == false &&
+                                    aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_HDMIIN_NONAUDIO) == 1) {
+                                memset(dec_data, 0, pcm_len);
+                            }
+                        }
                     } else {
                         tv_do_ease(aml_out, dec_data, pcm_len);
-                    }
-
-                    /* if audio channel status changes to "NONAUDIO", software parser doesn't detect audio format change, mute audio */
-                    if (is_same_patch_src(adev, SRC_HDMIIN) && audio_type_status != NULL &&
-                            audio_type_status->soft_parser && patch && patch->IEC61937_format == false &&
-                            aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_HDMIIN_NONAUDIO) == 1) {
-                        memset(dec_data, 0, pcm_len);
                     }
 
                     if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
@@ -542,7 +544,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         aml_out->hwsync_header_stripped = true;
                         useAudioMixer = true;
                         if (adev->dev2mix_patch) {
-                            if (patch && (patch->need_do_avsync == true) && (patch->input_signal_stable == false) &&
+                            if (aml_out->is_tv_src_stream && aml_out->tv_param.patch && (aml_out->tv_param.patch->need_do_avsync == true) &&
+                                (aml_out->tv_param.patch->input_signal_stable == false) &&
                                 (aml_audio_device_get_one_bt_device(adev->out_device) != AUDIO_DEVICE_NONE ||
                                 aml_audio_device_contains_out_usb(adev->out_device)) &&
                                 ((adev->in_device & AUDIO_DEVICE_IN_HDMI) || (adev->in_device & AUDIO_DEVICE_IN_LINE))){

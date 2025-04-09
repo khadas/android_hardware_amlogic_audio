@@ -98,9 +98,8 @@ static int get_tvin_min_delay(struct aml_mixer_handle *mixer_handle)
     return delay;
 }
 
-static void check_skip_frames(struct aml_audio_device *aml_dev)
+static void check_skip_frames(struct aml_audio_device *aml_dev, struct aml_audio_patch *patch)
 {
-    struct aml_audio_patch *patch = get_dev_patch(aml_dev);
     snd_pcm_sframes_t frames = 0;
     struct pcm *pcm_handle = aml_dev->pcm_handle[I2S_DEVICE];
     struct pcm *pcm_handle_spdif = aml_dev->pcm_handle[DIGITAL_DEVICE];
@@ -189,7 +188,7 @@ int clear_buffer_for_avsync(struct aml_audio_patch *patch)
     if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useAudioMixer) {
         aml_reset_inport_buf(aml_dev);
     }
-    if ((audio_is_linear_pcm(patch->aformat)) && is_game_mode(aml_dev)) {
+    if ((audio_is_linear_pcm(patch->aformat)) && is_game_mode(aml_dev, patch)) {
         ring_buffer_reset(&patch->aml_ringbuffer);
         if (aml_dev->pcm_handle[I2S_DEVICE]) {
             ret = pcm_ioctl(aml_dev->pcm_handle[I2S_DEVICE], SNDRV_PCM_IOCTL_RESET, 0);
@@ -416,10 +415,9 @@ static int ringbuffer_seek_for_raw_data(struct aml_audio_patch *patch, int tune_
     return tune_val;
 }
 
-int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, char *latency_details)
+int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, struct aml_audio_patch *patch, char *latency_details)
 {
     struct aml_stream_in *in = aml_dev->active_input;
-    struct aml_audio_patch *patch = get_dev_patch(aml_dev);
     int rbuf_ltcy = 0, smrbuf_ltcy = 0, spk_tuning_ltcy = 0, ms12_ltcy = 0, alsa_in_ltcy = 0;
     int alsa_out_i2s_ltcy = 0, alsa_out_spdif_ltcy = 0, alsa_output_latency = 0;;
     int whole_path_ltcy = 0, in_path_ltcy = 0, out_path_ltcy = 0;
@@ -638,7 +636,7 @@ int aml_dev_avsync_diff_in_path(struct aml_audio_patch *patch, int *Vltcy, int *
         goto err;
     }
 
-    check_skip_frames(aml_dev);
+    check_skip_frames(aml_dev, patch);
 
     vltcy = aml_dev_sample_video_path_latency(patch);
     if (vltcy < 0) {
@@ -647,7 +645,7 @@ int aml_dev_avsync_diff_in_path(struct aml_audio_patch *patch, int *Vltcy, int *
     }
     *Vltcy = vltcy;
 
-    altcy = aml_dev_sample_audio_path_latency(aml_dev, latency_details);
+    altcy = aml_dev_sample_audio_path_latency(aml_dev, patch, latency_details);
     *Altcy = altcy + src_diff_err;
 
     // FIXME: should be careful of overflow of latency_details
@@ -802,7 +800,7 @@ int aml_dev_try_avsync(struct aml_audio_patch *patch)
         }
 
         vltcy = aml_dev_sample_video_path_latency(patch);
-        altcy = aml_dev_sample_audio_path_latency(aml_dev, latency_details);
+        altcy = aml_dev_sample_audio_path_latency(aml_dev, patch, latency_details);
 
         if (tune_val > patch->max_video_latency) {
             tune_val = patch->max_video_latency;
