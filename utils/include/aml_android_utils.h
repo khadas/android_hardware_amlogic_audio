@@ -46,6 +46,7 @@ int aml_sysfs_set_str(const char *path, const char *value);
  * Others
  */
 int aml_strstr(char *mystr,char *substr);
+uint64_t aml_get_systime_us(void);
 
 #ifdef __cplusplus
 }

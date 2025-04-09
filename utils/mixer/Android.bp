@@ -13,6 +13,7 @@ cc_library_shared {
     proprietary: true,
     srcs: [
         "aml_audio_mixer.c",
+        "aml_fast_mixer.c",
     ],
 
     header_libs: [

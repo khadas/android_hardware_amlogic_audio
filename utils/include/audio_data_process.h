@@ -115,7 +115,8 @@ void downmix_channel_layout_swap(void * data, int channels,int out_frame, audio_
 
 int init_aml_pcm_mixer(aml_pcm_mixing_st *p_mixer, const struct audioCfg *p_mixer_cfg, int mixed_frames);
 void deinit_aml_pcm_mixer(aml_pcm_mixing_st *p_mixer);
-void set_pcm_mixing_base(aml_pcm_mixing_st *p_mixer, struct audioCfg *p_data_cfg, void *p_in_data, size_t data_bytes);
+void static_pcm_mix_start(aml_pcm_mixing_st *p_mixer, const struct audioCfg *p_data_cfg, void *p_in_data, size_t data_bytes);
+void static_pcm_mix_end(aml_pcm_mixing_st *p_mixer);
 int do_mixing_multi_ch(aml_pcm_mixing_st *p_mixer, void *data_in, size_t in_frames, struct audioCfg *p_in_cfg);
 
 void init_aml_pcm_downmix(aml_pcm_downmix_st *p_downmix);

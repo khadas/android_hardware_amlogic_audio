@@ -285,6 +285,7 @@ struct dolby_ms12_desc {
     struct bitstream_out_desc bitstream_out[BITSTREAM_OUTPUT_CNT];
     int dap_bypass_enable;
     float dap_bypassgain;
+    int dap_full_disable;
     /*
      * these variables are used for ms12 message thread.
      */
@@ -358,6 +359,7 @@ struct dolby_ms12_desc {
     bool focus_is_paused;
     bool focus_is_bypass_ms12;
     bool last_focus_is_bypass_ms12;
+    bool mch_output_enable;
     pthread_mutex_t bypass_lock;
 };
 

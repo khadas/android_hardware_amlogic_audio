@@ -39,6 +39,7 @@
 #include "aml_malloc_debug.h"
 #include "dolby_lib_api.h"
 #include "audio_hw_ms12_common.h"
+#include "aml_fast_mixer.h"
 
 #define MMAP_SAMPLE_RATE_HZ             (48000)
 #define MMAP_BUFFER_BURSTS_NUM          (4)
@@ -48,6 +49,18 @@
 #define MMAP_WRITE_PERIOD_TIME_NANO     (MMAP_WRITE_SIZE_FRAME * NSEC_PER_SEC / MMAP_SAMPLE_RATE_HZ)
 
 #define MMAP_INPUT_FILE                  "/data/vendor/audiohal/pcm_mmap"
+
+
+// MMAP POST MIX Settings
+#define MMAP_POST_MIX_BUFFER_NUM                 8     // 64 ms
+
+#define AML_MS12_SCHEDULE_FRAMES                 256
+#define MMAP_THREAD_SCHEDULE_MAX_DELAY_FRAMES    192   // 4 ms
+#if (MMAP_THREAD_SCHEDULE_MAX_DELAY_FRAMES >= AML_MS12_SCHEDULE_FRAMES)
+#define MMAP_POST_MIX_START_THRESHOLD_FRAMES  (MMAP_WRITE_SIZE_FRAME * 2)
+#else
+#define MMAP_POST_MIX_START_THRESHOLD_FRAMES  (MMAP_WRITE_SIZE_FRAME * 2 - (AML_MS12_SCHEDULE_FRAMES - MMAP_THREAD_SCHEDULE_MAX_DELAY_FRAMES))
+#endif
 
 
 enum aml_mmap_audio_status_t {
@@ -63,11 +76,13 @@ enum aml_mmap_audio_status_t {
 
 typedef struct _aml_mmap_audio_client_st {
     int                             s32AllocId;
+    int                             s32PostMixPortId;
     uint8_t                         *pu8TempBuf;
     size_t                          uxTempBufLen;
     uint32_t                        u32BytesAvail;
     uint32_t                        u32FramesAvail;
     struct aml_stream_out           *stStream;
+    void                            *stPostMixer;
     struct audioCfg                 stCfg;
     enum aml_mmap_audio_status_t    status;
     bool                            bBufferReady;
@@ -92,236 +107,6 @@ typedef struct _aml_mmap_audio_manager_st {
     bool                            bNetflixStreamMute;
 } aml_mmap_audio_manager_st;
 
-
-#if 0
-static void *outMmapThread(void *pArg) {
-    struct aml_stream_out       *out = (struct aml_stream_out *) pArg;
-    aml_mmap_audio_param_st     *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
-    struct audio_virtual_buf    *pstVirtualBuffer = NULL;
-    unsigned char               *pu8CurReadAddr = pstParam->pu8MmapAddr;
-    unsigned char               *pu8StartAddr = pstParam->pu8MmapAddr;
-    unsigned char               *pu8TempBufferAddr = NULL;
-    aml_mmap_thread_param_st    *pstThread = &pstParam->stThreadParam;
-    unsigned int                u32BurstSizeByte = MMAP_WRITE_SIZE_FRAME * pstParam->u32FrameSize;
-    struct timespec timestamp;
-
-    AM_LOGI("enter threadloop bExitThread:%d, bStopPlay:%d, mmap addr:%p, out:%p",
-        pstThread->bExitThread, pstThread->bStopPlay, pu8StartAddr, out);
-    R_CHECK_POINTER_LEGAL(NULL, pu8StartAddr, "")
-    prctl(PR_SET_NAME, (unsigned long)"outMmapThread");
-    aml_set_thread_priority("outMmapThread", pstThread->threadId);
-    aml_audio_set_cpu_affinity(true);
-
-    pu8TempBufferAddr = (unsigned char *)aml_audio_malloc(u32BurstSizeByte);
-    while (false == pstThread->bExitThread) {
-        if (false == pstThread->bStopPlay) {
-
-            if (pstThread->status == MMAP_START) {
-                AM_LOGI("MMAP status: start");
-                pu8CurReadAddr = pu8StartAddr;
-                pstParam->u32FramePosition = 0;
-                clock_gettime(CLOCK_MONOTONIC, &timestamp);
-                pstParam->time_nanoseconds = (long long)timestamp.tv_sec * NSEC_PER_SEC + (long long)timestamp.tv_nsec;
-                pstThread->status = MMAP_START_DONE;
-                if (pstVirtualBuffer) {
-                    audio_virtual_buf_reset(pstVirtualBuffer);
-                    audio_virtual_buf_process((void *)pstVirtualBuffer, MMAP_WRITE_PERIOD_TIME_NANO * MMAP_BUFFER_BURSTS_NUM);
-                }
-            }
-
-            if (pstVirtualBuffer == NULL) {
-                audio_virtual_buf_open((void **)&pstVirtualBuffer, "aaudio mmap",
-                        MMAP_WRITE_PERIOD_TIME_NANO * MMAP_BUFFER_BURSTS_NUM, MMAP_WRITE_PERIOD_TIME_NANO * MMAP_BUFFER_BURSTS_NUM, 0, 0);
-                audio_virtual_buf_process((void *)pstVirtualBuffer, MMAP_WRITE_PERIOD_TIME_NANO * MMAP_BUFFER_BURSTS_NUM);
-            }
-            unsigned int u32RemainSizeByte =  (pstParam->u32BufferSize + pu8StartAddr) - pu8CurReadAddr;
-            if (u32RemainSizeByte >= u32BurstSizeByte) {
-
-                memcpy(pu8TempBufferAddr, pu8CurReadAddr, u32BurstSizeByte);
-                memset(pu8CurReadAddr, 0, u32BurstSizeByte);
-                pu8CurReadAddr += u32BurstSizeByte;
-            } else {
-                memcpy(pu8TempBufferAddr, pu8CurReadAddr, u32RemainSizeByte);
-                memset(pu8CurReadAddr, 0, u32RemainSizeByte);
-
-                memcpy(pu8TempBufferAddr + u32RemainSizeByte, pu8StartAddr, u32BurstSizeByte - u32RemainSizeByte);
-                memset(pu8StartAddr, 0, u32BurstSizeByte - u32RemainSizeByte);
-                pu8CurReadAddr = pu8StartAddr + u32BurstSizeByte - u32RemainSizeByte;
-            }
-            pstParam->u32FramePosition += MMAP_WRITE_SIZE_FRAME;
-            // Absolute time must be used when get timestamp.
-            clock_gettime(CLOCK_MONOTONIC, &timestamp);
-            pstParam->time_nanoseconds = (long long)timestamp.tv_sec * NSEC_PER_SEC + (long long)timestamp.tv_nsec;
-
-            if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
-                check_audio_level("aaudio_in", pu8TempBufferAddr, u32BurstSizeByte);
-            }
-
-            apply_volume(out->volume_l, pu8TempBufferAddr, 2, u32BurstSizeByte);
-
-            if (out->dev->useAudioMixer) {
-                out->stream.write(&out->stream, pu8TempBufferAddr, u32BurstSizeByte);
-            } else {
-                out_write_new(&out->stream, pu8TempBufferAddr, u32BurstSizeByte);
-            }
-            if (get_debug_value(AML_DUMP_AUDIOHAL_MMAP)) {
-                aml_dump_audio_bitstreams(MMAP_INPUT_FILE, pu8TempBufferAddr, u32BurstSizeByte);
-            }
-            audio_virtual_buf_process((void *)pstVirtualBuffer, MMAP_WRITE_PERIOD_TIME_NANO);
-            if (out->dev->debug_flag >= 100) {
-                AM_LOGI("CurReadAddr:%p, RemainSize:%d, FramePosition:%d offset=%d", pu8CurReadAddr, u32RemainSizeByte,
-                    pstParam->u32FramePosition, pstParam->u32FramePosition%(MMAP_WRITE_SIZE_FRAME * MMAP_BUFFER_BURSTS_NUM));
-            }
-        } else {
-            struct timespec tv;
-            clock_gettime(CLOCK_MONOTONIC, &tv);
-            // The suspend time set to 30 sec, reduce cpu power consumption.
-            // And waiting time can be awakened by out_start func.
-            tv.tv_sec += 30;
-            pthread_mutex_lock(&pstThread->mutex);
-            pthread_cond_timedwait(&pstThread->cond, &pstThread->mutex, &tv);
-            pthread_mutex_unlock(&pstThread->mutex);
-        }
-    }
-
-    if (pstVirtualBuffer != NULL) {
-        audio_virtual_buf_close((void **)&pstVirtualBuffer);
-    }
-    aml_audio_free(pu8TempBufferAddr);
-    pu8TempBufferAddr = NULL;
-    AM_LOGI(" exit threadloop, out:%p", out);
-    return NULL;
-}
-
-static int outMmapStart(const struct audio_stream_out *stream)
-{
-    AM_LOGI("stream:%p", stream);
-    struct aml_stream_out       *out = (struct aml_stream_out *) stream;
-    aml_mmap_audio_param_st     *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
-
-    if (pstParam == NULL || (pstParam->stThreadParam.status != MMAP_INIT && pstParam->stThreadParam.status != MMAP_STOP_DONE)) {
-        AM_LOGW("error or mmap no init");
-        return -ENODATA;
-    }
-
-    if (0 == pstParam->stThreadParam.threadId) {
-        AM_LOGE("exit threadloop");
-        return -ENOSYS;
-    }
-    pstParam->u32FramePosition = 0;
-    pstParam->stThreadParam.bStopPlay = false;
-    pstParam->stThreadParam.status = MMAP_START;
-    //dolby_ms12_app_flush();
-    pthread_mutex_lock(&pstParam->stThreadParam.mutex);
-    pthread_cond_signal(&pstParam->stThreadParam.cond);
-    pthread_mutex_unlock(&pstParam->stThreadParam.mutex);
-    AM_LOGI("--stream:%p", stream);
-    return 0;
-}
-
-static int outMmapStop(const struct audio_stream_out *stream)
-{
-    AM_LOGI("stream:%p", stream);
-    struct aml_stream_out       *out = (struct aml_stream_out *) stream;
-    aml_mmap_audio_param_st     *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
-
-    if (pstParam == NULL || pstParam->stThreadParam.status != MMAP_START_DONE) {
-        AM_LOGW("not start done or mmap not init");
-        return -ENODATA;
-    }
-
-    //dolby_ms12_app_flush();
-
-    // suspend threadloop.
-    pstParam->stThreadParam.status = MMAP_STOP;
-    /*sleep some time, to make sure the read thread read all the data*/
-    aml_audio_sleep(8 * 1000);
-    pstParam->stThreadParam.bStopPlay = true;
-    pstParam->stThreadParam.status = MMAP_STOP_DONE;
-    memset(pstParam->pu8MmapAddr, 0, pstParam->u32BufferSize);
-    pstParam->u32FramePosition = 0;
-    AM_LOGI("--stream:%p", stream);
-    return 0;
-}
-
-static int outMmapCreateBuffer(const struct audio_stream_out *stream,
-                                             int32_t min_size_frames,
-                                             struct audio_mmap_buffer_info *info)
-{
-    AM_LOGI("stream:%p, min_size_frames:%d", stream, min_size_frames);
-    struct aml_stream_out       *out = (struct aml_stream_out *) stream;
-    aml_mmap_audio_param_st     *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
-    int ret = 0;
-    R_CHECK_POINTER_LEGAL(-ENOSYS, pstParam, "");
-    R_CHECK_PARAM_LEGAL(-EINVAL, min_size_frames, -1, INT_MAX - 1, "");
-
-    info->shared_memory_address = pstParam->pu8MmapAddr;
-    info->shared_memory_fd = pstParam->s32IonShareFd;
-    info->buffer_size_frames = MMAP_WRITE_SIZE_FRAME * MMAP_BUFFER_BURSTS_NUM;
-    info->burst_size_frames  = MMAP_WRITE_SIZE_FRAME;
-    info->flags |= AUDIO_MMAP_APPLICATION_SHAREABLE;
-
-    aml_mmap_thread_param_st *pstThread = &pstParam->stThreadParam;
-    if (pstThread->threadId != 0) {
-        AM_LOGW("mmap thread already exist, recreate thread");
-        pstThread->bExitThread = true;
-        pstThread->bStopPlay = true;
-        pthread_mutex_lock(&pstThread->mutex);
-        pthread_cond_signal(&pstThread->cond);
-        pthread_mutex_unlock(&pstThread->mutex);
-        pthread_join(pstThread->threadId, NULL);
-        memset(pstThread, 0, sizeof(aml_mmap_thread_param_st));
-    } else {
-        pthread_mutex_init (&pstThread->mutex, NULL);
-    }
-    pthread_condattr_init(&pstThread->condAttr);
-    pthread_condattr_setclock(&pstThread->condAttr, CLOCK_MONOTONIC);
-    pthread_cond_init(&pstThread->cond, &pstThread->condAttr);
-    pstThread->bExitThread = false;
-    pstThread->bStopPlay = true;
-    pstThread->status = MMAP_INIT;
-    ret = pthread_create(&pstThread->threadId, NULL, &outMmapThread, out);
-    R_CHECK_RET(ret, "Create thread fail!");
-    AM_LOGI("mmap_fd:%d, mmap address:%p", info->shared_memory_fd, pstParam->pu8MmapAddr);
-    return 0;
-}
-
-static int outMmapGetPosition(const struct audio_stream_out *stream,
-                                           struct audio_mmap_position *position)
-{
-    struct aml_stream_out       *out = (struct aml_stream_out *) stream;
-    aml_mmap_audio_param_st     *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
-
-    position->time_nanoseconds = pstParam->time_nanoseconds;
-    position->position_frames = pstParam->u32FramePosition;
-
-    if (position->position_frames == 0 || pstParam->stThreadParam.status < MMAP_START_DONE) {
-        AM_LOGW("status:%d not start done or position:%d is 0",
-            pstParam->stThreadParam.status, position->position_frames);
-        /*1)if return -ENOSYS, StreamHAL report error "function not implemented"(-38)
-            Here should be changed to 0, the cts can pass.
-          2)GetMmapPositionOfNonMmapedStream of vts, it should return -ENOSYS that this case can pass.
-        */
-        if (pstParam->stThreadParam.status == MMAP_INIT && pstParam->is_first_fetch_position) {
-            pstParam->is_first_fetch_position = false;
-            AM_LOGI("  is first_fetch_position and return -ENOSYS");
-            return -ENOSYS;
-        } else {
-            return 0;
-        }
-    }
-    if (out->dev->debug_flag >= 100) {
-        AM_LOGD("stream:%p, position_frames:%d, nano:%lld frame diff=%lu ms time diff=%" PRId64 " ms", stream,
-            position->position_frames, (long long)position->time_nanoseconds,
-            (position->position_frames - out->last_mmap_position) * MSEC_PER_SEC / MMAP_SAMPLE_RATE_HZ,
-            (position->time_nanoseconds - out->last_mmap_nano_second) / NSEC_PER_MSEC);
-    }
-    out->last_mmap_position = position->position_frames;
-    out->last_mmap_nano_second   = position->time_nanoseconds;
-
-    return 0;
-}
-#endif
 
 static enum aml_mmap_audio_status_t mmap_audio_get_client_status(void *pstManager, int client_id);
 static void mmap_audio_set_buffer_ready(void *pstManager, int client_id, bool buffer_ready);
@@ -958,6 +743,8 @@ int mmap_audio_register_client(void *pstManager, struct aml_stream_out *aml_out)
     memcpy(&pstMmapClient->stCfg, &audio_cfg, sizeof(audio_cfg));
     pstMmapClient->status = MMAP_INIT;
     pstMmapClient->bBufferReady = false;
+    pstMmapClient->stPostMixer = NULL;
+    pstMmapClient->s32PostMixPortId = -1;
     pstMmapManager->pstClientList[index] = pstMmapClient;
     aml_out->mmap_audio_manager = pstMmapManager;
     aml_out->mmap_audio_client_id = index;
@@ -985,6 +772,9 @@ void mmap_audio_unregister_client(void *pstManager, int client_id)
         pthread_mutex_unlock(&pstMmapManager->mutex);
         return;
     }
+    pstMmapManager->pstClientList[client_id] = NULL;
+    pthread_mutex_unlock(&pstMmapManager->mutex);
+
     if (pstMmapClient->pu8TempBuf) {
         aml_audio_free(pstMmapClient->pu8TempBuf);
         pstMmapClient->pu8TempBuf = NULL;
@@ -993,8 +783,6 @@ void mmap_audio_unregister_client(void *pstManager, int client_id)
     pthread_mutex_destroy(&pstMmapClient->statusMutex);
     AM_LOGI("OK ! stream %p, client id %d",  pstMmapClient->stStream, client_id);
     aml_audio_free(pstMmapClient);
-    pstMmapManager->pstClientList[client_id] = NULL;
-    pthread_mutex_unlock(&pstMmapManager->mutex);
 }
 
 
@@ -1020,6 +808,10 @@ int mmap_audio_start_client(void *pstManager, int client_id)
     if (pstMmapClient->status != MMAP_INIT && pstMmapClient->status != MMAP_STOP_DONE) {
         AM_LOGE("mmap status is %d !", pstMmapClient->status);
         return -ENODATA;
+    }
+
+    if (pstMmapClient->s32PostMixPortId >= 0) {
+        aml_fast_mixer_inport_set_state(pstMmapClient->stPostMixer, pstMmapClient->s32PostMixPortId, AML_FAST_MIXER_INPORT_ACTIVE);
     }
 
     pthread_mutex_lock(&pstMmapClient->statusMutex);
@@ -1131,7 +923,8 @@ static int mmap_audio_process_client_data(aml_mmap_audio_manager_st *pstMmapMana
     if (pstMmapClient == NULL || frames <= 0) {
         return -1;
     }
-    int                       ret = 0;
+    int                      ret = 0;
+    int                      ret_frames = 0;
     struct aml_stream_out    *out = pstMmapClient->stStream;
     aml_mmap_audio_param_st  *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
     unsigned char            *pu8CurReadAddr = pstParam->pu8CurReadAddr;
@@ -1217,6 +1010,7 @@ static int mmap_audio_process_client_data(aml_mmap_audio_manager_st *pstMmapMana
     apply_volume(out->volume_l, pu8TempBufferAddr, 2, u32BurstSizeByte);
     pstMmapClient->u32BytesAvail = u32BurstSizeByte;
     pstMmapClient->u32FramesAvail = frames;
+    ret_frames = frames;
 
     if (pstMmapManager->bNetflixStreamMute && out->is_netflix_src_stream) {
         if (!pstMmapClient->bMute) {
@@ -1241,18 +1035,29 @@ static int mmap_audio_process_client_data(aml_mmap_audio_manager_st *pstMmapMana
             memset(pstParam->pu8MmapAddr, 0, pstParam->u32BufferSize);
             pstParam->u32FramePosition = 0;
             pstParam->s64BufferEmptyNs = 0;
+
+            if (pstMmapClient->s32PostMixPortId >= 0) {
+                aml_fast_mixer_inport_set_state(pstMmapClient->stPostMixer, pstMmapClient->s32PostMixPortId, AML_FAST_MIXER_INPORT_STOP);
+            }
             AM_LOGI("stream %p, client id %d, stop_done", out, pstMmapClient->s32AllocId);
         }
     }
     pthread_mutex_unlock(&pstMmapClient->statusMutex);
 
-    if (out->dev->debug_flag) {
+    if (pstMmapClient->s32PostMixPortId >= 0) {
+        aml_fast_mixer_inport_write(pstMmapClient->stPostMixer, pstMmapClient->s32PostMixPortId, pu8TempBufferAddr, u32BurstSizeByte);
+        pstMmapClient->u32BytesAvail = 0;
+        pstMmapClient->u32FramesAvail = 0;
+        ret_frames = 0;
+    }
+
+    if (out->dev->debug_flag || get_debug_value(AML_DEBUG_AUDIOHAL_FAST_MIXER)) {
         int buffer_frames = pstParam->u32BufferSize/pstParam->u32FrameSize;
         AM_LOGI("Id %d, CurReadAddr:%p, RemainSize:%d, FramePosition:%d offset=%d",
             pstMmapClient->s32AllocId, pu8CurReadAddr, u32RemainSizeByte, pstParam->u32FramePosition,
             pstParam->u32FramePosition % buffer_frames);
     }
-    return frames;
+    return ret_frames;
 }
 
 
@@ -1334,6 +1139,7 @@ int mmap_audio_merge_data(void *pstManager, const struct audioCfg *pstMergeCfg, 
 {
     int ret = 0;
     int client_id = 0;
+    int active_num = 0;
     uint32_t u32CopyBytes = 0;
     uint8_t *mixed_data_ptr = NULL;
     uint32_t mixed_data_size = 0;
@@ -1352,6 +1158,17 @@ int mmap_audio_merge_data(void *pstManager, const struct audioCfg *pstMergeCfg, 
     if (pstMmapManager->u32ProcessFrames != pstMmapManager->s32WriteSizeFrame) {
         AM_LOGW("MMAP writeSizeFrame(%d) != processFrames(%d), maybe abnormal !",
             pstMmapManager->s32WriteSizeFrame, pstMmapManager->u32ProcessFrames);
+    }
+
+    for (client_id = 0; client_id < AML_MMAP_AUDIO_CLIENT_MAX_NUM; client_id++) {
+        pstMmapClient = pstMmapManager->pstClientList[client_id];
+        if (pstMmapClient && pstMmapClient->u32FramesAvail) {
+            active_num++;
+        }
+    }
+    if (active_num <= 0) {
+        AM_LOGV("active_num %d", active_num);
+        return 0;
     }
 
     u32ProcessFrames = pstMmapManager->u32ProcessFrames;
@@ -1460,4 +1277,55 @@ void mmap_audio_set_netflix_stream_mute(void *pstManager, bool mute)
         return;
     }
     pstMmapManager->bNetflixStreamMute = mute;
+}
+
+int mmap_audio_enable_post_mix(void *pstManager, int client_id, void *post_mixer, bool enable)
+{
+    aml_mmap_audio_manager_st *pstMmapManager = pstManager;
+    aml_mmap_audio_client_st *pstMmapClient = NULL;
+
+    if (pstManager == NULL || client_id < 0 || client_id >= AML_MMAP_AUDIO_CLIENT_MAX_NUM) {
+        AM_LOGE("invalid param : pstManager %p, client_id %d", pstManager, client_id);
+        return -1;
+    }
+
+    pstMmapClient = pstMmapManager->pstClientList[client_id];
+    if (pstMmapClient == NULL) {
+        AM_LOGW("no mmap client");
+        return -1;
+    }
+
+    if (enable) {
+        if (pstMmapClient->s32PostMixPortId < 0) {
+            aml_fast_mixer_inport_param_st mixer_param;
+
+            memset(&mixer_param, 0, sizeof(mixer_param));
+            memcpy(&mixer_param.config, &pstMmapClient->stCfg, sizeof(mixer_param.config));
+            mixer_param.mixer_type = AML_FAST_MIX_TYPE_SW;
+            mixer_param.start_threshold_frame = MMAP_POST_MIX_START_THRESHOLD_FRAMES;
+            mixer_param.buffer_frame_count = MMAP_POST_MIX_BUFFER_NUM * MMAP_WRITE_SIZE_FRAME;
+            mixer_param.estimate_buffer_level = true;
+
+            pstMmapClient->stPostMixer = post_mixer;
+            pstMmapClient->s32PostMixPortId = aml_fast_mixer_inport_add(post_mixer, &mixer_param);
+            if (pstMmapClient->s32PostMixPortId < 0) {
+                AM_LOGE("client_id %d enable post mix fail !", client_id);
+                pstMmapClient->stPostMixer = NULL;
+            } else {
+                AM_LOGI("client_id %d enable post mix (port id %d)", client_id, pstMmapClient->s32PostMixPortId);
+            }
+        } else {
+            AM_LOGD("client_id %d already enable post mix (port id %d)", client_id, pstMmapClient->s32PostMixPortId);
+        }
+    } else {
+        if (pstMmapClient->s32PostMixPortId < 0) {
+            AM_LOGD("client_id %d does not enable post mix", client_id);
+        } else {
+            AM_LOGI("client_id %d remove post mix (port id %d)", client_id, pstMmapClient->s32PostMixPortId);
+            aml_fast_mixer_inport_remove(post_mixer, pstMmapClient->s32PostMixPortId);
+            pstMmapClient->s32PostMixPortId = -1;
+            pstMmapClient->stPostMixer = NULL;
+        }
+    }
+    return 0;
 }

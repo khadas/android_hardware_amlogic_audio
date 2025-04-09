@@ -527,11 +527,16 @@ void set_continuous_audio_mode(struct aml_audio_device *adev, int enable, int is
 
 void set_ms12_full_dap_disable(struct dolby_ms12_desc *ms12, int full_dap_disable)
 {
+    int ret = 0;
     char parm[64] = "";
 
-    sprintf(parm, "%s %d", "-full_dap_disable", full_dap_disable);
-    if ((strlen(parm)) > 0 && ms12)
-        aml_ms12_update_runtime_params(ms12, parm);
+    snprintf(parm, 64, "%s %d", "-full_dap_disable", full_dap_disable);
+    if ((strlen(parm)) > 0 && ms12) {
+        ret = aml_ms12_update_runtime_params(ms12, parm);
+    }
+    if (ret >= 0) {
+        ms12->dap_full_disable = full_dap_disable;
+    }
 }
 
 void set_ms12_mc_enable(struct dolby_ms12_desc *ms12, int mc_enable)

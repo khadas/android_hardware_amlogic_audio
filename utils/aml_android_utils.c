@@ -215,3 +215,13 @@ int aml_strstr(char *mystr,char *substr) {
 
     return ok;
 }
+
+uint64_t aml_get_systime_us(void)
+{
+    struct timespec ts;
+    uint64_t sys_time;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    sys_time = (uint64_t)ts.tv_sec * 1000000LL + (uint64_t)ts.tv_nsec / 1000LL;
+    return sys_time;
+}

@@ -477,11 +477,13 @@ void deinit_aml_pcm_mixer(aml_pcm_mixing_st *p_mixer)
     memset(p_mixer, 0, sizeof(*p_mixer));
 }
 
-
-void set_pcm_mixing_base(aml_pcm_mixing_st *p_mixer, struct audioCfg *p_data_cfg, void *p_in_data, size_t data_bytes)
+/*
+ * Reduce unnecessary memory usage and mixing.
+ *
+ * "static_pcm_mix_end" should be called after "static_pcm_mix_start"
+*/
+void static_pcm_mix_start(aml_pcm_mixing_st *p_mixer, const struct audioCfg *p_data_cfg, void *p_in_data, size_t data_bytes)
 {
-    int i = 0;
-
     p_mixer->mixed_frame_size = p_data_cfg->channelCnt * audio_bytes_per_sample(p_data_cfg->format);
     p_mixer->mixed_buf_size = data_bytes;
     p_mixer->mixed_frames = data_bytes/p_mixer->mixed_frame_size;
@@ -490,7 +492,16 @@ void set_pcm_mixing_base(aml_pcm_mixing_st *p_mixer, struct audioCfg *p_data_cfg
     memcpy(&p_mixer->cfg, p_data_cfg, sizeof(p_mixer->cfg));
 }
 
-
+void static_pcm_mix_end(aml_pcm_mixing_st *p_mixer)
+{
+    if (p_mixer->mixed_buf_is_static) {
+        p_mixer->mixed_frame_size = 0;
+        p_mixer->mixed_buf_size = 0;
+        p_mixer->mixed_frames = 0;
+        p_mixer->mixed_buf = NULL;
+        p_mixer->mixed_buf_is_static = 0;
+    }
+}
 
 int do_mixing_multi_ch(aml_pcm_mixing_st *p_mixer, void *p_in_data, size_t in_frames, struct audioCfg *p_in_cfg)
 {
@@ -552,6 +563,14 @@ int do_mixing_multi_ch(aml_pcm_mixing_st *p_mixer, void *p_in_data, size_t in_fr
         for (i = 0; i < in_frames * out_channelCnt; i++) {
             tmp = (int64_t)*out + (int64_t)*in++;
             *out++ = CLIPINT(tmp);
+        }
+    } else if (out_format == AUDIO_FORMAT_PCM_FLOAT) {
+        float *in = mixer_src;
+        float *out = p_mixer->mixed_buf;
+        for (i = 0; i < in_frames * out_channelCnt; i++) {
+            *out = clamp_float(*out + *in);
+            out++;
+            in++;
         }
     } else {
         AM_LOGE("not support p_mixer format:0x%x", out_format);

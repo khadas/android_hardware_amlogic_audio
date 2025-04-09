@@ -149,6 +149,7 @@ include $(BUILD_PREBUILT)
         hardware/amlogic/audio/vendor_process/include \
         hardware/amlogic/audio/input/include \
         hardware/amlogic/audio/decoder/include \
+        hardware/amlogic/audio/utils/mixer/include \
 
     LOCAL_LDFLAGS_arm += $(LOCAL_PATH)/../aml_aq_hw/lib_aml_ng.a
     LOCAL_LDFLAGS_arm += $(LOCAL_PATH)/../aml_aq_hw/Amlogic_EQ_Param_Generator.a

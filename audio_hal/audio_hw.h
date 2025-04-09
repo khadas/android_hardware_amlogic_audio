@@ -645,6 +645,7 @@ struct aml_audio_device {
     bool is_alsa_device_conflict;
     bool is_dtg_case;//dtg case at the UK
     void *zero_data_detect_list;
+    void *ms12_post_mixer;
 };
 
 struct meta_data {
@@ -866,6 +867,7 @@ struct aml_stream_out {
     bool iec_check;
     bool alsa_running_status;
     bool alsa_status_changed;
+    bool alsa_output_stable;
 
     bool write_status;
     int demux_id;

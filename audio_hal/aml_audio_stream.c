@@ -43,6 +43,7 @@
 #include "dtv_private_object.h"
 #include "aml_audio_ms12_sync.h"
 #include "aml_audio_device_manager.h"
+#include "aml_mmap_audio.h"
 
 #ifdef MS12_V24_ENABLE
 #include "audio_hw_ms12_v2.h"
@@ -472,6 +473,10 @@ void get_sink_format(struct audio_stream_out *stream)
             }
             audiohal_send_msg_2_ms12(&adev->ms12, MS12_MESG_TYPE_RESET_MS12_ENCODER);
             set_ms12_alsa_limit_frame(&adev->ms12, MS12_ALSA_LOW_LIMIT_FRAME);
+
+            if (aml_out->aaudio_low_latency) {
+                mmap_audio_enable_post_mix(adev->mmap_audio_manager, aml_out->mmap_audio_client_id, adev->ms12_post_mixer, true);
+            }
         }
 #endif
 

@@ -64,19 +64,20 @@ int outMmapDeInit(struct aml_stream_out *out);
 
 
 void* mmap_audio_new_manager(bool is_ms12);
-void mmap_audio_free_manager(void *pstMananger);
-int mmap_audio_register_client(void *pstMananger, struct aml_stream_out *aml_out);
-void mmap_audio_unregister_client(void *pstMananger, int client_id);
-int mmap_audio_start_client(void *pstMananger, int client_id);
-int mmap_audio_stop_client(void *pstMananger, int client_id);
-int mmap_audio_stop_client_complete(void *pstMananger, int client_id);
-int mmap_audio_process_data(void *pstMananger, int frames);
-int mmap_audio_prepare_merge(void *pstMananger, struct audioCfg *pstMergeCfg, bool is_netflix);
-int mmap_audio_merge_data(void *pstMananger, const struct audioCfg *pstMergeCfg, uint8_t *pu8DataBuf, uint32_t u32DataBytes);
-int mmap_audio_get_burst_info(void *pstMananger, int32_t *ps32WriteSizeFrame, int32_t *ps32BufferBurstNum);
+void mmap_audio_free_manager(void *pstManager);
+int mmap_audio_register_client(void *pstManager, struct aml_stream_out *aml_out);
+void mmap_audio_unregister_client(void *pstManager, int client_id);
+int mmap_audio_start_client(void *pstManager, int client_id);
+int mmap_audio_stop_client(void *pstManager, int client_id);
+int mmap_audio_stop_client_complete(void *pstManager, int client_id);
+int mmap_audio_process_data(void *pstManager, int frames);
+int mmap_audio_prepare_merge(void *pstManager, struct audioCfg *pstMergeCfg, bool is_netflix);
+int mmap_audio_merge_data(void *pstManager, const struct audioCfg *pstMergeCfg, uint8_t *pu8DataBuf, uint32_t u32DataBytes);
+int mmap_audio_get_burst_info(void *pstManager, int32_t *ps32WriteSizeFrame, int32_t *ps32BufferBurstNum);
+int mmap_audio_enable_post_mix(void *pstManager, int client_id, void *post_mixer, bool enable);
 
 
-bool mmap_audio_has_active_client(void *pstMananger);
+bool mmap_audio_has_active_client(void *pstManager);
 int mmap_audio_max_client_num();
 void mmap_audio_set_netflix_stream_mute(void *pstManager, bool mute);
 

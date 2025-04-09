@@ -1,0 +1,102 @@
+/*
+ * Copyright (C) 2024 Amlogic Corporation.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#ifndef __AML_FAST_MIXER_H__
+#define __AML_FAST_MIXER_H__
+
+#include <stdint.h>
+#include <pthread.h>
+#include <sys/types.h>
+#include <system/audio.h>
+#include <tinyalsa/asoundlib.h>
+#include <audio_data_process.h>
+#include "aml_audio_resample_manager.h"
+#include "aml_alsa_mixer.h"
+
+
+typedef enum AML_FAST_MIX_TYPE {
+    AML_FAST_MIX_TYPE_SW = 0,
+    AML_FAST_MIX_TYPE_HW,
+    AML_FAST_MIX_TYPE_HW_NOIRQ,
+
+    AML_FAST_MIX_TYPE_MAX,
+} aml_fast_mix_type_t;
+
+typedef enum AML_FAST_MIXER_CONFIG_TYPE {
+    AML_FAST_MIXER_CFG_TYPE_DROP = 0,
+
+    AML_FAST_MIXER_CFG_TYPE_MAX
+} aml_fast_mixer_cfg_type_t;
+
+
+/*
+ * Low-latency/post-process mixer :
+ * Input port buffer level is low, should add pause/flush/resume status?
+*/
+typedef enum AML_FAST_MIXER_INPORT_STATE {
+    AML_FAST_MIXER_INPORT_IDLE = 0,
+    AML_FAST_MIXER_INPORT_ACTIVE,
+    AML_FAST_MIXER_INPORT_STOP,
+
+    AML_FAST_MIXER_INPORT_STATE_MAX,
+} aml_fast_mixer_inport_state_t;
+
+typedef struct aml_fast_mixer_inport_param {
+    struct audioCfg config;
+    struct pcm_config hw_mixer_config;
+    aml_fast_mix_type_t mixer_type;
+    bool estimate_buffer_level;
+    int start_threshold_frame;
+    int buffer_frame_count;
+    int (*read_callback)(void *callback_data, void* buffer, int bytes);
+    void *callback_data;
+} aml_fast_mixer_inport_param_st;
+
+
+/* alloc new fast mixer */
+void* aml_fast_mixer_new();
+
+/* release fast mixer */
+void aml_fast_mixer_free(void *fast_mixer);
+
+/* add input port to mixer */
+int aml_fast_mixer_inport_add(void *fast_mixer, aml_fast_mixer_inport_param_st *param);
+
+/* remove input port from mixer */
+int aml_fast_mixer_inport_remove(void *fast_mixer, int port_id);
+
+/* set input port state */
+void aml_fast_mixer_inport_set_state(void *fast_mixer, int port_id, aml_fast_mixer_inport_state_t state);
+
+/* get input port position and timespec */
+int aml_fast_mixer_inport_get_position(void *fast_mixer, int port_id, uint64_t *frames, struct timespec *timestamp);
+
+/* get input port avail frames */
+int aml_fast_mixer_inport_avail_frames(void *fast_mixer, int port_id);
+
+/* input port data write */
+int aml_fast_mixer_inport_write(void *fast_mixer, int port_id, void *buffer, int bytes);
+
+/* input port data flush */
+int aml_fast_mixer_inport_flush(void *fast_mixer, int port_id);
+
+/* main stream mix with input ports */
+int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes, const struct audioCfg *mix_config);
+
+/* fast mixer config */
+int aml_fast_mixer_config(void *fast_mixer, aml_fast_mixer_cfg_type_t cfg_type, void* value);
+
+#endif /* __AML_FAST_MIXER_H__ */
