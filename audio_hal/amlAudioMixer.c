@@ -1316,7 +1316,8 @@ static int mixer_config_multich_output(struct amlAudioMixer *audio_mixer, struct
     if (aml_audio_device_get_one_bt_device(adev->out_device) != AUDIO_DEVICE_NONE
         || aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_WIRED_HEADSET)
         || aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_WIRED_HEADPHONE)
-        || !audio_mixer->mc_out_enable) {
+        || !audio_mixer->mc_out_enable
+        || (!adev->is_netflix && adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_PCM)) {
         mixer_max_channels = 2;
         mixer_max_ch_mask = AUDIO_CHANNEL_OUT_STEREO;
     } else if (adev->is_netflix) {
