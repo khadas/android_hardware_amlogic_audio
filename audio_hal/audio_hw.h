@@ -636,6 +636,7 @@ struct aml_audio_device {
     struct listnode stream_ListHead;
     pthread_mutex_t streamList_MutexLock;
     uint32_t streamCount;
+    bool is_main_stream_exist;
     bool reset_hdmitx_audio;
     bool mlock_library_done;  /* mlock the necessary library map address, avoid library page fault(stuck a while) */
     int is_chip_support_dlb;//true if /sys/class/amaudio/dolby_enable (0x1)
