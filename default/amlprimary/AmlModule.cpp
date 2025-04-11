@@ -562,10 +562,16 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
     bool isUpdatePatch = false;
     auto& patches = getConfig().patches;
     auto existing = patches.end();
+    std::set<int32_t> oldsourcePortConfigIds;
+    std::set<int32_t> oldsinkPortConfigIds;
+
     if (in_requested.id != 0) {
         existing = findById<AudioPatch>(patches, in_requested.id);
         if (existing != patches.end()) {
             isUpdatePatch = true;
+            oldsourcePortConfigIds = std::set<int32_t>(existing->sourcePortConfigIds.begin(), existing->sourcePortConfigIds.end());
+            oldsinkPortConfigIds = std::set<int32_t>(existing->sinkPortConfigIds.begin(), existing->sinkPortConfigIds.end());
+            LOG(DEBUG) << __func__ << ":is  audiopatch existing patch 1 :" << existing->toString();
         }
     }
 
@@ -590,10 +596,7 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
             Module::resetAudioPatch(_aidl_return->id);
             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
         }
-
         if (isUpdatePatch) {
-            std::set<int32_t> oldsourcePortConfigIds(existing->sourcePortConfigIds.begin(),existing->sourcePortConfigIds.end());
-            std::set<int32_t> oldsinkPortConfigIds(existing->sinkPortConfigIds.begin(),existing->sinkPortConfigIds.end());
             std::set<int32_t> newsourcePortConfigIds(_aidl_return->sourcePortConfigIds.begin(), _aidl_return->sourcePortConfigIds.end());
             std::set<int32_t> newsinkPortConfigIds(_aidl_return->sinkPortConfigIds.begin(), _aidl_return->sinkPortConfigIds.end());
             if (oldsourcePortConfigIds == newsourcePortConfigIds && oldsinkPortConfigIds == newsinkPortConfigIds) {
