@@ -345,21 +345,24 @@ void release_atv_audio_patch(struct aml_audio_device *aml_dev)
     struct audio_patch *AudPatchTmp = NULL;
     struct patch_manager *patch_manager = aml_dev->patch_manager;
 
-    get_audio_patch_by_src_dev(&aml_dev->hw_device, AUDIO_DEVICE_IN_TV_TUNER, &AudPatchTmp);
-    if (AudPatchTmp) {
-        struct aml_audio_patch *patch = NULL;
-        struct audio_patch_set *patch_set = NULL;
+    if (is_dev_patch_running(patch_manager->adev) && (patch_manager->tv_patch_src == SRC_ATV)) {
+        get_audio_patch_by_src_dev(&aml_dev->hw_device, AUDIO_DEVICE_IN_TV_TUNER, &AudPatchTmp);
+        if (AudPatchTmp) {
+            struct aml_audio_patch *patch = NULL;
+            struct audio_patch_set *patch_set = NULL;
 
-        patch = get_patch_by_handle_from_mgr(patch_manager, AudPatchTmp->id);
-        if (!patch) {
-           ALOGE("%s() no patch instance for handle:%d", __func__, AudPatchTmp->id);
-           return;
+            patch = get_patch_by_handle_from_mgr(patch_manager, AudPatchTmp->id);
+            if (!patch) {
+               ALOGE("%s() no patch instance for handle:%d", __func__, AudPatchTmp->id);
+               return;
+            }
+            ALOGI("%s, atv->dtv release atv patch", __func__);
+            do_input_device_routing(patch_manager->adev, patch->input_src, false);
+            release_tv_patch(patch);
+            patch_set = get_patch_set_by_handle(patch_manager, AudPatchTmp->id);
+            if (patch_set)
+                patch_set->aml_audio_patch = NULL;
         }
-        do_input_device_routing(patch_manager->adev, patch->input_src, false);
-        release_tv_patch(patch);
-        patch_set = get_patch_set_by_handle(patch_manager, AudPatchTmp->id);
-        if (patch_set)
-            patch_set->aml_audio_patch = NULL;
     }
 }
 
@@ -421,12 +424,6 @@ static int create_patch_internal(struct patch_manager *patch_mgr,
         break;
 #ifdef ENABLE_DVB_PATCH
     case PATCH_TYPE_DTV:
-        if (is_dev_patch_running(patch_mgr->adev) && (patch_mgr->tv_patch_src == SRC_ATV)) {
-            // this is to handle atv->dtv case
-            ALOGI("%s, atv->dtv release atv patch", __func__);
-            release_atv_audio_patch(patch_mgr->adev);
-        }
-
         ret = create_dtv_patch((struct aml_audio_patch **)&patch_set_new->aml_audio_patch,
                  AUDIO_DEVICE_IN_TV_TUNER_DTV, AUDIO_DEVICE_OUT_SPEAKER);
         if (ret == 0) {

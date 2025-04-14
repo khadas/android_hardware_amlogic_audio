@@ -1621,6 +1621,10 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                            {.type = aml_audio_device_to_mask(aml_dev->cur_out_devices)}
                     }
                 };
+
+                // Check to release atv patch
+                release_atv_audio_patch(aml_dev);
+
                 dtv_audio_context->dtv_demux_id = path_id;
                 ret = aml_dev->hw_device.create_audio_patch(&aml_dev->hw_device,
                                 1,
