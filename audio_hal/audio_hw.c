@@ -7767,13 +7767,22 @@ static int adev_release_audio_patch(struct audio_hw_device *dev,
     struct aml_audio_device *aml_dev = (struct aml_audio_device *)dev;
     int ret = 0;
     AM_LOGI("++ handle(%d)", handle);
+    struct patch_manager *patch_manager = aml_dev->patch_manager;
+    struct audio_patch_set *patch_set = NULL;
+    struct audio_patch *patch = NULL;
     if (handle == AML_HAL_INVALID_PATCH_HANDLE) {
         return 0;
     }
+
+    patch_set = get_patch_set_by_handle(patch_manager, handle);
+    patch = &patch_set->audio_patch;
+    if (patch->sources[0].type == AUDIO_PORT_TYPE_DEVICE && patch->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) {
+        aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_PCM);
+    }
+
     if (aml_dev) {
         ret = patch_mgr_release_patch((struct aml_audio_device *)dev, handle);
     }
-    aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_PCM);
 #ifdef ADD_AUDIO_DELAY_INTERFACE
     aml_audio_delay_clear(AML_DELAY_OUTPORT_SPEAKER);
     aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF);

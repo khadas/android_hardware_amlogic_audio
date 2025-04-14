@@ -137,7 +137,7 @@ int patch_mgr_release_patch(struct aml_audio_device *adev, aml_audio_patch_handl
 struct patch_manager *get_patch_manager(struct aml_audio_device *adev);
 
 //// Function: get patch instance by patch handle
-struct aml_audio_patch *get_patch_by_handle(struct patch_manager *patch_mgr,aml_audio_patch_handle_t handle);
+struct audio_patch_set *get_patch_set_by_handle(struct patch_manager *patch_mgr,aml_audio_patch_handle_t handle);
 
 // Function: create & init atch manger at adev_open
 int init_patch_manager(struct aml_audio_device *adev);
