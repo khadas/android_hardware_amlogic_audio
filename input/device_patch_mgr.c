@@ -100,6 +100,18 @@ static inline void release_patch_mgr_lock(struct patch_manager *patch_mgr)
 {
     pthread_mutex_unlock(&patch_mgr->lock);
 }
+
+//Patch manger list APIs
+static inline void acquire_patchlist_mgr_lock(struct patch_manager *patch_mgr)
+{
+    pthread_mutex_lock(&patch_mgr->listnode_lock);
+}
+
+static inline void release_patchlist_mgr_lock(struct patch_manager *patch_mgr)
+{
+    pthread_mutex_unlock(&patch_mgr->listnode_lock);
+}
+
 struct listnode *get_patch_list_from_mgr( struct aml_audio_device *aml_dev) {
    struct patch_manager *pm_tmp = aml_dev->patch_manager;
    return &pm_tmp->patch_list;
@@ -115,7 +127,7 @@ struct aml_audio_patch *get_patch_from_mgr(struct patch_manager *patch_mgr)
     struct audio_patch *patch_tmp = NULL;
     //ALOGI("get_patch_from_mgr %d",list_empty(&patch_mgr->patch_list));
     /* find audio_patch in patch_set list */
-    pthread_mutex_lock(&patch_mgr->listnode_lock);
+    acquire_patchlist_mgr_lock(patch_mgr);
     list_for_each(node, &patch_mgr->patch_list) {
        patch_set = node_to_item(node, struct audio_patch_set, list_node);
        if (patch_set) {
@@ -128,7 +140,7 @@ struct aml_audio_patch *get_patch_from_mgr(struct patch_manager *patch_mgr)
             }
        }
     }
-    pthread_mutex_unlock(&patch_mgr->listnode_lock);
+    release_patchlist_mgr_lock(patch_mgr);
     //ALOGI("patch %p", patch);
     if (patch_set) {
         return patch_set->aml_audio_patch;
@@ -194,14 +206,13 @@ struct audio_patch_set *get_patch_set_by_handle(struct patch_manager *patch_mgr,
 {
       if (list_empty(&patch_mgr->patch_list)) {
           ALOGE("No patch in list to release");
-          release_patch_mgr_lock(patch_mgr);
           return NULL;
       }
       struct audio_patch_set *patch_set = NULL;
       struct audio_patch *patch = NULL;
       struct listnode *node = NULL;
       /* find audio_patch in patch_set list */
-      pthread_mutex_lock(&patch_mgr->listnode_lock);
+      acquire_patchlist_mgr_lock(patch_mgr);
       list_for_each(node, &patch_mgr->patch_list) {
           patch_set = node_to_item(node, struct audio_patch_set, list_node);
           patch = &patch_set->audio_patch;
@@ -213,7 +224,7 @@ struct audio_patch_set *get_patch_set_by_handle(struct patch_manager *patch_mgr,
               patch = NULL;
           }
       }
-      pthread_mutex_unlock(&patch_mgr->listnode_lock);
+      release_patchlist_mgr_lock(patch_mgr);
 
       return patch_set;
 
@@ -238,6 +249,7 @@ static inline bool is_patch_exist_mgr(struct patch_manager *patch_mgr)
     struct listnode *node = NULL;
     struct audio_patch_set *patch_set_tmp = NULL;
     struct audio_patch *patch_tmp = NULL;
+    acquire_patchlist_mgr_lock(patch_mgr);
     list_for_each(node, &patch_mgr->patch_list) {
         patch_set_tmp = node_to_item(node, struct audio_patch_set, list_node);
         patch_tmp = &patch_set_tmp->audio_patch;
@@ -245,9 +257,11 @@ static inline bool is_patch_exist_mgr(struct patch_manager *patch_mgr)
             patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) ||
             ((patch_tmp->sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
             patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_MIX))) {
+            release_patchlist_mgr_lock(patch_mgr);
             return true;
         }
     }
+    release_patchlist_mgr_lock(patch_mgr);
     return false;
 }
 
@@ -313,6 +327,7 @@ static inline bool is_dtv_patch_exist_mgr(struct patch_manager *patch_mgr)
     struct listnode *node = NULL;
     struct audio_patch_set *patch_set = NULL;
     bool found = false;
+    acquire_patchlist_mgr_lock(patch_mgr);
     /* find audio_patch in patch_set list */
     list_for_each(node, &patch_mgr->patch_list) {
         patch_set = node_to_item(node, struct audio_patch_set, list_node);
@@ -325,6 +340,7 @@ static inline bool is_dtv_patch_exist_mgr(struct patch_manager *patch_mgr)
             }
         }
     }
+    release_patchlist_mgr_lock(patch_mgr);
     ALOGI("%s is dtv =%d", __func__, found);
     return found;
 }
@@ -412,7 +428,8 @@ static int create_patch_internal(struct patch_manager *patch_mgr,
     patch_set_new  = get_patch_set_by_handle(patch_mgr, *handle);
     if (!patch_set_new) {
         ALOGE("%s() Error! patch_set_new NULL ", __func__);
-        return -1;
+        ret = -1;
+        goto exit;
     }
 
     // 4.Create new request patch
@@ -693,6 +710,7 @@ static bool is_contain_d2d_patch(struct aml_audio_device *adev, struct audio_pat
     struct audio_patch *patch_tmp = NULL;
     struct patch_manager *pm_tmp = adev->patch_manager;
     /* find if mix->dev / dev->mix exists and remove from list */
+    acquire_patchlist_mgr_lock(pm_tmp);
     list_for_each(node, &pm_tmp->patch_list) {
         patch_set_tmp = node_to_item(node, struct audio_patch_set, list_node);
         patch_tmp = &patch_set_tmp->audio_patch;
@@ -702,9 +720,11 @@ static bool is_contain_d2d_patch(struct aml_audio_device *adev, struct audio_pat
         }
         if (patch_tmp->sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
             patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) {
+            release_patchlist_mgr_lock(pm_tmp);
             return true;
         }
     }
+    release_patchlist_mgr_lock(pm_tmp);
     return false;
 }
 
@@ -739,6 +759,7 @@ void patch_mgr_check_sink_and_routing_by_stream(struct aml_audio_device *adev, s
     struct listnode *node = NULL;
     struct patch_manager *pm_tmp = adev->patch_manager;
     struct audio_patch* need_routing_patch = NULL;
+    acquire_patchlist_mgr_lock(pm_tmp);
     list_for_each(node, &pm_tmp->patch_list) {
         struct audio_patch_set* patch_set_tmp = node_to_item(node, struct audio_patch_set, list_node);
         struct audio_patch* patch_tmp = &patch_set_tmp->audio_patch;
@@ -751,6 +772,7 @@ void patch_mgr_check_sink_and_routing_by_stream(struct aml_audio_device *adev, s
             }
         }
     }
+    release_patchlist_mgr_lock(pm_tmp);
     if (need_routing_patch == NULL) {
         return;
     }
@@ -811,6 +833,7 @@ static struct audio_patch_set *register_audio_patch(struct audio_hw_device *dev,
 #endif
 
     /* find if mix->dev / dev->mix exists and remove from list */
+    acquire_patchlist_mgr_lock(pm_tmp);
     list_for_each(node, &pm_tmp->patch_list) {
         patch_set_tmp = node_to_item(node, struct audio_patch_set, list_node);
         patch_tmp = &patch_set_tmp->audio_patch;
@@ -825,6 +848,7 @@ static struct audio_patch_set *register_audio_patch(struct audio_hw_device *dev,
                     *handle, patch_tmp->id, patch_tmp->sources[0].ext.mix.handle,
                     audioDevType2Str(patch_tmp->sinks[0].ext.device.type), patch_tmp->sinks[0].id);
                 aml_audio_free(patch_set_new);
+                release_patchlist_mgr_lock(pm_tmp);
                 return patch_set_tmp;
             } else {
                 AM_LOGI("Patch %d:id:%d mix(io:%d)->dev_0[%s(id:%d)] found, remove it, and register new patch.", *handle,patch_tmp->id,
@@ -847,6 +871,7 @@ static struct audio_patch_set *register_audio_patch(struct audio_hw_device *dev,
     patch_new->id = *handle;
     /* add new patch set to dev patch list */
     list_add_head(&pm_tmp->patch_list, &patch_set_new->list_node);
+    release_patchlist_mgr_lock(pm_tmp);
 
     /* audio patch data of mix->dev is mixed in audio patch of dev->dev.
        Routing devices is obtained by dev->dev sinks. */
@@ -1079,6 +1104,8 @@ int patch_mgr_release_patch(struct aml_audio_device *aml_dev, aml_audio_patch_ha
     }
 
     /* find audio_patch in patch_set list */
+
+    acquire_patchlist_mgr_lock(patch_manager);
     list_for_each(node, &patch_manager->patch_list) {
         patch_set = node_to_item(node, struct audio_patch_set, list_node);
         patch = &patch_set->audio_patch;
@@ -1089,6 +1116,8 @@ int patch_mgr_release_patch(struct aml_audio_device *aml_dev, aml_audio_patch_ha
             patch = NULL;
         }
     }
+    release_patchlist_mgr_lock(patch_manager);
+
     R_CHECK_POINTER_LEGAL(-EINVAL, patch_set, "Can't get patch id:%d in list", handle);
     R_CHECK_POINTER_LEGAL(-EINVAL, patch, "Can't get patch id:%d in list", handle);
 
@@ -1129,6 +1158,7 @@ int patch_mgr_release_patch(struct aml_audio_device *aml_dev, aml_audio_patch_ha
             if (!aml_audio_device_contains_all(aml_dev->out_device, aml_dev->cur_out_devices)) {
                 struct listnode *node = NULL;
                 struct patch_manager *pm_tmp = aml_dev->patch_manager;
+                acquire_patchlist_mgr_lock(patch_manager);
                 list_for_each(node, &pm_tmp->patch_list) {
                     struct audio_patch_set* patch_set_tmp = node_to_item(node, struct audio_patch_set, list_node);
                     struct audio_patch* patch_tmp = &patch_set_tmp->audio_patch;
@@ -1141,6 +1171,7 @@ int patch_mgr_release_patch(struct aml_audio_device *aml_dev, aml_audio_patch_ha
                         break;
                     }
                 }
+                release_patchlist_mgr_lock(patch_manager);
             }
         } else {
             AM_LOGW("Unsupported patches");

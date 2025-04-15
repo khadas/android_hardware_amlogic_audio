@@ -58,29 +58,21 @@ int aml_audio_ms12_process_wrapper(struct audio_stream_out *stream, const void *
     int ret = 0;
     int total_write = 0;
     void *buffer = (void *)write_buf;
-    struct aml_audio_patch *patch = get_dev_patch(adev);
     int write_retry =0;
     size_t used_size = 0;
     audio_data_info_t data_info = { 0 };
     int ms12_write_failed = 0;
     int consume_size = 0,ms12_threshold_size = 256;
-    struct dolby_ms12_desc *ms12 = &(adev->ms12);
     audio_format_t output_format = get_output_format (stream);
     bool is_dolby_truehd = (aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD);
 
     if (adev->debug_flag) {
-        ALOGD("%s:%d hal_format:%#x, output_format:0x%x, sink_format:0x%x do_easing %d",
-            __func__, __LINE__, aml_out->hal_format, output_format, adev->sink_format,ms12->do_easing);
+        ALOGD("%s:%d hal_format:%#x, output_format:0x%x, sink_format:0x%x",
+            __func__, __LINE__, aml_out->hal_format, output_format, adev->sink_format);
     }
 
     if (is_tv_stream_out(aml_out)) {
-        if (aml_out->is_tv_src_stream && (patch->need_do_avsync || !patch->input_signal_stable)) {
-            if (!ms12->is_muted) {
-                //set_ms12_main_audio_mute(ms12, true, 0);
-            }
-        } else {
-            tv_do_ease(aml_out, buffer, write_bytes);
-        }
+        tv_do_ease(aml_out, buffer, write_bytes);
     }
 
     if (is_bypass_dolbyms12(stream)) {
@@ -125,7 +117,7 @@ re_write:
                 async_policy = &(aml_dtvsync->apolicy);
                 if (async_policy->audiopolicy == DTVSYNC_AUDIO_DROP_PCM) {
                     ALOGI("%s %s", __func__, "DROP_PCM");
-                    ms12->main_input_bytes_offset += return_bytes;
+                    aml_out->hwsync->payload_offset += return_bytes;
                     return return_bytes;
                 }
             }
