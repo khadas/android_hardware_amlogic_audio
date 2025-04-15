@@ -159,7 +159,7 @@ static int parser_mpeg_frame_header(struct audio_bit_parser *bit_parser, const u
     crc_enable = aml_audio_bitparser_getBits(bit_parser, 1);
 
     bitrate_index = aml_audio_bitparser_getBits(bit_parser, 4);
-    if (bitrate_index != 0) {
+    if (bitrate_index != 0  && mpeg_info->layer <= 3 && bitrate_index < 15) {
         /* hard code: 4-layer-1
          * layer:     Layer3 -> 1, Layer2 -> 2, Layer3 -> 1;
          * 4-layer:   Layer1 -> 1, Layer2 -> 2, Layer3 -> 3;
@@ -168,7 +168,7 @@ static int parser_mpeg_frame_header(struct audio_bit_parser *bit_parser, const u
         mpeg_info->bit_rate = bitrate_tab[is_mpeg_2_or_2_5][mpeg_info->layer-1][bitrate_index];
         mpeg_info->bit_rate *= 1000;
     } else {
-        AM_LOGE("bit rate parser fail.");
+        AM_LOGE("bit rate parser fail. is_mpeg_2_or_2_5 %d, layer %d, bitrate_index %d", is_mpeg_2_or_2_5, mpeg_info->layer, bitrate_index);
         return -1;
     }
 
@@ -427,7 +427,6 @@ static int aml_mpeg_parser_process_internal(void *parser_handle, const void *in_
         goto error;
     }
     frame_size = mpeg_info->frame_size;
-
     /*we have a complete payload*/
     if ((phandle->buf_remain + buf_left) >= frame_size) {
         phandle->incomplete_flag = 0;
@@ -479,7 +478,9 @@ static int aml_mpeg_parser_process_internal(void *parser_handle, const void *in_
         }
     } else {
         /*check whether the input buf size is big enough*/
+
         new_buf_size = phandle->buf_remain + buf_left;
+
         if (new_buf_size > phandle->buf_size) {
             void *new_buf = aml_audio_realloc(phandle->buf, new_buf_size);
             if (NULL == new_buf) {

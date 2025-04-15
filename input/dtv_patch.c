@@ -1712,6 +1712,7 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_RELEASE;
            } else if (cmd == AUDIO_DTV_PATCH_CMD_RESET_OUTPUT) {
                 release_dtv_output_stream_thread(dtv_audio_instance);
+                dtv_package_list_flush(dtv_audio_instance->dtv_package_list);
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_PREPARED;
                 ALOGI("[audiohal_kpi]++%s now resetthe audio decoder now \n",
                       __FUNCTION__);
