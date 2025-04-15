@@ -17,7 +17,7 @@
 #ifndef _AUDIO_EQ_DRC_PARSER_H_
 #define _AUDIO_EQ_DRC_PARSER_H_
 
-#define MAX_NAME_SIZE 32
+#define MAX_NAME_SIZE 64
 #define MAX_FILE_NAME_SIZE 128
 #define MAX_EXT_AMP_NUM 8
 #define MAX_EQ_NUM 16
