@@ -214,13 +214,12 @@ int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *ou
 
     aiModule->source_config.format = format;
     frameCount = inBuf->frameCount;
-    uint32_t src_frame_size = audio_bytes_per_sample(aiModule->source_config.format) * \
-                            audio_channel_count_from_out_mask(aiModule->source_config.channel_mask);
+    uint32_t src_channels = audio_channel_count_from_out_mask(aiModule->source_config.channel_mask);
+    uint32_t src_frame_size = audio_bytes_per_sample(aiModule->source_config.format) * src_channels;
     uint32_t src_data_bytes = src_frame_size * frameCount;
     //fromat convert if needed
     if (aiModule->source_config.format != aiModule->target_config.format) {
-        uint32_t dest_frame_size = audio_bytes_per_sample(aiModule->target_config.format) * \
-                                audio_channel_count_from_out_mask(aiModule->target_config.channel_mask);
+        uint32_t dest_frame_size = audio_bytes_per_sample(aiModule->target_config.format) * src_channels;
         int req_buf_size = dest_frame_size * frameCount;
         if (aiModule->process_buffer_capcity < req_buf_size) {
             void *tmp_addr = aml_audio_realloc(aiModule->process_buffer, req_buf_size);
@@ -230,7 +229,7 @@ int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *ou
         }
 
         memcpy_by_audio_format(aiModule->process_buffer, aiModule->target_config.format,
-                                inBuf->raw, aiModule->source_config.format, frameCount);
+                                inBuf->raw, aiModule->source_config.format, frameCount * src_channels);
 
         aiModule->process_data_size = req_buf_size;
         aiModule->frameCount = frameCount;
@@ -242,7 +241,6 @@ int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *ou
     }
 
     //channel convert if needed
-    int src_channels = audio_channel_count_from_out_mask(aiModule->source_config.channel_mask);
     int dest_channels = audio_channel_count_from_out_mask(aiModule->target_config.channel_mask);
     int dest_frame_size = audio_bytes_per_sample(aiModule->target_config.format) *\
                         audio_channel_count_from_out_mask(aiModule->target_config.channel_mask);
@@ -281,6 +279,8 @@ int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *ou
     if (!processed_out_buffer || processed_out_bytes <= 0) {
         return 0;
     }
+
+
 
     //Debug Tips: shouldn't happen
     if (processed_out_bytes > MAX_BUFFER_LIST_LENGTH * IVA_LIB_REQUIRED_FRAMES * dest_frame_size) {
