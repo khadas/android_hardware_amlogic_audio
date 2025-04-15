@@ -1382,7 +1382,7 @@ void audio_patch_list_dump(struct patch_manager *patch_manager, int fd)
     }
 }
 
-void set_tv_source_mute(struct aml_audio_device *adev, bool mute)
+void set_tv_source_mute(struct aml_audio_device *adev, int mute)
 {
     struct patch_manager *patch_manager = get_patch_manager(adev);
 

@@ -2926,15 +2926,17 @@ int set_dtv_parameters(struct audio_hw_device *dev, struct str_parms *parms)
     ret = str_parms_get_int(parms, "hal_param_tv_mute", &val);
     if (ret >= 0) {
         struct aml_audio_device *aml_dev = (struct aml_audio_device *) dev;
+        struct audio_patch *AudPatchTmp = NULL;
 
-        if ((is_same_patch_src(aml_dev, SRC_HDMIIN)) || (is_same_patch_src(aml_dev, SRC_ATV)) ||
-            (is_same_patch_src(aml_dev, SRC_LINEIN))) {
-             if (val)
-                 set_tv_source_mute(aml_dev, true);
-             else
-                 set_tv_source_mute(aml_dev, false);
+        if ((is_same_patch_src(aml_dev, SRC_HDMIIN)) || (is_same_patch_src(aml_dev, SRC_LINEIN))) {
+             set_tv_source_mute(aml_dev, val);
         } else {
              dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_MUTE, val);
+        }
+        get_audio_patch_by_src_dev(&aml_dev->hw_device, AUDIO_DEVICE_IN_TV_TUNER, &AudPatchTmp);
+        if (AudPatchTmp) {
+            set_tv_source_mute(aml_dev, val);
+            ALOGI("%s: set atv source mute %d", __func__, val);
         }
         goto exit;
     }
