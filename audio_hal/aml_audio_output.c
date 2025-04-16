@@ -127,7 +127,7 @@ static int bt_or_usb_sound_output(struct audio_stream_out *stream,
 
 ssize_t processing_multich_pcm(struct audio_stream_out *stream,
                                 const void *buffer,
-                                size_t bytes,
+                                size_t in_bytes,
                                 audio_data_info_t * in_data_info,
                                 void **output_buffer,
                                 size_t *output_buffer_bytes,
@@ -138,56 +138,69 @@ ssize_t processing_multich_pcm(struct audio_stream_out *stream,
     struct audio_board_config *bd_config = &adev->board_config;
 
     /* TODO  support 24/32 bit sample */
-    int out_frames = 0;
     size_t i;
     int j, ret;
     uint32_t latency_frames = 0;
     uint64_t total_frame = 0;
 
     int nchannels = audio_channel_count_from_out_mask(in_data_info->channel_mask);
-    int bytes_per_sample = audio_bytes_per_sample(in_data_info->audio_format);
-    audio_format_t output_format = in_data_info->audio_format;
-
-
-    out_frames = bytes / (nchannels * bytes_per_sample);
-    /*USB or BT speaker, the default format is stereo/16bits PCM */
-    size_t buffer_need_size = out_frames * 2 * bytes_per_sample;
+    int in_bytes_per_sample = audio_bytes_per_sample(in_data_info->audio_format);
+    int in_frame_size = nchannels * in_bytes_per_sample;
+    audio_format_t input_format = in_data_info->audio_format;
+    /* output always 32bits */
+    audio_format_t output_format = AUDIO_FORMAT_PCM_32_BIT;
+    int out_bytes_per_sample = audio_bytes_per_sample(output_format);
+    int frames = in_bytes / in_frame_size;
+    size_t buffer_need_size = frames * out_bytes_per_sample * nchannels;
+    size_t out_bytes = buffer_need_size;
 
     int enable_dump = get_debug_value(AML_DUMP_AUDIOHAL_TV);
     if (adev->debug_flag) {
-        ALOGD("%s,size %zu,format %x,ch %d\n",__func__,bytes,output_format,nchannels);
+        ALOGD("%s,size %zu,format %#x,ch %d\n", __func__, in_bytes, input_format, nchannels);
     }
 
-    bt_or_usb_sound_output(stream, buffer, bytes, bytes_per_sample, buffer_need_size);
+    if (in_data_info->audio_format != AUDIO_FORMAT_PCM_16_BIT && in_data_info->audio_format != AUDIO_FORMAT_PCM_32_BIT) {
+        AM_LOGE("unsupported input format: %#x", in_data_info->audio_format);
+        return -EINVAL;
+    }
+
+    /* TODO: USB BT should add 32bit->16bit if 32bit input */
+    /*USB or BT speaker, the default format is stereo/16bits PCM */
+    bt_or_usb_sound_output(stream, buffer, in_bytes, in_bytes_per_sample, buffer_need_size);
     {
-        /* nchannels 16 bit PCM, and there is no effect applied after MS12 processing */
+        /* nchannels 16/32 bit PCM, and there is no effect applied after MS12 processing */
         {
-            size_t out_frames = bytes / (nchannels * 2); /* input is nchannels 16 bit */
             if (enable_dump) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/ms12_out_spk.pcm", buffer, bytes);
+                aml_dump_audio_bitstreams("/data/vendor/audiohal/ms12_out_spk.pcm", buffer, in_bytes);
             }
 
-            ret = aml_audio_check_and_realloc((void **)&adev->out_32_buf, &adev->out_32_buf_size, 2 * bytes);
-            R_CHECK_RET(ret, "alloc out_32_buf size:%zu fail", 2 * bytes);
+            ret = aml_audio_check_and_realloc((void **)&adev->out_32_buf, &adev->out_32_buf_size, out_bytes);
+            R_CHECK_RET(ret, "alloc out_32_buf size:%zu fail", out_bytes);
 
             /* apply volume for spk/hp, SPDIF/HDMI keep the max volume */
             float gain_speaker = 1.0;
             if (adev->enable_soundbar_mode || is_SBR(adev)) {
                 gain_speaker = adev->sink_gain[OUTPORT_SPEAKER];
             }
-            apply_volume_16to32(gain_speaker, (int16_t *)buffer, adev->out_32_buf, bytes);
+
+            if (input_format == AUDIO_FORMAT_PCM_32_BIT) {
+                apply_volume(gain_speaker, (int32_t *)buffer, sizeof(uint32_t), in_bytes);
+                memcpy(adev->out_32_buf, buffer, in_bytes);
+            } else if (input_format == AUDIO_FORMAT_PCM_16_BIT) {
+                apply_volume_16to32(gain_speaker, (int16_t *)buffer, adev->out_32_buf, in_bytes);
+            }
             if (enable_dump) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/ms12_out_spk-volume-32bit.pcm", adev->out_32_buf, bytes*2);
+                aml_dump_audio_bitstreams("/data/vendor/audiohal/ms12_out_spk-volume-32bit.pcm", adev->out_32_buf, out_bytes);
             }
 
             /* nchannels 32 bit --> 8 channel 32 bit mapping */
             ret = aml_audio_check_and_realloc((void **)&adev->tmp_buffer_8ch, &adev->tmp_buffer_8ch_size,
-                    out_frames * 4 * bd_config->default_alsa_ch);
-            R_CHECK_RET(ret, "alloc tmp_buffer_8ch size:%zu fail", out_frames * 4 * bd_config->default_alsa_ch);
+                    frames * out_bytes_per_sample * bd_config->default_alsa_ch);
+            R_CHECK_RET(ret, "alloc tmp_buffer_8ch size:%zu fail", frames * out_bytes_per_sample * bd_config->default_alsa_ch);
             //special routing code
             if (nchannels == 5) {
                 /*L R LFE LS RS --> L  R  LS  RS LEF 0 0 0*/
-                for (i = 0; i < out_frames; i++) {
+                for (i = 0; i < frames; i++) {
                     adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + 0] = adev->out_32_buf[nchannels * i + 0];
                     adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + 1] = adev->out_32_buf[nchannels * i + 1];
                     adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + 2] = adev->out_32_buf[nchannels * i + 3];
@@ -198,7 +211,7 @@ ssize_t processing_multich_pcm(struct audio_stream_out *stream,
                     adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + 7] = 0;
                 }
             } else {
-                for (i = 0; i < out_frames; i++) {
+                for (i = 0; i < frames; i++) {
                     for (j = 0; j < nchannels; j++) {
                         adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + j] = adev->out_32_buf[nchannels * i + j];
                     }
@@ -208,11 +221,11 @@ ssize_t processing_multich_pcm(struct audio_stream_out *stream,
                 }
             }
             *output_buffer = adev->tmp_buffer_8ch;
-            *output_buffer_bytes = out_frames * 4 * bd_config->default_alsa_ch; /* from nchannels 32 bit to 8 ch 32 bit */
-            out_data_info->audio_format = AUDIO_FORMAT_PCM_32_BIT;
+            *output_buffer_bytes = frames * out_bytes_per_sample * bd_config->default_alsa_ch; /* from nchannels 32 bit to 8 ch 32 bit */
+            out_data_info->audio_format = output_format;
             out_data_info->channel_mask = audio_channel_out_mask_from_count(bd_config->default_alsa_ch);
             if (enable_dump) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/ms12_out_10_spk.pcm", adev->tmp_buffer_8ch, out_frames * 4 * bd_config->default_alsa_ch);
+                aml_dump_audio_bitstreams("/data/vendor/audiohal/ms12_out_10_spk.pcm", adev->tmp_buffer_8ch, frames * 4 * bd_config->default_alsa_ch);
             }
         }
     }
