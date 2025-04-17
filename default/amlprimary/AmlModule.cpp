@@ -50,6 +50,8 @@ using aidl::android::hardware::audio::common::isBitPositionFlagSet;
 using aidl::android::media::audio::common::Int;
 using aidl::android::hardware::audio::common::getFrameSizeInBytes;
 using aidl::android::media::audio::common::AudioDeviceDescription;
+using aidl::android::media::audio::common::AudioFormatType;
+using aidl::android::media::audio::common::PcmType;
 
 namespace aidl::android::hardware::audio::core {
 
@@ -125,6 +127,16 @@ bool isInDevicePort(const AudioPort& audioPort) {
          audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_DOCK ||
          audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_LOOPBACK ||
          audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_TELEPHONY_RX);
+}
+
+bool isAmlogicSupportInDevicePort(const AudioPort& audioPort) {
+    return audioPort.ext.getTag() == AudioPortExt::Tag::device &&
+        (audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_DEVICE &&
+            (audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_HDMI_ARC ||
+             audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_HDMI_EARC ||
+             audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_SPDIF ||
+             audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_ANALOG ||
+             audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_HDMI));
 }
 
 }  // namespace
@@ -809,6 +821,19 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
     } else {
         LOG(ERROR) << __func__ << ":AmlAidlConversion::get_audio_port_v7 fail status:" << status << "return EX_ILLEGAL_ARGUMENT,audioPort:" <<audioPort->toString();
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
+    if (isAmlogicSupportInDevicePort(*audioPort)) {
+        audioPort->profiles.push_back(
+                AudioProfile{.format = AudioFormatDescription{.type = AudioFormatType::PCM,
+                                                              .pcm = PcmType::INT_16_BIT},
+                        .channelMasks = {AudioChannelLayout::make<AudioChannelLayout::layoutMask>(
+                                                   AudioChannelLayout::LAYOUT_MONO),
+                                         AudioChannelLayout::make<AudioChannelLayout::layoutMask>(
+                                                    AudioChannelLayout::LAYOUT_STEREO)},
+                        .sampleRates = {8000, 16000, 48000}});
+        LOG(DEBUG) << __func__ << ": amlogic support in device nextPortId:" << nextPortId << ",audioPort:" << audioPort->toString();
+        return ndk::ScopedAStatus::ok();
     }
 
     if (isInDevicePort(*audioPort)) {
