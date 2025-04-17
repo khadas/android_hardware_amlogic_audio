@@ -806,13 +806,6 @@ void *audio_patch_output_threadloop(void *data)
         ALOGV("%s(), ringbuffer level read after wait-- %d",
               __func__, get_buffer_read_space(ringbuffer));
         if (get_buffer_read_space(ringbuffer) >= (write_bytes * period_mul)) {
-            aml_audio_trace_int("output_thread_read_from_buf", write_bytes * period_mul);
-            ret = ring_buffer_read(ringbuffer,
-                                   (unsigned char*)patch->out_buf, write_bytes * period_mul);
-            if (ret == 0) {
-                ALOGE("%s(), ring_buffer read 0 data!", __func__);
-            }
-            aml_audio_trace_int("output_thread_read_from_buf", 0);
             /* avsync for dev->dev patch*/
             if ((patch->need_do_avsync == true) && (patch->input_signal_stable == true) &&
                     (is_same_patch_src(aml_dev, SRC_ATV) ||
@@ -821,6 +814,7 @@ void *audio_patch_output_threadloop(void *data)
 
                 if (!is_game_mode(aml_dev)) {
                     aml_dev_try_avsync(patch);
+                    ring_buffer_clear(ringbuffer);
                     if (patch->skip_frames) {
                         ALOGD("%s(), skip this period data for avsync!", __func__);
                         usleep(5);
@@ -830,12 +824,20 @@ void *audio_patch_output_threadloop(void *data)
                     patch->need_do_avsync = false;
                 }
             }
+            aml_audio_trace_int("output_thread_read_from_buf", write_bytes * period_mul);
+            ret = ring_buffer_read(ringbuffer,
+                                   (unsigned char*)patch->out_buf, write_bytes * period_mul);
+            if (ret == 0) {
+                ALOGW("%s(), ring_buffer read 0 data!", __func__);
+            }
+            aml_audio_trace_int("output_thread_read_from_buf", 0);
 
             /* reconfig output in picture mode switch */
             if (patch->input_src == AUDIO_DEVICE_IN_HDMI) {
                 stream_check_reconfig_param(stream_out);
             }
             update_tv_source_gain(aml_dev, stream_out);
+
             out_write_new(stream_out, patch->out_buf, ret);
 
         } else {
