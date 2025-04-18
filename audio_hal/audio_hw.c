@@ -80,7 +80,6 @@
 #include <SPDIFEncoderAD.h>
 #include "audio_hw_ms12.h"
 #include "audio_hw_ms12_common.h"
-#include "dolby_lib_api.h"
 #include "aml_audio_ac3parser.h"
 #include "aml_audio_ac4parser.h"
 #include "aml_audio_ms12_sync.h"
@@ -4901,7 +4900,7 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         get_AQ_parameters(dev, temp_buf, keys);
         return strdup(temp_buf);
     } else if (strstr (keys, "ms12_version") ) {
-        sprintf(temp_buf, "ms12_version=%d", adev->support_ms12_version);
+        sprintf(temp_buf, "ms12_version=%d", eDolbyMS12Lib);
         ALOGD("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (strstr (keys, "ac4_active_pres_id")) {
@@ -6849,7 +6848,11 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
         if (is_deep_buf) {
             system_latency = dolby_ms12_get_deep_buffer_avail_frames(NULL);
         } else {
-            system_latency = dolby_ms12_get_system_buffer_avail(NULL) / frame_size;
+            if (adev->dev_ms12_version == eDolbyMS12_V282) {
+                system_latency = dolby_ms12_get_system_buffer_avail(NULL);
+            } else {
+                system_latency = dolby_ms12_get_system_buffer_avail(NULL) / frame_size;
+            }
         }
         pthread_mutex_unlock(&ms12->lock);
 #endif
@@ -8649,6 +8652,11 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->dolby_lib_type = detect_dolby_lib_type();
     /* if MS12 is inside, here adev->dolby_lib_type_last will be always eDolbyMS12Lib(2). */
     adev->dolby_lib_type_last = adev->dolby_lib_type;
+    adev->dolby_lib_version = get_dolby_lib_version();
+    adev->dev_ms12_version = adev->dolby_lib_version->eDevVersion;
+    ALOGI("%s(), dolby_lib_type: %d, dev_ms12_version: %d", __func__,
+        adev->dolby_lib_type, adev->dev_ms12_version);
+
     adev->dolby_decode_enable = dolby_lib_decode_enable(adev->dolby_lib_type_last);
     adev->dts_lib_type = detect_dts_lib_type();
     if (adev->dts_lib_type == eDTSXLib) {
@@ -8666,12 +8674,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         } else {
             adev->singleDmxNonTunnelMode = false;
         }
-#endif
-
-#ifdef MS12_V24_ENABLE
-    adev->support_ms12_version = eDolbyMS12_V2;
-#else
-    adev->support_ms12_version = eDolbyMS12_V1;
 #endif
 
     /* convert MS to data buffer length need to cache */

@@ -155,6 +155,11 @@ void set_ms12_content_dialogue_enhancer(struct audio_stream_out *stream __unused
     return;
 }
 
+void set_ms12_aac_default_dialnorm(struct audio_stream_out *stream __unused, int level __unused)
+{
+    return;
+}
+
 void set_ms12_drc_boost_value_for_2ch_downmixed_output(struct dolby_ms12_desc *ms12 __unused, int boost __unused)
 {
     return;

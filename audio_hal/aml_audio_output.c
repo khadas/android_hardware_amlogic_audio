@@ -923,10 +923,6 @@ ssize_t hw_write (struct audio_stream_out *stream
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
         /*it is the main alsa write function we need notify that to all sub-stream */
         adev->ms12.latency_frame = latency_frames;
-        if (continuous_mode(adev)) {
-            adev->ms12.sys_avail = dolby_ms12_get_system_buffer_avail(NULL);
-        }
-        //ALOGD("alsa latency=%d", latency_frames);
     }
 #endif
     /*

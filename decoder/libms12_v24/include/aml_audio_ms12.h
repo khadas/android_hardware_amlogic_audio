@@ -86,6 +86,10 @@ typedef enum {
     MS12_CODEC_PARAMETER_DEC_INFO = 25,
     MS12_CODEC_PARAMETER_CONTENT_VOLUME_LEVELER = 26,
     MS12_CODEC_PARAMETER_CONTENT_DIALOGUE_ENHANCER = 27,
+    MS12_CODEC_PARAMETER_HEAAC_DEFAULT_DIALNORM = 28,
+    MS12_CODEC_PARAMETER_HEAAC_MPEGD_DRC_EFFECT_TYPE = 102,
+    MS12_CODEC_PARAMETER_HEAAC_MPEGD_DRC_CUT = 103,
+    MS12_CODEC_PARAMETER_HEAAC_MPEGD_DRC_BOOST = 104,
     MS12_CODEC_PARAMETER_MAX,
 } ms12_codec_parameter_type_t;
 
@@ -339,6 +343,7 @@ struct dolby_ms12_desc {
     drc_param_t stereo_drc;
     drc_param_t multi_dap_drc;
     int system_sound_target;
+    int out_tv_target;
     int alsa_limit_frame;
     bool scheduler_sleep_enable;
     uint64_t scheduler_run_count;

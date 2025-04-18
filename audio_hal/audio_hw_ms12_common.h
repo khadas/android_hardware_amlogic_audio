@@ -138,6 +138,8 @@ void set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
 
 int get_ms12_syss_mixgain_target(void);
 
+int get_ms12_out_tv_target(void);
+
 void pcm_data_do_pre_attenuation(
     const void *buffer
     , size_t bytes

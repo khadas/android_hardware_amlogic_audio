@@ -786,6 +786,21 @@ void set_ms12_content_dialogue_enhancer(struct audio_stream_out *stream, int* co
              stream, aml_out->ms12_dec_handle, content_de[0], content_de[1], ret);
 }
 
+void set_ms12_aac_default_dialnorm(struct audio_stream_out *stream, int level)
+{// -dn
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int dn = 92;
+    int ret = -1;
+    if (ms12 && aml_out->ms12_dec_handle) {
+        dn = level * (-4);
+        ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_HEAAC_DEFAULT_DIALNORM, &dn, sizeof(dn));
+    }
+    ALOGI("stream:%p ms12_dec_handle:%p set dn to %d. ret %d",
+             stream, aml_out->ms12_dec_handle, dn, ret);
+}
+
 void set_ms12_decoder_parameters(struct aml_audio_device *adev, char * parm)
 {
     char *saveptr = NULL;
@@ -1324,6 +1339,7 @@ int get_the_dolby_ms12_prepared(
         !is_dolby_ms12_support_compression_format(input_format)) {
         input_format = AUDIO_FORMAT_PCM_16_BIT;
     }
+    dolby_ms12_set_version(adev->dev_ms12_version);
     set_audio_app_format(AUDIO_FORMAT_PCM_16_BIT);
     set_audio_main_format(input_format);
     dolby_ms12_set_dap_only(0);
@@ -1539,6 +1555,10 @@ int get_the_dolby_ms12_prepared(
     ms12->system_sound_target = 0 - get_ms12_syss_mixgain_target();
     ALOGI("%s() line %d system_sound_target %d dB (only do pre attenuation for DTV-patch&System PCM on DRC-RF mode)\n",
         __FUNCTION__, __LINE__, ms12->system_sound_target);
+
+    ms12->out_tv_target = get_ms12_out_tv_target();
+    ALOGI("%s() line %d out_tv_target %d dB (only do pre attenuation for DTV-patch&System PCM on DRC-RF mode)\n",
+        __FUNCTION__, __LINE__, ms12->out_tv_target);
 
     if (pthread_mutex_init(&ms12->main_apts_update_lock, NULL)) {
         ALOGE("%s pthread_mutex_init(main_apts_update_lock) failed", __func__);
@@ -2172,6 +2192,7 @@ int dolby_ms12_system_process(
     int dolby_ms12_input_bytes = 0;
     int ms12_output_size = 0;
     int ret = -1;
+    int delay_frame = 0;
 
     if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
         check_audio_level("ms12_system", buffer, bytes);
@@ -2182,12 +2203,11 @@ int dolby_ms12_system_process(
         /*not deep buffer case and not netflix case */
         if ((aml_out->flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER) == 0 && !adev->is_netflix)
         {
-            int delby_frame = 0;
-            dolby_ms12_get_system_buffer_frame(&delby_frame);
-            if (delby_frame >= 0) {
-                if (delby_frame >= 4096) {
+            dolby_ms12_get_system_buffer_frame(&delay_frame);
+            if (delay_frame >= 0) {
+                if (delay_frame >= 4096) {
                     if (adev->debug_flag)
-                        ALOGI("%s there is enough, frame %d", __func__, delby_frame);
+                        ALOGI("%s there is enough, frame %d", __func__, delay_frame);
                     pthread_mutex_unlock(&ms12->lock);
                     *use_size = 0;
                     return ret;
@@ -2199,8 +2219,13 @@ int dolby_ms12_system_process(
                 avail_data_size = dolby_ms12_get_system_buffer_avail(&max);
                 if (adev->debug_flag)
                     ALOGI("%s avail =%d max=%d", __func__, avail_data_size, max);
+                if (adev->dev_ms12_version == eDolbyMS12_V282) {
+                    delay_frame = avail_data_size;
+                } else {
+                    delay_frame = avail_data_size / frame_size;
+                }
                 /*there is too much data in system */
-                if (avail_data_size / frame_size > 2048) {
+                if (delay_frame > 2048) {
                     if (adev->debug_flag)
                         ALOGI("%s there is enough data =%d frame size=%zu", __func__, avail_data_size, frame_size);
                     pthread_mutex_unlock(&ms12->lock);
@@ -4959,12 +4984,36 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
                 check_audio_level("ms12_dap_pcm", buffer, size);
             }
             audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_DAP, ms12_info);
+            if (adev->dev_ms12_version == eDolbyMS12_V282) {
+                // MS12 2.8 remove tv standards drc process, do it is executed by audiohal.
+                pcm_data_do_pre_attenuation(
+                    buffer
+                    , size
+                    , 1
+                    , 1
+                    , (adev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE)
+                    , ms12->out_tv_target
+                    , audio_bytes_per_sample(output_format)
+                    );
+            }
             dap_pcm_output(buffer, priv_data, size, ms12_info);
         } else {
             if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
                 check_audio_level("ms12_stereo_pcm", buffer, size);
             }
             audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_PCM, ms12_info);
+            if (adev->dev_ms12_version == eDolbyMS12_V282) {
+                // MS12 2.8 remove tv standards drc process, do it is executed by audiohal.
+                pcm_data_do_pre_attenuation(
+                    buffer
+                    , size
+                    , 1
+                    , 1
+                    , (adev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE)
+                    , ms12->out_tv_target
+                    , audio_bytes_per_sample(output_format)
+                    );
+            }
             stereo_pcm_output(buffer, priv_data, size, ms12_info);
         }
     } else {
@@ -5493,19 +5542,11 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     }
 #endif
 
-    if (hal_internal_format == AUDIO_FORMAT_AC4) {
-        set_ms12_ac4_presentation_group_index(stream, media_presentation_id);
-    }
-
     if (patch && patch->input_src == AUDIO_DEVICE_IN_HDMI) {
         if ((hal_internal_format == AUDIO_FORMAT_AC3) || (hal_internal_format == AUDIO_FORMAT_E_AC3)) {
             codec_info.s32EnforceTimeslice = 1;
             ALOGI("hdmi in ddp/dd case, use enforce timeslice");
         }
-    }
-
-    if (hal_internal_format == AUDIO_FORMAT_AAC || hal_internal_format == AUDIO_FORMAT_AAC_LATM) {
-        dolby_ms12_set_heaac_default_dialnorm_value(adev->loudness_level);
     }
 
     if ((adev->dolby_ms12_dap_init_mode == 1) && (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_X)) {
@@ -5532,6 +5573,10 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         }
         set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language(stream, adev->ms12.pat);
         set_ms12_ac4_presentation_group_index(stream, media_presentation_id);
+    }
+
+    if (hal_internal_format == AUDIO_FORMAT_AAC || hal_internal_format == AUDIO_FORMAT_AAC_LATM) {
+        set_ms12_aac_default_dialnorm(stream, adev->loudness_level);
     }
 
     if (patch && (patch->input_src == AUDIO_DEVICE_IN_HDMI || patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC)) {
@@ -5868,6 +5913,12 @@ int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12) {
             if (!current_mat_encoder_enable) {
                 b_reset = 1;
             }
+            if (adev->dev_ms12_version == eDolbyMS12_V282 && adev->dual_spdif_support) {
+                //output_config = output_config | MS12_OUTPUT_MASK_DD;
+                //if (!current_dd_encoder_enable) {
+                //    b_reset = 1;
+                //}
+            }
         } else if (adev->sink_capability == AUDIO_FORMAT_E_AC3 || adev->sink_capability == AUDIO_FORMAT_DOLBY_TRUEHD) {
             /*for sink only support truehd, it can't support MAT, so need to convert DDP*/
             output_config = MS12_OUTPUT_MASK_DDP | MS12_OUTPUT_MASK_STEREO;
@@ -5928,12 +5979,8 @@ int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12) {
         set_ms12_mch_enable(ms12, false);
     }
 
-    /*IIDK v281 cmd -enforce_single_oa_element <int> 0|1 */
-    //Enforce single OA element in OAMD for MAT output when
-    //connected downstream AVR requires MAT hashing via HDMI SAD signaling.
-    //Degrades experience, but ensures interoperability with first generation Atmos capable AVR's (default: 0)*/
-    if (output_config & MS12_OUTPUT_MASK_MAT) {
-        //set_ms12_mat_enforce_single_oa_element(ms12, hdmi_descs->mat_fmt.enforce_single_oa_element);
+    if ((adev->dev_ms12_version == eDolbyMS12_V282) && (output_config & MS12_OUTPUT_MASK_MAT)) {
+        set_ms12_mat_enforce_single_oa_element(ms12, hdmi_descs->mat_fmt.enforce_single_oa_element);
     }
 
 
@@ -5977,7 +6024,7 @@ int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12) {
     }
     pthread_mutex_unlock(&ms12->lock);
 
-
+    ALOGI("-%s()", __FUNCTION__);
     return 0;
 }
 

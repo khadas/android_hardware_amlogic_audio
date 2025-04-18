@@ -47,9 +47,11 @@ typedef enum eDolbyLibType {
 } eDolbyLibType_t;
 
 /** ms12 version used in Current System */
-typedef enum eDolbyMS12Version {
-    eDolbyMS12_V1  = 1,
-    eDolbyMS12_V2  = 2,
+typedef enum eDolbyMS12DevVersion {
+    eDolbyMS12_VNull = 0,
+    eDolbyMS12_V1 = 1,
+    eDolbyMS12_V242 = 2,
+    eDolbyMS12_V282 = 3,
 } eDolbyMS12Version_t;
 
 /** DTS decoder version used in Current System */
@@ -70,6 +72,14 @@ typedef enum aml_so_type {
     AML_SO_TYPE_MAX = 0x0f,
 }aml_so_type_t;
 
+typedef struct aml_ms12_version {
+    const char *dev_version;
+    const char *version;
+    eDolbyMS12Version_t eDevVersion;
+    eDolbyLibType_t eVersionType;
+    int share_type;
+} aml_ms12_version_t;
+
 enum eDolbyLibType detect_dolby_lib_type(void);
 eDTSLibType_t detect_dts_lib_type(void);
 int dolby_lib_decode_enable(eDolbyLibType_t lib_type);
@@ -86,5 +96,7 @@ int get_ms12_dap_init_mode(bool is_tv);
 bool is_ms12_tuning_dat_in_dut();
 
 void release_dolby_dev();
+
+aml_ms12_version_t *get_dolby_lib_version(void);
 
 #endif //_DOLBY_LIB_API_H_

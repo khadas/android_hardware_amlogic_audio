@@ -70,6 +70,7 @@
 #include "../input/include/device_patch_mgr.h"
 #include "aml_audio_stream_base.h"
 #include "aml_volume_shaper.h"
+#include "dolby_lib_api.h"
 
 #ifdef ENABLE_AUTOMOTIVE_AUDIO_FUNCTION
 #include "../automotive/bus_submix_core.h"
@@ -439,10 +440,11 @@ struct aml_audio_device {
      */
     int dolby_lib_type;
     int dolby_lib_type_last;
+    aml_ms12_version_t *dolby_lib_version;
     int dolby_decode_enable;   /*it can decode dolby, not passthrough lib*/
     int dts_lib_type;
     int dts_decode_enable;
-    int support_ms12_version;
+    int dev_ms12_version;
 
     /*used for dtshd decoder*/
     struct dca_dts_dec dts_hd;

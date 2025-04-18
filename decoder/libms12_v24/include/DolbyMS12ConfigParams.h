@@ -46,6 +46,9 @@
 #define MS12_ARG_TYPE_CODEC    2
 #define MS12_ARG_TYPE_ENC      3
 
+#define MS12_VERSION_24 2
+#define MS12_VERSION_28 3
+
 #ifdef __cplusplus
 namespace android
 {
@@ -606,6 +609,11 @@ public:
 
     //*End||Add the APT to set the params*//
 
+    virtual void setVersion(int version)
+    {
+        mVersion = version;
+        ALOGI("%s() mVersion %d\n", __FUNCTION__, mVersion);
+    }
 
 
 protected:
@@ -795,6 +803,8 @@ private:
 
     int mDapOnly;
     int mContentProcessEnable;
+    int mVersion;
+    int mFlapMaxRenderOutputs;
 }; //class DolbyMS12ConfigParams
 
 

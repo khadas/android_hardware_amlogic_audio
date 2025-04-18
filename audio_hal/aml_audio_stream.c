@@ -900,7 +900,7 @@ void aml_decoder_info_dump(struct aml_audio_device *adev, int fd)
 {
     dprintf(fd, "\n-------------[AML_HAL] licence decoder --------------------------\n");
     dprintf(fd, "[AML_HAL]    dolby_lib: %d\n", adev->dolby_lib_type);
-    dprintf(fd, "[AML_HAL]    build ms12 version: %d\n", adev->support_ms12_version);
+    dprintf(fd, "[AML_HAL]    build ms12 version: %d (0:NULL, 2:MS12_DEV_VERSION_V242, 3:MS12_DEV_VERSION_V282)\n", adev->dev_ms12_version);
     dprintf(fd, "[AML_HAL]    dts_lib: %d\n", adev->dts_lib_type);
     dprintf(fd, "[AML_HAL]    MS12 library size:\n");
     dprintf(fd, "             \t-V2 Encrypted: %d\n", get_file_size("/oem/lib/ms12/libdolbyms12.so"));

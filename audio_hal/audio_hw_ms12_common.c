@@ -853,6 +853,28 @@ int get_ms12_syss_mixgain_target(void)
     return target;
 }
 
+int get_ms12_out_tv_target(void)
+{
+    int target = 0;
+    tv_standards_t current_tv_standards = get_digital_terresteral_tv_standards();
+    switch (current_tv_standards) {
+        case DVB:
+            target = DVB_LEVEL;
+            break;
+        case ATSC:
+            target = ATSC_LEVEL;
+            break;
+        case DTMB:
+            target = DTMB_LEVEL;
+            break;
+        case ISDB:
+        case SBTVD:
+        default:
+            target = 0;
+            break;
+    }
+    return target;
+}
 
 void pcm_data_do_pre_attenuation(const void *buffer
     , size_t bytes

@@ -686,6 +686,8 @@ void dolby_ms12_set_hal_content_process(int hal_content_process);
  */
 void dolby_ms12_set_output_bitwidth(int bit_width);
 
+void dolby_ms12_set_version(int version);
+
 /*End*/
 
 #ifdef __cplusplus

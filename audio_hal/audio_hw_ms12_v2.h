@@ -417,6 +417,8 @@ void set_ms12_content_volume_leveler(struct audio_stream_out *stream, int* volum
 
 void set_ms12_content_dialogue_enhancer(struct audio_stream_out *stream, int* content_de);
 
+void set_ms12_aac_default_dialnorm(struct audio_stream_out *stream, int level);
+
 void set_ms12_decoder_parameters(struct aml_audio_device *adev, char * parm);
 
 /*

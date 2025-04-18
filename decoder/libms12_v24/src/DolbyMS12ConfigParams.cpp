@@ -180,6 +180,8 @@ DolbyMS12ConfigParams::DolbyMS12ConfigParams():
     , mHdmiOutputType(0)
     , mDapOnly(0)
     , mContentProcessEnable(0)
+    , mVersion(0)
+    , mFlapMaxRenderOutputs(10)
 {
     ALOGD("+%s() mAudioOutFlags %d mAudioStreamOutFormat %#x mHasAssociateInput %d mHasSystemInput %d AppInput %d\n",
           __FUNCTION__, mAudioOutFlags, mAudioStreamOutFormat, mHasAssociateInput, mHasSystemInput, mHasAppInput);
@@ -541,10 +543,21 @@ int DolbyMS12ConfigParams::SetInputOutputFileName(char **ConfigParams, int *row_
     }
 
     if (mDolbyMS12OutConfig & MS12_OUTPUT_MASK_DAP) {
-        sprintf(ConfigParams[*row_index], "%s", "-o_dap_speaker");
-        (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%s", DEFAULT_OUTPUT_DAP_FILE_NAME);
-        (*row_index)++;
+        if (mVersion == MS12_VERSION_28) {
+            sprintf(ConfigParams[*row_index], "%s", "-o_flap_speaker");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%s", DEFAULT_OUTPUT_DAP_FILE_NAME);
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%s", "-flap_max_render_outputs");//flap_max_render_outputs
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d", mFlapMaxRenderOutputs);
+            (*row_index)++;
+        } else {
+            sprintf(ConfigParams[*row_index], "%s", "-o_dap_speaker");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%s", DEFAULT_OUTPUT_DAP_FILE_NAME);
+            (*row_index)++;
+        }
     }
 
     if (mDolbyMS12OutConfig & MS12_OUTPUT_MASK_MC) {
@@ -637,18 +650,46 @@ int DolbyMS12ConfigParams::SetFunctionalSwitches(char **ConfigParams, int *row_i
 
     if (mDolbyMS12OutConfig & MS12_OUTPUT_MASK_STEREO) {
         if ((mDRCBoostStereo >= 0) && (mDRCBoostStereo <= 100)) {
-            sprintf(ConfigParams[*row_index], "%s", "-bs");
+            if (mVersion == MS12_VERSION_28) {
+                sprintf(ConfigParams[*row_index], "%s", "-drc_boost_stereo");
+            } else {
+                sprintf(ConfigParams[*row_index], "%s", "-bs");
+            }
             (*row_index)++;
             sprintf(ConfigParams[*row_index], "%d", mDRCBoostStereo);
             (*row_index)++;
         }
 
         if ((mDRCCutStereo >= 0) && (mDRCCutStereo <= 100)) {
-            sprintf(ConfigParams[*row_index], "%s", "-cs");
+            if (mVersion == MS12_VERSION_28) {
+                sprintf(ConfigParams[*row_index], "%s", "-drc_cut_stereo");
+            } else {
+                sprintf(ConfigParams[*row_index], "%s", "-cs");
+            }
             (*row_index)++;
             sprintf(ConfigParams[*row_index], "%d", mDRCCutStereo);
             (*row_index)++;
         }
+    }
+
+    if (mDolbyMS12OutConfig & MS12_OUTPUT_MASK_MC && mVersion == MS12_VERSION_28) {
+        if ((mDRCBoostStereo >= 0) && (mDRCBoostStereo <= 100)) {
+            sprintf(ConfigParams[*row_index], "%s", "-drc_boost_multichannel");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d", mDRCBoostStereo);
+            (*row_index)++;
+        }
+
+        if ((mDRCCutStereo >= 0) && (mDRCCutStereo <= 100)) {
+            sprintf(ConfigParams[*row_index], "%s", "-drc_cut_multichannel");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d", mDRCCutStereo);
+            (*row_index)++;
+        }
+        sprintf(ConfigParams[*row_index], "%s", "-drc_multichannel");
+        (*row_index)++;
+        sprintf(ConfigParams[*row_index], "%d", mDRCModesOfDownmixedOutput);
+        (*row_index)++;
     }
 
     // //fixme, not use this params
@@ -658,42 +699,112 @@ int DolbyMS12ConfigParams::SetFunctionalSwitches(char **ConfigParams, int *row_i
     //     sprintf(ConfigParams[*row_index], "%d", 1);
     //     (*row_index)++;
     // }
+    if (mVersion == MS12_VERSION_28) {
+        if (mDolbyMS12OutConfig & MS12_OUTPUT_MASK_DAP) {
+            if ((mDRCBoostStereo >= 0) && (mDRCBoostStereo <= 100)) {
+                sprintf(ConfigParams[*row_index], "%s", "-drc_boost_flap");
+                (*row_index)++;
+                sprintf(ConfigParams[*row_index], "%d", mDRCBoostStereo);
+                (*row_index)++;
+            }
 
-    if ((mDRCBoost >= 0) && (mDRCBoost <= 100)) {
-        sprintf(ConfigParams[*row_index], "%s", "-b");
-        (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%d", mDRCBoost);
-        (*row_index)++;
+            if ((mDRCCutStereo >= 0) && (mDRCCutStereo <= 100)) {
+                sprintf(ConfigParams[*row_index], "%s", "-drc_cut_flap");
+                (*row_index)++;
+                sprintf(ConfigParams[*row_index], "%d", mDRCCutStereo);
+                (*row_index)++;
+            }
+        }
+    } else  {
+        if ((mDRCBoost >= 0) && (mDRCBoost <= 100)) {
+            sprintf(ConfigParams[*row_index], "%s", "-b");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d", mDRCBoost);
+            (*row_index)++;
+        }
+
+        if ((mDRCCut >= 0) && (mDRCCut <= 100)) {
+            sprintf(ConfigParams[*row_index], "%s", "-c");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d", mDRCCut);
+            (*row_index)++;
+        }
     }
-
-    if ((mDRCCut >= 0) && (mDRCCut <= 100)) {
-        sprintf(ConfigParams[*row_index], "%s", "-c");
-        (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%d", mDRCCut);
-        (*row_index)++;
-    }
-
     if (mAppSoundFlags == true) {
         sprintf(ConfigParams[*row_index], "%s", "-chas");
         (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%d", ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_APP]));
-        (*row_index)++;
+        if (mVersion == MS12_VERSION_28) {
+            switch (ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_APP])) {
+            case 1:
+                sprintf(ConfigParams[*row_index], "%s", "MONO");
+                break;
+            case 2:
+                sprintf(ConfigParams[*row_index], "%s", "STEREO");
+                break;
+            case 7:
+                sprintf(ConfigParams[*row_index], "%s", "5.1");
+                break;
+            default:
+                sprintf(ConfigParams[*row_index], "%s", "STEREO");
+                break;
+            }
+            (*row_index)++;
+        } else {
+            sprintf(ConfigParams[*row_index], "%d", ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_APP]));
+            (*row_index)++;
+        }
     }
 
     // Channel configuration of OTT Sounds input
     if ((mActivateOTTSignal == true) && (mMain1IsDummy == true) && (mOTTSoundInputEnable == true)) {
         sprintf(ConfigParams[*row_index], "%s", "-chui");
         (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%d", ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_UI]));
-        (*row_index)++;
+        if (mVersion == MS12_VERSION_28) {
+            switch (ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_UI])) {
+            case 1:
+                sprintf(ConfigParams[*row_index], "%s", "MONO");
+                break;
+            case 2:
+                sprintf(ConfigParams[*row_index], "%s", "STEREO");
+                break;
+            case 7:
+                sprintf(ConfigParams[*row_index], "%s", "5.1");
+                break;
+            default:
+                sprintf(ConfigParams[*row_index], "%s", "STEREO");
+                break;
+            }
+            (*row_index)++;
+        } else {
+            sprintf(ConfigParams[*row_index], "%d", ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_UI]));
+            (*row_index)++;
+        }
     }
 
     // use mHasSystemInput to replace mSystemSoundFlags instead //zz
     if (mHasSystemInput == true) {
         sprintf(ConfigParams[*row_index], "%s", "-chs");
         (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%d", ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_SYSTEM]));
-        (*row_index)++;
+        if (mVersion == MS12_VERSION_28) {
+            switch (ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_SYSTEM])) {
+            case 1:
+                sprintf(ConfigParams[*row_index], "%s", "MONO");
+                break;
+            case 2:
+                sprintf(ConfigParams[*row_index], "%s", "STEREO");
+                break;
+            case 7:
+                sprintf(ConfigParams[*row_index], "%s", "5.1");
+                break;
+            default:
+                sprintf(ConfigParams[*row_index], "%s", "STEREO");
+                break;
+            }
+            (*row_index)++;
+        } else {
+            sprintf(ConfigParams[*row_index], "%d", ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_SYSTEM]));
+            (*row_index)++;
+        }
     }
 
     if ((mDAPInitMode > 0) && (mDAPInitMode <=  2)) {
@@ -729,16 +840,21 @@ int DolbyMS12ConfigParams::SetFunctionalSwitches(char **ConfigParams, int *row_i
         sprintf(ConfigParams[*row_index], "%d", mDBGOut);
         (*row_index)++;
     }
-
-    {
+    if (mVersion == MS12_VERSION_28) {
+        sprintf(ConfigParams[*row_index], "%s", "-drc_stereo");
+    } else {
         sprintf(ConfigParams[*row_index], "%s", "-drc");
-        (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%d", mDRCModesOfDownmixedOutput);
-        (*row_index)++;
     }
+    (*row_index)++;
+    sprintf(ConfigParams[*row_index], "%d", mDRCModesOfDownmixedOutput);
+    (*row_index)++;
 
     if (mDAPDRCMode == 1) {
-        sprintf(ConfigParams[*row_index], "%s", "-dap_drc");
+        if (mVersion == MS12_VERSION_28) {
+            sprintf(ConfigParams[*row_index], "%s", "-drc_flap");
+        } else {
+            sprintf(ConfigParams[*row_index], "%s", "-dap_drc");
+        }
         (*row_index)++;
         sprintf(ConfigParams[*row_index], "%d", mDAPDRCMode);
         (*row_index)++;
@@ -758,28 +874,29 @@ int DolbyMS12ConfigParams::SetFunctionalSwitches(char **ConfigParams, int *row_i
         (*row_index)++;
     }
 
-    {
-        sprintf(ConfigParams[*row_index], "%s", "-las");
-        (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%d", ChannelMask2LFEConfig(mDolbyMS12OutChannelMask[MS12_INPUT_APP]));
-        (*row_index)++;
-    }
+    if (mVersion != MS12_VERSION_28) {
+        {
+            sprintf(ConfigParams[*row_index], "%s", "-las");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d", ChannelMask2LFEConfig(mDolbyMS12OutChannelMask[MS12_INPUT_APP]));
+            (*row_index)++;
+        }
 
-    {
-        sprintf(ConfigParams[*row_index], "%s", "-ls");
-        (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%d", ChannelMask2LFEConfig(mDolbyMS12OutChannelMask[MS12_INPUT_SYSTEM]));
-        (*row_index)++;
-    }
+        {
+            sprintf(ConfigParams[*row_index], "%s", "-ls");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d", ChannelMask2LFEConfig(mDolbyMS12OutChannelMask[MS12_INPUT_SYSTEM]));
+            (*row_index)++;
+        }
 
-    // LFE present in OTT Sounds input
-    if ((mActivateOTTSignal == true) && (mMain1IsDummy == true) && (mOTTSoundInputEnable == true)) {
-        sprintf(ConfigParams[*row_index], "%s", "-lui");
-        (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%d", ChannelMask2LFEConfig(mDolbyMS12OutChannelMask[MS12_INPUT_UI]));
-        (*row_index)++;
+        // LFE present in OTT Sounds input
+        if ((mActivateOTTSignal == true) && (mMain1IsDummy == true) && (mOTTSoundInputEnable == true)) {
+            sprintf(ConfigParams[*row_index], "%s", "-lui");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d", ChannelMask2LFEConfig(mDolbyMS12OutChannelMask[MS12_INPUT_UI]));
+            (*row_index)++;
+        }
     }
-
     //TODO: when ms12 HDMI mode is set to FULL or eARC, the downstream sink
     // supports Dolby MAT and if the output mode is set to DD+ output then
     // legacy_ddplus_out will be set to 1 as default value. Atmos in DD+ Joc
@@ -1163,20 +1280,37 @@ int DolbyMS12ConfigParams::SetFunctionalSwitchesRuntime_lite(char **ConfigParams
 int DolbyMS12ConfigParams::SetPCMSwitches(char **ConfigParams, int *row_index)
 {
     if ((mAudioStreamOutFormat & AUDIO_FORMAT_MAIN_MASK) == AUDIO_FORMAT_PCM) {
-        {
-            sprintf(ConfigParams[*row_index], "%s", "-chp");
+         if (mVersion == MS12_VERSION_28) {
+            switch (ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_MAIN])) {
+            case 1:
+                sprintf(ConfigParams[*row_index], "%s", "MONO");
+                break;
+            case 2:
+                sprintf(ConfigParams[*row_index], "%s", "STEREO");
+                break;
+            case 7:
+                sprintf(ConfigParams[*row_index], "%s", "5.1");
+                break;
+            default:
+                sprintf(ConfigParams[*row_index], "%s", "STEREO");
+                break;
+            }
             (*row_index)++;
-            sprintf(ConfigParams[*row_index], "%d", ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_MAIN]));
-            (*row_index)++;
-        }
+        } else {
+            {
+                sprintf(ConfigParams[*row_index], "%s", "-chp");
+                (*row_index)++;
+                sprintf(ConfigParams[*row_index], "%d", ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_MAIN]));
+                (*row_index)++;
+            }
 
-        {
-            sprintf(ConfigParams[*row_index], "%s", "-lp");
-            (*row_index)++;
-            sprintf(ConfigParams[*row_index], "%d", ChannelMask2LFEConfig(mDolbyMS12OutChannelMask[MS12_INPUT_MAIN]));
-            (*row_index)++;
+            {
+                sprintf(ConfigParams[*row_index], "%s", "-lp");
+                (*row_index)++;
+                sprintf(ConfigParams[*row_index], "%d", ChannelMask2LFEConfig(mDolbyMS12OutChannelMask[MS12_INPUT_MAIN]));
+                (*row_index)++;
+            }
         }
-
         if (mActivateOTTSignal == false) {
             if ((mCompressorProfile >= 0) && (mCompressorProfile <= 5)) {
                 sprintf(ConfigParams[*row_index], "%s", "-rp");
@@ -1263,7 +1397,11 @@ int DolbyMS12ConfigParams::SetAc4Switches(char **ConfigParams, int *row_index)
     }
 
     if ((mAC4De >= 0) && (mAC4De <= 12)) {
-        sprintf(ConfigParams[*row_index], "%s", "-ac4_de");
+        if (mVersion == MS12_VERSION_28) {
+            sprintf(ConfigParams[*row_index], "%s", "-ac4_voice_boost");
+        } else {
+            sprintf(ConfigParams[*row_index], "%s", "-ac4_de");
+        }
         (*row_index)++;
         sprintf(ConfigParams[*row_index], "%d", mAC4De);
         (*row_index)++;
@@ -1533,8 +1671,12 @@ int DolbyMS12ConfigParams::SetDAPContentSwitches(char **ConfigParams, int *row_i
         (*row_index)++;
     }
 
-
-    if (ContentDAPDialogueEnhancer.de_enable == 1) {
+    if (mVersion == MS12_VERSION_28) {
+        sprintf(ConfigParams[*row_index], "%s", "-dialogue_enhancement");
+        (*row_index)++;
+        sprintf(ConfigParams[*row_index], "%d", ContentDAPDialogueEnhancer.de_enable ? ContentDAPDialogueEnhancer.de_amount : 0);
+        (*row_index)++;
+    } else {
         sprintf(ConfigParams[*row_index], "%s", "-dap_dialogue_enhancer");
         (*row_index)++;
         sprintf(ConfigParams[*row_index], "%d,%d", ContentDAPDialogueEnhancer.de_enable, ContentDAPDialogueEnhancer.de_amount);
