@@ -285,5 +285,6 @@ int outport_set_karaoke(output_port *port, struct kara_manager *kara);
 
 output_port *new_mc_output_port(struct audioCfg *config, size_t buf_frames);
 int free_mc_output_port(output_port *mc_port);
+void aml_reset_inport_buf(void *adev);
 
 #endif /* _AUDIO_PORT_H_ */

@@ -187,12 +187,7 @@ int clear_buffer_for_avsync(struct aml_audio_patch *patch)
     int ret = 0;
 
     if (aml_dev->dolby_lib_type == eDolbyDcvLib && aml_dev->useAudioMixer) {
-        input_port *in_port = aml_get_inport(aml_dev);
-        if (!in_port) {
-            AM_LOGE("%s() Error, Failed to get input port, return!", __func__);
-            return 0;
-        }
-        ring_buffer_reset(in_port->r_buf);
+        aml_reset_inport_buf(aml_dev);
     }
     if ((audio_is_linear_pcm(patch->aformat)) && is_game_mode(aml_dev)) {
         ring_buffer_reset(&patch->aml_ringbuffer);

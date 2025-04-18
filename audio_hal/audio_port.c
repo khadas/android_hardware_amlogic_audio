@@ -74,11 +74,35 @@ input_port *aml_get_inport(void *dev)
     input_port *port = NULL;
     if (adev && adev->mixerData) {
         struct amlAudioMixer *audio_mixer = adev->mixerData;
-        if (audio_mixer->in_ports[adev->port_index]) {
-            port = audio_mixer->in_ports[adev->port_index];
+        pthread_mutex_lock(&audio_mixer->inport_lock);
+        int port_count = get_mixer_inport_count(audio_mixer);
+        for (int i = 0; i < port_count; i++) {
+             input_port *in_port = audio_mixer->in_ports[i];
+             if (in_port && in_port->enInPortType == AML_MIXER_INPUT_PORT_PCM_DIRECT) {
+                 port = in_port;
+                 break;
+             }
         }
+        pthread_mutex_unlock(&audio_mixer->inport_lock);
     }
     return port;
+}
+
+void aml_reset_inport_buf(void *adev)
+{
+    struct aml_audio_device *aml_dev = (struct aml_audio_device *)adev;
+
+    if (aml_dev && aml_dev->mixerData) {
+        struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
+        pthread_mutex_lock(&audio_mixer->inport_lock);
+        int port_count = get_mixer_inport_count(audio_mixer);
+        for (int i = 0; i < port_count; i++) {
+             input_port *in_port = audio_mixer->in_ports[i];
+             if (in_port && in_port->r_buf)
+                 ring_buffer_reset(in_port->r_buf);
+        }
+        pthread_mutex_unlock(&audio_mixer->inport_lock);
+    }
 }
 
 output_port *aml_get_outport(void *dev)
@@ -147,7 +171,7 @@ aml_mixer_input_port_type_e get_input_port_type(struct audio_config *config,
         audio_output_flags_t flags)
 {
     int channel_cnt = 2;
-    aml_mixer_input_port_type_e enPortType = AML_MIXER_INPUT_PORT_PCM_SYSTEM;
+    aml_mixer_input_port_type_e enPortType = AML_MIXER_INPUT_PORT_PCM_DIRECT;
 
     channel_cnt = audio_channel_count_from_out_mask(config->channel_mask);
     switch (config->format) {
