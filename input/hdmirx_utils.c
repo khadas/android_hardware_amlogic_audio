@@ -707,7 +707,7 @@ int set_arc_format(struct audio_hw_device *dev, char *value, size_t len)
                 fmt_desc->atmos_supported = (val & 0x1) > 0 ? true : false;
             } else if (format == AML_HDMI_FORMAT_MAT && fmt_desc->is_support == true) {
                 /* byte 3, bit 0 is profile bit, if profile 1 MAT, don't output MAT PCM*/
-                fmt_desc->atmos_supported = (val & 0x1) > 0 ? true : false;
+                fmt_desc->atmos_supported = (val & 0b11111) > 0 ? true : false;
                 if (fmt_desc->atmos_supported == false)
                     fmt_desc->is_support = false;
             } else if (format == AML_HDMI_FORMAT_DTS && fmt_desc->is_support == true) {
