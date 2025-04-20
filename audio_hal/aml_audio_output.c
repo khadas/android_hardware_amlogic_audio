@@ -354,6 +354,10 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
             apply_volume_2ch_by_format(volume, processing_buffer, samples, format, AUDIO_FORMAT_PCM_32_BIT);
         }
 
+        //vol dependent peq should be processed after volume apply
+        if (dev == AML_AUDIO_OUT_DEV_TYPE_SPEAKER)
+            audio_peq_process(&adev->native_postprocess, processing_buffer, out_frames, format);
+
         for (int j = 0; j < out_frames; j++) {
             adev->tmp_buffer_8ch[bd_config->default_alsa_ch * j + 2 * alsa_out_ch_mask[auge_chip][dev]]      = adev->out_32_buf[2 * j];
             adev->tmp_buffer_8ch[bd_config->default_alsa_ch * j + 2 * alsa_out_ch_mask[auge_chip][dev] + 1]  = adev->out_32_buf[2 * j + 1];

@@ -157,11 +157,11 @@ static int parse_dynamic_PEQ_table(dictionary *pIniParser, struct eq_drc_data *p
             str_tmp = strtok(str_tmp, ",");
             if (!str_tmp)
                 break;
-            p_attr->dynamic_PEQ.section_volume[i].section_min_volume_index =  atoi(str_tmp);
+            p_attr->dynamic_PEQ.section_volume[i].section_min_volume_index =  (int)strtol(str_tmp, (char **)NULL, 10);
             str_tmp = strtok(NULL, ",");
             if (!str_tmp)
                 break;
-            p_attr->dynamic_PEQ.section_volume[i].section_max_volume_index =  atoi(str_tmp);
+            p_attr->dynamic_PEQ.section_volume[i].section_max_volume_index =  (int)strtol(str_tmp, (char **)NULL, 10);
             str_tmp = strtok(NULL, ",");
 
             ITEM_LOGD("%s, %s volume index [%d, %d]\n", __FUNCTION__, buf_section_name,
@@ -171,21 +171,26 @@ static int parse_dynamic_PEQ_table(dictionary *pIniParser, struct eq_drc_data *p
             for (j = 0; j < band; j++) {
                 if (!str_tmp)
                     break;
-                p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].freq = atoi(str_tmp);
+                p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].freq = (int)strtol(str_tmp, (char **)NULL, 10);
                 str_tmp = strtok(NULL, "Hz,");
                 if (!str_tmp)
                     break;
-                p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].gain = atof(str_tmp);
+                p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].gain = strtod(str_tmp, (char **)NULL);
                 str_tmp = strtok(NULL, "dB,");
                 if (!str_tmp)
                     break;
-                p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].Q = atof(str_tmp);
+                p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].Q = strtod(str_tmp, (char **)NULL);
                 str_tmp = strtok(NULL, "Q,");
+                if (!str_tmp)
+                    break;
+                p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].filter_type = (int)strtol(str_tmp, (char **)NULL, 10);
+                str_tmp = strtok(NULL, ",");
 
-                ITEM_LOGD("%s, %s band [%d] = [%d, %.2f, %.2f]\n", __FUNCTION__, buf_section_name, j,
+                ITEM_LOGD("%s, %s band [%d] = [%d, %.2f, %.2f], filter type: [%d]\n", __FUNCTION__, buf_section_name, j,
                     p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].freq,
                     p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].gain,
-                    p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].Q);
+                    p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].Q,
+                    p_attr->dynamic_PEQ.section_volume[i].dynamic_peq[j].filter_type);
             }
         }
     }

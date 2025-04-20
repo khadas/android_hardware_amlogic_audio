@@ -142,6 +142,7 @@ size_t audio_post_process(struct aml_native_postprocess *native_postprocess, voi
 int audio_VX_post_process(struct aml_native_postprocess *native_postprocess, int16_t *in_buffer, size_t bytes, audio_format_t format);
 int aml_add_audio_effect(struct aml_native_postprocess *native_postprocess, effect_handle_t effect, audio_port_handle_t port_handle __unused);
 int aml_remove_audio_effect(struct aml_native_postprocess *native_postprocess, effect_handle_t effect, audio_port_handle_t port_handle __unused);
+size_t audio_peq_process(struct aml_native_postprocess *native_postprocess, void *in_buffer, size_t in_frames, audio_format_t format);
 
 void VirtualX_decoder_type_config(struct aml_native_postprocess *native_postprocess, int dts_lib_type);
 void VirtualX_reset(struct aml_native_postprocess *native_postprocess);

@@ -62,6 +62,7 @@ struct peq_param {
     bool enable;
     float pre_gain[MAX_CHANNEL];
     float output_gain[MAX_CHANNEL];
+    int filter_type[MAX_BAND];
     struct peq_filter_coeff filter_coeff[MAX_CHANNEL][MAX_BAND];
     struct peq_tmp_value tmp_value[MAX_CHANNEL][MAX_BAND];
 };
@@ -117,6 +118,86 @@ static void BandPassFilter(struct peq_filter_coeff *p_filter_coeff, double fc, d
     p_filter_coeff->a[0] = (int)(round(a1 * COEFF_FRACTION));
     p_filter_coeff->a[1] = (int)(round(a2 * COEFF_FRACTION));
 
+    return;
+}
+
+static void LowShelfFilter(struct peq_filter_coeff *p_filter_coeff, double fc, double Q, double G, double sr) {
+    double b0, b1, b2, a1, a2;
+    double K = tan((M_PI)*fc/sr);
+    double V0 = pow(10, (G/20));
+    double Q0 = 1/Q;
+    double V = 0;
+
+    if (V0 < 1)
+        V0 = 1/V0;
+
+    V = sqrt(V0);
+
+    if (G > 0) {//Boost
+        b0 = (1 + V*Q0*K + V0*K*K) / (1 + Q0*K + K*K);
+        b1 = (2 * (V0*K*K - 1) ) / (1 + Q0*K + K*K);
+        b2 = (1 - V*Q0*K + V0*K*K) / (1 + Q0*K + K*K);
+        a1 = (2 * (K*K - 1) ) / (1 + Q0*K + K*K);
+        a2 = (1 - Q0*K + K*K) / (1 + Q0*K + K*K);
+    } else if (G < 0) {//Cut
+        b0 = (1 + Q0*K + K*K) / (1 + Q0*V*K + V0*K*K);
+        b1 = (2 * (K*K - 1) ) / (1 + Q0*V*K + V0*K*K);
+        b2 = (1 - Q0*K + K*K) / (1 + Q0*V*K + V0*K*K);
+        a1 = (2 * (V0*K*K - 1) ) / (1 + Q0*V*K + V0*K*K);
+        a2 = (1 - Q0*V*K + V0*K*K) / (1 + Q0*V*K + V0*K*K);
+    } else { //All pass
+        b0 = 1.0;
+        b1 = 0;
+        b2 = 0;
+        a1 = 0;
+        a2 = 0;
+    }
+
+    p_filter_coeff->b[0] = (int)(round(b0 * COEFF_FRACTION));
+    p_filter_coeff->b[1] = (int)(round(b1 * COEFF_FRACTION));
+    p_filter_coeff->b[2] = (int)(round(b2 * COEFF_FRACTION));
+    p_filter_coeff->a[0] = (int)(round(a1 * COEFF_FRACTION));
+    p_filter_coeff->a[1] = (int)(round(a2 * COEFF_FRACTION));
+    return;
+}
+
+static void HighShelfFilter(struct peq_filter_coeff *p_filter_coeff, double fc, double Q, double G, double sr) {
+    double b0, b1, b2, a1, a2;
+    double K = tan((M_PI)*fc/sr);
+    double V0 = pow(10, (G/20));
+    double Q0 = 1/Q;
+    double V = 0;
+
+    if (V0 < 1)
+        V0 = 1/V0;
+
+    V = sqrt(V0);
+
+    if (G > 0) {//Boost
+        b0 = (V0 + Q0*V*K + K*K) / (1 + Q0*K + K*K);
+        b1 = (2 * (K*K - V0) ) / (1 + Q0*K + K*K);
+        b2 = (V0 - Q0*V*K + K*K) / (1 + Q0*K + K*K);
+        a1 = (2 * (K*K - 1) ) / (1 + Q0*K + K*K);
+        a2 = (1 - Q0*K + K*K) / (1 + Q0*K + K*K);
+    } else if (G < 0) {//Cut
+        b0 = (1 + Q0*K + K*K) / (V0 + Q0*V*K + K*K);
+        b1 = (2 * (K*K - 1) ) / (V0 + Q0*V*K + K*K);
+        b2 = (1 - Q0*K + K*K) / (V0 + Q0*V*K + K*K);
+        a1 = (2 * ((K*K)/V0 - 1) ) / (1 + Q0/V*K + (K*K)/V0);
+        a2 = (1 - Q0/V*K + (K*K)/V0) / (1 + Q0/V*K + (K*K)/V0);
+    } else { //All pass
+        b0 = 1.0;
+        b1 = 0;
+        b2 = 0;
+        a1 = 0;
+        a2 = 0;
+    }
+
+    p_filter_coeff->b[0] = (int)(round(b0 * COEFF_FRACTION));
+    p_filter_coeff->b[1] = (int)(round(b1 * COEFF_FRACTION));
+    p_filter_coeff->b[2] = (int)(round(b2 * COEFF_FRACTION));
+    p_filter_coeff->a[0] = (int)(round(a1 * COEFF_FRACTION));
+    p_filter_coeff->a[1] = (int)(round(a2 * COEFF_FRACTION));
     return;
 }
 
@@ -305,7 +386,7 @@ int aml_peq_reset(void *handle) {
     return 0;
 }
 
-int aml_peq_set_param(void *handle, float Q, float Gain, unsigned int Fc, unsigned int band_id, unsigned int channel_index) {
+int aml_peq_set_param(void *handle, float Q, float Gain, unsigned int Fc, unsigned int band_id, int filter_type, unsigned int channel_index) {
     struct peq_param *peq_handle = (struct peq_param *)handle;
     struct peq_filter_coeff *p_filter_coeff;
 
@@ -323,7 +404,15 @@ int aml_peq_set_param(void *handle, float Q, float Gain, unsigned int Fc, unsign
 
     pthread_mutex_lock(&peq_handle->lock);
     p_filter_coeff = &peq_handle->filter_coeff[channel_index][band_id];
-    BandPassFilter(p_filter_coeff, (double)Fc, (double)Q, (double)Gain, (double)peq_handle->sample_rate);
+    peq_handle->filter_type[band_id] = filter_type;
+    if (filter_type == FILTER_BANDPASS)
+        BandPassFilter(p_filter_coeff, (double)Fc, (double)Q, (double)Gain, (double)peq_handle->sample_rate);
+    else if (filter_type == FILTER_LOWSHELF)
+        LowShelfFilter(p_filter_coeff, (double)Fc, (double)Q, (double)Gain, (double)peq_handle->sample_rate);
+    else if (filter_type == FILTER_HIGHSHELF)
+        HighShelfFilter(p_filter_coeff, (double)Fc, (double)Q, (double)Gain, (double)peq_handle->sample_rate);
+    else
+        AllPassFilter(p_filter_coeff);
     pthread_mutex_unlock(&peq_handle->lock);
     return 0;
 }

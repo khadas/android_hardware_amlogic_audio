@@ -85,6 +85,7 @@ struct aml_dynamic_peq {
     int freq;
     float gain;
     float Q;
+    int filter_type;
 };
 
 struct aml_section_volume {

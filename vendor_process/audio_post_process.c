@@ -390,6 +390,19 @@ size_t audio_post_process(struct aml_native_postprocess *native_postprocess, voi
         ALOGE("postprocess failed! ret:%d", ret);
     }
 
+    pthread_mutex_unlock(&native_postprocess->lock);
+    return frames;
+}
+
+size_t audio_peq_process(struct aml_native_postprocess *native_postprocess, void *in_buffer, size_t in_frames, audio_format_t format) {
+    audio_buffer_t in_buf;
+    int frames = in_frames;
+
+    if (format != AUDIO_FORMAT_PCM_16_BIT && format != AUDIO_FORMAT_PCM_32_BIT) {
+        ALOGE("%s() Not support format:%x return!",__func__, format);
+        return frames;
+    }
+
     if (native_postprocess->dynamic_PEQ && native_postprocess->dynamic_PEQ_handle &&
         native_postprocess->dynamic_PEQ->aml_dynamic_PEQ_enable &&
         native_postprocess->src_format == AUDIO_FORMAT_PCM_32_BIT &&
@@ -398,7 +411,6 @@ size_t audio_post_process(struct aml_native_postprocess *native_postprocess, voi
         aml_peq_processing(native_postprocess->dynamic_PEQ_handle, in_buffer, in_frames*sizeof(int32_t)*2);
     }
 
-    pthread_mutex_unlock(&native_postprocess->lock);
     return frames;
 }
 
@@ -813,8 +825,9 @@ int init_vendor_process_dynamic_PEQ(struct aml_native_postprocess *native_postpr
             unsigned int fc = (unsigned int)native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].freq;
             float Gain = native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].gain;
             float Q = native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].Q;
-            aml_peq_set_param(native_postprocess->dynamic_PEQ_handle, Q, Gain, fc, i, 0);
-            aml_peq_set_param(native_postprocess->dynamic_PEQ_handle, Q, Gain, fc, i, 1);
+            int filter_type = native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].filter_type;
+            aml_peq_set_param(native_postprocess->dynamic_PEQ_handle, Q, Gain, fc, i, filter_type, 0);
+            aml_peq_set_param(native_postprocess->dynamic_PEQ_handle, Q, Gain, fc, i, filter_type, 1);
         }
 
         aml_peq_enable(native_postprocess->dynamic_PEQ_handle, true);
@@ -857,8 +870,9 @@ void set_volume_dependent_PEQ(struct aml_native_postprocess *native_postprocess,
             unsigned int fc = (unsigned int)native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].freq;
             float Gain = native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].gain;
             float Q = native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].Q;
-            aml_peq_set_param(native_postprocess->dynamic_PEQ_handle, Q, Gain, fc, i, 0);
-            aml_peq_set_param(native_postprocess->dynamic_PEQ_handle, Q, Gain, fc, i, 1);
+            int filter_type = native_postprocess->dynamic_PEQ->section_volume[native_postprocess->volume_section_index].dynamic_peq[i].filter_type;
+            aml_peq_set_param(native_postprocess->dynamic_PEQ_handle, Q, Gain, fc, i, filter_type, 0);
+            aml_peq_set_param(native_postprocess->dynamic_PEQ_handle, Q, Gain, fc, i, filter_type, 1);
         }
     }
 
