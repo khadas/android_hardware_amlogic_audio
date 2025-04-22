@@ -129,16 +129,6 @@ bool isInDevicePort(const AudioPort& audioPort) {
          audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_TELEPHONY_RX);
 }
 
-bool isAmlogicSupportInDevicePort(const AudioPort& audioPort) {
-    return audioPort.ext.getTag() == AudioPortExt::Tag::device &&
-        (audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_DEVICE &&
-            (audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_HDMI_ARC ||
-             audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_HDMI_EARC ||
-             audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_SPDIF ||
-             audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_ANALOG ||
-             audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_HDMI));
-}
-
 }  // namespace
 
 // static
@@ -616,15 +606,23 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
                 return result;
             }
             LOG(DEBUG) << __func__ << ":is update audiopatch mHWDevice release_audio_patch first patch id :" << in_requested.id;
-            ::android::status_t halstatus = mHWDevice->release_audio_patch(mHWDevice, static_cast<audio_patch_handle_t>(in_requested.id));
+            if (mHalBypassPatchIds.find(in_requested.id) != mHalBypassPatchIds.end()) {
+                mHalBypassPatchIds.erase(in_requested.id);
+                ::android::status_t halstatus = mHWDevice->release_audio_patch(mHWDevice, static_cast<audio_patch_handle_t>(AML_HAL_INVALID_PATCH_HANDLE));
+            } else {
+                ::android::status_t halstatus = mHWDevice->release_audio_patch(mHWDevice, static_cast<audio_patch_handle_t>(in_requested.id));
+            }
         }
-
-        audio_patch_handle_t halPatch = _aidl_return->id;
-        LOG(DEBUG) << __func__ << ":  mHWDevice->create_audio_patch" << "patch id:" << halPatch;
-        ::android::status_t halstatus = mHWDevice->create_audio_patch(mHWDevice, sources.size(), &halSources[0], sinks.size(), &halSinks[0], &halPatch);
+        audio_patch_handle_t halPatchHandle = _aidl_return->id;
+        LOG(DEBUG) << __func__ << ":  mHWDevice->create_audio_patch" << "patch id:" << halPatchHandle;
+        ::android::status_t halstatus = mHWDevice->create_audio_patch(mHWDevice, sources.size(), &halSources[0], sinks.size(), &halSinks[0], &halPatchHandle);
         if (halstatus != 0) {
             LOG(ERROR) << __func__ << ": mHWDevice->create_audio_patchl fail halstatus: Module::resetAudioPatch _aidl_return->id" << _aidl_return->id;
             Module::resetAudioPatch(_aidl_return->id);
+        }
+        if (halPatchHandle == AML_HAL_INVALID_PATCH_HANDLE) {
+            LOG(DEBUG) << __func__ << ":  mHWDevice->create_audio_patch" << "patch id:" << halPatchHandle << "_aidl_return->id:" << _aidl_return->id;
+            mHalBypassPatchIds.insert(_aidl_return->id);
         }
         return AmlAidlConversion::analyzeScopedAStatus("mHWDevice","create_audio_patch",halstatus);
     }
@@ -635,6 +633,10 @@ ndk::ScopedAStatus AmlModule::resetAudioPatch(int32_t in_patchId) {
     LOG(DEBUG) << __func__ << ": resetAudioPatch in_patchId" << in_patchId;
     auto result = Module::resetAudioPatch(in_patchId);
     if (result.isOk()) {
+        if (mHalBypassPatchIds.find(in_patchId) != mHalBypassPatchIds.end()) {
+            mHalBypassPatchIds.erase(in_patchId);
+            in_patchId = AML_HAL_INVALID_PATCH_HANDLE;
+        }
         ::android::status_t halstatus = mHWDevice->release_audio_patch(mHWDevice, static_cast<audio_patch_handle_t>(in_patchId));
         if (halstatus == -ENOSYS) {
             // halstatus == -ENOSYS hal already release
@@ -823,52 +825,45 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
 
-    if (isAmlogicSupportInDevicePort(*audioPort)) {
-        audioPort->profiles.push_back(
-                AudioProfile{.format = AudioFormatDescription{.type = AudioFormatType::PCM,
-                                                              .pcm = PcmType::INT_16_BIT},
-                        .channelMasks = {AudioChannelLayout::make<AudioChannelLayout::layoutMask>(
-                                                   AudioChannelLayout::LAYOUT_MONO),
-                                         AudioChannelLayout::make<AudioChannelLayout::layoutMask>(
-                                                    AudioChannelLayout::LAYOUT_STEREO)},
-                        .sampleRates = {8000, 16000, 48000}});
-        LOG(DEBUG) << __func__ << ": amlogic support in device nextPortId:" << nextPortId << ",audioPort:" << audioPort->toString();
-        return ndk::ScopedAStatus::ok();
-    }
-
-    if (isInDevicePort(*audioPort)) {
-        LOG(DEBUG) << __func__ << ": audioPort :" << audioPort->toString() << "is in device return ok";
-        return ndk::ScopedAStatus::ok();
-    }
-    /*for outputdevice Construct a virtual config to retrieve the audio profile information supported by the device*/
-    int32_t ioHandle = 1999;
+    bool isInDevice = isInDevicePort(*audioPort);
+    audio_stream_out_t* halStreamOut;
+    audio_stream_in_t* halStreamIn;
+    audio_stream_t* halStreamcomm;
     auto& connectedDevicePort = audioPort->ext.get<AudioPortExt::Tag::device>();
-    LOG(DEBUG) << ": connectedDevicePort.device:" << connectedDevicePort.device.toString();
     audio_devices_t halDevice;
     char halDeviceAddress[AUDIO_DEVICE_MAX_ADDRESS_LEN];
     aidl2legacy_AudioDevice_audio_device(connectedDevicePort.device, &halDevice,halDeviceAddress);
-    //flag
-    audio_output_flags_t halflags = AUDIO_OUTPUT_FLAG_DIRECT;
-    //halConfig
+
+    int32_t ioHandle = 0;
     audio_config_t halConfig;
     halConfig.sample_rate = 0;
     halConfig.channel_mask = AUDIO_CHANNEL_NONE;
     halConfig.format = AUDIO_FORMAT_DEFAULT;
     halConfig.offload_info = AUDIO_INFO_INITIALIZER;
-    halConfig.frame_count = 2048;
 
-    LOG(DEBUG) << __func__ << ": sample_rate " <<halConfig.sample_rate << "channel_mask:" <<  halConfig.channel_mask << "ioHandle" << ioHandle << " format" << halConfig.format  << "halflags" << halflags << "halDevice:" << halDevice ;
-    //Open a virtual stream
-    audio_stream_out_t* halStream;
-    ::android::status_t halstatus = mHWDevice->open_output_stream(mHWDevice, ioHandle, halDevice, halflags, &halConfig,  &halStream, halDeviceAddress);
-    if (halstatus != 0 && halstatus != -ENOSYS) {
-        LOG(DEBUG) << __func__ <<  ": mHWDevice open_output_stream fail  status_t:" << halstatus << " do nothing and return ok";
-        return ndk::ScopedAStatus::ok();
+    if (isInDevice) {
+        audio_input_flags_t halflags = AUDIO_INPUT_FLAG_NONE;
+        audio_source_t halSource = AUDIO_SOURCE_MIC;
+        ::android::status_t halstatus = mHWDevice->open_input_stream(mHWDevice, ioHandle, halDevice, &halConfig,  &halStreamIn, halflags,halDeviceAddress,halSource);
+        if (halstatus != 0 && halstatus != -ENOSYS) {
+            LOG(ERROR) << __func__ <<  ": mHWDevice open_input_stream fail return status_t:" << halstatus;
+            return ndk::ScopedAStatus::ok();
+        }
+        halStreamcomm = &halStreamIn->common;
+    } else {
+        halConfig.frame_count = 2048;
+        audio_output_flags_t halflags = AUDIO_OUTPUT_FLAG_DIRECT;
+        ::android::status_t halstatus = mHWDevice->open_output_stream(mHWDevice, ioHandle, halDevice, halflags, &halConfig,  &halStreamOut, halDeviceAddress);
+        if (halstatus != 0 && halstatus != -ENOSYS) {
+            LOG(DEBUG) << __func__ <<  ": mHWDevice open_output_stream fail  status_t:" << halstatus << " do nothing and return ok";
+            return ndk::ScopedAStatus::ok();
+        }
+        halStreamcomm = &halStreamOut->common;
     }
 
     //get support format info from hal
     String8 formatsStr;
-    char* halkeyValuesformat = halStream->common.get_parameters(&halStream->common, AudioParameter::keyStreamSupportedFormats);
+    char* halkeyValuesformat = halStreamcomm->get_parameters(halStreamcomm, AudioParameter::keyStreamSupportedFormats);
     if (halkeyValuesformat != NULL) {
         formatsStr = halkeyValuesformat;
         free(halkeyValuesformat);
@@ -876,7 +871,7 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
         AudioParameter formatParameters(formatsStr);
         formatParameters.get(String8(AudioParameter::keyStreamSupportedFormats),formatsStr);
 
-        std::vector<audio_format_t> formats =  ::android::formatsFromString(formatsStr.c_str());
+        std::vector<audio_format_t> formats = ::android::formatsFromString(formatsStr.c_str());
 
         LOG(DEBUG) << ": formatsStr:" << formatsStr;
         for (audio_format_t format : formats) {
@@ -892,7 +887,7 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
             requestsamp.append(formatParameter.toString());
             LOG(DEBUG) << ": requestsamp:" << requestsamp;
 
-            char* halkeyValuessamp = halStream->common.get_parameters(&halStream->common,requestsamp.c_str());
+            char* halkeyValuessamp = halStreamcomm->get_parameters(halStreamcomm,requestsamp.c_str());
             if (halkeyValuessamp != NULL) {
                 samplingRatesStr = halkeyValuessamp;
                 free(halkeyValuessamp);
@@ -912,7 +907,7 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
             requestchan.append(";");
             requestchan.append(formatParameter.toString());
 
-            char* halkeyValueschan = halStream->common.get_parameters(&halStream->common,requestchan.c_str());
+            char* halkeyValueschan = halStreamcomm->get_parameters(halStreamcomm,requestchan.c_str());
 
             if (halkeyValueschan != NULL) {
                 channelMasksStr = halkeyValueschan;
@@ -929,7 +924,6 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
 
             //transfer aidl
             AudioFormatDescription audioFormatDescription = AmlAidlConversion::get_AudioFormatDescription(format);
-
             std::vector<int> sampleRates;
             for (auto it = sampleRatesFromStream.begin(); it != sampleRatesFromStream.end(); ++it) {
                 int val = static_cast<int32_t>(*it);
@@ -938,7 +932,12 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
 
             std::vector<AudioChannelLayout> channels ;
             for (auto it = channelMasksFromStream.begin(); it != channelMasksFromStream.end(); ++it) {
-                AudioChannelLayout channel = VALUE_OR_FATAL(legacy2aidl_audio_channel_mask_t_AudioChannelLayout(*it, false));
+                AudioChannelLayout channel;
+                if (isInDevice) {
+                    channel = VALUE_OR_FATAL(legacy2aidl_audio_channel_mask_t_AudioChannelLayout(*it, true));
+                } else {
+                    channel = VALUE_OR_FATAL(legacy2aidl_audio_channel_mask_t_AudioChannelLayout(*it, false));
+                }
                 channels.push_back(channel);
             }
 
@@ -950,8 +949,13 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
 
         }
     }
+
     //Close the virtual stream
-    mHWDevice->close_output_stream(mHWDevice,halStream);
+    if (isInDevice) {
+        mHWDevice->close_input_stream(mHWDevice, halStreamIn);
+    } else {
+        mHWDevice->close_output_stream(mHWDevice,halStreamOut);
+    }
     LOG(DEBUG) << __func__ << ": audioPort :" << audioPort->toString() << "nextPortId:" << nextPortId;
     return ndk::ScopedAStatus::ok();
 }

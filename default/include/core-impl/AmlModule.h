@@ -116,6 +116,8 @@ class AmlModule final : public Module  {
     std::multimap<int, audio_stream_out_t*> mAmlOutStreams;
     std::multimap<int, audio_stream_in_t*> mAmlInStreams;
     std::set<int32_t> mRetryportIds;
+    audio_patch_handle_t AML_HAL_INVALID_PATCH_HANDLE = -1;
+    std::set<audio_patch_handle_t> mHalBypassPatchIds;
 
     void loadAmlAudiohal();
     int loadAudioInterface(const char* if_name, audio_hw_device_t** dev);
