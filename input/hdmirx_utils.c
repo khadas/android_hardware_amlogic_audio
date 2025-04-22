@@ -746,7 +746,7 @@ int set_arc_format(struct audio_hw_device *dev, char *value, size_t len)
 #if ANDROID_PLATFORM_SDK_VERSION > 32
 void read_hdmi_arc_info(struct audio_hw_device *dev,
     const struct audio_extra_audio_descriptor *audio_descriptors, uint32_t size, bool connected) {
-    uint8_t descriptor[EXTRA_AUDIO_DESCRIPTOR_SIZE] = {0};
+    uint8_t descriptor[AUDIO_PORT_MAX_EXTRA_AUDIO_DESCRIPTORS * EXTRA_AUDIO_DESCRIPTOR_SIZE] = {0};
     uint8_t length = 0;
 
     int edid_dbg = get_debug_value(AML_DEBUG_AUDIOHAL_EDID);
@@ -760,8 +760,8 @@ void read_hdmi_arc_info(struct audio_hw_device *dev,
                     i,audio_descriptors[i].descriptor, audio_descriptors[i].descriptor_length);
             }
             for (int j = 0; j < audio_descriptors[i].descriptor_length; j++) {
-                if (length >= EXTRA_AUDIO_DESCRIPTOR_SIZE) {
-                    AM_LOGE("sad descriptor_length too large");
+                if (length >= EXTRA_AUDIO_DESCRIPTOR_SIZE * AUDIO_PORT_MAX_EXTRA_AUDIO_DESCRIPTORS) {
+                    AM_LOGE("sad descriptor_length too large: 0x%x", length);
                     return;
                 }
                 descriptor[length++] = audio_descriptors[i].descriptor[j];
