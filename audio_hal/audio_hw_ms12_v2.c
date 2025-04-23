@@ -670,6 +670,11 @@ void set_ms12_ac4_presentation_group_index(struct audio_stream_out *stream, int 
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     int ret = -1;
+
+    if (aml_out) {
+        aml_out->ac4_pres_group_idx = index;
+    }
+
     if (ms12 && aml_out->ms12_dec_handle) {
         ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_AC4_PRES_GROUP_IDX, &index, sizeof(index));
     }
@@ -5471,6 +5476,9 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
        } else {
             codec_info.s32AdInput = 0;
             associate_audio_mixing_enable = 0;
+            if (hal_internal_format == AUDIO_FORMAT_AC4) {
+                media_presentation_id = aml_out->ac4_pres_group_idx;
+            }
        }
     } else {
         codec_info.s32AdInput = 0;
@@ -5479,7 +5487,10 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
 
     ALOGI("+%s() ad enable %d mixing_level %d ad_vol %d optical =0x%x sink =0x%x\n",
         __FUNCTION__, codec_info.s32AdInput, mixing_level, ad_vol, ms12->optical_format, ms12->sink_format);
-
+#else
+    if (hal_internal_format == AUDIO_FORMAT_AC4) {
+        media_presentation_id = aml_out->ac4_pres_group_idx;
+    }
 #endif
 
     if (hal_internal_format == AUDIO_FORMAT_AC4) {

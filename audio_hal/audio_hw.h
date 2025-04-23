@@ -953,6 +953,7 @@ struct aml_stream_out {
     int64_t trace_last_write_time_ms;
     //downmix use for multi ch pcm.
     aml_pcm_downmix_st data_downmix;
+    int ac4_pres_group_idx;//[ac4] Presentation group index
 };
 
 #ifdef LOWPOWER_DSP_FFV
