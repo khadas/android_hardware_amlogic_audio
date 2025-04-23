@@ -136,6 +136,9 @@ bool AmlBluetoothAudioHal::waitStatus(const char *caller) {
                 AM_LOGI("%s (%s) wait for state change to successd. waited: %d ms cur state:%s", btDev2Str(mDevice), caller,
                     retry * BT_WAIT_STATE_DELAY_TIME_US / 1000, streamState2String(mBtState));
             }
+            if (audio_is_a2dp_out_device(mDevice)) {
+                usleep(3000); // wait bt stack successfully chenge state. workaround
+            }
             return true;
         }
         usleep(BT_WAIT_STATE_DELAY_TIME_US);
