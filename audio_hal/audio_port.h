@@ -259,6 +259,7 @@ int output_get_default_bus_config(struct audioCfg *cfg);
 int output_get_default_config(struct audioCfg *cfg, bool is_tv);
 int output_change_config_format(struct audioCfg *cfg, audio_format_t format);
 int output_get_alsa_config(output_port *out_port, struct pcm_config *alsa_config);
+int output_get_codec_config(void);
 
 output_port *new_output_port(
         MIXER_OUTPUT_PORT port_index,

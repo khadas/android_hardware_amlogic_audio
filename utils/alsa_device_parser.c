@@ -227,6 +227,29 @@ int alsa_device_get_card_index()
 	return mCardIndex;
 }
 
+alsa_codec_info_type_t  alsa_device_parser_codec_string(struct alsa_info *p_info, char *InputBuffer)
+{
+	char *PortName = NULL;
+	alsa_codec_info_type_t ret = codec_null;
+
+	if (!p_info) {
+		ALOGE("alsa device info is NULL\n");
+		return codec_null;
+	}
+
+	PortName = strstr(InputBuffer, "TDM-");
+	if (PortName) {
+		ALOGD("PortName = %s\n", PortName);
+		if (strcasestr(PortName, "AML") != NULL)
+			ret = codec_aml;
+		else if (strcasestr(PortName, "dummy") != NULL)
+			ret = codec_null;
+		else
+			ret = codec_other;
+	}
+	return ret;
+}
+
 void alsa_device_parser_pcm_string(struct alsa_info *p_info, char *InputBuffer)
 {
 	char *Rch;
@@ -338,6 +361,38 @@ static void dump_alsa_device_desc(struct alsa_info *p_info)
 	ALOGD("%s %s: %p", __func__, ALSAPORT_EARC, p_info->earc_descrpt);
 }
 
+/* get codec suffix */
+int alsa_device_get_codec_index(int alsaPORT, int stream)
+{
+	struct alsa_info *p_info = alsa_device_get_info();
+	int new_port = -1;
+	FILE *mPcmFile = NULL;
+	char tempbuffer[READ_BUFFER_SIZE];
+	alsa_codec_info_type_t ret = codec_null;
+
+	if (!p_info || !p_info->is_auge) {
+		if (alsaPORT >= 2)
+			alsaPORT = 1;
+		if (stream && !alsa_device_is_auge())
+			alsaPORT = 0;
+
+		return alsaPORT;
+	}
+	mPcmFile = fopen(ALSASOUND_PCM_PATH, "r");
+	if (mPcmFile) {
+		while (!feof(mPcmFile)) {
+			fgets(tempbuffer, READ_BUFFER_SIZE, mPcmFile);
+			ret = alsa_device_parser_codec_string(p_info, tempbuffer);
+			memset((void *)tempbuffer, 0, READ_BUFFER_SIZE);
+			if (ret == codec_other || ret == codec_aml)
+				break;
+		}
+		ALOGD("reach EOF");
+		fclose(mPcmFile);
+	} else
+		ALOGD("codec open fail");
+	return ret;
+}
 /*
  * alsaPORT is kept same with meson sound card
  * cat /proc/asound/pcm

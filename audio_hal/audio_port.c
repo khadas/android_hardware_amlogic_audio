@@ -1281,6 +1281,15 @@ int output_get_default_config(struct audioCfg *cfg, bool is_tv)
     return 0;
 }
 
+int output_get_codec_config(void)
+{
+    int ret = -1;
+
+    /* Only get port_i2s for codec AMP index : codec_aml or codec_other */
+    ret = alsa_device_get_codec_index(PORT_I2S, PLAYBACK);
+    return ret;
+}
+
 int output_change_config_format(struct audioCfg *cfg, audio_format_t format)
 {
     //if not TV product output_port format follow mixing_out format

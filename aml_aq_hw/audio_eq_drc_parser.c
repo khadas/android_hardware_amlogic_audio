@@ -814,6 +814,31 @@ exit:
     return 0;
 }
 
+int parse_AMP_name(char *file_name, struct eq_drc_data *pdata)
+{
+    dictionary *ini = NULL;
+    const char *str;
+
+    ini = iniparser_load(file_name);
+    if (ini == NULL) {
+        ITEM_LOGE("%s, INI load file (%s) error!\n", __FUNCTION__, file_name);
+        goto exit;
+    }
+
+    str = iniparser_getstring(ini, "AMP_info:AMP_name", NULL);
+    if (str) {
+       strncpy(pdata->ext_amp_name, str, sizeof(pdata->ext_amp_name) - 1);
+       pdata->ext_amp_name[sizeof(pdata->ext_amp_name) - 1] = '\0';
+       ITEM_LOGD("%s, AMP codec name (%s)\n", __FUNCTION__, pdata->ext_amp_name);
+    } else
+       ITEM_LOGE("%s, AMP codec name (null)\n", __FUNCTION__);
+
+exit:
+    iniparser_freedict(ini);
+
+    return 0;
+}
+
 void free_eq_drc_table(struct audio_eq_drc_info_s *p_attr)
 {
     int i = 0;

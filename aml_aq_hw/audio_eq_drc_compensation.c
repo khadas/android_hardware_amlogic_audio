@@ -35,6 +35,7 @@
 #include "aml_peq.h"
 #include "aml_audio_enhancement.h"
 #include "dolby_lib_api.h"
+#include "alsa_device_parser.h"
 
 #undef  LOG_TAG
 #define LOG_TAG  "audio_hw_aq"
@@ -46,15 +47,19 @@
 #endif
 #define MODEL_SUM_OTT_DEFAULT_PATH "/vendor/etc/audio_config/model_sum.ini"
 
-static struct audio_file_config_s dev_cfg[2] = {
+static struct audio_file_config_s dev_cfg[3] = {
     {/*amlogic inner EQ & DRC*/
         "AMLOGIC_SOC_INI_PATH",
+        "",
+    },
+    {/*AML amp EQ & DRC*/
+        "AML_AMP_INI_PATH",
         "",
     },
     {/*ext amp EQ & DRC*/
         "EXT_AMP_INI_PATH",
         "",
-    }
+    },
 };
 
 uint32_t swapInt32(uint32_t value)
@@ -376,8 +381,12 @@ int ext_eq_mode_set(struct eq_drc_data *pdata, int eq_mode, int amp_num)
         return -1;
     }
 
-    if (pdata->ext_attr[amp_num]->eq.enable)
-        ext_table_set(table, pdata->card, name);
+    if (pdata->ext_attr[amp_num]->eq.enable) {
+       if (strcasestr(pdata->ext_amp_name, "P555") != NULL)
+           aml_table_set(table, pdata->card, name);
+       else
+           ext_table_set(table, pdata->card, name);
+    }
 
     return 0;
 }
@@ -387,9 +396,12 @@ static int ext_drc_set(struct eq_drc_data *pdata, int amp_num)
     struct audio_data_s *table =  pdata->ext_attr[amp_num]->fdrc.fdrc_table;
     char *name = pdata->ext_attr[amp_num]->fdrc.fdrc_table_name;
 
-    if (pdata->ext_attr[amp_num]->fdrc.enable)
-        ext_table_set(table, pdata->card, name);
-
+    if (pdata->ext_attr[amp_num]->fdrc.enable) {
+       if (strcasestr(pdata->ext_amp_name, "P555") != NULL)
+           aml_table_set(table, pdata->card, name);
+       else
+           ext_table_set(table, pdata->card, name);
+    }
     return 0;
 }
 
@@ -409,6 +421,8 @@ int eq_drc_init(struct eq_drc_data *pdata)
     int i, ret;
     char model_name[50] = {0};
     const char *filename = NULL;
+    alsa_codec_info_type_t codec_index = codec_null;
+    int ini_file_index = 0;
 
     pdata->s_gain.atv = 1.0;
     pdata->s_gain.dtv = 1.0;
@@ -433,10 +447,10 @@ int eq_drc_init(struct eq_drc_data *pdata)
         return -1;
     }
     ALOGD("%s: %s exist", __FUNCTION__, filename);
-    /*parse amlogic ini file*/
-    ret = parse_audio_sum(filename, model_name, &dev_cfg[0]);
+    /* parse amlogic ini file with default value : ini_file_index */
+    ret = parse_audio_sum(filename, model_name, &dev_cfg[ini_file_index]);
     if (ret == 0) {
-        ret = parse_audio_gain(dev_cfg[0].ini_file, pdata);
+        ret = parse_audio_gain(dev_cfg[ini_file_index].ini_file, pdata);
         if (ret < 0 ) {
             ALOGE("%s: Get amlogic gain config failed!", __FUNCTION__);
         } else {
@@ -461,19 +475,28 @@ int eq_drc_init(struct eq_drc_data *pdata)
             return -1;
         }
 
-        parse_audio_eq_drc_status(dev_cfg[0].ini_file, pdata->aml_attr);
+        parse_audio_eq_drc_status(dev_cfg[ini_file_index].ini_file, pdata->aml_attr);
         volume_set(pdata->aml_attr, pdata->card);
         eq_status_set(pdata->aml_attr, pdata->card);
         drc_status_set(pdata->aml_attr, pdata->card);
-        parse_audio_eq_drc_table(dev_cfg[0].ini_file, pdata->aml_attr);
+        parse_audio_eq_drc_table(dev_cfg[ini_file_index].ini_file, pdata->aml_attr);
         eq_mode_set(pdata, 0);
         drc_set(pdata);
-        parse_user_setting(dev_cfg[0].ini_file, &pdata->user_setting);
+        parse_user_setting(dev_cfg[ini_file_index].ini_file, &pdata->user_setting);
     }
-
-    ret = parse_audio_sum(filename, model_name, &dev_cfg[1]);
+    codec_index =  output_get_codec_config();
+    if (codec_index < 0) {
+        ALOGE("%s: can not parser codec AMP :%d\n", __FUNCTION__, codec_index);
+        return 0;
+    }
+    if (codec_index == codec_aml)
+        ini_file_index = 1;
+    else
+        ini_file_index = 2;
+    ret = parse_audio_sum(filename, model_name, &dev_cfg[ini_file_index]);
     if (ret == 0) {
-        parse_AMP_num(dev_cfg[1].ini_file, pdata);
+        parse_AMP_name(dev_cfg[ini_file_index].ini_file, pdata);
+        parse_AMP_num(dev_cfg[ini_file_index].ini_file, pdata);
         for (int i = 0; i < pdata->ext_amp_num; i++) {
             pdata->ext_attr[i] = (struct audio_eq_drc_info_s *)aml_audio_calloc(1, sizeof(struct audio_eq_drc_info_s));
             if (!pdata->ext_attr[i]) {
@@ -481,12 +504,12 @@ int eq_drc_init(struct eq_drc_data *pdata)
                 return -1;
             }
             pdata->ext_attr[i]->id = i;
-            parse_audio_eq_drc_status(dev_cfg[1].ini_file, pdata->ext_attr[i]);
+            parse_audio_eq_drc_status(dev_cfg[ini_file_index].ini_file, pdata->ext_attr[i]);
             volume_set(pdata->ext_attr[i], pdata->card);
             eq_status_set(pdata->ext_attr[i], pdata->card);
             drc_status_set(pdata->ext_attr[i], pdata->card);
             reg_setting_status_set(pdata->ext_attr[i], pdata->card);
-            parse_audio_eq_drc_table(dev_cfg[1].ini_file, pdata->ext_attr[i]);
+            parse_audio_eq_drc_table(dev_cfg[ini_file_index].ini_file, pdata->ext_attr[i]);
             ext_eq_mode_set(pdata, 0, i);
             ext_drc_set(pdata, i);
             ext_req_val_set(pdata, i);

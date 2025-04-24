@@ -47,6 +47,12 @@
 #define PLAYBACK           0
 #define CAPTURE            1
 
+typedef enum codec_type {
+    codec_null = -1,
+    codec_aml = 0,
+    codec_other = 1,
+} alsa_codec_info_type_t;
+
 bool alsa_device_is_auge(void);
 
 int alsa_device_get_card_index();
@@ -57,4 +63,5 @@ int alsa_device_get_card_index_by_name(void *name);
 
 bool is_earc_descrpt(void);
 
+int alsa_device_get_codec_index(int alsaPORT, int stream);
 #endif
