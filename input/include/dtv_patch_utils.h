@@ -29,7 +29,7 @@
 #define DTV_AUDIO_REPLAY_NEED_CACHE_MS (800 * 90)
 #define DTV_AUDIO_REPLAY_PREMUTE_MS (40)
 
-#define DTV_AD_BUFFER_SIZE (1024 * 16)
+#define DTV_AD_BUFFER_SIZE (1024 * 40)
 
 #define DEFAULT_DTV_ADJUST_CLOCK    (1000)
 #define DEFAULT_DTV_MIN_OUT_CLOCK   (1000*1000-100*1000)
@@ -48,7 +48,7 @@
 #define DIFF_ABS(a, b) ((a) > (b) ? (a -b ) : (b -a))
 
 
-#define INPUT_PACKAGE_MAXCOUNT 100
+#define INPUT_PACKAGE_MAXCOUNT 600
 
 
 #define AD_PACK_STATUS_UNNORMAL_THRESHOLD_MS 4000
@@ -63,7 +63,7 @@
 #define NON_DOLBY_AD_PACK_STATUS_DROP_THRESHOLD_MS 3000
 #define NON_DOLBY_AD_PACK_STATUS_DROP_START_THRESHOLD_MS 2000
 
-#define NON_DOLBY_AD_PACK_STATUS_HOLD_THRESHOLD_MS 600
+#define NON_DOLBY_AD_PACK_STATUS_HOLD_THRESHOLD_MS 800
 #define NON_DOLBY_AD_PACK_STATUS_HOLD_START_THRESHOLD_MS 450
 
 #define ENUM_TYPE_TO_STR_DEFAULT_STR            "INVALID_ENUM"
@@ -238,5 +238,7 @@ int adapt_mixing_level_db(int mixing_level);
 void dtv_audio_set_spdif_protection_mode(int mode);
 audio_dual_mono_mode_t convert2_android_dual_mono_mode(AM_AOUT_OutputMode_t mode);
 AM_AOUT_OutputMode_t convert2_aml_dual_mono_mode(audio_dual_mono_mode_t mode);
-
+bool is_mpeg_audio_format(int main_fmt);
+bool is_dolby_audio_format(int main_fmt);
+bool is_aac_audio_format(int main_fmt);
 #endif  /* _DTV_PATCH_UTILS_H_ */

@@ -502,28 +502,27 @@ static int mad_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
         }
 
         aml_decoder_memcpy_by_audio_format(output_format, ad_dec_pcm_data);
-        if (mad_dec->ad_mixing_enable && ad_dec_pcm_data->data_len) {
-            int frames_written = 0;
-            float mixing_coefficient = 1.0f;
-            uint32_t frame_size = audio_bytes_per_sample(output_format) * dec_pcm_data->data_ch;
-            float ad_mixing_coefficient = DbToAmpl(mad_dec->mixer_level) * (mad_dec->advol_level / 100.0f);
-            if (property_get_bool("vendor.media.dtv.pesmode",true)) {
-                float ad_fade_coef = DbToAmpl(mad_dec->ad_fade * (-0.3f));
-                ALOGV("ad_fade %d ad_fade_coef %f",mad_dec->ad_fade, ad_fade_coef);
-                mixing_coefficient *= ad_fade_coef;
-                apply_volume(mixing_coefficient, dec_pcm_data->buf, audio_bytes_per_sample(output_format), dec_pcm_data->data_len);
-                if (ad_dec_pcm_data->data_len) {
-                    apply_volume_pan(mad_dec->ad_pan, ad_dec_pcm_data->buf, audio_bytes_per_sample(output_format), ad_dec_pcm_data->data_len);
-                }
-            }
-            apply_volume(ad_mixing_coefficient, ad_dec_pcm_data->buf, audio_bytes_per_sample(output_format), ad_dec_pcm_data->data_len);
+    }
 
-            frames_written = do_mixing_2ch(dec_pcm_data->buf, ad_dec_pcm_data->buf ,
-                dec_pcm_data->data_len / frame_size, input_format, output_format);
+    if (dec_pcm_data->data_len) {
+        int frames_written = 0;
+        float mixing_coefficient = 1.0f;
+        uint32_t frame_size = audio_bytes_per_sample(output_format) * dec_pcm_data->data_ch;
+        float ad_mixing_coefficient = DbToAmpl(mad_dec->mixer_level) * (mad_dec->advol_level / 100.0f);
+        if (property_get_bool("vendor.media.dtv.pesmode",true)) {
+            float ad_fade_coef = DbToAmpl(mad_dec->ad_fade * (-0.3f));
+            ALOGV("ad_fade %d ad_fade_coef %f",mad_dec->ad_fade, ad_fade_coef);
+            mixing_coefficient *= ad_fade_coef;
+            apply_volume(mixing_coefficient, dec_pcm_data->buf, audio_bytes_per_sample(output_format), dec_pcm_data->data_len);
+        }
+        if (ad_dec_pcm_data->data_len && mad_dec->ad_mixing_enable) {
+            apply_volume_pan(mad_dec->ad_pan, ad_dec_pcm_data->buf, audio_bytes_per_sample(output_format), ad_dec_pcm_data->data_len);
+            apply_volume(ad_mixing_coefficient, ad_dec_pcm_data->buf, audio_bytes_per_sample(output_format), ad_dec_pcm_data->data_len);
+             frames_written = do_mixing_2ch(dec_pcm_data->buf, ad_dec_pcm_data->buf ,
+            dec_pcm_data->data_len / frame_size, input_format, output_format);
             ALOGV("frames_written %d dec_pcm_data->data_len %d",frames_written, dec_pcm_data->data_len);
             dec_pcm_data->data_len = frames_written * frame_size;
         }
-
     }
     if (dec_pcm_data->data_len != ad_dec_pcm_data->data_len ) {
         ALOGV("dec_pcm_data->data_len %d ad_dec_pcm_data->data_len %d",dec_pcm_data->data_len ,ad_dec_pcm_data->data_len);

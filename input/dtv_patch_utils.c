@@ -578,3 +578,34 @@ AM_AOUT_OutputMode_t convert2_aml_dual_mono_mode(audio_dual_mono_mode_t mode)
     }
     return aml_mode;
 }
+
+bool is_mpeg_audio_format(int main_fmt)
+{
+  if (main_fmt == ACODEC_FMT_MPEG ||
+      main_fmt == ACODEC_FMT_MPEG1 ||
+      main_fmt == ACODEC_FMT_MPEG2 ) {
+      return true;
+  } else {
+      return false;
+  }
+}
+bool is_dolby_audio_format(int main_fmt)
+{
+  if (main_fmt == ACODEC_FMT_AC3 ||
+      main_fmt == ACODEC_FMT_EAC3) {
+      return true;
+  } else {
+      return false;
+  }
+}
+
+bool is_aac_audio_format(int main_fmt)
+{
+  if (main_fmt == ACODEC_FMT_AAC ||
+      main_fmt == ACODEC_FMT_AAC_LATM) {
+      return true;
+  } else {
+      return false;
+  }
+}
+

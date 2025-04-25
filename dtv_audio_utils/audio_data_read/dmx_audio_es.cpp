@@ -177,7 +177,7 @@ AM_Dmx_Audio_ErrorCode_t Get_MainAudio_Es(void *demux_handle,struct mAudioEsData
     return (AM_Dmx_Audio_ErrorCode_t)ret;
 }
 
-AM_Dmx_Audio_ErrorCode_t Get_ADAudio_Es(void *demux_handle, struct mAudioEsDataInfo  **mAudioEsData) {
+AM_Dmx_Audio_ErrorCode_t Get_ADAudio_Es(void *demux_handle, struct mAudioEsDataInfo  **mAudioEsData, uint64_t timeout_us) {
     AmHwMultiDemuxWrapper * demux_wrapper = (AmHwMultiDemuxWrapper *)demux_handle;
     if (demux_wrapper == NULL) {
         ALOGI("demux not open !!!");
@@ -190,7 +190,7 @@ AM_Dmx_Audio_ErrorCode_t Get_ADAudio_Es(void *demux_handle, struct mAudioEsDataI
 
     AM_DmxErrorCode_t ret = AM_Dmx_SUCCESS;
     TSPMutex::Autolock l(demux_wrapper->mDemuxHandleLock);
-    ret = demux_wrapper->AmDemuxWrapperReadData(demux_wrapper->filtering_aud_ad_pid, (mEsDataInfo **)mAudioEsData, 100000);
+    ret = demux_wrapper->AmDemuxWrapperReadData(demux_wrapper->filtering_aud_ad_pid, (mEsDataInfo **)mAudioEsData, timeout_us);
     if (*mAudioEsData == NULL) {
         return AM_AUDIO_Dmx_ERROR;
     }

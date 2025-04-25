@@ -710,7 +710,7 @@ void *audio_dtv_patch_input_threadloop(void *data)
     package_list *list = dtv_audio_instance->dtv_package_list;
     void *demux_handle = NULL;
     int read_bytes = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
-    int ret = 0;
+    int ret = 0, ad_try_count = 0, try_count_max;
     int nInBufferSize = read_bytes * 2; //full buffer size
     char *main_buffer = NULL;
     struct package *dtv_package = NULL;
@@ -830,11 +830,26 @@ void *audio_dtv_patch_input_threadloop(void *data)
         /* get ad data */
         if (mAdEsData == NULL) {
             if (VALID_PID(dtv_audio_info->ad_pid)) {
-                nRet = Get_ADAudio_Es(demux_handle, &mAdEsData);
+                nRet = Get_ADAudio_Es(demux_handle, &mAdEsData, 10000);
+                if (is_mpeg_audio_format(dtv_audio_info->main_fmt)) {
+                    try_count_max = 2;
+                } else if (is_dolby_audio_format(dtv_audio_info->main_fmt)) {
+                    try_count_max = 4;
+                } else if (is_aac_audio_format(dtv_audio_info->main_fmt)) {
+                    try_count_max = 15;
+                }
+
                 if (nRet != AM_AUDIO_Dmx_SUCCESS) {
                     if (aml_dev->debug_flag > 2)
                        AM_LOGI("do not get mEsData");
+                    if (!dtv_package_is_empty(list) && ad_try_count++ < try_count_max) {
+                        if (aml_dev->debug_flag > 2)
+                            AM_LOGI("try to get ad data again ad_try_count %d", ad_try_count);
+                        pthread_mutex_unlock(&dtv_audio_instance->dtv_input_mutex);
+                        continue;
+                    }
                 }
+                ad_try_count = 0;
                 if (mAdEsData == NULL) {
                     ALOGV("do not get ad es data");
                     dtv_audio_info->ad_package_status = AD_PACK_STATUS_HOLD;
