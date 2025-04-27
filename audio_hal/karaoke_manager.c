@@ -32,6 +32,7 @@
 #include "aml_reverb.h"
 #include "aml_config_data.h"
 #include "aml_config_parser.h"
+#include "aml_android_utils.h"
 
 #define USB_DEFAULT_PERIOD_SIZE      512
 #define USB_DEFAULT_PERIOD_COUNT     4
@@ -198,6 +199,18 @@ static ssize_t mic_data_input(struct kara_manager *kara, size_t frames)
     if (in->debug) {
         AM_LOGD("input type =%d, ret = %d, real_frames = %zu, num_read_buff_bytes = %zu",
                  kara->kara_input_type, ret, real_frames, num_read_buff_bytes);
+        // for calculating karaoke delay
+        snd_pcm_sframes_t kara_delay_frames = 0;
+        struct pcm *pcm = NULL;
+        if (KARA_INPUT_TYPE_USB_MIC == kara->kara_input_type) {
+            pcm = in->proxy.pcm;
+        } else if (KARA_INPUT_TYPE_LINEIN_MIC == kara->kara_input_type) {
+            pcm = in->pcm_handle;
+        }
+        if (pcm != NULL) {
+            pcm_ioctl(in->proxy.pcm, SNDRV_PCM_IOCTL_DELAY, &kara_delay_frames);
+            AM_LOGD("[delay] mic input delay frames = %d", (int)kara_delay_frames);
+        }
     }
 
     if (0 == ret) {
@@ -231,9 +244,10 @@ static ssize_t mic_data_process(struct kara_manager *kara, size_t in_frames, siz
     size_t original_size = in_frames * in->cfg.frame_size; // size of original mic data
     size_t after_process_size = original_size; // size after process, initial with no process
     enum pcm_format format = in->pcm_in_config.format;
-    unsigned int sample_size_in_bytes = pcm_format_to_bits(format) / 8;
+    unsigned int in_sample_size = pcm_format_to_bits(format) / 8;
+    int in_channel_cnt = in->pcm_in_config.channels;
 
-    /* Volume Process Start*/
+    /* 1.Volume Process Start*/
     //AM_LOGD("original_size=%zu mute=%d gain=%f", original_size, kara->kara_mic_mute, kara->kara_mic_gain);
     if (kara->kara_mic_mute) {
         memset(kara->buf, 0, original_size); // mute mic data
@@ -246,7 +260,7 @@ static ssize_t mic_data_process(struct kara_manager *kara, size_t in_frames, siz
                 volume *= vol_output;
         }
         /* both sw&hw mixer use software volume process */
-        apply_volume(volume, kara->buf, sample_size_in_bytes, original_size);
+        apply_volume(volume, kara->buf, in_sample_size, original_size);
     }
     if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) || in->debug) {
         if (KARA_INPUT_TYPE_USB_MIC == kara->kara_input_type) {
@@ -261,14 +275,48 @@ static ssize_t mic_data_process(struct kara_manager *kara, size_t in_frames, siz
     provide_data_for_recorder(kara, KARA_RECORD_TYPE_MIC_AFTER_VOLUME, kara->buf, in->cfg, original_size);
     /* Volume Process End*/
 
-    /* Reverb Process Start*/
+    /* 2.Reverb Process Start*/
     if (kara->reverb_enable) {
-        /* reverb only support 2 channel & 16 bit currently */
-        if ( 2 == in->pcm_in_config.channels && PCM_FORMAT_S16_LE == in->pcm_in_config.format) {
+        /* reverb algorithm only support 2 channel & 16 bit currently */
+        if (PCM_FORMAT_S16_LE == in->pcm_in_config.format) {
+            int reverb_channel_cnt = 2;
+            void *read_buff = kara->buf;
+            void *out_buff = kara->buf;
+            /* 1.channel adjust to reverb */
+            if (reverb_channel_cnt != in_channel_cnt) {
+                after_process_size = (after_process_size * reverb_channel_cnt) / in_channel_cnt;
+                if (after_process_size > kara->buf_len) {
+                    // use conversion_buffer for saving data after channel expand
+                    if (after_process_size > in->conversion_buffer_size) {
+                        in->conversion_buffer = aml_audio_realloc(in->conversion_buffer, after_process_size);
+                        if (!in->conversion_buffer) {
+                            AM_LOGE("channel adjust conversion_buffer malloc error");
+                            return -1;
+                        }
+                        in->conversion_buffer_size = after_process_size;
+                    }
+                    read_buff = kara->buf;
+                    out_buff = in->conversion_buffer;
+                }
+                after_process_size = adjust_channels(read_buff, in_channel_cnt,
+                                                     out_buff, reverb_channel_cnt,
+                                                     in_sample_size, original_size);
+            }
+
+            /* 2.do reverb process */
             AML_Reverb_Set_Mode(kara->reverb_handle, kara->reverb_mode);
-            AML_Reverb_Process(kara->reverb_handle, kara->buf, kara->buf, original_size >> 2);
-        } else {
-            // todo after reverb support more input config
+            AML_Reverb_Process(kara->reverb_handle, out_buff, out_buff, after_process_size >> 2);
+
+            /* 3.channel adjust to original mic channel */
+            if (reverb_channel_cnt != in_channel_cnt) {
+                int reverb_out_size = after_process_size;
+                after_process_size = (after_process_size * in_channel_cnt) / reverb_channel_cnt;
+                read_buff = out_buff;
+                out_buff = kara->buf;
+                after_process_size = adjust_channels(read_buff, reverb_channel_cnt,
+                                                     out_buff, in_channel_cnt,
+                                                     in_sample_size, reverb_out_size);
+            }
         }
     }
     if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) || in->debug) {
@@ -599,8 +647,6 @@ static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
     proxy_config.channels = profile_get_default_channel_count(profile);
     proxy_config.rate = profile_get_default_sample_rate(profile);
     proxy_config.format = profile_get_default_format(profile);
-    proxy_config.period_size = USB_DEFAULT_PERIOD_SIZE;
-    proxy_config.period_count = USB_DEFAULT_PERIOD_COUNT;
 
     /* in config for channel adjust and mix */
     in->cfg.channelCnt = proxy_config.channels;
@@ -624,6 +670,14 @@ static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
         AM_LOGE("proxy prepare fail");
         goto err;
     }
+
+    /*re config period size by vendor*/
+    unsigned int vendor_period_size = aml_usb_reconfig_period_size(in->proxy.alsa_config.period_size,
+                                                                   in->proxy.alsa_config.rate);
+    in->proxy.alsa_config.period_size = vendor_period_size;
+    in->proxy.alsa_config.period_count *= 2; // default period_count from proxy is 2
+    AM_LOGI("usb vendor_period_size = %d period_count = %d",
+             in->proxy.alsa_config.period_size, in->proxy.alsa_config.period_count);
 
     AM_LOGI("proxy_prepare configs: channels %d format %d rate %d",
             proxy_config.channels, proxy_config.format, proxy_config.rate);
@@ -681,7 +735,11 @@ static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
     if (KARA_OUTPUT_TYPE_SW_MIX == kara->kara_output_type) {
         // do nothing
     } else if (KARA_OUTPUT_TYPE_HW_MIX == kara->kara_output_type) {
-        kara_init_hw_mixer(kara);
+        init_ret = kara_init_hw_mixer(kara);
+        if (init_ret < 0) {
+            kara->kara_output_type = KARA_OUTPUT_TYPE_SW_MIX;
+            AM_LOGD("hw mixer init error and adapt to sw mixer");
+        }
     } else {
         // add for other mixer type
     }
@@ -799,7 +857,11 @@ static int kara_open_linein_micphone(struct kara_manager *kara, struct audioCfg 
     if (KARA_OUTPUT_TYPE_SW_MIX == kara->kara_output_type) {
         // do nothing
     } else if (KARA_OUTPUT_TYPE_HW_MIX == kara->kara_output_type) {
-        kara_init_hw_mixer(kara);
+        init_ret = kara_init_hw_mixer(kara);
+        if (init_ret < 0) {
+            kara->kara_output_type = KARA_OUTPUT_TYPE_SW_MIX;
+            AM_LOGD("hw mixer init error and adapt to sw mixer");
+        }
     } else {
         // add for other mixer type
     }
@@ -982,6 +1044,24 @@ int karaoke_get_audioCfg_from_ms12_info(struct audioCfg *cfg, struct aml_ms12_de
     cfg->format = ms12_info->data_type;
     cfg->channelCnt = ms12_info->output_ch;
     cfg->sampleRate = ms12_info->output_sr;
+    cfg->frame_size = cfg->channelCnt *
+                      pcm_format_to_bits(aml_pcm_format_from_audio_format(cfg->format)) / 8;
+
+    AM_LOGI("format=%d, channel=%d, sampleRate=%d", cfg->format, cfg->channelCnt, cfg->sampleRate);
+    return ret;
+}
+
+int karaoke_get_audioCfg_from_data_info(struct audioCfg *cfg, audio_data_info_t *data_info)
+{
+    int ret = 0;
+    if (!cfg || !data_info) {
+        AM_LOGE("parameter invalid");
+        ret = -EINVAL;
+        return ret;
+    }
+    cfg->format = data_info->audio_format;
+    cfg->channelCnt = audio_channel_count_from_out_mask(data_info->channel_mask);
+    cfg->sampleRate = 48000; // always 48000 in data_info from aml_audio_pcm_output
     cfg->frame_size = cfg->channelCnt *
                       pcm_format_to_bits(aml_pcm_format_from_audio_format(cfg->format)) / 8;
 

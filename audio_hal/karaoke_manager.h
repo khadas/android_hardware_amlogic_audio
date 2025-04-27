@@ -26,6 +26,7 @@
 #include <hardware/audio.h>
 #include "aml_audio_resample_manager.h"
 #include "aml_audio_mixer.h"
+#include "aml_audio_types_def.h"
 
 struct audioCfg;
 struct aml_ms12_dec_info;
@@ -125,6 +126,8 @@ int karaoke_check_mix_output(struct kara_manager *karaoke, void *buffer, size_t 
 int karaoke_get_audioCfg_from_ms12_info(struct audioCfg *cfg, struct aml_ms12_dec_info *ms12_info);
 /* karaoke get audio config from pcm_config */
 int karaoke_get_audioCfg_from_pcm_config(struct audioCfg *cfg, struct pcm_config *pcm_cfg);
+/* karaoke get audio config from audio_data_info_t */
+int karaoke_get_audioCfg_from_data_info(struct audioCfg *cfg, audio_data_info_t *data_info);
 /* karaoke close */
 int karaoke_close(struct kara_manager *kara);
 

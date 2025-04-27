@@ -1104,6 +1104,26 @@ ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
     size_t output_buffer_bytes = 0;
     audio_data_info_t out_data_info = { 0 };
 
+#ifdef SUPPORT_KARAOKE
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    /*do mix usb mic karaoke*/
+    struct kara_manager *kara = &adev->usb_audio.karaoke;
+    if (karaoke_get_on(kara) && !karaoke_get_start(kara)) {
+        karaoke_get_audioCfg_from_data_info(&kara->mixout_config, data_info);
+    }
+    karaoke_check_mix_output(kara, (void *)buffer, bytes);
+    /*do mix linein mic karaoke*/
+    struct kara_manager *linein_kara = &adev->linein_karaoke;
+    if (karaoke_get_on(linein_kara) && !karaoke_get_start(linein_kara)) {
+        karaoke_get_audioCfg_from_data_info(&linein_kara->mixout_config, data_info);
+        /*fix usb mic noise issue when linein mic work after usb*/
+        if (karaoke_get_start(kara))
+            karaoke_close(kara);
+    }
+    karaoke_check_mix_output(linein_kara, (void *)buffer, bytes);
+#endif
+
     if (audio_hal_data_processing((struct audio_stream_out *)stream, buffer, bytes, data_info, &output_buffer, &output_buffer_bytes, &out_data_info) == 0) {
         ret = hw_write(stream, output_buffer, output_buffer_bytes, &out_data_info);
     }

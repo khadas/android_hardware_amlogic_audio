@@ -84,6 +84,7 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         config->engineer_Mode_Audio_Config = aml_get_jason_int_value("Engineer_Mode_Audio_Config", 0);
         config->ai_de_config = aml_get_jason_int_value("Effect_Ai_De_Config", 0);
         config->sbr_spk_ott_hbr_same_tdm = aml_get_jason_int_value("SBR_Speaker_OTT_HBR_Same_TDM", 0);
+        config->global_Mic_Device_Type = aml_get_jason_int_value("Global_Mic_Device_Type_Config", 0);
         /* End: Audio Setting UI/Core relevant configurations */
 
         /* get config of alsa device id for builtinmic, default -1 for using pdm device */
@@ -155,6 +156,13 @@ char * get_parameters_from_json_config(struct audio_board_config *board_config, 
     }  else if (!strcmp(keys, "Effect_Ai_De_Config")) {
         sprintf(temp_buf, "Effect_Ai_De_Config=%s",
              (board_config->ai_de_config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Global_Mic_Device_Type_Config")) {
+        sprintf(temp_buf, "Global_Mic_Device_Type_Config=%s",
+            (board_config->global_Mic_Device_Type == 0 ? "0" :\
+            (board_config->global_Mic_Device_Type == 1 ? "1" :\
+            (board_config->global_Mic_Device_Type == 2 ? "2" :\
+            (board_config->global_Mic_Device_Type == 3 ? "3" : "0")))));
         return strdup(temp_buf);
     }
 

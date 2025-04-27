@@ -45,6 +45,7 @@
 #include "audio_hal_debug.h"
 #include "audio_usb_hal.h"
 #include "aml_malloc_debug.h"
+#include "aml_android_utils.h"
 
 static void stream_lock_init(struct stream_lock *lock) {
     pthread_mutex_init(&lock->lock, (const pthread_mutexattr_t *) NULL);
@@ -432,17 +433,31 @@ static ssize_t in_read(struct audio_stream_in *stream, void* buffer, size_t byte
 
 #ifdef SUPPORT_KARAOKE
     struct kara_manager *karaoke = &usb_device->karaoke;
+    kara_record_type_t record_type = KARA_RECORD_TYPE_MIC_ORIGINAL; // default original
+    karaoke_set_mic_record(karaoke, true);
     if (karaoke_get_on(karaoke) || karaoke_get_start(karaoke)) {
+        /* recorder need free usb mic when karaoke on */
         if (!in->standby) {
             //device_lock(in->adev);
             proxy_close(&in->proxy);
             //device_unlock(in->adev);
             in->standby = true;
             karaoke_set_enable(karaoke, true);
-            AM_LOGD("karaoke is on, audio record steam do standby!");
+            AM_LOGD("karaoke is on, audio record stream do standby!");
         }
-
-        return read_from_kara_buffer(stream, buffer, bytes);
+        /* original mic data read by karaoke manager */
+        if (record_type == KARA_RECORD_TYPE_MIC_ORIGINAL) {
+            if (karaoke_get_mic_record(karaoke)) {
+                ret = karaoke->read(karaoke, buffer, bytes);
+            }
+         /* data after volume process in karaoke manager */
+        } else if (record_type == KARA_RECORD_TYPE_MIC_AFTER_VOLUME) {
+            ret = read_from_kara_buffer(stream, buffer, bytes);
+        }
+        if (ret >= 0 && get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
+            aml_dump_audio_bitstreams("/data/audio/in_read_usb_from_kara.raw", buffer, bytes);
+        }
+        return ret;
     }
 #endif
 
@@ -503,6 +518,10 @@ static ssize_t in_read(struct audio_stream_in *stream, void* buffer, size_t byte
             memset(buffer, 0, num_read_buff_bytes);
     } else {
         num_read_buff_bytes = 0; // reset the value after USB headset is unplugged
+    }
+
+    if (num_read_buff_bytes > 0 && get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
+        aml_dump_audio_bitstreams("/data/audio/in_read_usb.raw", buffer, num_read_buff_bytes);
     }
 
 err:
@@ -695,6 +714,12 @@ int adev_open_usb_input_stream(struct usb_audio_device *hw_dev,
             in->conversion_buffer_size = 0;
 
             *stream_in = &in->stream;
+
+            /*re config period size by vendor*/
+            unsigned int vendor_period_size = aml_usb_reconfig_period_size(in->proxy.alsa_config.period_size,
+                                                                           in->proxy.alsa_config.rate);
+            in->proxy.alsa_config.period_size = vendor_period_size;
+            AM_LOGI("usb reconfig period_size = %d", in->proxy.alsa_config.period_size);
 
             /* Save this for adev_dump() */
             //adev_add_stream_to_list(in->adev, &in->adev->input_stream_list, &in->list_node);

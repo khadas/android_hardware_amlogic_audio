@@ -129,6 +129,15 @@ struct audio_board_config {
       >= 0: specific alsa device id for builtinmic
     */
     int builtinmic_alsa_dev_id;
+
+    /*
+      The type of Global Mic for UI
+      0: None
+      1: USB
+      2: Linein
+      3: USB + Linein
+    */
+    int global_Mic_Device_Type;
 };
 
 void aml_audio_board_config_init(struct audio_board_config *config);
