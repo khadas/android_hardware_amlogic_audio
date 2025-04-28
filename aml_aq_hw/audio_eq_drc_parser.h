@@ -199,6 +199,9 @@ struct eq_drc_data {
     char    ext_amp_name[MAX_NAME_SIZE];
     struct  audio_eq_drc_info_s *ext_attr[MAX_EXT_AMP_NUM];
     struct  audio_user_setting_s user_setting;
+    int     aed_lch_volume;
+    int     aed_rch_volume;
+    int     aed_master_volume;
 };
 
 #ifdef __cplusplus

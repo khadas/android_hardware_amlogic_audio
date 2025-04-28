@@ -84,6 +84,7 @@ int set_output_device_avail(struct aml_audio_device *adev, audio_devices_t devic
 *   -use_fade: Using HW fade in/out unit impl device mute effect
 */
 int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device, bool enable, bool use_fade);
+int set_output_aed_mute(struct aml_audio_device *adev, audio_devices_t device, bool enable, bool use_fade);
 
 /*
 * Function: get output device mute or un-mute state
@@ -101,7 +102,7 @@ bool is_PureOTT_active(struct aml_audio_device *adev);
 
 
 /* new & init & release & get uniq instance */
-struct audio_hw_resource_mgr *get_hw_resource_manger(struct aml_audio_device *adev);
+struct audio_hw_resource_mgr *get_hw_resource_manager(struct aml_audio_device *adev);
 int init_audio_hw_resource_mgr(struct aml_audio_device *adev, struct aml_mixer_handle *mixer_ctrl);
 void destroy_hw_resource_mgr(struct aml_audio_device *adev);
 

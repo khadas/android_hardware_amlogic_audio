@@ -29,6 +29,12 @@ int eq_drc_release(struct eq_drc_data *pdata);
 int ext_eq_mode_set(struct eq_drc_data *pdata, int eq_mode, int amp_num);
 int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms);
 void get_AQ_parameters(const struct audio_hw_device *dev, char *temp_buf, const char *keys);
+int aml_get_aed_default_master_volume(struct audio_hw_device *dev, int *master_vol);
+int aml_get_aed_master_volume(struct audio_hw_device *dev, int *master_vol);
+int aml_set_aed_master_volume(struct audio_hw_device *dev, int master_vol);
+int aml_get_aed_default_lrch_volume(struct audio_hw_device *dev, int *lch_volume, int *rch_volume);
+int aml_get_aed_lrch_volume(struct audio_hw_device *dev, int *lch_volume, int *rch_volume);
+int aml_set_aed_lrch_volume(struct audio_hw_device *dev, int lch_volume, int rch_volume);
 
 #ifdef __cplusplus
 }

@@ -353,7 +353,6 @@ typedef struct media_sync_info{
     int ref_count;
 } media_sync_info_t;
 
-
 #define HDMI_ARC_MAX_FORMAT  20
 struct aml_audio_device {
     struct audio_hw_device hw_device;
@@ -650,6 +649,7 @@ struct aml_audio_device {
     bool is_dtg_case;//dtg case at the UK
     void *zero_data_detect_list;
     void *ms12_post_mixer;
+    void *aml_command_worker;
 };
 
 struct meta_data {

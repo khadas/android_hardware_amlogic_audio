@@ -137,6 +137,7 @@
 #include "audio_dummy_streamout.h"
 #include "aml_audio_stream_base.h"
 #include "aml_fast_mixer.h"
+#include "aml_audio_command_worker.h"
 
 //audio content recognize function
 #include "aml_ai_audio.h"
@@ -3814,6 +3815,11 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
     case AUDIO_DEVICE_OUT_FM:
         break;
     case AUDIO_DEVICE_OUT_SPEAKER:
+        if (enable) {
+            /*mute delay unmute invoke speaker_fadeout/speaker_fadein to depop*/
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPEAKER, 1900 /*ms*/);
+            aml_audio_sleep(10*1000);//sleep 10ms to keep mute_delay_unmute done.
+        }
         do_output_device_routing(adev, AUDIO_DEVICE_OUT_SPEAKER, enable);
         break;
     case AUDIO_DEVICE_OUT_BUS:
@@ -3838,7 +3844,10 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
             /*when arc is connected, disable dap*/
             set_ms12_full_dap_disable(&adev->ms12, enable);
         }
-        set_output_device_mute(adev, AUDIO_DEVICE_OUT_HDMI_ARC, !enable, false);
+        //arc routing need to force routing, this can replace output_device_mute with output_device_routing.
+        enable_device_force_routing(adev, true);
+        do_output_device_routing(adev, AUDIO_DEVICE_OUT_HDMI_ARC, enable);
+        enable_device_force_routing(adev, false);
         if (enable == false) {
             struct aml_arc_hdmi_desc * hdmi_descs = get_arc_hdmi_cap(adev);
             hdmi_descs->mat_fmt.MAT_PCM_48kHz_only = false;
@@ -7970,6 +7979,8 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
     dprintf(fd, "[AML_HAL]      SPEAKER gain    : %10f |  HDMI gain         :    %f\n",
         aml_dev->sink_gain[OUTPORT_SPEAKER], aml_dev->sink_gain[OUTPORT_HDMI]);
     dprintf(fd, "[AML_HAL]      ms12 main mute  : %10d\n", aml_dev->ms12.is_muted);
+    dprintf(fd, "[AML_HAL]      aed master vol  : %10d\n", aml_dev->eq_data.aed_master_volume);
+    dprintf(fd, "[AML_HAL]      aed l/r ch vol  : %10d | %10d\n", aml_dev->eq_data.aed_lch_volume, aml_dev->eq_data.aed_rch_volume);
 
     dprintf(fd, "[AML_HAL]      PCM(AAC/HEAAC/MPEG-L1~L3) data only do pre attenuation for DTV-patch&System PCM on DRC-RF mode\n");
     dprintf(fd, "[AML_HAL]      system sound target: %2d dB\n", aml_dev->ms12.system_sound_target);
@@ -8120,7 +8131,6 @@ void adev_ms12_cleanup(struct audio_hw_device *dev) {
     return;
 }
 
-
 static int adev_close(hw_device_t *device)
 {
     struct aml_audio_device *adev = (struct aml_audio_device *)device;
@@ -8223,6 +8233,8 @@ static int adev_close(hw_device_t *device)
 
     destroy_async_write_thread();
     aml_deinit_zero_detect_list(&adev->zero_data_detect_list);
+
+    aml_audio_cmd_worker_thread_destroy(adev);
 
     //Releasing the shared buffer should be after releasing other modules.
     if (adev->out_16_buf) {
@@ -8660,6 +8672,12 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     /* init arc hdmi capability manager */
     if (init_hdmi_capability_manager(adev) < 0) {
         ALOGE("%s() line:%d error! new hdmi_capability_manager failed", __func__, __LINE__);
+        ret = -EINVAL;
+        goto err_adev;
+    }
+
+    if (aml_audio_cmd_worker_thread_create(adev) < 0) {
+        ALOGE("%s() line:%d error! new aml_audio_cmd_worker_thread_create failed", __func__, __LINE__);
         ret = -EINVAL;
         goto err_adev;
     }

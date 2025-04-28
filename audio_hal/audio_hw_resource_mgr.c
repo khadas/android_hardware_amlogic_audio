@@ -30,6 +30,7 @@
 #include "audio_hw_utils.h"
 #include "audio_hw.h"
 #include "alsa_device_parser.h"
+#include "aml_audio_command_worker.h"
 
 #define MIXER_XML_PATH "/vendor/etc/mixer_paths.xml"
 //#define DEBUG_DUMP_PORT_INFO 1
@@ -98,7 +99,7 @@ typedef struct audio_hw_resource_mgr
     pthread_mutex_t lock;
 } audio_hw_resource_mgr;
 
-struct audio_hw_resource_mgr *get_hw_resource_manger(struct aml_audio_device *adev);
+struct audio_hw_resource_mgr *get_hw_resource_manager(struct aml_audio_device *adev);
 
 static inline struct port_info_map * get_in_port_info_map(struct audio_hw_resource_mgr *mgr, int port_id)
 {
@@ -231,26 +232,26 @@ static inline void update_avail_device_l(struct audio_hw_resource_mgr *mgr, audi
 
 enum IN_PORT get_active_inport(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     return mgr->active_inport;
 }
 
 audio_devices_t get_avail_in_devices(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     return mgr->in_avail_devices;
 }
 
 audio_devices_t get_avail_out_devices(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     return mgr->out_avail_devices;
 }
 
 
 void set_inport_gain(struct aml_audio_device *adev, enum IN_PORT port, float gain)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     struct port_info_map * port_info = get_in_port_info_map(mgr, port);
     if (!port_info) {
         AM_LOGW("Waring,  port_info = NULL for in_port:%d", port);
@@ -262,7 +263,7 @@ void set_inport_gain(struct aml_audio_device *adev, enum IN_PORT port, float gai
 
 float get_inport_gain(struct aml_audio_device *adev, enum IN_PORT port)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     struct port_info_map * port_info = get_in_port_info_map(mgr, port);
     if (!port_info) {
         AM_LOGW("Waring, port_info = NULL for in_port:%d return 0.0", port);
@@ -274,7 +275,7 @@ float get_inport_gain(struct aml_audio_device *adev, enum IN_PORT port)
 
 float get_active_inport_gain(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     enum IN_PORT port = mgr->active_inport;
     if (port == INPORT_NULL) {
         AM_LOGW("Waring! active_inport = NULL return 0.0");
@@ -292,7 +293,7 @@ float get_active_inport_gain(struct aml_audio_device *adev)
 
 int set_input_device_avail(struct aml_audio_device *adev, audio_devices_t in_device, bool enable)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     int inport;
     int ret = android_dev_convert_to_hal_dev(in_device, &inport);
     if (ret < 0) {
@@ -313,7 +314,7 @@ int set_input_device_avail(struct aml_audio_device *adev, audio_devices_t in_dev
 
 int set_output_device_avail(struct aml_audio_device *adev, audio_devices_t device, bool enable)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     int inport;
     bool is_earc_connected = false;
     int ret = android_dev_convert_to_hal_dev(device, &inport);
@@ -356,38 +357,38 @@ int set_output_device_avail(struct aml_audio_device *adev, audio_devices_t devic
 
 bool is_HDMI_connected(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     return (mgr->bHDMIConnected ? true : false);
 }
 
 bool is_HDMI_reconnected(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     return mgr->bHDMIConnected_update;
 }
 
 void set_HDMI_reconnected_flag(struct aml_audio_device *adev, bool enable)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     mgr->bHDMIConnected_update = enable;
 }
 
 bool is_arc_connected(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     return mgr->bHDMIARCon;
 }
 
 bool is_earc_connected(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     return mgr->bHDMIEARCon;
 }
 
 //which source DMA is selected for input port
 int set_audio_source_routing(struct aml_audio_device *adev, enum input_source audio_source)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     int ret = 0;
     bool is_auge = alsa_device_is_auge();
     int src = audio_source;
@@ -426,7 +427,7 @@ int set_audio_source_routing(struct aml_audio_device *adev, enum input_source au
 
 void enable_device_force_routing(struct aml_audio_device *adev, bool enable)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     pthread_mutex_lock(&mgr->lock);
     mgr->force_routing = enable;
     pthread_mutex_unlock(&mgr->lock);
@@ -434,7 +435,7 @@ void enable_device_force_routing(struct aml_audio_device *adev, bool enable)
 
 int do_input_device_routing(struct aml_audio_device *adev, audio_devices_t in_device, bool enable)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     struct port_info_map *port_info = NULL;
     int inport;
     int ret = android_dev_convert_to_hal_dev(in_device, &inport);
@@ -515,7 +516,7 @@ routing_done:
 
 int do_output_device_routing(struct aml_audio_device *adev, audio_devices_t out_device, bool enable)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     int outport;
     int ret = android_dev_convert_to_hal_dev(out_device, &outport);
     if (ret < 0 || (out_device == AUDIO_DEVICE_NONE)) {
@@ -579,6 +580,34 @@ int do_output_device_routing(struct aml_audio_device *adev, audio_devices_t out_
             audio_route_apply_path(mgr->ar, "spdif_off");
         }
         break;
+    case AUDIO_DEVICE_OUT_HDMI_ARC:
+        {
+            int extern_arc = 0;
+            if (check_chip_name("t5", 3, mgr->mixer_ctrl) || check_chip_name("t5d", 3, mgr->mixer_ctrl)) {
+                extern_arc = 1;
+            }
+
+            if (enable) {
+                aml_audio_command_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_HDMI_ARC, 400 /*ms*/);
+            } else {
+                /*FIXME: this code should improve with audio_route_apply_path later*/
+                if (extern_arc) {
+                    aml_mixer_ctrl_set_int(mgr->mixer_ctrl, AML_MIXER_ID_SPDIF_MUTE, !enable);
+                } else {
+                    if (is_earc_descrpt())
+                        aml_mixer_ctrl_set_int(mgr->mixer_ctrl, AML_MIXER_ID_ARC_EARC_SPDIFOUT_REG_MUTE, !enable);
+                    else {
+                        /*txhd2 use mixer_paths.xml,forward compatbility*/
+                        if (!check_chip_name("txhd2", 3, mgr->mixer_ctrl))
+                            aml_mixer_ctrl_set_int(mgr->mixer_ctrl, AML_MIXER_ID_HDMI_ARC_AUDIO_ENABLE, enable);
+                    }
+                }
+
+                //currently mute arc/earc immediately
+                aml_audio_command_delay_mute(adev->aml_command_worker, AUDIO_DEVICE_OUT_HDMI_ARC, 0 /*ms*/);
+            }
+        }
+        break;
     default:
         AM_LOGW("Warning! un-support device:0x%x", out_device);
         ret = -EINVAL;
@@ -603,10 +632,9 @@ routing_done:
     return ret;
 }
 
-
 int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device, bool enable, bool use_fade)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     int outport;
     int ret = android_dev_convert_to_hal_dev(device, &outport);
     if (ret < 0 || (device == AUDIO_DEVICE_NONE)) {
@@ -640,7 +668,7 @@ int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device
         port_info->mute = enable;
         break;
     case AUDIO_DEVICE_OUT_HDMI_ARC:
-    case AUDIO_DEVICE_OUT_HDMI:
+        /*FIXME: this code should improve with audio_route_apply_path later*/
         if (extern_arc) {
             aml_mixer_ctrl_set_int(mgr->mixer_ctrl, AML_MIXER_ID_SPDIF_MUTE, enable);
         } else {
@@ -704,10 +732,39 @@ int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device
     return ret;
 }
 
+int set_output_aed_mute(struct aml_audio_device *adev, audio_devices_t device, bool enable, bool use_fade)
+{
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
+    if (device == AUDIO_DEVICE_NONE) {
+        AM_LOGE("Warning! [%s] un-support device:0x%x", (enable? "mute" : "un-mute"), device);
+        return -EINVAL;
+    }
+
+    int master_vol = 0;
+    int ret = 0;
+    pthread_mutex_lock(&mgr->lock);
+    ret = aml_get_aed_default_master_volume((struct audio_hw_device *)adev, &master_vol);
+    if (ret == -1) {
+        AM_LOGW(" get aed volume is null");
+        pthread_mutex_unlock(&mgr->lock);
+        return ret;
+    }
+
+    if (enable) {
+        aml_set_aed_master_volume((struct audio_hw_device *)adev, 0);
+    } else {
+        aml_set_aed_master_volume((struct audio_hw_device *)adev, master_vol);
+    }
+    pthread_mutex_unlock(&mgr->lock);
+    AM_LOGI("device:0x%x mute:%d using_fade:%d", device, enable, use_fade);
+    return 0;
+
+}
+
 bool is_output_device_muted(struct aml_audio_device *adev,
         audio_devices_t device, bool fade_mute)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     struct port_info_map* port_info = NULL;
     int outport = 0, extern_arc = 0, ret = 0;
     bool muted = false;
@@ -730,7 +787,7 @@ bool is_output_device_muted(struct aml_audio_device *adev,
     return muted;
 }
 
-struct audio_hw_resource_mgr *get_hw_resource_manger(struct aml_audio_device *adev)
+struct audio_hw_resource_mgr *get_hw_resource_manager(struct aml_audio_device *adev)
 {
     if (adev->hw_resource_mgr == NULL)
     {
@@ -743,31 +800,31 @@ struct audio_hw_resource_mgr *get_hw_resource_manger(struct aml_audio_device *ad
 
 bool is_TV(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     return mgr->platform_types.is_TV;
 }
 
 bool is_BDS(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     return mgr->platform_types.is_BDS;
 }
 
 bool is_SBR(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     return mgr->platform_types.is_SBR;
 }
 
 bool is_STB(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     return mgr->platform_types.is_STB;
 }
 
 bool is_SBR_active(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     if (mgr->platform_types.is_SBR && adev->enable_soundbar_mode) {
         return true;
     }
@@ -776,7 +833,7 @@ bool is_SBR_active(struct aml_audio_device *adev)
 
 bool is_PureOTT_active(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     if (mgr->platform_types.is_SBR && !adev->enable_soundbar_mode) {
         return true;
     }
@@ -813,7 +870,7 @@ int confirm_chip_type(audio_hw_resource_mgr *mgr)
 
 int init_audio_hw_resource_mgr(struct aml_audio_device *adev, struct aml_mixer_handle *mixer_ctrl)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     if (mixer_ctrl == NULL) {
         AM_LOGE("Error, alsa mixer ctrl = NULL, return!");
         return -EINVAL;
@@ -860,7 +917,7 @@ int init_audio_hw_resource_mgr(struct aml_audio_device *adev, struct aml_mixer_h
 
 void destroy_hw_resource_mgr(struct aml_audio_device *adev)
 {
-    audio_hw_resource_mgr *mgr = get_hw_resource_manger(adev);
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
     if (!mgr) {
         AM_LOGE("Error, hw_source_mgr = NULL!");
         return;

@@ -63,6 +63,8 @@ include $(BUILD_PREBUILT)
     LOCAL_SRC_FILES := \
         audio_hw.c \
         audio_hw_resource_mgr.c \
+        aml_audio_command_worker.c \
+        aml_audio_command_worker_handler.c \
         ../input/tv_patch.c \
         ../input/tv_patch_avsync.c \
         ../input/tv_patch_ctrl.c \

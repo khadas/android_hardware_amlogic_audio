@@ -25,6 +25,7 @@
 
 #include "audio_hw.h"
 #include "audio_eq_drc_compensation.h"
+#include "audio_hw_utils.h"
 #include "aml_volume_utils.h"
 #include "aml_malloc_debug.h"
 #include "aml_EQ_param_gen.h"
@@ -433,10 +434,13 @@ int eq_drc_init(struct eq_drc_data *pdata)
     pdata->p_gain.spdif_arc = 1.0;
     pdata->p_gain.headphone = 1.0;
     pdata->p_gain.media2spk_extra_gain = 1.0;
+    pdata->aed_lch_volume = -1;
+    pdata->aed_rch_volume = -1;
+    pdata->aed_master_volume = -1;
 
     ret = get_model_name(model_name, sizeof(model_name));
     if (ret < 0) {
-        return -1;
+        goto func_exit;
     }
     if (((access(MODEL_SUM_DEFAULT_PATH, F_OK)) != -1)) {
         filename = MODEL_SUM_DEFAULT_PATH;
@@ -472,7 +476,8 @@ int eq_drc_init(struct eq_drc_data *pdata)
         pdata->aml_attr = (struct audio_eq_drc_info_s *)aml_audio_calloc(1, sizeof(struct audio_eq_drc_info_s));
         if (!pdata->aml_attr) {
             ALOGE("%s: calloc amlogic audio_eq_drc_info_s failed", __FUNCTION__);
-            return -1;
+            ret = -1;
+            goto func_exit;
         }
 
         parse_audio_eq_drc_status(dev_cfg[ini_file_index].ini_file, pdata->aml_attr);
@@ -487,7 +492,8 @@ int eq_drc_init(struct eq_drc_data *pdata)
     codec_index =  output_get_codec_config();
     if (codec_index < 0) {
         ALOGE("%s: can not parser codec AMP :%d\n", __FUNCTION__, codec_index);
-        return 0;
+        ret = 0;
+        goto func_exit;
     }
     if (codec_index == codec_aml)
         ini_file_index = 1;
@@ -501,7 +507,8 @@ int eq_drc_init(struct eq_drc_data *pdata)
             pdata->ext_attr[i] = (struct audio_eq_drc_info_s *)aml_audio_calloc(1, sizeof(struct audio_eq_drc_info_s));
             if (!pdata->ext_attr[i]) {
                 ALOGE("%s: calloc amlogic audio_eq_drc_info_s failed", __FUNCTION__);
-                return -1;
+                ret = -1;
+                goto func_exit;
             }
             pdata->ext_attr[i]->id = i;
             parse_audio_eq_drc_status(dev_cfg[ini_file_index].ini_file, pdata->ext_attr[i]);
@@ -516,7 +523,30 @@ int eq_drc_init(struct eq_drc_data *pdata)
         }
     }
 
-    return 0;
+func_exit:
+    //get default volume for aed module in init function.
+    {
+        int lch_vol = 0, rch_vol = 0, master_vol = 0;
+        int ret_val = 0;
+        ret_val = aml_get_aed_lrch_volume((struct audio_hw_device *)adev_get_handle(), &lch_vol, &rch_vol);
+        if (ret_val == -1) {
+            pdata->aed_lch_volume = -1;
+            pdata->aed_rch_volume = -1;
+        } else {
+            pdata->aed_lch_volume = lch_vol;
+            pdata->aed_rch_volume = rch_vol;
+        }
+
+        ret_val = aml_get_aed_master_volume((struct audio_hw_device *)adev_get_handle(), &master_vol);
+        if (ret_val == -1) {
+            pdata->aed_master_volume = -1;
+        } else {
+            pdata->aed_master_volume = master_vol;
+        }
+
+        AM_LOGI(" ret_val:%d,  aed l/rch_volume:%d %d, master_volume:%d", ret_val, pdata->aed_lch_volume, pdata->aed_rch_volume, pdata->aed_master_volume);
+    }
+    return ret;
 }
 
 int eq_drc_release(struct eq_drc_data *pdata)
@@ -624,6 +654,73 @@ void get_AQ_parameters(const struct audio_hw_device *dev, char *temp_buf, const 
 exit:
     ALOGI("%s(), [%s]", __func__, temp_buf);
     return;
+}
+
+int aml_get_aed_default_master_volume(struct audio_hw_device *dev, int *master_vol)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *)dev;
+    int ret = 0;
+
+    *master_vol = adev->eq_data.aed_master_volume;
+    if (*master_vol < 0) {
+        ret = -1;
+    }
+    return ret;
+}
+
+int aml_get_aed_master_volume(struct audio_hw_device *dev, int *master_vol)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *)dev;
+    int ret = 0;
+
+    *master_vol = aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_AED_MASTER_VOLUME);
+    if (*master_vol < 0) {
+        ret = -1;
+    }
+    return ret;
+}
+
+int aml_set_aed_master_volume(struct audio_hw_device *dev, int master_vol)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *)dev;
+
+    aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_MASTER_VOLUME, master_vol);
+    return 0;
+}
+
+int aml_get_aed_default_lrch_volume(struct audio_hw_device *dev, int *lch_volume, int *rch_volume)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *)dev;
+    int ret = 0;
+
+    *lch_volume = adev->eq_data.aed_lch_volume;
+    *rch_volume = adev->eq_data.aed_rch_volume;
+    if (*lch_volume < 0 || *rch_volume < 0) {
+        ret = -1;
+    }
+    return ret;
+}
+
+int aml_get_aed_lrch_volume(struct audio_hw_device *dev, int *lch_volume, int *rch_volume)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *)dev;
+    int ret = 0;
+
+    *lch_volume = aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_AED_LCH_VOLUME);
+    *rch_volume = aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_AED_RCH_VOLUME);
+    if (*lch_volume < 0 || *rch_volume < 0) {
+        ret = -1;
+    }
+    return ret;
+}
+
+int aml_set_aed_lrch_volume(struct audio_hw_device *dev, int lch_volume, int rch_volume)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *)dev;
+
+    aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_LCH_VOLUME, lch_volume);
+    aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_RCH_VOLUME, rch_volume);
+    return 0;
 }
 
 int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
@@ -881,16 +978,13 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
     if (ret >= 0) {
         if (val == 0) {
             if (adev->eq_data.aml_attr != NULL) {
-                aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_LCH_VOLUME, adev->eq_data.aml_attr->volume.ch1);
-                aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_RCH_VOLUME, adev->eq_data.aml_attr->volume.ch2);
+                aml_set_aed_lrch_volume(dev, adev->eq_data.aml_attr->volume.ch1, adev->eq_data.aml_attr->volume.ch2);
             } else {
-                ALOGE("aml_attr is NULL, check AMLOGIC_SOC.ini path, use default value");
-                aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_LCH_VOLUME, 207);
-                aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_RCH_VOLUME, 207);
+                ALOGW("aml_attr is NULL, use default value from eq_data");
+                aml_set_aed_lrch_volume(dev, adev->eq_data.aed_lch_volume, adev->eq_data.aed_rch_volume);
             }
         } else {
-            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_LCH_VOLUME, 0);
-            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_RCH_VOLUME, 0);
+            aml_set_aed_lrch_volume(dev, 0, 0);
         }
         if (adev->eq_data.aml_attr != NULL) {
             ALOGI("cmd_aed_lr_ch_volume_mute = %d, ch1 = %d, ch2 = %d", val, adev->eq_data.aml_attr->volume.ch1, adev->eq_data.aml_attr->volume.ch2);
@@ -902,13 +996,13 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
     if (ret >= 0) {
         if (val == 0) {
             if (adev->eq_data.aml_attr != NULL) {
-                aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_MASTER_VOLUME, adev->eq_data.aml_attr->volume.master);
+                aml_set_aed_master_volume(dev, adev->eq_data.aml_attr->volume.master);
             } else {
                 ALOGE("aml_attr is NULL, check AMLOGIC_SOC.ini path, use default value");
-                aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_MASTER_VOLUME, 831);
+                aml_set_aed_master_volume(dev, adev->eq_data.aed_master_volume);
             }
         } else {
-            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_MASTER_VOLUME, 0);
+            aml_set_aed_master_volume(dev, 0);
         }
         if (adev->eq_data.aml_attr != NULL) {
             ALOGI("cmd_aed_master_volume_mute = %d, master_volume_value = %d", val, adev->eq_data.aml_attr->volume.master);
