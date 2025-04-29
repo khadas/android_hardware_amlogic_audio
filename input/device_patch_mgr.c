@@ -67,7 +67,7 @@ typedef struct patch_manager
     pthread_mutex_t lock;
     pthread_mutex_t listnode_lock;
 
-    // operations of patch manger
+    // operations of patch manager
     create_patch_t create_patch;
     release_patch_t release_patch;
 
@@ -90,7 +90,7 @@ typedef struct patch_manager
 } patch_manager;
 
 
-//Patch manger APIs
+//Patch manager APIs
 static inline void acquire_patch_mgr_lock(struct patch_manager *patch_mgr)
 {
     pthread_mutex_lock(&patch_mgr->lock);
@@ -101,7 +101,7 @@ static inline void release_patch_mgr_lock(struct patch_manager *patch_mgr)
     pthread_mutex_unlock(&patch_mgr->lock);
 }
 
-//Patch manger list APIs
+//Patch manager list APIs
 static inline void acquire_patchlist_mgr_lock(struct patch_manager *patch_mgr)
 {
     pthread_mutex_lock(&patch_mgr->listnode_lock);
