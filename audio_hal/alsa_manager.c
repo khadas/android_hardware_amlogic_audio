@@ -240,6 +240,10 @@ int aml_alsa_output_open(struct audio_stream_out *stream) {
             config = &(adev->ms12_config);
             device = ms12->device;
             path = "dcv/dap";
+        } else if (is_SBR(adev)) {
+            config->channels = bd_config->default_alsa_ch;
+            config->format = PCM_FORMAT_S32_LE;
+            path = "dcv/sbr";
         }
     }
     int card = adev->card;
