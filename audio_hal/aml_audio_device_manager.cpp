@@ -222,11 +222,19 @@ void aml_audio_output_routing(struct aml_audio_device* adev, void* output_device
         aml_audio_device_to_string(output_device, str2Buf));
     unordered_set<audio_devices_t>* pPreDev = static_cast<unordered_set<audio_devices_t>*>(adev->cur_out_devices);
     unordered_set<audio_devices_t>* pCurDev = static_cast<unordered_set<audio_devices_t>*>(output_device);
+    void* temp_devices = NULL;
+    aml_audio_device_create(&temp_devices);
+    unordered_set<audio_devices_t>* pTempDev = static_cast<unordered_set<audio_devices_t>*>(temp_devices);
     for (audio_devices_t device : *pPreDev) {
+        aml_audio_device_add(temp_devices, device);
+    }
+    for (audio_devices_t device : *pTempDev) {
         if (pCurDev->find(device) == pCurDev->end()) {
             aml_audio_outport_enable(adev, device, false);
         }
     }
+    aml_audio_device_destroy(&temp_devices);
+
     for (audio_devices_t device : *pCurDev) {
         if (pPreDev->find(device) == pPreDev->end()) {
             aml_audio_outport_enable(adev, device, true);
