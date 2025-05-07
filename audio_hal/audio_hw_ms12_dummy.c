@@ -397,17 +397,21 @@ int stereo_pcm_output(void *buffer __unused, void *priv_data __unused, size_t si
     return 0;
 }
 
-int bitstream_output(void *buffer __unused, void *priv_data __unused, size_t size __unused)
+int bitstream_output(void *buffer __unused, void *priv_data __unused, size_t size __unused, audio_format_t data_format __unused)
 {
     return 0;
 }
 
 
-int spdif_bitstream_output(void *buffer __unused, void *priv_data __unused, size_t size __unused)
+int spdif_bitstream_output(void *buffer __unused, void *priv_data __unused, size_t size __unused, audio_format_t data_format __unused)
 {
     return 0;
 }
 
+int hbr_bitstream_output(void *buffer __unused, void *priv_data __unused, size_t size __unused, audio_format_t data_format __unused)
+{
+    return 0;
+}
 
 int mat_bitstream_output(void *buffer __unused, void *priv_data __unused, size_t size __unused)
 {
