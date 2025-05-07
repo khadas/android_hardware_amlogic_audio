@@ -697,7 +697,63 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
             return ndk::ScopedAStatus::ok();
         }
     }
-    auto result = Module::setAudioPortConfig(aml_suggested,out_suggested,_aidl_return);
+
+    if (in_requested.ext.getTag() == AudioPortExt::Tag::device && in_requested.id != 0) {
+        auto& configs = getConfig().portConfigs;
+        auto existing = configs.end();
+
+        if (existing = findById<AudioPortConfig>(configs, in_requested.id);
+            existing == configs.end()) {
+            LOG(ERROR) << __func__ << ": existing port config id "<< in_requested.id << " not found";
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+        const int portId = existing != configs.end() ? existing->portId : in_requested.portId;
+        if (portId == 0) {
+            LOG(ERROR) << __func__ << ": requested port config does not specify portId";
+          return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+
+        auto& ports = getConfig().ports;
+        auto portIt = findById<AudioPort>(ports, portId);
+        if (portIt == ports.end()) {
+            LOG(ERROR) << __func__ << ": requested port config points to non-existent portId " << portId;
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+
+        AudioProfile portProfile;
+        const auto& format = in_requested.format.value();
+        if (in_requested.format.has_value() && existing->format != in_requested.format && findAudioProfile(*portIt, format, &portProfile)) {
+            if (mRetryportIds.find(in_requested.portId) == mRetryportIds.end()) {
+                mRetryportIds.insert(in_requested.portId);
+                *out_suggested = *existing;
+                out_suggested->format = portProfile.format;
+                out_suggested->channelMask = *portProfile.channelMasks.begin();
+                out_suggested->sampleRate = Int{.value = *portProfile.sampleRates.begin()};
+                LOG(DEBUG) << __func__ << " return out_suggested :" << out_suggested->toString();
+                return ndk::ScopedAStatus::ok();
+            } else {
+                mRetryportIds.erase(in_requested.portId);
+            }
+        }
+    }
+
+    auto fillConfig = [this,&aml_suggested](const AudioPort& port, AudioPortConfig* config) {
+        if (port.ext.getTag() == AudioPortExt::device) {
+            for (const auto& profile : port.profiles) {
+                if (aml_suggested.format == profile.format) {
+                    config->format = profile.format;
+                    config->channelMask = *profile.channelMasks.begin();
+                    config->sampleRate = Int{.value = *profile.sampleRates.begin()};
+                    config->flags = port.flags;
+                    config->ext = port.ext;
+                    LOG(DEBUG) << __func__ << "use profile" << " profile:" << profile.toString();
+                    return true;
+                }
+            }
+        }
+        return generateDefaultPortConfig(port, config);
+    };
+    auto result = Module::setAudioPortConfigImpl(aml_suggested, fillConfig, out_suggested, _aidl_return);
 
     if (result.isOk() && in_requested.gain.has_value() &&  in_requested.ext.getTag() == AudioPortExt::Tag::device) {
         struct audio_port_config halPortConfig;
