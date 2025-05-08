@@ -536,8 +536,7 @@ static size_t out_get_buffer_size (const struct audio_stream *stream)
         } else if (out->flags & AUDIO_OUTPUT_FLAG_IEC958_NONAUDIO) {
             size = AC3_PERIOD_SIZE;
         } else {
-            /*for issue SWPL-69439, we need increase the buf size*/
-            size = (DEFAULT_PLAYBACK_PERIOD_SIZE << 2);
+            size = DIRECT_DDP_BUFSIZE;
         }
         break;
     case AUDIO_FORMAT_E_AC3:
@@ -575,13 +574,7 @@ static size_t out_get_buffer_size (const struct audio_stream *stream)
         }
         break;
     case AUDIO_FORMAT_AC4:
-        /*
-         *1.offload write interval is 10ms
-         *2.aml_ac4 data rate: aml_ac4 frame size=16391 frame rate =23440 sample rate=48000
-         *       16391Bytes/42.6ms
-         *3.set the audio hal buffer size as 8192 Bytes, it is about 24ms
-         */
-        size = (DEFAULT_PLAYBACK_PERIOD_SIZE << 4);
+        size = DIRECT_DDP_BUFSIZE;
         break;
     case AUDIO_FORMAT_DOLBY_TRUEHD:
         if (out->flags & AUDIO_OUTPUT_FLAG_IEC958_NONAUDIO) {
