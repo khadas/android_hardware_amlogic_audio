@@ -282,7 +282,10 @@ static inline void set_patch_running_mgr(struct patch_manager *patch_mgr, bool e
 
 static inline bool is_same_patch_source_mgr(struct patch_manager *patch_mgr, enum patch_src_assort patch_src)
 {
-    return (patch_mgr->patch_src == patch_src ? true : false);
+    if (patch_src == SRC_DTV)
+        return (patch_mgr->patch_src == patch_src ? true : false);
+    else
+        return (patch_mgr->tv_patch_src == patch_src ? true : false);
 }
 
 static inline void set_patch_source_mgr(struct patch_manager *patch_mgr, enum patch_src_assort patch_src)
