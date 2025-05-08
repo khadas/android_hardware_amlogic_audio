@@ -7809,9 +7809,11 @@ static int adev_release_audio_patch(struct audio_hw_device *dev,
     }
 
     patch_set = get_patch_set_by_handle(patch_manager, handle);
-    patch = &patch_set->audio_patch;
-    if (patch->sources[0].type == AUDIO_PORT_TYPE_DEVICE && patch->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) {
-        aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_PCM);
+    if (patch_set != NULL) {
+        patch = &patch_set->audio_patch;
+        if (patch->sources[0].type == AUDIO_PORT_TYPE_DEVICE && patch->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) {
+            aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_PCM);
+        }
     }
 
     if (aml_dev) {
