@@ -168,7 +168,7 @@ include $(BUILD_PREBUILT)
         libamlresampler \
         libamlparser \
         libamlspeed \
-        libalsautils \
+        libalsautilsv2 \
         libdmabufheap \
         android.hardware.bluetooth.audio-V4-ndk \
         libbluetooth_audio_session_aidl \
