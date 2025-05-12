@@ -2374,6 +2374,31 @@ int dolby_ms12_deep_buffer_process(
     return ret;
 }
 
+void dolby_ms12_deep_buffer_reset(struct audio_stream_out *stream)
+{
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    ALOGD("%s enter", __func__);
+    pthread_mutex_lock(&ms12->lock);
+    if (ms12->dolby_ms12_enable) {
+        if (ms12->deep_buf_virtual_buf_handle != NULL) {
+            audio_virtual_buf_close(&ms12->deep_buf_virtual_buf_handle);
+            ms12->deep_buf_virtual_buf_handle = NULL;
+        }
+        memset(&ms12->deep_buf_audio_timestamp, 0, sizeof(ms12->deep_buf_audio_timestamp));
+        ms12->deep_buf_audio_frame_pos = 0;
+        ms12->deep_buf_audio_base_pos = 0;
+        ms12->deep_buf_audio_skip = 0;
+        ms12->last_deep_buf_audio_cost_pos = 0;
+        ms12->deep_buf_write2alsa_status = false;
+    }
+    ms12->last_deep_buf_stream_frames = dolby_ms12_get_consumed_deep_buffer_audio();
+    ALOGI("%s : ms12.last_deep_buf_stream_frames %" PRIu64 "", __func__, adev->ms12.last_deep_buf_stream_frames);
+    adev->deep_buf_audio_frame_written = 0;
+    pthread_mutex_unlock(&ms12->lock);
+    ALOGD("%s leave", __func__);
+}
 
 /*
  *@brief dolby ms12 app process

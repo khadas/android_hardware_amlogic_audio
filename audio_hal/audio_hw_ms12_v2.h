@@ -152,6 +152,7 @@ int dolby_ms12_deep_buffer_process(
     , size_t bytes
     , size_t *used_size);
 
+void dolby_ms12_deep_buffer_reset(struct audio_stream_out *stream);
 
 enum MS12_PCM_TYPE {
     NORMAL_LPCM = 0,

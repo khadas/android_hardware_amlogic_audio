@@ -356,6 +356,7 @@ struct dolby_ms12_desc {
     uint64_t deep_buf_audio_base_pos;
     uint64_t deep_buf_audio_skip;
     uint64_t last_deep_buf_audio_cost_pos;
+    uint64_t last_deep_buf_stream_frames;
     bool deep_buf_write2alsa_status;
     uint64_t measure_last_frame_us;
     uint64_t measure_new_frame_us;

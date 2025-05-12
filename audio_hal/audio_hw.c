@@ -7766,6 +7766,11 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
     aml_audio_ease_close(aml_out->audio_stream_ease);
     aml_volume_shaper_release(&aml_out->volume_shaper);
 
+    // usb deep buffer
+    if ((aml_out->flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER) && eDolbyMS12Lib == adev->dolby_lib_type) {
+        dolby_ms12_deep_buffer_reset(stream);
+    }
+
     if (aml_out->streamType == STREAM_PCM_HWSYNC) {
         aml_stream_delete_timer(adev, aml_out);
     }

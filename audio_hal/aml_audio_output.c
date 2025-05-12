@@ -1028,6 +1028,13 @@ ssize_t hw_write (struct audio_stream_out *stream
 
         /* check deep buffer audio position */
         deep_buf_total_cost = dolby_ms12_get_consumed_deep_buffer_audio();
+        if (deep_buf_total_cost < adev->ms12.last_deep_buf_stream_frames) {
+            ALOGE("%s invalid last_deep_buf_stream_frames %" PRIu64 " reset to %" PRIu64 "", __func__,
+                adev->ms12.last_deep_buf_stream_frames, deep_buf_total_cost);
+            adev->ms12.last_deep_buf_stream_frames = deep_buf_total_cost;
+        }
+        deep_buf_total_cost -= adev->ms12.last_deep_buf_stream_frames;
+
         if (adev->ms12.last_deep_buf_audio_cost_pos != deep_buf_total_cost) {
             struct timespec ts;
             clock_gettime(CLOCK_MONOTONIC, &ts);
