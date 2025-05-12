@@ -1616,8 +1616,15 @@ void tv_do_ease(struct aml_stream_out *out, void *write_buf, size_t write_bytes)
                 }
             }
             if (is_ms12_case) {
+                //Experiments on the effects of "fade" and "ease" have been conducted locally.
+                //For scenarios such as exiting, switching sources, or channel changing, although the fade effect can be observed in the data
+                //when using decoder mute (volume process), pop noise occurs because the data stored in the mix codec buffer is relatively large
+                //(at least 100ms or more) and gets flushed before being fully output. Therefore, the continuous_mute interface is only used to
+                //perform fade in a timely manner before mixing. However, the current fade duration is only 15ms, which is insufficient for fade-in.
+                //As a result, the existing logic for ease will continue to be used for now
                 if (out->ease_config.ease_mode == EaseOut) {
-                    set_ms12_decoder_mute(&out->stream, true, out->ease_config.duration_ms);
+                    set_ms12_decoder_continuous_mute(&out->stream, true);
+                    //set_ms12_decoder_mute(&, true, out->ease_config.duration_ms);
                 } else if (out->ease_config.ease_mode == EaseIn) {
                     set_ms12_decoder_mute(&out->stream, false, out->ease_config.duration_ms);
                 }
@@ -1665,7 +1672,7 @@ void tv_set_ease(struct aml_stream_out *out, int ease_mode)
         case DO_FADE_AT_HAL:
             if (ease_mode == EaseOut) {
                 if (is_ms12_case) {
-                    need_do_fade = !aml_dev->ms12.is_muted;
+                    need_do_fade = !out->is_decoder_muted;
                 } else {
                     if (aml_dev->audio_ease) {
                         float vol_now = aml_audio_ease_get_current_volume(out->audio_stream_ease);

@@ -137,7 +137,6 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
             if (val == AM_AOUT_OUTPUT_LRMIX)
                 val = AM_AOUT_OUTPUT_STEREO;
             dtv_audio_info->output_mode = val;
-            adev->sound_track_mode = val;
             break;
         case AUDIO_DTV_PATCH_CMD_SET_MUTE:
             AM_LOGI("Amlogic_HAL - %s: TV-Mute:%d.", __FUNCTION__,val);
@@ -1374,7 +1373,7 @@ void *audio_dtv_patch_output_threadloop(void *data)
     stream_config.sample_rate = 48000;
     stream_config.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
     stream_config.format = instance->aformat;
-
+    bool is_ms12_case = (eDolbyMS12Lib == aml_dev->dolby_lib_type);
 #ifdef TV_AUDIO_OUTPUT
     instance->output_sink = AUDIO_DEVICE_OUT_SPEAKER;
 #else
@@ -1404,7 +1403,20 @@ void *audio_dtv_patch_output_threadloop(void *data)
     AM_LOGI("output_speed=%f,dtvsync_enable=%d\n", aml_out->output_speed, aml_out->dtvsync_enable);
 
     instance->dtv_stream_out.stream_out = aml_out;
-    tv_set_ease(aml_out, EaseIn);
+    //When DTV starts playing, the stream volume is 0.
+    //However, under the MS12 case, the default value of decoder mute is "false";
+    //under non-MS12 cases, the current_volume, start_volume, and target_volume of the ease effect will all be 1.0.
+    //This situation will cause the DTV to skip the ease-in effect during the startup process, resulting in pop noise.
+    if (!aml_out->is_decoder_muted) {
+        if (is_ms12_case) {
+            set_ms12_decoder_mute(&instance->dtv_stream_out.stream_out->stream, true, 0);
+        } else {
+            aml_out->audio_stream_ease->current_volume = 0.0;
+            aml_out->audio_stream_ease->start_volume   = 0.0;
+            aml_out->audio_stream_ease->target_volume  = 0.0;
+        }
+        tv_set_ease(aml_out, EaseIn);
+    }
 
     AM_LOGI("path_index %d create a output stream %p success now!!!\n ", dtv_audio_info->demux_id, stream_out);
 
@@ -1418,7 +1430,6 @@ void *audio_dtv_patch_output_threadloop(void *data)
     aml_audio_set_cpu_affinity(true);
 
     while (!instance->output_thread_exit) {
-
         if (instance->dtv_audio_state == AUDIO_DTV_PATCH_DECODER_STATE_PAUSED) {
             usleep(1000);
             continue;
@@ -1747,6 +1758,7 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
 
             if (cmd == AUDIO_DTV_PATCH_CMD_PAUSE) {
                 AM_LOGI("now start  pause  the audio decoder now \n");
+                tv_set_ease(dtv_audio_instance->dtv_stream_out.stream_out, EaseOut);
                 if (dtvsync->mediasync) {
                     aml_dtvsync_setPause(dtvsync, true);
                 }
@@ -1773,6 +1785,8 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                 if (dtvsync) {
                     aml_dtvsync_setPause(dtvsync, false);
                 }
+
+                tv_set_ease(dtv_audio_instance->dtv_stream_out.stream_out, EaseIn);
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_RUNNING;
             } else if (cmd == AUDIO_DTV_PATCH_CMD_STOP) {
 
@@ -2499,7 +2513,6 @@ int out_standby_dtv_stream_for_tunerframework(struct audio_stream *stream)
     if (aml_out->stream_status == STREAM_STANDBY) {
         return ret;
     }
-
     cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_RESET_OUTPUT);
     ret = dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, cmd);
     aml_out->stream_status = STREAM_STANDBY;
