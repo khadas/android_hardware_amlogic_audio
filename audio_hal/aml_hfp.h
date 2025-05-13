@@ -85,6 +85,7 @@ struct hfp_module {
     bool   is_hfp_running;
     bool   mic_mute;
     unsigned int hfp_card;
+    bool   is_hfp_pcm_rx;
 };
 
 struct aec_context {

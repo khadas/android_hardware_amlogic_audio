@@ -49,6 +49,7 @@ struct hfp_module hfpmod = {
     .is_hfp_running = 0,
     .mic_mute = 0,
     .hfp_card = 0,
+    .is_hfp_pcm_rx = 0,
 };
 
 struct pcm_config pcm_config_hfp = {
@@ -565,7 +566,7 @@ static int32_t start_hfp(struct aml_audio_device *adev,
     adev->card = card;
     hfpmod.hfp_card = card;//maybe for refine to use, ex: move open pcm to respective thread
 
-    pcm_ul_rd_index = HFP_UL_RD_DEVICE;//hfp_pcm_tx(pdmin)
+    pcm_ul_rd_index = alsa_device_update_pcm_index(PORT_LOOPBACK, CAPTURE);;//hfp_pcm_tx(loopbacka)
     pcm_ul_wr_index = HFP_UL_WR_DEVICE;//hfp_sco_rx(tdma_out)
     pcm_dl_rd_index = HFP_DL_RD_DEVICE;//hfp_sco_tx(tdma_in)
     pcm_dl_wr_index = HFP_DL_WR_DEVICE;//hfp_pcm_rx(tdmb_out)
@@ -589,6 +590,7 @@ static int32_t start_hfp(struct aml_audio_device *adev,
     if (NULL == hfpmod.hfp_pcm_rx) {
         //default reuse the pcm*p for speaker
         //need refine the pcm_config_hfp with 8 channel
+        hfpmod.is_hfp_pcm_rx = true;
         hfpmod.hfp_pcm_rx = pcm_open(adev->card,
                                      pcm_dl_wr_index,
                                      PCM_OUT, &pcm_config_hfp_hfp_rx);
@@ -718,9 +720,10 @@ static int32_t stop_hfp(struct aml_audio_device *adev)
         pcm_close(hfpmod.hfp_sco_tx);
         hfpmod.hfp_sco_tx = NULL;
     }
-    if (hfpmod.hfp_pcm_rx) {
+    if (hfpmod.hfp_pcm_rx && hfpmod.is_hfp_pcm_rx) {
         pcm_close(hfpmod.hfp_pcm_rx);
         hfpmod.hfp_pcm_rx = NULL;
+        hfpmod.is_hfp_pcm_rx = false;
     }
     if (hfpmod.hfp_pcm_tx) {
         pcm_close(hfpmod.hfp_pcm_tx);
