@@ -197,7 +197,7 @@
  * PCM_FHD_2997 > -7 ~ -23
  * PCM_FHD_5994 > -10 ~ -24
  */
-#define  AVSYNC_NONMS12_TUNNEL_STB_DDP_HDMI_LATENCY                     (30)//through HDMI,  target is [-40, 40]
+#define  AVSYNC_NONMS12_TUNNEL_STB_DDP_HDMI_LATENCY                     (-10)//through HDMI,  target is [-40, 40]
 
 #define  AVSYNC_NONMS12_TUNNEL_STB_PCM_LATENCY_PROPERTY             "vendor.media.audio.hal.nonms12.tunnel.stb.pcm"
 #define  AVSYNC_NONMS12_TUNNEL_STB_DDP_CVBS_LATENCY_PROPERTY        "vendor.media.audio.hal.nonms12.tunnel.stb.ddp_cvbs"
