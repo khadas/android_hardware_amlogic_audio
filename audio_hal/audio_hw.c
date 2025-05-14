@@ -424,6 +424,15 @@ static int check_input_parameters(uint32_t sample_rate, audio_format_t format, i
         }
     }
 
+    /* default config used for Dynamically fill the supported audioprofile */
+    if ((0 == sample_rate && AUDIO_FORMAT_DEFAULT == format && AUDIO_CHANNEL_NONE == channel_count) &&
+        (devices & AUDIO_DEVICE_IN_LINE ||
+         devices & AUDIO_DEVICE_IN_SPDIF ||
+         devices & AUDIO_DEVICE_IN_HDMI ||
+         devices & AUDIO_DEVICE_IN_HDMI_ARC)) {
+        return 0;
+    }
+
     if (devices & AUDIO_DEVICE_IN_HDMI_ARC)
         return 0;
 
