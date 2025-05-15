@@ -5735,8 +5735,12 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
         }
 
         /*the main stream is closed, we should update the sink format now*/
-        if (adev->active_outputs[STREAM_PCM_NORMAL] && (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS) && !get_dev_patch(adev)) {
-            get_sink_format(&adev->active_outputs[STREAM_PCM_NORMAL]->stream);
+        if ((adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS) && !get_dev_patch(adev)) {
+            if (adev->active_outputs[STREAM_PCM_NORMAL]) {
+                get_sink_format(&adev->active_outputs[STREAM_PCM_NORMAL]->stream);
+            } else if (adev->active_outputs[STREAM_PCM_DEEP_BUF]) {
+                get_sink_format(&adev->active_outputs[STREAM_PCM_DEEP_BUF]->stream);
+            }
         }
 
         if (ms12->dolby_ms12_enable) {
