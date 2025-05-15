@@ -509,4 +509,6 @@ int get_ms12_main_dec_info(struct audio_stream_out *stream, Aml_MS12_DecInfo_t *
 int set_ms12_fadein_max_detect_time_ms(int time_ms);
 void ms12_close_all_spdifout(struct dolby_ms12_desc *ms12);
 
+void set_ms12_decoder_sleep_time(struct audio_stream_out *stream, int time_us);
+
 #endif //end of _AUDIO_HW_MS12_H_

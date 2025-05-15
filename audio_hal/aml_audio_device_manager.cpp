@@ -156,6 +156,10 @@ audio_devices_t aml_audio_device_get_one_ext_device(void* pHandle) {
     return AUDIO_DEVICE_OUT_SPEAKER;
 }
 
+#if 0
+// High frequency function call:
+// Always call : operator new(unsigned int) -> je_malloc,
+// Replace by C style function, to save tiny/poor cpu loading.
 audio_devices_t aml_audio_device_get_one_bt_device(void* pHandle) {
     const vector<audio_devices_t> btDevices = {
         AUDIO_DEVICE_OUT_BLUETOOTH_A2DP,
@@ -173,6 +177,29 @@ audio_devices_t aml_audio_device_get_one_bt_device(void* pHandle) {
     }
     return AUDIO_DEVICE_NONE;
 }
+#else
+audio_devices_t aml_audio_device_get_one_bt_device(void* pHandle) {
+    int i = 0;
+    audio_devices_t device = AUDIO_DEVICE_NONE;
+    const audio_devices_t btDevices[] = {
+        AUDIO_DEVICE_OUT_BLUETOOTH_A2DP,
+        AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES,
+        AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER,
+        AUDIO_DEVICE_OUT_BLE_HEADSET,
+        AUDIO_DEVICE_OUT_BLE_SPEAKER,
+        AUDIO_DEVICE_OUT_BLE_BROADCAST,
+        AUDIO_DEVICE_OUT_HEARING_AID,
+    };
+
+    for (i = 0; i < sizeof(btDevices)/sizeof(btDevices[0]); i++) {
+        device = btDevices[i];
+        if (aml_audio_device_contains(pHandle, device)) {
+            return device;
+        }
+    }
+    return AUDIO_DEVICE_NONE;
+}
+#endif
 
 enum OUT_PORT aml_audio_device_get_single_device(void* pHandle) {
     R_CHECK_POINTER_LEGAL(OUTPORT_SPEAKER, pHandle,);

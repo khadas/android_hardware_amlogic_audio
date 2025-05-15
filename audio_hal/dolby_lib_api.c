@@ -145,8 +145,8 @@ aml_ms12_version_t *is_ms12_lib_match(void *hDolbyMS12LibHandle) {
         }
         if (match_ms12_version == NULL) {
             ALOGI("ms12 version match fail");
-            ALOGI("current ms12 version:%s", (*FunDolbMS12GetVersion)());
-            ALOGI("current ms12 dev version:%s", (*FunDolbMS12GetDevVersion)());
+            ALOGI("current ms12 version:%s", FunDolbMS12GetVersion != NULL ? (*FunDolbMS12GetVersion)() : "");
+            ALOGI("current ms12 dev version:%s", FunDolbMS12GetDevVersion != NULL ? (*FunDolbMS12GetDevVersion)() : "");
             ALOGI("ms12 support version:");
             for (int i = 0; i < SUPPORT_MS12_DEV_NUM; i++) {
                 ALOGI("ms12 version: %s, ms12 dev version: %s", support_dolby_version[i].version, support_dolby_version[i].dev_version);

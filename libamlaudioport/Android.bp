@@ -50,6 +50,8 @@ cc_library_shared {
         "libhardware",
        "libbinder_ndk",
        "libmedia_helper",
+        "libamaudioutils",
+        "libamaudioutils_boot",
     ],
     static_libs: [
         "android.hardware.common-V2-ndk",
