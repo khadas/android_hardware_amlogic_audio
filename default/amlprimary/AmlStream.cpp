@@ -243,13 +243,13 @@ ndk::ScopedAStatus AmlStream::setConnectedDevices(
             AmlAidlConversion::analyzeScopedAStatus("mHWDevice","set_parameters",mHWStreamIn->common.set_parameters(&mHWStreamIn->common, param.toString().c_str()));
         }
     }
-    if (auto status = StreamCommonImpl::setConnectedDevices(devices); !status.isOk()) {
-        LOG(ERROR) << __func__ <<" iohand:" << mIoHandle << " StreamCommonImpl::setConnectedDevices error";
-        return status;
-    }
-    if (!mIsInput && mIsPrimaryOutput) {
-        mWorker->setIsConnected(true);
-    }
+    // if (auto status = StreamCommonImpl::setConnectedDevices(devices); !status.isOk()) {
+    //     LOG(ERROR) << __func__ <<" iohand:" << mIoHandle << " StreamCommonImpl::setConnectedDevices error";
+    //     return status;
+    // }
+    //IsConnected always keep true for amlogic hal can get out_write buffer
+    mWorker->setIsConnected(true);
+    mConnectedDevices = devices;
     return ndk::ScopedAStatus::ok();
 }
 
