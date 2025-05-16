@@ -112,7 +112,7 @@ int32_t PtsServ_ioctl(int32_t PServerDevId,
 int64_t lookup_apts_by_data_offset(struct aml_dtv_audio_instance *dtv_audio_instance, int64_t data_offset)
 {
     checkout_pts_offset checkout_pts;
-    struct aml_audio_device *adev = aml_adev_get_handle();
+    int debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_DEBUG);
     int64_t out_pts;
     /*look up the checkin list by dynamic margin size that valued by es data framesize */
     if (dtv_audio_instance->in_read_frame_size  && dtv_audio_instance->pts_margin != dtv_audio_instance->in_read_frame_size) {
@@ -130,7 +130,7 @@ int64_t lookup_apts_by_data_offset(struct aml_dtv_audio_instance *dtv_audio_inst
     } else {
         out_pts = 0;
     }
-    if (adev->debug_flag > 1)
+    if (debug_enable)
         ALOGD("offset:%" PRId64 " PtsServ_checkout_pts64:%" PRId64 " out_pts  %" PRId64 "\n",checkout_pts.offset, checkout_pts.pts_64, out_pts);
 
     return out_pts;
@@ -157,11 +157,11 @@ void dtv_audio_sync_prepare (aml_dec_t *aml_dec, aml_audio_buffer_t *audioBuffer
 void dtv_audio_sync_ms12_raw_check_in (struct audio_stream_out *stream, void *abuffer)
 {
    aml_audio_buffer_t *inBuffer = (aml_audio_buffer_t *)abuffer;
-   struct aml_audio_device *adev = aml_adev_get_handle();
+   int debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_DEBUG);
    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
 
     /* audio data/apts, we send the APTS at first*/
-    if (adev->debug_flag) {
+    if (debug_enable) {
         ALOGI("%s dolby pts %" PRIu64 " decoder_offset =%" PRIu64 "", __func__, inBuffer->apts, aml_out->hwsync->payload_offset);
     }
     if (inBuffer->apts != DTVSYNC_INVALID_PTS) {
@@ -173,8 +173,8 @@ void dtv_audio_sync_ms12_raw_check_in (struct audio_stream_out *stream, void *ab
 
 void dtv_audio_sync_nonms12_pts_update(struct audio_stream_out *stream, dec_data_info_t *dec_pcm_data, int frame_size)
 {
-    struct aml_audio_device *adev = aml_adev_get_handle();
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
     aml_dec_t *aml_dec = aml_out->aml_dec;
     int decoder_remain_size = 0;
     int decoder_latency = 0;

@@ -56,9 +56,7 @@
 #include "aml_stream_manager.h"
 #include "aml_audio_device_manager.h"
 #ifdef ENABLE_DVB_PATCH
-#include "dtv_patch_hal_avsync.h"
 #include "dtv_patch_dtvsync.h"
-#include "dtv_patch.h"
 #endif
 
 #ifdef ENABLE_AUTOMOTIVE_AUDIO_FUNCTION
@@ -2613,7 +2611,7 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
             AM_AOUT_OutputMode_t cur_sound_track_mode = adev->sound_track_mode;
 #ifdef ENABLE_DVB_PATCH
             if (is_dtv_stream_out(stream)) {
-                cur_sound_track_mode = get_dtv_sound_channel_mode(stream);
+                cur_sound_track_mode = get_dtv_sound_channel_mode_wrapper(stream);
             }
 #endif
 
@@ -2623,7 +2621,7 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
 
 #ifdef ENABLE_DVB_PATCH
         if (is_dtv_stream_out(stream)) {
-            dtvsync_process_res ret = dtv_audio_sync_non_ms12_process(stream, abuffer);
+            dtvsync_process_res ret = dtv_audio_sync_non_ms12_process_wrapper(stream, abuffer);
             if (ret == DTVSYNC_AUDIO_DROP) {
                return bytes;
             }

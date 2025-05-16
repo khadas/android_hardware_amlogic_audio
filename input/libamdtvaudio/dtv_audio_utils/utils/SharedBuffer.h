@@ -73,7 +73,7 @@ public:
     //! like edit() but fails if a copy is required
                     SharedBuffer*           attemptEdit() const;
 
-    //! resize and edit the buffer, loose it's content.
+    //! resize and edit the buffer, loose its content.
                     SharedBuffer*           reset(size_t size) const;
 
     //! acquire/release a reference on this buffer

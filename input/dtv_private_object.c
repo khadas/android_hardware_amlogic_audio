@@ -27,82 +27,50 @@
 #include "dtv_patch.h"
 #endif
 
-uint32_t get_dtv_i2s_clock(struct aml_audio_device *adev)
-{
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
-    return dtv_obj->dtv_i2s_clock;
-}
-
-void set_dtv_i2s_clock(struct aml_audio_device *adev, uint32_t i2s_clock)
-{
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
-    dtv_obj->dtv_i2s_clock = i2s_clock;
-}
-
-uint32_t get_dtv_spdif_clock(struct aml_audio_device *adev)
-{
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
-    return dtv_obj->dtv_spdif_clock;
-}
-
-void set_dtv_spdif_clock(struct aml_audio_device *adev, uint32_t spdif_clock)
-{
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
-    dtv_obj->dtv_spdif_clock = spdif_clock;
-}
-
 #ifdef ENABLE_DVB_PATCH
-aml_dtv_audio_context_t *get_dtv_audio_context(struct aml_audio_device *adev)
+aml_dtv_audio_context_t *get_dtv_audio_context(struct aml_audio_device *adev __unused)
 {
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
+    struct dtv_private_object *dtv_obj = get_dtv_object();
     return dtv_obj->aml_dtv_audio_context;
 }
+struct dtv_audio_operations *get_dtv_audio_op()
+{
+
+    struct dtv_audio_operations *dtv_audio_ops = get_dtv_object()->dtv_audio_op;
+    if (!dtv_audio_ops) {
+        dtv_audio_ops = aml_audio_calloc(1, sizeof(struct dtv_audio_operations));
+        if (!dtv_audio_ops) {
+             AM_LOGE("dtv_audio_ops malloc failed ");
+             return NULL;
+        }
+        dtv_audio_wrapper_init(dtv_audio_ops);
+    }
+    get_dtv_object()->dtv_audio_op = dtv_audio_ops;
+    return dtv_audio_ops;
+}
+
 #endif
 
-int get_dtv_sound_mode(struct aml_audio_device *adev)
+void enable_dtv_multi_demux(struct aml_audio_device *adev __unused, int enable)
 {
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
-    return dtv_obj->dtv_sound_mode;
-}
-
-void set_dtv_sound_mode(struct aml_audio_device *adev, int sound_mode)
-{
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
-    dtv_obj->dtv_sound_mode = sound_mode;
-}
-
-float get_dtv_volume(struct aml_audio_device *adev)
-{
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
-    return dtv_obj->dtv_volume;
-}
-
-void set_dtv_volume(struct aml_audio_device *adev, float volume)
-{
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
-    dtv_obj->dtv_volume = volume;
-}
-
-void enable_dtv_multi_demux(struct aml_audio_device *adev, int enable)
-{
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
+    struct dtv_private_object *dtv_obj = get_dtv_object();
     dtv_obj->is_multi_demux = enable;
 }
 
-bool is_dtv_multi_demux(struct aml_audio_device *adev)
+bool is_dtv_multi_demux(struct aml_audio_device *adev __unused)
 {
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
+    struct dtv_private_object *dtv_obj = get_dtv_object();
     return dtv_obj->is_multi_demux;
 }
-void acquire_dtv_mutex_lock(struct aml_audio_device *adev)
+void acquire_dtv_mutex_lock(struct aml_audio_device *adev __unused)
 {
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
+    struct dtv_private_object *dtv_obj = get_dtv_object();
     pthread_mutex_lock(&dtv_obj->dtv_lock);
 }
 
-void release_dtv_mutex_lock(struct aml_audio_device *adev)
+void release_dtv_mutex_lock(struct aml_audio_device *adev __unused)
 {
-   struct dtv_private_object *dtv_obj = get_dtv_object(adev);
+   struct dtv_private_object *dtv_obj = get_dtv_object();
    pthread_mutex_unlock(&dtv_obj->dtv_lock);
 }
 
@@ -129,10 +97,10 @@ static bool is_multi_demux()
     return true;
 }
 
-int init_dtv_object(struct aml_audio_device *adev)
+int init_dtv_object(struct aml_audio_device *adev __unused)
 {
     int ret = 0;
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
+    struct dtv_private_object *dtv_obj = get_dtv_object();
     if (!dtv_obj) {
         ALOGE("%s() Error, dtv_obj = NULL, return!", __func__);
         return -EINVAL;
@@ -148,7 +116,7 @@ int init_dtv_object(struct aml_audio_device *adev)
         return ret;
     } else {
         aml_dtv_audio_context_t *dtv_audio_context = (aml_dtv_audio_context_t *)dtv_obj->aml_dtv_audio_context;
-        create_dtv_cmd_process_thread(dtv_audio_context);
+        create_dtv_cmd_process_thread_wrapper(dtv_audio_context);
         for (int index = 0; index < DVB_DEMUX_SUPPORT_MAX_NUM; index ++) {
             aml_dtvsync_t *dtvsync = &dtv_audio_context->instances[index].dtvsync;
             pthread_mutex_init(&dtvsync->ms_lock, NULL);
@@ -171,15 +139,12 @@ int init_dtv_object(struct aml_audio_device *adev)
     pthread_mutex_init(&dtv_obj->dtv_lock, NULL);
 #endif
 
-    dtv_obj->dtv_sound_mode = 0;
-    /* dtv_volume init , range [0, 1]*/
-    dtv_obj->dtv_volume = 1.0;
     return ret;
 }
 
-int destroy_dtv_object(struct aml_audio_device *adev)
+int destroy_dtv_object(struct aml_audio_device *adev __unused)
 {
-    struct dtv_private_object *dtv_obj = get_dtv_object(adev);
+    struct dtv_private_object *dtv_obj = get_dtv_object();
     if (!dtv_obj) {
         ALOGW("%s() Warning, dtv_obj = NULL!", __func__);
         return -EINVAL;
@@ -189,19 +154,115 @@ int destroy_dtv_object(struct aml_audio_device *adev)
     if (dtv_obj->aml_dtv_audio_context) {
 #if ENABLE_DVB_PATCH
         aml_dtv_audio_context_t *dtv_audio_context = (aml_dtv_audio_context_t *)dtv_obj->aml_dtv_audio_context;
+        struct dtv_audio_operations *dtv_audio_op = get_dtv_audio_op();
         for (int index = 0; index < DVB_DEMUX_SUPPORT_MAX_NUM; index ++) {
             aml_dtvsync_t *dtvsync = &dtv_audio_context->instances[index].dtvsync;
             pthread_mutex_destroy(&dtvsync->ms_lock);
         }
-        release_dtv_cmd_process_thread(dtv_audio_context);
+        release_dtv_cmd_process_thread_wrapper(dtv_audio_context);
         aml_audio_free(dtv_obj->aml_dtv_audio_context);
         pthread_mutex_destroy(&dtv_obj->dtv_lock);
         dtv_obj->aml_dtv_audio_context = NULL;
+        if (dtv_audio_op) {
+           dtv_audio_wrapper_destroy(dtv_audio_op);
+           aml_audio_free(dtv_audio_op);
+        }
 #endif
     }
-
     //free dtv_obj
-    free(dtv_obj);
+    aml_audio_free(dtv_obj);
     return 0;
 }
 
+#if ENABLE_DVB_PATCH
+int enable_dtv_patch_for_tuner_framework_wrapper(void *config, void *stream)
+{
+    return get_dtv_audio_op()->enable_dtv_patch_for_tuner_framework(config, stream);
+}
+int disable_dtv_patch_for_tuner_framework_wrapper(void *stream)
+{
+    return get_dtv_audio_op()->disable_dtv_patch_for_tuner_framework(stream);
+}
+void dtv_audio_sync_prepare_wrapper(void *dec, void *audioBuffer)
+{
+    get_dtv_audio_op()->dtv_audio_sync_prepare(dec, audioBuffer);
+}
+void dtv_audio_sync_ms12_raw_check_in_wrapper (void *stream, void *abuffer)
+{
+    get_dtv_audio_op()->dtv_audio_sync_ms12_raw_check_in(stream, abuffer);
+}
+void dtv_audio_sync_nonms12_pts_update_wrapper(void *stream, void *dec_pcm_data, int frame_size)
+{
+    get_dtv_audio_op()->dtv_audio_sync_nonms12_pts_update(stream, dec_pcm_data, frame_size);
+}
+unsigned int dtv_audio_sync_non_ms12_process_wrapper(void *stream, void *abuffer)
+{
+    return get_dtv_audio_op()->dtv_audio_sync_non_ms12_process(stream, abuffer);
+
+}
+int aml_dtvsync_ms12_process_resample_wrapper(void *stream, void *p_policy)
+{
+    return get_dtv_audio_op()->aml_dtvsync_ms12_process_resample(stream, p_policy);
+}
+void aml_dtvsync_ms12_get_policy_wrapper(void *stream)
+{
+   get_dtv_audio_op()->aml_dtvsync_ms12_get_policy(stream);
+}
+int get_dtv_sound_channel_mode_wrapper(void *stream)
+{
+    return get_dtv_audio_op()->get_dtv_sound_channel_mode(stream);
+}
+int set_dtv_parameters_wrapper(void *dev,void *parms)
+{
+    return get_dtv_audio_op()->set_dtv_parameters(dev,parms);
+}
+int get_dtv_parameters_wrapper(void *dev, const char *keys) {
+    return get_dtv_audio_op()->get_dtv_parameters(dev, keys);
+}
+int dtv_patch_get_latency_wrapper(void *dev) {
+    return get_dtv_audio_op()->dtv_patch_get_latency(dev);
+}
+int dtv_patch_get_es_pts_dts_flag_wrapper(void *dev)
+{
+   return get_dtv_audio_op()->dtv_patch_get_es_pts_dts_flag(dev);
+}
+int dtv_patch_get_cmd_close_status_wrapper(void *dev)
+{
+    return get_dtv_audio_op()->dtv_patch_get_cmd_close_status(dev);
+}
+int dtv_patch_get_decoder_fmt_wrapper(void *dev)
+{
+    return get_dtv_audio_op()->dtv_patch_get_decoder_fmt(dev);
+}
+int dtv_patch_get_ac4_acivie_res_id_wrapper(void *dev)
+{
+    return get_dtv_audio_op()->dtv_patch_get_ac4_acivie_res_id(dev);
+}
+int dtv_patch_get_stream_channels_wrapper(void *dev, int *dtv_NchOriginal, int *dtv_lfepresent)
+{
+    return get_dtv_audio_op()->dtv_patch_get_stream_channels(dev, dtv_NchOriginal, dtv_lfepresent);
+}
+
+int create_dtv_cmd_process_thread_wrapper(void *context)
+{
+    return get_dtv_audio_op()->create_dtv_cmd_process_thread(context);
+}
+int release_dtv_cmd_process_thread_wrapper(void *context)
+{
+    return get_dtv_audio_op()->release_dtv_cmd_process_thread(context);
+}
+
+int release_dtv_patch_wrapper(void *audio_patch)
+{
+    return get_dtv_audio_op()->release_dtv_patch(audio_patch);
+}
+int create_dtv_patch_wrapper(void **audio_patch, int input, int output)
+{
+    return get_dtv_audio_op()->create_dtv_patch(audio_patch, input, output);
+}
+int dtv_patch_set_source_gain_by_address_wrapper(float gain, const char *address)
+{
+    return get_dtv_audio_op()->dtv_patch_set_source_gain_by_address(gain, address);
+}
+
+#endif

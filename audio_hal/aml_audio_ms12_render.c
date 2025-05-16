@@ -25,9 +25,6 @@
 #include <inttypes.h>
 #include "audio_hw.h"
 #include "audio_hw_utils.h"
-#ifdef ENABLE_DVB_PATCH
-#include "dtv_patch.h"
-#endif
 #include "dolby_lib_api.h"
 #include "aml_volume_utils.h"
 #include "audio_hw_ms12.h"
@@ -42,6 +39,10 @@
 #include "audio_hw_resource_mgr.h"
 #include <cutils/properties.h>
 #include <fcntl.h>
+#ifdef ENABLE_DVB_PATCH
+#include "dtv_patch_dtvsync.h"
+#endif
+
 #include "audio_data_process.h"
 #define MS12_MAIN_WRITE_LOOP_THRESHOLD                  (2000)
 #define AUDIO_IEC61937_FRAME_SIZE 4
@@ -307,7 +308,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
     if (bypass_aml_dec) {
 #ifdef ENABLE_DVB_PATCH
         if (dtv_stream_flag) {
-           dtv_audio_sync_ms12_raw_check_in(stream, abuffer);
+           dtv_audio_sync_ms12_raw_check_in_wrapper(stream, abuffer);
         }
 #endif
         /* audio data/apts, then we send the audio data*/
@@ -372,7 +373,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                     }
 #ifdef ENABLE_DVB_PATCH
                     if (dtv_stream_flag) {
-                        dtv_audio_sync_nonms12_pts_update(stream, dec_pcm_data, raw_in_data->data_len);
+                       dtv_audio_sync_nonms12_pts_update_wrapper(stream, dec_pcm_data, raw_in_data->data_len);
                     }
 #endif
                     /* audio data/apts, then we send the audio data*/

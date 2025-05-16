@@ -58,7 +58,6 @@ include $(BUILD_PREBUILT)
     ifeq ($(AUDIOHAL_ENABLE_AIDL), true)
         LOCAL_CFLAGS += -DAUDIOHAL_ENABLE_AIDL
     endif
-
     ifeq ($(TARGET_BUILD_TYPE_SOUNDBAR), true)
         $(info "--- build product type soundbar ---")
         LOCAL_CFLAGS += -DPRODUCT_SOUNDBAR
@@ -196,6 +195,13 @@ include $(BUILD_PREBUILT)
         audio_hwsync_wrap.c \
         audio_mediasync_wrap.c \
 
+    ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
+        LOCAL_CFLAGS += -DENABLE_DVB_PATCH
+        LOCAL_C_INCLUDES += \
+            hardware/amlogic/audio/input/libamdtvaudio/include
+        LOCAL_SRC_FILES += \
+           ../input/dtv_audio_wrapper.c
+    endif
 
     LOCAL_C_INCLUDES += \
         vendor/amlogic/common/mediahal_sdk/include \
@@ -214,22 +220,6 @@ LOCAL_CFLAGS += -DENABLE_AML_ACR
 ifeq ($(BOARD_AUDIO_EFFECT_DTS_VX_VERSION), v2)
 else
     LOCAL_CFLAGS += -DDTS_VX_V4_ENABLE
-endif
-
-
-ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
-        LOCAL_CFLAGS += -DENABLE_DVB_PATCH
-        LOCAL_SRC_FILES += ../input/dtv_patch.c \
-                           ../input/dtv_patch_utils.c \
-                           ../input/dtv_patch_dtvsync.c \
-                           ../input/dtv_patch_hal_avsync.c \
-
-        LOCAL_C_INCLUDES += \
-                hardware/amlogic/audio/dtv_audio_utils/sync \
-                hardware/amlogic/audio/dtv_audio_utils/audio_read_api \
-
-        LOCAL_SHARED_LIBRARIES += \
-                libdvbaudioutils
 endif
 
 ### Automotive audio hal impl ###

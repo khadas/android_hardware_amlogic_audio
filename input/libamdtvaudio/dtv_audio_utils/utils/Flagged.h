@@ -279,7 +279,7 @@ public:
      * incorrect sharing or the flags not having enough bits, the minimum is -1.
      *
      * \param MASK desired mask
-     * \param SHARED_MASK desired shared mask (if this is non-0, T must be an type flagged by
+     * \param SHARED_MASK desired shared mask (if this is non-0, T must be a type flagged by
      *        Flag with a mask that has exactly these bits common with MASK)
      */
     template<typename T, typename Flag, Flag MASK, Flag SHARED_MASK>
@@ -294,7 +294,7 @@ public:
      * Type support utility that calculates whether the flags of T can be combined with MASK.
      *
      * \param MASK desired mask
-     * \param SHARED_MASK desired shared mask (if this is non-0, T MUST be an type flagged by
+     * \param SHARED_MASK desired shared mask (if this is non-0, T MUST be a type flagged by
      *        Flag with a mask that has exactly these bits common with MASK)
      */
     template<

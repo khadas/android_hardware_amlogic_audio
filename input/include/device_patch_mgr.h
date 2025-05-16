@@ -21,6 +21,9 @@
 #include <sys/types.h>
 
 #include "device_patch.h"
+#ifdef ENABLE_DVB_PATCH
+#include "dtv_private_object.h"
+#endif
 
 struct aml_audio_patch;
 struct patch_manager;
@@ -58,7 +61,7 @@ typedef enum tv_source_input_e {
 //get components defined in patch manager
 struct component_noise_gate *get_noise_gate_instance(struct aml_audio_device *adev);
 struct component_picture_mode *get_pic_mode_instance(struct aml_audio_device *adev);
-struct dtv_private_object *get_dtv_object(struct aml_audio_device *adev);
+struct dtv_private_object *get_dtv_object();
 struct tv_private_object *get_tv_object(struct aml_audio_device *adev);
 
 bool is_dev_patch_exist(struct aml_audio_device *adev);

@@ -164,7 +164,7 @@ int out_set_volume_for_tunerframework(struct audio_stream_out *stream, float lef
 int out_set_playback_rate_parameters_for_tunerframework(struct audio_stream_out *stream, const audio_playback_rate_t *playbackRate);
 int out_get_playback_rate_parameters_for_tunerframework(struct audio_stream_out *stream, audio_playback_rate_t *playbackRate);
 int out_get_presentation_position_for_tunerframework (const struct audio_stream_out *stream, uint64_t *frames, struct timespec *timestamp);
-int out_set_params_for_tunerframework(struct audio_stream_out *stream,struct str_parms *parms);
+int out_set_params_for_tunerframework(struct audio_stream *stream, const char *kvpairs);
 #endif
 
 int set_dtv_parameters(struct audio_hw_device *dev, struct str_parms *parms);
@@ -175,4 +175,7 @@ int dtv_patch_get_cmd_close_status(struct aml_audio_device *aml_dev);
 int dtv_patch_get_decoder_fmt(struct aml_audio_device *aml_dev);
 int dtv_patch_get_ac4_acivie_res_id(struct aml_audio_device *aml_dev);
 int dtv_patch_set_source_gain_by_address(float gain, const char *address);
+int dtv_patch_set_volume_for_stream(struct aml_audio_patch *patch, float gain);
+int dtv_patch_get_stream_channels(struct aml_audio_device *aml_dev, int *dtv_NchOriginal, int *dtv_lfepresent);
+
 #endif /* _DTV_PATCH_H_ */

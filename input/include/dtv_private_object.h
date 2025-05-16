@@ -21,43 +21,21 @@
 #include <sys/types.h>
 #include <pthread.h>
 #include <system/audio.h>
-
+#include "dtv_audio_wrapper.h"
 struct dtv_private_object {
-    int dtv_aformat;
-    unsigned int dtv_i2s_clock;
-    unsigned int dtv_spdif_clock;
-
     void *aml_dtv_audio_context;
+	struct dtv_audio_operations *dtv_audio_op;
     pthread_mutex_t dtv_lock;
     /*
       AudioHalWrapper set volume , dtv_volume range [0, 1]
       set process: TsPlayer::SetAudioVolume(volume) -> dtv_volume
     */
-    float dtv_volume; // Todo: This parameter is not used yet
-    //int dtvsync_enable;
-    //float output_speed;
-    //int sub_apid;
-    //int sub_afmt;
-    //int pid;
-    //int demux_id;
     bool is_multi_demux;
-    int dtv_sound_mode;
 };
+
 struct aml_audio_device;
 
-uint32_t get_dtv_i2s_clock(struct aml_audio_device *adev);
-void set_dtv_i2s_clock(struct aml_audio_device *adev, uint32_t i2s_clock);
-
-uint32_t get_dtv_spdif_clock(struct aml_audio_device *adev);
-void set_dtv_spdif_clock(struct aml_audio_device *adev, uint32_t spdif_clock);
-
-struct aml_dtv_audio_context * get_dtv_audio_context(struct aml_audio_device *adev);
-
-int get_dtv_sound_mode(struct aml_audio_device *adev);
-void set_dtv_sound_mode(struct aml_audio_device *adev, int sound_mode);
-
-void set_dtv_volume(struct aml_audio_device *adev, float volume);
-float get_dtv_volume(struct aml_audio_device *adev);
+struct aml_dtv_audio_context *get_dtv_audio_context(struct aml_audio_device *adev);
 
 void enable_dtv_multi_demux(struct aml_audio_device *adev, int enable);
 bool is_dtv_multi_demux(struct aml_audio_device *adev);
@@ -68,4 +46,43 @@ void release_dtv_mutex_lock(struct aml_audio_device *adev);
 //new & init & release instance
 int init_dtv_object(struct aml_audio_device *adev);
 int destroy_dtv_object(struct aml_audio_device *adev);
+
+int enable_dtv_patch_for_tuner_framework_wrapper(void *config, void *stream);
+
+int disable_dtv_patch_for_tuner_framework_wrapper(void *stream);
+
+void dtv_audio_sync_prepare_wrapper(void *dec, void *audioBuffer);
+
+void dtv_audio_sync_ms12_raw_check_in_wrapper (void *stream, void *abuffer);
+
+void dtv_audio_sync_nonms12_pts_update_wrapper(void *stream, void *dec_pcm_data, int frame_size);
+
+unsigned int dtv_audio_sync_non_ms12_process_wrapper(void *stream, void *abuffer);
+
+int aml_dtvsync_ms12_process_resample_wrapper(void *stream, void *p_policy);
+
+void aml_dtvsync_ms12_get_policy_wrapper(void *stream);
+
+int get_dtv_sound_channel_mode_wrapper(void *stream);
+
+int set_dtv_parameters_wrapper(void *dev,void *parms);
+
+int get_dtv_parameters_wrapper(void *dev, const char *keys);
+int dtv_patch_get_latency_wrapper(void *dev);
+int dtv_patch_get_es_pts_dts_flag_wrapper(void *dev);
+
+int dtv_patch_get_cmd_close_status_wrapper(void *dev);
+int dtv_patch_get_decoder_fmt_wrapper(void *dev);
+
+int dtv_patch_get_ac4_acivie_res_id_wrapper(void *dev);
+
+int dtv_patch_get_stream_channels_wrapper(void *dev, int *dtv_NchOriginal, int *dtv_lfepresent);
+int dtv_patch_set_source_gain_by_address_wrapper(float gain, const char *address);
+
+int create_dtv_cmd_process_thread_wrapper(void *context);
+
+int release_dtv_cmd_process_thread_wrapper(void *context);
+int release_dtv_patch_wrapper(void *audio_patch);
+int create_dtv_patch_wrapper(void **audio_patch, int input, int output);
+
 #endif

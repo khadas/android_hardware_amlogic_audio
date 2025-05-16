@@ -28,7 +28,6 @@
 #include "audio_hw_resource_def.h"
 #include "device_patch_mgr.h"
 #include "device_patch.h"
-#include "dtv_patch.h"
 #include "tv_patch.h"
 #include "aml_ng.h"
 #include "audio_hw_utils.h"
@@ -457,7 +456,7 @@ static int create_patch_internal(struct patch_manager *patch_mgr,
         break;
 #ifdef ENABLE_DVB_PATCH
     case PATCH_TYPE_DTV:
-        ret = create_dtv_patch((struct aml_audio_patch **)&patch_set_new->aml_audio_patch,
+        ret = create_dtv_patch_wrapper(&patch_set_new->aml_audio_patch,
                  AUDIO_DEVICE_IN_TV_TUNER_DTV, AUDIO_DEVICE_OUT_SPEAKER);
         if (ret == 0) {
             set_patch_running_mgr(patch_mgr, true);
@@ -505,7 +504,7 @@ int release_patch_internal(struct patch_manager *patch_mgr, int type, aml_audio_
     case PATCH_TYPE_DTV:
 #ifdef ENABLE_DVB_PATCH
        do_input_device_routing(patch_mgr->adev, patch->input_src, false);
-       ret = release_dtv_patch(patch);
+       ret = release_dtv_patch_wrapper(patch);
 #endif
         break;
     default:
@@ -533,8 +532,18 @@ struct component_noise_gate *get_noise_gate_instance(struct aml_audio_device *ad
     return &adev->patch_manager->noise_gate;
 }
 
-struct dtv_private_object *get_dtv_object(struct aml_audio_device *adev)
+struct dtv_private_object *get_dtv_object()
 {
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    if (!adev) {
+        ALOGE("adev NULL !!!");
+        return NULL;
+    }
+
+    if (!adev->patch_manager) {
+        ALOGE("adev->patch_manager NULL !!!");
+        return NULL;
+    }
     struct dtv_private_object *dtv_obj = adev->patch_manager->dtv_obj;
     if (!dtv_obj) {
         dtv_obj = aml_audio_calloc(1, sizeof(struct dtv_private_object));
@@ -1453,7 +1462,7 @@ void set_source_gain_by_device_address(float gain, const char *address)
 
     if (is_dtv_source_address(address)) {
 #ifdef ENABLE_DVB_PATCH
-        dtv_patch_set_source_gain_by_address(gain, address);
+        dtv_patch_set_source_gain_by_address_wrapper(gain, address);
 #endif
     }
     /*for tvserver uses SOURCE_ADTV as address for both dtv an atv,

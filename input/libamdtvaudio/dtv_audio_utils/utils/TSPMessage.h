@@ -122,7 +122,7 @@ struct TSPMessage : public RefBase {
     void extend(const sp<TSPMessage> &other);
 
     // Performs a shallow or deep comparison of |this| and |other| and returns
-    // an TSPMessage with the differences.
+    // a TSPMessage with the differences.
     // Warning: RefBase items, i.e. "objects" are _not_ copied but only have
     // their refcount incremented.
     // This is true for TSPMessages that have no corresponding TSPMessage equivalent in |other|.

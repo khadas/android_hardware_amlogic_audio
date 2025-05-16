@@ -114,12 +114,6 @@
 #include "jb_nano.h"
 #endif
 
-#ifdef ENABLE_DVB_PATCH
-// for dtv playback
-#include "dtv_patch.h"
-#endif
-
-
 /*Google Voice Assistant channel_mask */
 #define BUILT_IN_MIC 12
 
@@ -945,15 +939,7 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
             pthread_mutex_unlock(&adev->lock);
             goto exit;
         }
-#ifdef ENABLE_DVB_PATCH
-        if (dtv_tuner_framework((struct audio_stream_out *)stream)) {
-            ret = out_set_params_for_tunerframework((struct audio_stream_out *)stream, parms);
-            if (ret >= 0) {
-                ALOGD("out_set_params_for_tunerframework (kv: %s)", kvpairs);
-                goto exit;
-            }
-        }
-#endif
+
         int presentation_id = -1;
         ret = str_parms_get_int(parms, AUDIO_PARAMETER_STREAM_PRESENTATION_ID, &presentation_id);
         if (ret >= 0) {
@@ -3642,8 +3628,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     if (dtv_tuner_framework(stream)) {
         /*enter into tuner framework case, we need to stop&release audio dtv patch*/
         ALOGD("[audiohal_kpi] %s %d", __func__, __LINE__);
-        /*coverity[sleep]*/
-        ret = disable_dtv_patch_for_tuner_framework(stream);
+        ret = disable_dtv_patch_for_tuner_framework_wrapper(stream);
         if (!ret) {
             ALOGI("%s: finish releasing patch", __func__);
         }
@@ -4423,11 +4408,12 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
 
 #ifdef ENABLE_DVB_PATCH
     /* deal with dvb cmd */
-    ret = set_dtv_parameters(dev, parms);
+    ret = set_dtv_parameters_wrapper(dev, parms);
     if (ret >= 0) {
         ALOGD("get dtv param(kv: %s)", kvpairs);
         goto exit;
     }
+
 #endif
     /* deal with AQ cmd */
     ret = set_AQ_parameters(dev, parms);
@@ -4991,17 +4977,17 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         return  strdup(temp_buf);
     } else if (strstr (keys, "stream_dra_channel") ) {
 #ifdef ENABLE_DVB_PATCH
-       if (is_dev_patch_exist(adev) && is_same_patch_src(adev, SRC_DTV)) {
-          struct aml_dtv_audio_instance *dtv_audio_instance = (struct aml_dtv_audio_instance *)get_dev_patch(adev);
-          if (dtv_audio_instance->dtv_NchOriginal > 8 || dtv_audio_instance->dtv_NchOriginal < 1) {
-              sprintf (temp_buf, "0.0");
+        int dtv_NchOriginal = 0,dtv_lfepresent = 0;
+        if (dtv_patch_get_stream_channels_wrapper(adev, &dtv_NchOriginal, &dtv_lfepresent) == 0) {
+            if (dtv_NchOriginal > 8 || dtv_NchOriginal < 1) {
+                sprintf (temp_buf, "0.0");
             } else {
-              sprintf(temp_buf, "channel_num=%d.%d", dtv_audio_instance->dtv_NchOriginal,dtv_audio_instance->dtv_lfepresent);
-              ALOGD ("temp_buf=%s\n", temp_buf);
+                sprintf(temp_buf, "channel_num=%d.%d", dtv_NchOriginal, dtv_lfepresent);
+                ALOGD ("temp_buf=%s\n", temp_buf);
             }
-       } else {
-          sprintf (temp_buf, "0.0");
-       }
+        } else {
+            sprintf (temp_buf, "0.0");
+        }
 #endif
        return strdup(temp_buf);
     } else if (strstr(keys, "HDMI Switch")) {
@@ -5022,13 +5008,13 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         return strdup(temp_buf);
     } else if (strstr (keys, "hal_param_dtv_latencyms") ) {
 #ifdef ENABLE_DVB_PATCH
-        int latencyms = dtv_patch_get_latency(adev);
+        int latencyms = dtv_patch_get_latency_wrapper(adev);
         sprintf(temp_buf, "hal_param_dtv_latencyms=%d", latencyms);
 #endif
         ALOGV("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (strstr (keys, "hal_param_audio_output_mode") ) {
-        int audio_output_mode = get_dtv_sound_mode(adev);
+        int audio_output_mode = adev->sound_track_mode;
         sprintf(temp_buf, "hal_param_audio_output_mode=%d", audio_output_mode);
         ALOGD("temp_buf %s", temp_buf);
         return strdup(temp_buf);
@@ -5071,7 +5057,7 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
 #ifdef ENABLE_DVB_PATCH
             //should use the dolby_ms12_get_ac4_active_presentation() before or after get_dolby_ms12_cleanup()
             pthread_mutex_lock(&adev->ms12.lock);
-            active_id_offset = dtv_patch_get_ac4_acivie_res_id(adev);
+            active_id_offset = dtv_patch_get_ac4_acivie_res_id_wrapper(adev);
             pthread_mutex_unlock(&adev->ms12.lock);
 #endif
         }
@@ -5080,7 +5066,7 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         return strdup(temp_buf);
     } else if (strstr (keys, "hal_param_dtv_es_pts_dts_flag") ) {
 #ifdef ENABLE_DVB_PATCH
-        int latencyms = dtv_patch_get_es_pts_dts_flag(adev);
+        int latencyms = dtv_patch_get_es_pts_dts_flag_wrapper(adev);
         sprintf(temp_buf, "hal_param_dtv_es_pts_dts_flag=%d", latencyms);
 #endif
         ALOGV("temp_buf %s", temp_buf);
@@ -5115,14 +5101,14 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         return strdup(temp_buf);
     } else if (strstr (keys, "hal_param_dtv_cmd_close")) {
 #ifdef ENABLE_DVB_PATCH
-        int cmd_close_status = dtv_patch_get_cmd_close_status(adev);
+        int cmd_close_status = dtv_patch_get_cmd_close_status_wrapper(adev);
         sprintf(temp_buf, "hal_param_dtv_cmd_close=%d", cmd_close_status);
 #endif
         ALOGV("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (strstr (keys, "hal_param_dtv_decoder_fmt")) {
 #ifdef ENABLE_DVB_PATCH
-        int decoder_fmt = dtv_patch_get_decoder_fmt(adev);
+        int decoder_fmt = dtv_patch_get_decoder_fmt_wrapper(adev);
         sprintf(temp_buf, "hal_param_dtv_decoder_fmt=%d", decoder_fmt);
 #endif
         ALOGV("temp_buf %s", temp_buf);
@@ -7668,31 +7654,15 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
 
 #if ENABLE_DVB_PATCH
 #if ANDROID_PLATFORM_SDK_VERSION > 29
-    /*valid audio_config means enter in tuner framework case, then we need to create&start audio dtv patch*/
-    ALOGD("%s: dev:%p, fmt:%d, dmx fmt:%d, content id:%d,sync id %d ",
-        __func__, dev, config->offload_info.format, android_fmt_convert_to_dmx_fmt(config->offload_info.format),
-        config->offload_info.content_id, config->offload_info.sync_id);
-    enable_dtv_patch_for_tuner_framework(config, *stream_out);
     aml_out->audioCfg.offload_info.content_id = config->offload_info.content_id;
     aml_out->audioCfg.offload_info.sync_id = config->offload_info.sync_id;
     aml_out->report_latency = 0;
     if (dtv_tuner_framework(*stream_out)) {
-        /*assign pause/resume api for tuner framework output stream.
-          application scenarios like: time shift pause/resume*/
-        aml_out->stream.pause = out_pause_dtv_stream_for_tunerframework;
-        aml_out->stream.resume = out_resume_dtv_stream_for_tunerframework;
-        aml_out->stream.flush = out_flush_dtv_stream_for_tunerframework;
-        aml_out->stream.write = out_write_dtv_stream_for_tunerframework;
-        aml_out->audio_info_change_mask = 0;
-        aml_out->stream.get_presentation_position = out_get_presentation_position_for_tunerframework;
-        aml_out->stream.set_audio_description_mix_level = out_set_audio_description_mix_level;
-        aml_out->stream.get_audio_description_mix_level = out_get_audio_description_mix_level;
-        aml_out->stream.set_dual_mono_mode = out_set_dual_mono_mode;
-        aml_out->stream.get_dual_mono_mode = out_get_dual_mono_mode;
-        aml_out->stream.set_volume = out_set_volume_for_tunerframework;
-        aml_out->stream.set_playback_rate_parameters = out_set_playback_rate_parameters_for_tunerframework;
-        aml_out->stream.get_playback_rate_parameters = out_get_playback_rate_parameters_for_tunerframework;
-        aml_out->stream.common.standby = out_standby_dtv_stream_for_tunerframework;
+        /*valid audio_config means enter in tuner framework case, then we need to create&start audio dtv patch*/
+        ALOGD("%s: dev:%p, fmt:%d, dmx fmt:%d, content id:%d,sync id %d ",
+            __func__, dev, config->offload_info.format, android_fmt_convert_to_dmx_fmt(config->offload_info.format),
+        config->offload_info.content_id, config->offload_info.sync_id);
+        enable_dtv_patch_for_tuner_framework_wrapper(config, *stream_out);
     }
 #endif
 #endif

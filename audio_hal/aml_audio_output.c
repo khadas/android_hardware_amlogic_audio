@@ -46,8 +46,6 @@
 #include "aml_audio_spdifout.h"
 #include "audio_hw_ms12.h"
 #include "audio_hw_ms12_common.h"
-#include "dtv_private_object.h"
-#include "dtv_patch.h"
 #include "audio_hw_resource_mgr.h"
 #include "aml_stream_manager.h"
 #include "aml_audio_device_manager.h"

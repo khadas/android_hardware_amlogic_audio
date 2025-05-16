@@ -657,6 +657,8 @@ struct aml_audio_device {
     pcm_record_delay_t aml_pcm_record_delay;
 };
 
+
+
 struct meta_data {
     uint32_t frame_size;
     uint64_t pts;

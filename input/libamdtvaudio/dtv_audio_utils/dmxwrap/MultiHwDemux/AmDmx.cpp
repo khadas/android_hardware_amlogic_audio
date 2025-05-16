@@ -1000,7 +1000,7 @@ AM_ErrorCode_t AM_DMX_Device::AM_DMX_StopFilter(int fhandle)
         filter->to_be_stopped = true;
         if (filter->enable)
         {
-            /*wait sync exit receve data*/
+            /*wait sync exit receive data*/
             while (filter->receiving) {
                 usleep (5000);
             }

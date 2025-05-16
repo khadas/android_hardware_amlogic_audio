@@ -402,7 +402,7 @@ struct HIDE _TSPData_mover<T, false> {
 };
 
 /**
- * Helper template that deletes an object of a specific type (member) in an TSPUnion.
+ * Helper template that deletes an object of a specific type (member) in a TSPUnion.
  *
  * \param Flagger type flagger class (see TSPData)
  * \param U AUnion object in which the member should be deleted
@@ -643,7 +643,7 @@ public:
 
         static constexpr Flag max_size_stored = MaxSize / Align + 1;
 
-        // T can be converted if it's size is <= MaxSize and it can be converted to one of the Ts
+        // T can be converted if its size is <= MaxSize and it can be converted to one of the Ts
         template<typename T, size_t size>
         using enable_if_can_be_converted = typename std::enable_if<
                 (size / Align < max_size_stored

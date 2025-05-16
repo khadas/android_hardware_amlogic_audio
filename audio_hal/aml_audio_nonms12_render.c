@@ -41,7 +41,7 @@
 #include <cutils/properties.h>
 #include <fcntl.h>
 #include "audio_hw_resource_mgr.h"
-#include "dtv_patch_hal_avsync.h"
+
 #include "audio_hw_ms12.h"
 #include "aml_stream_manager.h"
 #include "audio_data_process.h"
@@ -300,7 +300,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 // aml_dump_audio_bitstreams("/data/vendor/audiohal/dec_data.raw", dec_pcm_data->buf, dec_pcm_data->data_len);
 #ifdef ENABLE_DVB_PATCH
                 if (dtv_stream_flag)
-                    dtv_audio_sync_nonms12_pts_update (stream, dec_pcm_data, raw_in_data->data_len);
+                    dtv_audio_sync_nonms12_pts_update_wrapper(stream, dec_pcm_data, raw_in_data->data_len);
 #endif
                 //TODO: using decoder output buffer format as next processing format
                 //Now, it's wrong so add some handle here

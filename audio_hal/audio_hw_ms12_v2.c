@@ -4735,7 +4735,7 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
                 } else if (async_policy->audiopolicy == DTVSYNC_AUDIO_ADJUST_CLOCK) {
                     //aml_dtvsync_ms12_adjust_clock(stream_out, async_policy->param1);
                 } else if (async_policy->audiopolicy == DTVSYNC_AUDIO_RESAMPLE) {
-                    aml_dtvsync_ms12_process_resample(stream_out, async_policy);
+                    aml_dtvsync_ms12_process_resample_wrapper(stream_out, async_policy);
                 } else if (async_policy->audiopolicy == DTVSYNC_AUDIO_MUTE) {
                     //enable_dtv_underrun_mute(adev, true);
                 } else if (async_policy->audiopolicy == DTVSYNC_AUDIO_NORMAL_OUTPUT) {
@@ -4767,7 +4767,7 @@ void ms12_do_dtv_sync(struct audio_stream_out *stream)
     if (aml_out->dtvsync_enable) {
         aml_dtvsync = (aml_dtvsync_t *)aml_out->hwsync->mediasync;
         if (aml_dtvsync->cur_outapts > DTVSYNC_APTS_THRESHOLD) {
-            aml_dtvsync_ms12_get_policy(stream);
+            aml_dtvsync_ms12_get_policy_wrapper(stream);
         } else {
             ALOGI("Invalid cur_outapts: %" PRId64 "", aml_dtvsync->cur_outapts);
             aml_dtvsync->apolicy.audiopolicy= DTVSYNC_AUDIO_NORMAL_OUTPUT;

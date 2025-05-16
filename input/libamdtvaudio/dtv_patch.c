@@ -159,6 +159,7 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
             break;
         case AUDIO_DTV_PATCH_CMD_SET_DEMUX_INFO:
             dtv_audio_info->demux_id = val;
+            context->dtv_demux_id = val;
             AM_LOGI("demux_id %d",dtv_audio_info->demux_id);
             break;
         case AUDIO_DTV_PATCH_CMD_SET_SECURITY_MEM_LEVEL:
@@ -258,8 +259,8 @@ bool is_need_check_ad_substream(struct aml_dtv_audio_instance *instance) {
 int audio_dtv_patch_parser_process_write(struct package *p_package,
                                          struct aml_dtv_stream_out *dtv_stream_out)
 {
-    struct aml_audio_device *aml_dev = aml_adev_get_handle();
     struct aml_stream_out *aml_out= dtv_stream_out->stream_out;
+    struct aml_audio_device *aml_dev = aml_out->dev;
     struct audio_stream_out *stream_out = (struct audio_stream_out *)aml_out;
     struct aml_dtv_audio_instance *instance = node_to_item(dtv_stream_out, struct aml_dtv_audio_instance, dtv_stream_out);
 
@@ -596,8 +597,8 @@ static ssize_t dtv_audio_package_write(struct package *p_package,
 {
 
     int ret = 0;
-    struct aml_audio_device *aml_dev = aml_adev_get_handle();
     struct aml_stream_out *stream_out= dtv_stream_out->stream_out;
+    struct aml_audio_device *aml_dev = stream_out->dev;
     struct aml_dtv_audio_instance *instance = node_to_item(dtv_stream_out, struct aml_dtv_audio_instance, dtv_stream_out);
     aml_dtv_audiopara_t *dtv_audio_info = &instance->dtv_audio_info;
     if (!p_package  || !p_package->data || !p_package->size) {
@@ -640,7 +641,7 @@ static ssize_t dtv_stream_out_write(struct audio_stream_out *stream_out,
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream_out;
     aml_audio_buffer_info_t *pBuffer = (aml_audio_buffer_info_t *)aml_out->audio_buffer;
     aml_audio_buffer_t *audioBuffer = pBuffer->inBuffer;
-    struct aml_audio_device *adev = aml_adev_get_handle();
+    struct aml_audio_device *adev = aml_out->dev;
     aml_dtv_audiopara_t *dtv_audio_info = NULL;
     int ret = 0;
 
@@ -718,6 +719,7 @@ static int dtv_uio_read(unsigned char *buffer, int buffer_size, int *exit) {
 void *audio_dtv_patch_input_threadloop(void *data)
 {
     struct aml_dtv_audio_instance *dtv_audio_instance = (struct aml_dtv_audio_instance *)data;
+    int debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_DEBUG);
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
     package_list *list = dtv_audio_instance->dtv_package_list;
     void *demux_handle = NULL;
@@ -775,13 +777,13 @@ void *audio_dtv_patch_input_threadloop(void *data)
             if (is_multi_demux) {
                 nRet = Get_MainAudio_Es(demux_handle,&mEsData);
                 if (nRet != AM_AUDIO_Dmx_SUCCESS) {
-                    if (aml_dev->debug_flag)
+                    if (debug_enable)
                         ALOGD("Get_MainAudio_Es failed");
                     pthread_mutex_unlock(&dtv_audio_instance->dtv_input_mutex);
                     usleep(2000);
                     continue;
                 } else {
-                   if (aml_dev->debug_flag)
+                   if (debug_enable)
                        AM_LOGI("mEsData->size %d",mEsData->size);
                 }
             } else {
@@ -829,7 +831,7 @@ void *audio_dtv_patch_input_threadloop(void *data)
                     }
                     data_offset += mEsData->size;
                     main_buffer = NULL;
-                    if (aml_dev->debug_flag)
+                    if (debug_enable)
                        AM_LOGI("mEsData->size %d",mEsData->size);
                 } else {
                     pthread_mutex_unlock(&dtv_audio_instance->dtv_input_mutex);
@@ -852,10 +854,10 @@ void *audio_dtv_patch_input_threadloop(void *data)
                 }
 
                 if (nRet != AM_AUDIO_Dmx_SUCCESS) {
-                    if (aml_dev->debug_flag > 2)
+                    if (debug_enable > 2)
                        AM_LOGI("do not get mEsData");
                     if (!dtv_package_is_empty(list) && ad_try_count++ < try_count_max) {
-                        if (aml_dev->debug_flag > 2)
+                        if (debug_enable > 2)
                             AM_LOGI("try to get ad data again ad_try_count %d", ad_try_count);
                         pthread_mutex_unlock(&dtv_audio_instance->dtv_input_mutex);
                         continue;
@@ -866,7 +868,7 @@ void *audio_dtv_patch_input_threadloop(void *data)
                     ALOGV("do not get ad es data");
                     dtv_audio_info->ad_package_status = AD_PACK_STATUS_HOLD;
                 } else {
-                    if (aml_dev->debug_flag)
+                    if (debug_enable)
                        AM_LOGI("ad data %p size %d pts %0" PRIx64 "",
                            mAdEsData->data,mAdEsData->size, mAdEsData->pts);
 
@@ -960,7 +962,7 @@ dtvsync_queue:
             }
             audio_queue_info.tunit = MEDIASYNC_UNIT_PTS;
             aml_dtvsync_queue_audio_frame(Dtvsync, &audio_queue_info);
-            if (aml_dev->debug_flag > 0)
+            if (debug_enable)
                  AM_LOGI("path_no %d working_channel:%d,queue pts:[%" PRIx64 ",%" PRIx64 "], size:%d,"
                        "dur:%d ms, isneedupdate %d flag %0x.\n",\
                        dtv_audio_info->demux_id, audio_queue_info.isworkingchannel, dtv_package->pts,dtv_audio_instance->last_queue_es_apts,\
@@ -995,7 +997,7 @@ package_queue:
             pthread_mutex_lock(&dtv_audio_instance->mutex);
             ret = dtv_package_add(list, dtv_package);
             if (ret == 0) {
-                if (aml_dev->debug_flag > 0)
+                if (debug_enable)
                     AM_LOGI("pthread_cond_signal dtv_package %p ", dtv_package);
                 pthread_cond_signal(&dtv_audio_instance->cond);
                 pthread_mutex_unlock(&dtv_audio_instance->mutex);
@@ -1041,7 +1043,7 @@ void update_dtv_audio_instance_format_info(struct aml_dtv_audio_instance *instan
 {
     struct aml_stream_out *aml_out = instance->dtv_stream_out.stream_out;
     struct codec_format_info codec_format = {0};
-    struct aml_audio_device *aml_dev = aml_adev_get_handle();
+    struct aml_audio_device *aml_dev = aml_out->dev;
     bool bypass_aml_dec = false;
     if (aml_dev->dolby_lib_type == eDolbyMS12Lib) {
         if (is_dolby_ms12_support_compression_format(aml_out->hal_internal_format)
@@ -1779,14 +1781,14 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                  * When stop after pause, need release output thread.
                  * Or it will lead next channel no sound which has diff format.
                  * And can't add flush action, it maybe will lead freeze.
-                 * */
+                 */
                 release_dtv_output_stream_thread(dtv_audio_instance);
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_RELEASE;
             } else if (cmd == AUDIO_DTV_PATCH_CMD_RESET_OUTPUT) {
                 release_dtv_output_stream_thread(dtv_audio_instance);
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_PREPARED;
                 AM_LOGI("now reset the audio decoder now \n");
-           } else {
+            } else {
                 AM_LOGI("state unsupport state %d cmd %d !\n", dtv_audio_instance->dtv_audio_state, cmd);
             }
             break;
@@ -1990,8 +1992,6 @@ int create_dtv_patch_l(struct aml_audio_patch **audio_patch, audio_devices_t inp
             PtsServ_ioctl(dtv_audio_instance->PServerDev, PTSSERVER_IOC_INSTANCE_STATIC_BINDER, (unsigned long)&mAllocPara);
         }
     }
-
-    dtv_audio_instance->mode = get_dtv_sound_mode(aml_dev);
     dtv_audio_instance->audio_pts_dts_flag = 0;
     dtv_audio_instance->in_read_frame_size = 0;
     dtv_audio_instance->pts_margin = 0;
@@ -2082,9 +2082,6 @@ int release_dtv_patch(struct aml_audio_patch *audio_patch)
     struct aml_dtv_audio_instance *dtv_audio_instance =  (struct aml_dtv_audio_instance *)audio_patch;
 
     ret = release_dtv_patch_l(dtv_audio_instance);
-    set_dtv_volume(aml_dev, 1.0);
-
-    stop_dtv_patch(aml_dev);
     return ret;
 }
 
@@ -2166,7 +2163,8 @@ int dtv_patch_get_cmd_close_status(struct aml_audio_device *aml_dev)
 
 int dtv_patch_get_decoder_fmt(struct aml_audio_device *aml_dev)
 {
-    struct aml_dtv_audio_instance *dtv_audio_instance = (struct aml_dtv_audio_instance *)get_dev_patch(aml_dev);
+    aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);
+    aml_dtv_audio_instance_t *dtv_audio_instance = &dtv_audio_context->instances[dtv_audio_context->dtv_demux_id];
     int decoder_fmt = ACODEC_FMT_NULL;
     if (dtv_audio_instance) {
         //FIXME: in the jira 197044, aac profile and format is not stable in the beginning of output audio.
@@ -2192,6 +2190,21 @@ int dtv_patch_get_decoder_fmt(struct aml_audio_device *aml_dev)
     AM_LOGI("%s decoder_fmt %d", __FUNCTION__, decoder_fmt);
 
     return decoder_fmt;
+}
+int dtv_patch_get_stream_channels(struct aml_audio_device *aml_dev, int *dtv_NchOriginal, int *dtv_lfepresent)
+{
+    aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);
+    aml_dtv_audio_instance_t *dtv_audio_instance = &dtv_audio_context->instances[dtv_audio_context->dtv_demux_id];
+    int ret = -1;
+
+    if (dtv_audio_instance) {
+        *dtv_NchOriginal = dtv_audio_instance->dtv_NchOriginal;
+        *dtv_lfepresent = dtv_audio_instance->dtv_lfepresent;
+         ret = 0;
+    }
+    AM_LOGI("%s dtv_NchOriginal %d dtv_lfepresent %d", __FUNCTION__, *dtv_NchOriginal, *dtv_lfepresent);
+
+    return ret;
 }
 
 int dtv_patch_get_ac4_acivie_res_id(struct aml_audio_device *aml_dev) {
@@ -2253,6 +2266,20 @@ int enable_dtv_patch_for_tuner_framework(struct audio_config *config, struct aud
     aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(adev);
     int ret = 0, val = 0, path_id = 0,count = 0;
     ALOGI("%s %d", __FUNCTION__, __LINE__);
+    aml_out->stream.pause = out_pause_dtv_stream_for_tunerframework;
+    aml_out->stream.resume = out_resume_dtv_stream_for_tunerframework;
+    aml_out->stream.flush = out_flush_dtv_stream_for_tunerframework;
+    aml_out->stream.write = out_write_dtv_stream_for_tunerframework;
+    aml_out->stream.get_presentation_position = out_get_presentation_position_for_tunerframework;
+    aml_out->stream.set_audio_description_mix_level = out_set_audio_description_mix_level;
+    aml_out->stream.get_audio_description_mix_level = out_get_audio_description_mix_level;
+    aml_out->stream.set_dual_mono_mode = out_set_dual_mono_mode;
+    aml_out->stream.get_dual_mono_mode = out_get_dual_mono_mode;
+    aml_out->stream.set_volume = out_set_volume_for_tunerframework;
+    aml_out->stream.set_playback_rate_parameters = out_set_playback_rate_parameters_for_tunerframework;
+    aml_out->stream.get_playback_rate_parameters = out_get_playback_rate_parameters_for_tunerframework;
+    aml_out->stream.common.standby = out_standby_dtv_stream_for_tunerframework;
+    aml_out->stream.common.set_parameters = out_set_params_for_tunerframework;
     /*1.only when config has valid content id and sync id*/
     if (config->offload_info.content_id != 0 && config->offload_info.sync_id != 0)
     {
@@ -2858,8 +2885,11 @@ exit:
     }
     return ret;
 }
-int out_set_params_for_tunerframework(struct audio_stream_out *stream,struct str_parms *parms) {
+int out_set_params_for_tunerframework(struct audio_stream *stream, const char *kvpairs) {
     int ret = 0;
+    struct str_parms *parms;
+    AM_LOGI("stream:%p, kv: %s", stream, kvpairs);
+    parms = str_parms_create_str (kvpairs);
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct audio_hw_device *dev = (struct audio_hw_device *)(aml_out)->dev;
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
@@ -2883,6 +2913,7 @@ int out_set_params_for_tunerframework(struct audio_stream_out *stream,struct str
             //dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_MEDIA_PROGRAM_ID, program_id);
         }
     }
+    str_parms_destroy(parms);
     return ret;
 }
 #endif
