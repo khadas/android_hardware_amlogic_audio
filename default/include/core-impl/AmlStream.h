@@ -120,8 +120,6 @@ class AmlStreamOut final : public StreamOut,
                      const std::optional<::aidl::android::media::audio::common::AudioOffloadInfo>&
                              offloadInfo,audio_stream_out_t* HWStreamOut, AmlModule* amlModule);
 
-    ndk::ScopedAStatus updateMetadataCommon(const Metadata& metadata) override;
-
   private:
     void onClose(StreamDescriptor::State) override { defaultOnClose(); }
     ndk::ScopedAStatus getHwVolume(std::vector<float>* _aidl_return) override;
@@ -131,6 +129,9 @@ class AmlStreamOut final : public StreamOut,
     ndk::ScopedAStatus setPlaybackRateParameters(
             const ::aidl::android::media::audio::common::AudioPlaybackRate& in_playbackRate)
             override;
+    void updateHwSourceMetadata(const ::aidl::android::hardware::audio::common::SourceMetadata& metadata);
+    ndk::ScopedAStatus updateMetadata(
+            const ::aidl::android::hardware::audio::common::SourceMetadata& in_sourceMetadata) override;
 };
 
 }  // namespace aidl::android::hardware::audio::core

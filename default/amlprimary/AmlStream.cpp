@@ -482,7 +482,9 @@ AmlStreamOut::AmlStreamOut(StreamContext&& context, const SourceMetadata& source
                                    const std::optional<AudioOffloadInfo>& offloadInfo,audio_stream_out_t* HWStreamOut,AmlModule* amlModule)
     : StreamOut(std::move(context), offloadInfo),
       AmlStream(&mContextInstance, sourceMetadata,HWStreamOut,nullptr,amlModule),
-      StreamOutHwVolumeHelper(&mContextInstance){}
+      StreamOutHwVolumeHelper(&mContextInstance){
+    updateHwSourceMetadata(sourceMetadata);
+}
 
 ndk::ScopedAStatus AmlStreamOut::getHwVolume(std::vector<float>* _aidl_return) {
     return getHwVolumeImpl(_aidl_return);
@@ -507,16 +509,18 @@ ndk::ScopedAStatus AmlStreamOut::setHwVolume(const std::vector<float>& in_channe
     return ndk::ScopedAStatus::ok();
 }
 
-ndk::ScopedAStatus AmlStreamOut::updateMetadataCommon(const Metadata& metadata) {
-    if (mHWStreamOut == nullptr) {
-        LOG(ERROR) << __func__ << ": stream was closed";
-        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
-    }
+ndk::ScopedAStatus AmlStreamOut::updateMetadata(const SourceMetadata& in_sourceMetadata) {
+    updateHwSourceMetadata(in_sourceMetadata);
+    return updateMetadataCommon(in_sourceMetadata);
+}
 
-    ::aidl::android::hardware::audio::common::SourceMetadata SourceMetadata = std::get<::aidl::android::hardware::audio::common::SourceMetadata>(metadata);
-     LOG(DEBUG) << __func__ <<" iohand:" <<mIoHandle << "SourceMetadata" << SourceMetadata.toString();
+void AmlStreamOut::updateHwSourceMetadata(const SourceMetadata& in_sourceMetadata) {
+    if (mHWStreamOut == nullptr) {
+        LOG(ERROR) << __func__ << ": mHWStreamOut was closed";
+    }
+    LOG(DEBUG) << __func__ <<" iohand:" <<mIoHandle << "in_sourceMetadata" << in_sourceMetadata.toString();
     std::vector<playback_track_metadata_v7> halTracks;
-    ::android::status_t status = AmlAidlConversion::sourceMetadataToHalV7(SourceMetadata,&halTracks);
+    ::android::status_t status = AmlAidlConversion::sourceMetadataToHalV7(in_sourceMetadata,&halTracks);
     if (status == ::android::OK) {
         const source_metadata_v7_t halMetadata = {
            .track_count = halTracks.size(),
@@ -528,7 +532,6 @@ ndk::ScopedAStatus AmlStreamOut::updateMetadataCommon(const Metadata& metadata) 
         }
         mHWStreamOut->update_source_metadata_v7(mHWStreamOut, &halMetadata);
     }
-    return StreamCommonImpl::updateMetadataCommon(metadata);
 }
 
 ndk::ScopedAStatus AmlStreamOut::getPlaybackRateParameters(AudioPlaybackRate* _aidl_return) {
