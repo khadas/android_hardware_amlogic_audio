@@ -168,7 +168,7 @@ void* aml_audio_debug_realloc(void* pointer, size_t bytes, const char * file_nam
     }
 
     if (gaudio_malloc_handle == NULL) {
-        return pointer;
+        return new_pointer;
     }
 
     malloc_node = (struct aml_malloc_node *)malloc(sizeof(struct aml_malloc_node));

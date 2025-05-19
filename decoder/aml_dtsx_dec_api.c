@@ -303,7 +303,7 @@ AML_DTS_MASK_SPEAKER_RS, /**< Right Surround */  //5.1
 static int _convert_channel_masks_from_android_to_dtsx(int chmasks, int *channel_count) {
     unsigned int dtsx_channel_masks = 0;
     int num = 0;
-    for (int i = 0; i < ANDROID_CHANNEL_MASKS_MAX_NUM;) {
+    for (int i = 0; i + 1 < ANDROID_CHANNEL_MASKS_MAX_NUM;) {
         if (chmasks & _android_channel_masks[i]) {
             if (i <= 3) {
                 dtsx_channel_masks |= _dtsx_channel_masks_mapping[i];
@@ -322,10 +322,7 @@ static int _convert_channel_masks_from_android_to_dtsx(int chmasks, int *channel
                 num += 2;
             }
         }
-        if (i <= 3)
-            i++;
-        else
-            i += 2;
+        i = (i <= 3) ? (i + 1) : (i + 2);
     }
     *channel_count = num;
     ALOGI("[%s:%d] channel count = %d, channel masks = 0x%x",__func__,__LINE__, *channel_count, dtsx_channel_masks);
