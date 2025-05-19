@@ -459,7 +459,7 @@ ssize_t AmlBluetoothAudioHal::resampleProcess(audio_config_base_t *inputCfg,
             if (mpResample == NULL) {
                 AM_LOGI("%s mpResample init, rate: %d -> %d, format:%s, ch:%d", btDev2Str(mDevice), resampleCfg.input_sr, resampleCfg.output_sr,
                     audioFormat2Str((audio_format_t)resampleCfg.aformat), resampleCfg.channels);
-                int ret = aml_audio_resample_init(&mpResample, AML_AUDIO_SIMPLE_RESAMPLE, &resampleCfg);
+                int ret = aml_audio_resample_init(&mpResample, AML_AUDIO_ANDROID_RESAMPLE, &resampleCfg);
                 R_CHECK_RET(ret, "%s Resampler is failed initialization !!!", btDev2Str(mDevice));
             } else {
                 AM_LOGI("%s mpResample reconfig, input_sr changed %d -> %d", btDev2Str(mDevice), mpResample->resample_config.input_sr, inputCfg->sample_rate);
