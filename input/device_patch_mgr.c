@@ -1038,12 +1038,7 @@ int patch_mgr_create_patch(struct aml_audio_device *aml_dev,
         if (src_config->type == AUDIO_PORT_TYPE_DEVICE) { /* 3.device to mix audio patch */
             audio_devices_t src_device_type = AUDIO_DEVICE_NONE;
             //fix for aidl vts case.
-            //STB platform can't create tv patch,as it not have tv/i2s4hdmi device.
-            if (is_STB(aml_dev) && src_config->ext.device.type == AUDIO_DEVICE_IN_TV_TUNER) {
-                src_device_type = AUDIO_DEVICE_IN_TV_TUNER_DTV;
-            } else {
-                src_device_type = src_config->ext.device.type;
-            }
+            src_device_type = src_config->ext.device.type;
             ret = android_dev_convert_to_hal_dev(src_device_type, (int *)&inport);
             if (ret != 0) {
                 AM_LOGE("device->mix patch: unsupport input dev:%#x.", src_device_type);
@@ -1055,17 +1050,20 @@ int patch_mgr_create_patch(struct aml_audio_device *aml_dev,
                 src_config->id, sink_config->ext.mix.handle, patchSrc2Str(patch_source));
             {
                 aml_dev->dev2mix_patch = true;
-                ret = patch_mgr->create_patch(patch_mgr,
-                                  patch_source, src_device_type,
-                                  aml_audio_device_to_mask(aml_dev->cur_out_devices),
-                                  (patch_source == SRC_DTV) ? PATCH_TYPE_DTV:PATCH_TYPE_TV,
-                                  handle);
-                if (ret) {
-                    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
-                    AM_LOGE("create patch failed, cur out dev:%s.",
-                        aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
-                    unregister_audio_patch(dev, patch_set);
-                    patch_set = NULL;
+                /* when source is tuner , setup the patch when getting the cmd params*/
+                if (patch_source != SRC_ATV) {
+                    ret = patch_mgr->create_patch(patch_mgr,
+                                      patch_source, src_device_type,
+                                      aml_audio_device_to_mask(aml_dev->cur_out_devices),
+                                      (patch_source == SRC_DTV) ? PATCH_TYPE_DTV:PATCH_TYPE_TV,
+                                      handle);
+                    if (ret) {
+                        char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+                        AM_LOGE("create patch failed, cur out dev:%s.",
+                            aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
+                        unregister_audio_patch(dev, patch_set);
+                        patch_set = NULL;
+                    }
                 }
             }
             ret = 0;
