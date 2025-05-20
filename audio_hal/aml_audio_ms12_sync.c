@@ -1057,6 +1057,7 @@ static int aml_audio_output_ddp_atmos(struct audio_stream_out *stream)
 static int get_ms12_tunnel_video_delay(struct audio_stream_out *stream) {
     char buf[PROPERTY_VALUE_MAX] = {'\0'};
     int ret = -1;
+    int video_delay_ms = 0;
     int latency_ms = 0;
     char *prop_name = NULL;
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
@@ -1064,9 +1065,8 @@ static int get_ms12_tunnel_video_delay(struct audio_stream_out *stream) {
 
     // temporary only netflix use get_media_video_delay, avoid affecting
     // current Dolby-AVsync or XTS certification result.
-    if (adev->is_netflix) {
-        latency_ms = get_media_video_delay(&adev->alsa_mixer);
-    } else {
+    video_delay_ms = get_media_video_delay(&adev->alsa_mixer);
+    if (!adev->is_netflix) {
         prop_name= AVSYNC_MS12_TUNNEL_VIDEO_DELAY_PROPERTY;
         latency_ms = AVSYNC_MS12_TUNNEL_VIDEO_DELAY;
         if (prop_name) {
@@ -1076,6 +1076,7 @@ static int get_ms12_tunnel_video_delay(struct audio_stream_out *stream) {
             }
         }
     }
+    latency_ms += video_delay_ms;
     ALOGV("%s latency ms =%d, is_netflix=%d", __func__, latency_ms, adev->is_netflix);
     return latency_ms;
 

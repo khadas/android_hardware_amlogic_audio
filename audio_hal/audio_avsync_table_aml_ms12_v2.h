@@ -29,7 +29,9 @@
 #define DDP_FRAME_DEFAULT_DURATION                      (32)
 #define AVSYNC_MS12_TUNNEL_DIFF_DDP_JOC_VS_DDP_LATENCY  (DIFF_DDP_JOC_VS_DDP_LATENCY + (DDP_FRAME_DEFAULT_DURATION / 2))
 
-#define AVSYNC_MS12_TUNNEL_VIDEO_DELAY                  (90)
+//tinymix "Media Video Delay"
+//Media Video Delay: 58 (dsrange 0->0)
+#define AVSYNC_MS12_TUNNEL_VIDEO_DELAY                  (30)//30 + 60("Media Video Delay")
 
 
 #define  AVSYNC_MS12_NONTUNNEL_PCM_LATENCY               (-20)
