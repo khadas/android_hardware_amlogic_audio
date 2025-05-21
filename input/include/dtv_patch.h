@@ -116,6 +116,7 @@ typedef struct aml_dtv_audio_instance {
     int32_t PServerDev;
     int update_stable_count;
     struct timespec package_mute_ts;
+    int64_t mute_start_apts;
     bool do_pre_mute_flag;
     struct aml_stream_out *cbs_stream_out;
     struct timespec last_timestamp;

@@ -1287,8 +1287,6 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
         dtv_audio_info->ad_fade = p_package->adfade;
         dtv_audio_info->ad_pan = p_package->adpan;
     }
-    struct timespec current_ts;
-    clock_gettime(CLOCK_MONOTONIC, &current_ts);
     data_arrive_jitter_ms = calc_time_interval_us(&instance->last_timestamp, &p_package->current_timestamp) / 1000;
     if (package_data_valid) {
         data_pts_jitter_ms = DIFF_ABS(instance->dtvsync.last_package_pts,p_package->pts)/90;
@@ -1310,7 +1308,8 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
         if (eDolbyMS12Lib == aml_dev->dolby_lib_type_last) {
             if (!instance->dtv_stream_out.stream_out->is_decoder_muted) {
                 set_ms12_decoder_mute(&instance->dtv_stream_out.stream_out->stream, true, 0);
-                clock_gettime(CLOCK_MONOTONIC, &instance->package_mute_ts);
+                //clock_gettime(CLOCK_MONOTONIC, &instance->package_mute_ts);
+                instance->mute_start_apts = p_package->pts;
             }
             instance->do_pre_mute_flag = true;
         }
@@ -1319,7 +1318,20 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
      * do premute 40ms then do fade in.
      */
     if (!dtv_audio_info->tv_mute && instance->do_pre_mute_flag) {
-        if (calc_time_interval_us(&instance->package_mute_ts, &current_ts) / 1000 > DTV_AUDIO_REPLAY_PREMUTE_MS) {
+        int64_t time_mute_ms = 0;
+        //struct timespec current_ts;
+        //clock_gettime(CLOCK_MONOTONIC, &current_ts);
+        //time_mute_ms = calc_time_interval_us(&instance->package_mute_ts, &current_ts) / 1000;
+        if (p_package->pts != DTVSYNC_INVALID_PTS) {
+            if (p_package->pts > instance->mute_start_apts) {
+                time_mute_ms = (p_package->pts - instance->mute_start_apts) / 90;
+            } else {
+                instance->mute_start_apts = p_package->pts;
+            }
+        }
+
+        AM_LOGI("replay premute time_mute_ms %"PRIx64" ", time_mute_ms);
+        if (time_mute_ms > DTV_AUDIO_REPLAY_PREMUTE_MS) {
             instance->do_pre_mute_flag = false;
             tv_set_ease(instance->dtv_stream_out.stream_out, EaseIn);
         }
