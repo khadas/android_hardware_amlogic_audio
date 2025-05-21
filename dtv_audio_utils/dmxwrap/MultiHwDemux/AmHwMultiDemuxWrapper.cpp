@@ -70,6 +70,7 @@ static void getAudioEsData(AmHwMultiDemuxWrapper* mDemuxWrapper, int fid, const 
     if (!mEsData) {
         return;
     }
+    memset(mEsData, 0, sizeof(mEsDataInfo));
     dmx_non_sec_es_header *es_header = (struct dmx_non_sec_es_header *)(data);
     if (len == (es_header->len + sizeof(struct dmx_non_sec_es_header))) {
         const unsigned char *data_es  = data + sizeof(struct dmx_non_sec_es_header);
@@ -682,8 +683,12 @@ AM_DmxErrorCode_t AmHwMultiDemuxWrapper::clearPendingEsData(List<mEsDataInfo*>& 
     List<mEsDataInfo *>::iterator it = mEsDataQueue.begin();
     while (it != mEsDataQueue.end()) {
         mEsDataInfo *mEsData = *it;
-        aml_audio_free(mEsData->data);
-        aml_audio_free(mEsData);
+        if (mEsData) {
+           if (mEsData->data) {
+               aml_audio_free(mEsData->data);
+           }
+           aml_audio_free(mEsData);
+        }
         ++it;
     }
     mEsDataQueue.clear();

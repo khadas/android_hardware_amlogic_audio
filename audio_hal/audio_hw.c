@@ -1053,11 +1053,13 @@ static uint32_t audiohal_get_latency (const struct audio_stream_out *stream)
             hdmi_delay += abs(adev->arc_delay_ms);
         }
     }
-
+    pthread_mutex_lock(&adev->alsa_pcm_lock);
     snd_pcm_sframes_t frames = out_get_latency_frames (stream);
     if ((eDolbyMS12Lib == adev->dolby_lib_type) && (adev->ms12_out != NULL)) {
         frames = aml_alsa_output_get_delayframe((struct audio_stream_out*)adev->ms12_out);
     }
+    pthread_mutex_unlock(&adev->alsa_pcm_lock);
+
     // In the first pcm_open, and no data has been written, the latency of alsa is 0
     // at this time. When AudioFlinger::PlaybackThread::createTrack_l, it is detected
     // that the hardware latency_l is 0, which will cause the creation to fail.
