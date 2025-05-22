@@ -40,6 +40,7 @@ struct voice_in {
     alsa_device_proxy proxy;
     void *conversion_buffer;
     size_t conversion_buffer_size;
+    struct pcm_config req_config;
 };
 
 typedef enum KARA_RECORD_TYPE {
@@ -117,6 +118,7 @@ struct echo_reference_itfe *get_echo_reference(struct kara_manager *kara,
 /* karaoke init*/
 int karaoke_init(struct kara_manager *kara,
                       alsa_device_profile *profile,
+                      struct pcm_config *req_config,
                       kara_input_type_t kara_input_type,
                       kara_output_type_t kara_output_type);
 

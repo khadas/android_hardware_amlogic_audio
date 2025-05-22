@@ -418,13 +418,7 @@ static int check_input_parameters(uint32_t sample_rate, audio_format_t format, i
 
     devices &= ~AUDIO_DEVICE_BIT_IN;
     if (devices & AUDIO_DEVICE_IN_ALL_USB) {
-        /* Usb input parameter should be null and use usb proxy config on adev_open_usb_input_stream*/
-        if (0 == sample_rate && AUDIO_FORMAT_DEFAULT == format && AUDIO_CHANNEL_NONE == channel_count) {
-            return 0;
-        } else {
-            /* Maybe not supported in usb proxy and set parameter to null for using usb proxy*/
-            return -EINVAL;
-        }
+        return 0;
     }
 
     /* default config used for Dynamically fill the supported audioprofile */
@@ -5299,19 +5293,11 @@ int adev_open_input_stream(struct audio_hw_device *dev,
             config->format = AUDIO_FORMAT_PCM_16_BIT;
             config->channel_mask = AUDIO_CHANNEL_IN_STEREO;
         } else {
-            devices &= ~AUDIO_DEVICE_BIT_IN;
-            if (devices & AUDIO_DEVICE_IN_ALL_USB) {
-                ALOGD("  check usb input parameter not supported and set to null for using proxy config");
-                config->sample_rate = 0;
-                config->format = AUDIO_FORMAT_DEFAULT;
-                config->channel_mask = AUDIO_CHANNEL_NONE;
-            } else {
-                ALOGV("  check_input_parameters input config Not Supported, and set to Default config(48000,2,PCM_16_BIT)");
-                config->sample_rate = DEFAULT_OUT_SAMPLING_RATE;
-                config->format = AUDIO_FORMAT_PCM_16_BIT;
-                config->channel_mask = AUDIO_CHANNEL_IN_STEREO;
-                return -EINVAL;
-            }
+            ALOGV("  check_input_parameters input config Not Supported, and set to Default config(48000,2,PCM_16_BIT)");
+            config->sample_rate = DEFAULT_OUT_SAMPLING_RATE;
+            config->format = AUDIO_FORMAT_PCM_16_BIT;
+            config->channel_mask = AUDIO_CHANNEL_IN_STEREO;
+            return -EINVAL;
         }
     } else {
         //check successfully, continue execute.

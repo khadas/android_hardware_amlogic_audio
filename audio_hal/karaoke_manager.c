@@ -643,10 +643,27 @@ static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
     in = &kara->in;
     profile = in->in_profile;
     memset(&proxy_config, 0, sizeof(proxy_config));
-    // set same config with adev_open_input_stream for using ring buffer
-    proxy_config.channels = profile_get_default_channel_count(profile);
-    proxy_config.rate = profile_get_default_sample_rate(profile);
-    proxy_config.format = profile_get_default_format(profile);
+
+    // sample rate
+    if (profile_is_sample_rate_valid(profile, kara->in.req_config.rate)) {
+        proxy_config.rate = kara->in.req_config.rate;
+    } else {
+        proxy_config.rate = profile_get_default_sample_rate(profile);
+    }
+
+    // format
+    if (profile_is_format_valid(profile, kara->in.req_config.format)) {
+        proxy_config.format = kara->in.req_config.format;
+    } else {
+        proxy_config.format = profile_get_default_format(profile);
+    }
+
+    // channel
+    if (profile_is_channel_count_valid(profile, kara->in.req_config.channels)) {
+        proxy_config.channels = kara->in.req_config.channels;
+    } else {
+        proxy_config.channels = profile_get_default_channel_count(profile);
+    }
 
     /* in config for channel adjust and mix */
     in->cfg.channelCnt = proxy_config.channels;
@@ -1090,6 +1107,7 @@ int karaoke_get_audioCfg_from_pcm_config(struct audioCfg *cfg, struct pcm_config
 /* karaoke init*/
 int karaoke_init(struct kara_manager *kara,
                       alsa_device_profile *profile,
+                      struct pcm_config *req_config,
                       kara_input_type_t kara_input_type,
                       kara_output_type_t kara_output_type)
 {
@@ -1107,6 +1125,9 @@ int karaoke_init(struct kara_manager *kara,
         case KARA_INPUT_TYPE_USB_MIC:
             kara->open = kara_open_micphone;
             kara->in.in_profile = profile;
+            if (req_config) {
+                memcpy(&kara->in.req_config, req_config, sizeof(struct pcm_config));
+            }
             break;
         case KARA_INPUT_TYPE_LINEIN_MIC:
             kara->open = kara_open_linein_micphone;
@@ -1552,7 +1573,7 @@ int karaoke_project_init(void *aml_adev)
              adev->linein_karaoke.reverb_enable, adev->linein_karaoke.reverb_mode);
 
     /* default init linein karaoke */
-    ret = karaoke_init(&adev->linein_karaoke, NULL,
+    ret = karaoke_init(&adev->linein_karaoke, NULL, NULL,
                        karaoke_get_input_type(&adev->linein_karaoke),
                        karaoke_get_output_type(&adev->linein_karaoke));
     if (ret) {

@@ -430,6 +430,7 @@ static ssize_t in_read(struct audio_stream_in *stream, void* buffer, size_t byte
     struct stream_in * in = (struct stream_in *)stream;
     struct usb_audio_device *usb_device = in->adev;
     struct aml_audio_device *adev = (struct aml_audio_device *)usb_device->adev_primary;
+    bool read_from_karaoke = false;
 
 #ifdef SUPPORT_KARAOKE
     struct kara_manager *karaoke = &usb_device->karaoke;
@@ -445,31 +446,21 @@ static ssize_t in_read(struct audio_stream_in *stream, void* buffer, size_t byte
             karaoke_set_enable(karaoke, true);
             AM_LOGD("karaoke is on, audio record stream do standby!");
         }
-        /* original mic data read by karaoke manager */
-        if (record_type == KARA_RECORD_TYPE_MIC_ORIGINAL) {
-            if (karaoke_get_mic_record(karaoke)) {
-                ret = karaoke->read(karaoke, buffer, bytes);
-            }
-         /* data after volume process in karaoke manager */
-        } else if (record_type == KARA_RECORD_TYPE_MIC_AFTER_VOLUME) {
-            ret = read_from_kara_buffer(stream, buffer, bytes);
-        }
-        if (ret >= 0 && get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
-            aml_dump_audio_bitstreams("/data/audio/in_read_usb_from_kara.raw", buffer, bytes);
-        }
-        return ret;
+        read_from_karaoke = true;
     }
 #endif
 
-    stream_lock(&in->lock);
-    if (in->standby) {
-        device_lock(in->adev);
-        ret = start_input_stream(in);
-        device_unlock(in->adev);
-        if (ret != 0) {
-            goto err;
+    if (!read_from_karaoke) {
+        stream_lock(&in->lock);
+        if (in->standby) {
+            device_lock(in->adev);
+            ret = start_input_stream(in);
+            device_unlock(in->adev);
+            if (ret != 0) {
+                goto err;
+            }
+            in->standby = false;
         }
-        in->standby = false;
     }
 
     /*
@@ -495,7 +486,27 @@ static ssize_t in_read(struct audio_stream_in *stream, void* buffer, size_t byte
         read_buff = in->conversion_buffer;
     }
 
-    ret = proxy_read(&in->proxy, read_buff, num_read_buff_bytes);
+    if (!read_from_karaoke) {
+        ret = proxy_read(&in->proxy, read_buff, num_read_buff_bytes);
+    } else {
+        int ret_kara = 0;
+#ifdef SUPPORT_KARAOKE
+        /* original mic data read by karaoke manager */
+        if (record_type == KARA_RECORD_TYPE_MIC_ORIGINAL) {
+            if (karaoke_get_mic_record(karaoke)) {
+                ret_kara = karaoke->read(karaoke, read_buff, num_read_buff_bytes);
+            }
+         /* data after volume process in karaoke manager */
+        } else if (record_type == KARA_RECORD_TYPE_MIC_AFTER_VOLUME) {
+            ret_kara = read_from_kara_buffer(stream, read_buff, num_read_buff_bytes);
+        }
+        if (ret_kara > 0 && get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
+            aml_dump_audio_bitstreams("/data/audio/in_read_usb_from_kara.raw", read_buff, num_read_buff_bytes);
+        }
+#endif
+        ret = (ret_kara == num_read_buff_bytes)? 0:-1;
+    }
+
     if (ret == 0) {
         if (num_device_channels != num_req_channels) {
             // ALOGV("channels dev:%d req:%d", num_device_channels, num_req_channels);
@@ -525,7 +536,9 @@ static ssize_t in_read(struct audio_stream_in *stream, void* buffer, size_t byte
     }
 
 err:
-    stream_unlock(&in->lock);
+    if (!read_from_karaoke) {
+        stream_unlock(&in->lock);
+    }
     return num_read_buff_bytes;
 }
 
@@ -649,16 +662,6 @@ int adev_open_usb_input_stream(struct usb_audio_device *hw_dev,
         }
     }
 
-#ifdef SUPPORT_KARAOKE
-    /* init karaoke and set profile to karaoke*/
-    if (profile_is_valid(&hw_dev->in_profile)) {
-        /* input and output type are already defined by karaoke_project_init with json config */
-        kara_input_type_t kara_input_type = karaoke_get_input_type(&hw_dev->karaoke);
-        kara_output_type_t kara_output_type = karaoke_get_output_type(&hw_dev->karaoke);
-        karaoke_init(&hw_dev->karaoke, &hw_dev->in_profile, kara_input_type, kara_output_type);
-    }
-#endif
-
     /* Channels */
     bool calc_mask = false;
     if (config->channel_mask == AUDIO_CHANNEL_NONE) {
@@ -747,6 +750,14 @@ int adev_open_usb_input_stream(struct usb_audio_device *hw_dev,
     device_unlock(in->adev);
 
 #ifdef SUPPORT_KARAOKE
+    /* init karaoke and set profile to karaoke*/
+    if (profile_is_valid(&hw_dev->in_profile)) {
+        /* input and output type are already defined by karaoke_project_init with json config */
+        kara_input_type_t kara_input_type = karaoke_get_input_type(&hw_dev->karaoke);
+        kara_output_type_t kara_output_type = karaoke_get_output_type(&hw_dev->karaoke);
+        karaoke_init(&hw_dev->karaoke, &hw_dev->in_profile, &in->proxy.alsa_config, kara_input_type, kara_output_type);
+    }
+
     /* set karaoke_enable true */
     karaoke_set_enable(karaoke, true);
 #endif
