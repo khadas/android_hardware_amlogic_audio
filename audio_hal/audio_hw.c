@@ -2057,6 +2057,20 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
         out->last_frame_reported = *frames;
         out->last_timestamp_reported = *timestamp;
     }
+
+    if (out->audio_dbg_trigger && out->flag_print_done) {
+        /* Set property value to "done" to prevent debug information from continuously flooding the logs */
+        int ret = property_set("vendor.media.audio.debug.trigger", "done");
+
+        if (ret < 0) {
+            ALOGE("Failed to set vendor.media.audio.debug.trigger to 'done': %d", ret);
+            return ret;
+        }
+        out->audio_dbg_trigger = false;
+
+        ALOGI("Successfully set vendor.media.audio.debug.trigger to 'done'");
+    }
+
     return ret;
 }
 static int get_next_buffer (struct resampler_buffer_provider *buffer_provider,
@@ -7195,6 +7209,11 @@ ssize_t out_write_new(struct audio_stream_out *stream,
             usleep(10000);
             return 0;
         }
+    }
+
+    if (get_debug_value(AML_DEBUG_AUDIOHAL_FORCE_REALTIME)) {
+        //get the flag for printing the tune property
+        aml_audio_get_avsync_tune_property_status(stream);
     }
 
     if ((aml_out->flags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) &&

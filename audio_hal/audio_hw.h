@@ -994,6 +994,8 @@ struct aml_stream_out {
     aml_pcm_downmix_st data_downmix;
     int ac4_pres_group_idx;//[ac4] Presentation group index
     struct tv_stream_param tv_param;
+    int audio_dbg_trigger;
+    int flag_print_done;
 };
 
 #ifdef LOWPOWER_DSP_FFV

@@ -39,11 +39,11 @@
 #define  AVSYNC_MS12_NONTUNNEL_ATMOS_LATENCY             (15)
 #define  AVSYNC_MS12_NONTUNNEL_AC4_LATENCY               (40)
 
-#define  AVSYNC_MS12_NONTUNNEL_PCM_CVB_SLATENCY               (10)
-#define  AVSYNC_MS12_NONTUNNEL_DDP_CVBS_LATENCY               (-40)
-#define  AVSYNC_MS12_NONTUNNEL_AC4_CVBS_LATENCY               (-30)
+#define  AVSYNC_MS12_SPKDEVICE_NONTUNNEL_PCM_SLATENCY               (10)
+#define  AVSYNC_MS12_SPKDEVICE_NONTUNNEL_DDP_LATENCY               (-40)
+#define  AVSYNC_MS12_SPKDEVICE_NONTUNNEL_AC4_LATENCY               (-30)
 
-#define  AVSYNC_MS12_TUNNEL_PCM_CVBS_LATENCY             (-30)
+#define  AVSYNC_MS12_SPKDEVICE_TUNNEL_PCM_LATENCY             (-30)
 #define  AVSYNC_MS12_TUNNEL_PCM_LATENCY                  (-10)
 #define  AVSYNC_MS12_TUNNEL_DD_LATENCY                   (0) //TODO, no case for ac3
 
@@ -58,7 +58,7 @@
  *so, change the value from 90 to 40ms.
  *The result is about +9ms.
  */
-#define  AVSYNC_MS12_TUNNEL_DDP_CVBS_LATENCY                  (-50)
+#define  AVSYNC_MS12_SPKDEVICE_TUNNEL_DDP_LATENCY                  (-50)
 /*AVSYNC_MS12_TUNNEL_DDP_HDMI_LATENCY works in HDMI port:*/
 /*For DDP source under HDMI output*/
 /*40->90, the result change from +25ms to -25ms*/
@@ -66,7 +66,7 @@
 #define  AVSYNC_MS12_TUNNEL_ATMOS_LATENCY                (20)
 
 /* CVBS or TV-Speaker output, Dolby AVSync target is [-45, +125] */
-#define  AVSYNC_MS12_TUNNEL_AC4_CVBS_LATENCY                  (-60)
+#define  AVSYNC_MS12_SPKDEVICE_TUNNEL_AC4_LATENCY                  (-60)
 /* HDMI or other output, Dolby AVSync target is [-45, 0] */
 #define  AVSYNC_MS12_TUNNEL_AC4_HDMI_LATENCY                  (0)
 
@@ -145,11 +145,11 @@
 #define  AVSYNC_MS12_NETFLIX_NONTUNNEL_BYPASS_LATENCY_PROPERTY   "vendor.media.audio.hal.ms12.netflix.nontunnel.bypass"
 
 
-#define  AVSYNC_MS12_NONTUNNEL_PCM_CVBS_LATENCY_PROPERTY  "vendor.media.audio.hal.ms12.nontunnel.pcm_cvbs"
-#define  AVSYNC_MS12_NONTUNNEL_DDP_CVBS_LATENCY_PROPERTY  "vendor.media.audio.hal.ms12.nontunnel.ddp_cvbs"
-#define  AVSYNC_MS12_NONTUNNEL_AC4_CVBS_LATENCY_PROPERTY  "vendor.media.audio.hal.ms12.nontunnel.ac4_cvbs"
+#define  AVSYNC_MS12_SPKDEVICE_NONTUNNEL_PCM_LATENCY_PROPERTY  "vendor.media.audio.hal.spkdevice.ms12.nontunnel.pcm"
+#define  AVSYNC_MS12_SPKDEVICE_NONTUNNEL_DDP_LATENCY_PROPERTY  "vendor.media.audio.hal.spkdevice.ms12.nontunnel.ddp"
+#define  AVSYNC_MS12_SPKDEVICE_NONTUNNEL_AC4_LATENCY_PROPERTY  "vendor.media.audio.hal.spkdevice.ms12.nontunnel.ac4"
 
-#define  AVSYNC_MS12_TUNNEL_PCM_CVBS_LATENCY_PROPERTY    "vendor.media.audio.hal.ms12.tunnel.pcm_cvbs"
+#define  AVSYNC_MS12_SPKDEVICE_TUNNEL_PCM_LATENCY_PROPERTY    "vendor.media.audio.hal.spkdevice.ms12.tunnel.pcm"
 #define  AVSYNC_MS12_TUNNEL_PCM_LATENCY_PROPERTY         "vendor.media.audio.hal.ms12.tunnel.pcm"
 #define  AVSYNC_MS12_TUNNEL_DD_LATENCY_PROPERTY          "vendor.media.audio.hal.ms12.tunnel.dd"
 
@@ -157,10 +157,10 @@
 /*    1. CVBS: [-45, +125], set the AVSYNC_MS12_TUNNEL_DDP_CVBS_LATENCY_PROPERTY as 40, then get the +25ms.*/
 /*    2. HDMI: [-45, 0], set the AVSYNC_MS12_TUNNEL_DDP_HDMI_LATENCY_PROPERTY as 90, then get the -25ms.*/
 #define  AVSYNC_MS12_TUNNEL_DDP_HDMI_LATENCY_PROPERTY         "vendor.media.audio.hal.ms12.tunnel.ddp_hdmi"
-#define  AVSYNC_MS12_TUNNEL_DDP_CVBS_LATENCY_PROPERTY         "vendor.media.audio.hal.ms12.tunnel.ddp_cvbs"
+#define  AVSYNC_MS12_SPKDEVICE_TUNNEL_DDP_LATENCY_PROPERTY         "vendor.media.audio.hal.ms12.spkdevice.tunnel.ddp"
 
 #define  AVSYNC_MS12_TUNNEL_ATMOS_LATENCY_PROPERTY       "vendor.media.audio.hal.ms12.tunnel.atmos"
-#define  AVSYNC_MS12_TUNNEL_AC4_CVBS_LATENCY_PROPERTY         "vendor.media.audio.hal.ms12.tunnel.ac4_cvbs"
+#define  AVSYNC_MS12_SPKDEVICE_TUNNEL_AC4_LATENCY_PROPERTY         "vendor.media.audio.hal.spkdevice.ms12.tunnel.ac4"
 #define  AVSYNC_MS12_TUNNEL_AC4_HDMI_LATENCY_PROPERTY         "vendor.media.audio.hal.ms12.tunnel.ac4_hdmi"
 
 #define  AVSYNC_MS12_TUNNEL_BYPASS_LATENCY_PROPERTY      "vendor.media.audio.hal.ms12.tunnel.bypass"

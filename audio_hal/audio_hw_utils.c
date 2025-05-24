@@ -920,12 +920,37 @@ int aml_audio_get_earc_latency_offset(int aformat)
 }
 
 
-int aml_audio_get_netflix_port_latency(enum OUT_PORT port, audio_format_t output_format)
+int get_the_final_value(char *prop_name, int latency_ms, bool is_show_tuning_info)
+{
+    char buf[PROPERTY_VALUE_MAX] = {'\0'};
+    int ret = -1;
+
+    if (prop_name) {
+        if (is_show_tuning_info) {
+            ALOGI("%s line %d, prop_name %s default tuning value %dms\n", __func__, __LINE__, prop_name, latency_ms);
+        }
+        ret = property_get(prop_name, buf, NULL);
+        if (ret > 0) {
+            latency_ms = atoi(buf);
+            if (is_show_tuning_info) {
+                ALOGI("%s line %d, prop_name %s current tuning value %dms\n", __func__, __LINE__, prop_name, latency_ms);
+            }
+            return latency_ms;//new latency value;
+        }
+        else {
+            return latency_ms;//the property is empty, so use the default value.
+        }
+    }
+    else {
+        return latency_ms;//the property_name is NULL, so use the default value.
+    }
+
+}
+
+int aml_audio_get_netflix_port_latency(enum OUT_PORT port, audio_format_t output_format, bool is_show_tuning_info)
 {
     int latency_ms = 0;
-    int ret = 0;
     char *prop_name = NULL;
-    char buf[PROPERTY_VALUE_MAX] ={'\0'};
 
     switch (port)  {
         case OUTPORT_HDMI_ARC:
@@ -967,13 +992,7 @@ int aml_audio_get_netflix_port_latency(enum OUT_PORT port, audio_format_t output
             break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
-    ALOGV("%s : port = %d, output format =0x%x, latency ms =%d", __func__, port, output_format, latency_ms);
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
@@ -1032,7 +1051,7 @@ int aml_audio_get_pcm_latency_offset(int aformat, bool is_netflix)
 
     if (is_netflix) {
         return aml_audio_get_netflix_port_latency(
-            aml_audio_device_get_single_device(adev->cur_out_devices), AUDIO_FORMAT_PCM_16_BIT);
+            aml_audio_device_get_single_device(adev->cur_out_devices), AUDIO_FORMAT_PCM_16_BIT, false /* todo later */);
     }
 
     //32ms Omx decoder delay
@@ -1465,7 +1484,7 @@ int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
     struct aml_audio_device *adev = adev_get_handle();
 
     if (!ms12_enable && adev->is_netflix) {
-        return aml_audio_get_netflix_port_latency(aml_audio_device_get_single_device(devices), source_format);
+        return aml_audio_get_netflix_port_latency(aml_audio_device_get_single_device(devices), source_format, false /* todo later */);
     }
     if (aml_audio_device_contains_out_arc(devices)) {
         if (is_eARC) {

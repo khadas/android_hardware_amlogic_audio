@@ -254,7 +254,7 @@ static inline bool is_include_filter_out_port(audio_devices_t devices, CHECK_AUD
 
 bool is_AC4_stream_with_pcm_sink_on_stb(struct aml_stream_out *aml_out);
 float get_ac4_stream_volume(struct aml_stream_out *aml_out);
-int aml_audio_get_netflix_port_latency(enum OUT_PORT port, audio_format_t output_format);
+int aml_audio_get_netflix_port_latency(enum OUT_PORT port, audio_format_t output_format, bool is_show_tuning_info);
 
 static inline bool is_tvinput_source(enum patch_src_assort patch_src) {
     return (patch_src == SRC_DTV || patch_src == SRC_ATV || patch_src == SRC_HDMIIN || \
@@ -370,5 +370,7 @@ void aml_init_zero_detect_list(void **pp_list);
 void aml_deinit_zero_detect_list(void **pp_list);
 void aml_check_buffer_zero_data(const char *name, const void *buffer, size_t bytes, int data_ch, audio_format_t format);
 void aml_audio_lock_so_memory(void);
+
+int get_the_final_value(char *prop_name, int latency_ms, bool is_show_tuning_info);
 
 #endif

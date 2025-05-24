@@ -34,6 +34,8 @@
 #include "audio_hw_resource_mgr.h"
 #include "aml_audio_device_manager.h"
 
+#define TUNE_AVSYNC_FILTER 0x1
+
 #define MS12_OUTPUT_5_1_DDP "vendor.media.audio.ms12.output.5_1_ddp"
 //Table 4: Delay in number of samples for each node at 48 kHz
 //MS12 version v2.4
@@ -42,9 +44,7 @@
 //Dolby MAT encoder: 0
 #define MAT_ENCODER_LATENCY_OPTIMIZATION 10
 
-static int get_nonms12_dv_tunnel_input_latency(audio_format_t input_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_nonms12_dv_tunnel_input_latency(audio_format_t input_format, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (input_format) {
@@ -66,19 +66,12 @@ static int get_nonms12_dv_tunnel_input_latency(audio_format_t input_format) {
         break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
-static int get_nonms12_dv_tunnel_output_latency(audio_format_t output_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_nonms12_dv_tunnel_output_latency(audio_format_t output_format, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
 
@@ -99,20 +92,13 @@ static int get_nonms12_dv_tunnel_output_latency(audio_format_t output_format) {
         break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
 
-static int get_ms12_dv_tunnel_input_latency(audio_format_t input_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_ms12_dv_tunnel_input_latency(audio_format_t input_format, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (input_format) {
@@ -139,19 +125,12 @@ static int get_ms12_dv_tunnel_input_latency(audio_format_t input_format) {
         break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
-static int get_ms12_dv_tunnel_output_latency(audio_format_t output_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_ms12_dv_tunnel_output_latency(audio_format_t output_format, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
 
@@ -177,21 +156,14 @@ static int get_ms12_dv_tunnel_output_latency(audio_format_t output_format) {
         break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
 
-int get_sink_dv_latency_offset(bool tunnel, bool is_netflix)
+int get_sink_dv_latency_offset(bool tunnel, bool is_netflix, bool is_show_tuning_info)
 {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
     int latency_ms = 0;
     char *prop_name = NULL;
     struct aml_audio_device *adev = adev_get_handle();
@@ -223,26 +195,23 @@ int get_sink_dv_latency_offset(bool tunnel, bool is_netflix)
             latency_ms = AVSYNC_DV_NONTUNNEL_LATENCY;
         }
     }
-    ret = property_get(prop_name, buf, NULL);
-    if (ret > 0) {
-        latency_ms = atoi(buf);
-    }
+
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
+
     return latency_ms;
 }
 
 
-static int get_ms12_nontunnel_input_latency(audio_format_t input_format, enum OUT_PORT port) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_ms12_nontunnel_input_latency(audio_format_t input_format, enum OUT_PORT port, bool is_show_tuning_info,device_type_t platform_type) {
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (input_format) {
     case AUDIO_FORMAT_PCM_32_BIT:
     case AUDIO_FORMAT_PCM_16_BIT: {
-        /* CVBS/Speaker output, Dolby MS12 AVSync target is [-45, 125] */
-        if ((port == OUTPORT_SPEAKER) || (port == OUTPORT_AUX_LINE)) {
-            prop_name = AVSYNC_MS12_NONTUNNEL_PCM_CVBS_LATENCY_PROPERTY;
-            latency_ms = AVSYNC_MS12_NONTUNNEL_PCM_CVB_SLATENCY;
+       /* Device which has speaker as default port. */
+        if ((platform_type == TV) || (platform_type == SBR)) {
+            prop_name = AVSYNC_MS12_SPKDEVICE_NONTUNNEL_PCM_LATENCY_PROPERTY;
+            latency_ms = AVSYNC_MS12_SPKDEVICE_NONTUNNEL_PCM_SLATENCY;
         }
         /* HDMI output, Dolby MS12 AVSync target is [-40, 40] */
         else {
@@ -253,10 +222,10 @@ static int get_ms12_nontunnel_input_latency(audio_format_t input_format, enum OU
     }
     case AUDIO_FORMAT_AC3:
     case AUDIO_FORMAT_E_AC3: {
-        /* CVBS/Speaker output, Dolby MS12 AVSync target is [-45, 125] */
-        if ((port == OUTPORT_SPEAKER) || (port == OUTPORT_AUX_LINE)) {
-            prop_name = AVSYNC_MS12_NONTUNNEL_DDP_CVBS_LATENCY_PROPERTY;
-            latency_ms = AVSYNC_MS12_NONTUNNEL_DDP_CVBS_LATENCY;
+        /* Device which has speaker as default port. */
+        if ((platform_type == TV) || (platform_type == SBR)) {
+            prop_name = AVSYNC_MS12_SPKDEVICE_NONTUNNEL_DDP_LATENCY_PROPERTY;
+            latency_ms = AVSYNC_MS12_SPKDEVICE_NONTUNNEL_DDP_LATENCY;
         } else
         /* HDMI output, Dolby MS12 AVSync target is [-40, +40] */
         {
@@ -266,10 +235,10 @@ static int get_ms12_nontunnel_input_latency(audio_format_t input_format, enum OU
         break;
     }
     case AUDIO_FORMAT_AC4: {
-        /* CVBS/Speaker output, Dolby MS12 AVSync target is [-45, 125] */
-        if ((port == OUTPORT_SPEAKER) || (port == OUTPORT_AUX_LINE)) {
-            prop_name = AVSYNC_MS12_NONTUNNEL_AC4_CVBS_LATENCY_PROPERTY;
-            latency_ms = AVSYNC_MS12_NONTUNNEL_AC4_CVBS_LATENCY;
+        /* Device which has speaker as default port. */
+        if ((platform_type == TV) || (platform_type == SBR)) {
+            prop_name = AVSYNC_MS12_SPKDEVICE_NONTUNNEL_AC4_LATENCY_PROPERTY;
+            latency_ms = AVSYNC_MS12_SPKDEVICE_NONTUNNEL_AC4_LATENCY;
         } else
         /* HDMI output, Dolby MS12 AVSync target is [-40, 40] */
         {
@@ -282,29 +251,23 @@ static int get_ms12_nontunnel_input_latency(audio_format_t input_format, enum OU
         break;
 
     }
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
 
-static int get_ms12_tunnel_input_latency(audio_format_t input_format, enum OUT_PORT port) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_ms12_tunnel_input_latency(audio_format_t input_format, enum OUT_PORT port, bool is_show_tuning_info, device_type_t platform_type) {
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (input_format) {
     case AUDIO_FORMAT_PCM_32_BIT:
     case AUDIO_FORMAT_PCM_16_BIT: {
-        /* CVBS output DDP target is [-45, +125]*/
-        if ((port == OUTPORT_SPEAKER) || (port == OUTPORT_AUX_LINE)) {
-            prop_name = AVSYNC_MS12_TUNNEL_PCM_CVBS_LATENCY_PROPERTY;
-            latency_ms = AVSYNC_MS12_TUNNEL_PCM_CVBS_LATENCY;
+        /* Device which has speaker as default port. */
+        if ((platform_type == TV) || (platform_type == SBR)) {
+            prop_name = AVSYNC_MS12_SPKDEVICE_TUNNEL_PCM_LATENCY_PROPERTY;
+            latency_ms = AVSYNC_MS12_SPKDEVICE_TUNNEL_PCM_LATENCY;
         } else {
             /*for non tunnel ddp2h/heaac case:netflix AL1 case */
             prop_name = AVSYNC_MS12_TUNNEL_PCM_LATENCY_PROPERTY;
@@ -321,10 +284,10 @@ static int get_ms12_tunnel_input_latency(audio_format_t input_format, enum OUT_P
     }
     #endif
     case AUDIO_FORMAT_E_AC3: {
-        /* CVBS output DDP target is [-45, +125]*/
-        if ((port == OUTPORT_SPEAKER) || (port == OUTPORT_AUX_LINE)) {
-            prop_name = AVSYNC_MS12_TUNNEL_DDP_CVBS_LATENCY_PROPERTY;
-            latency_ms = AVSYNC_MS12_TUNNEL_DDP_CVBS_LATENCY;
+        /* Device which has speaker as default port. */
+        if ((platform_type == TV) || (platform_type == SBR)) {
+            prop_name = AVSYNC_MS12_SPKDEVICE_TUNNEL_DDP_LATENCY_PROPERTY;
+            latency_ms = AVSYNC_MS12_SPKDEVICE_TUNNEL_DDP_LATENCY;
         }
         /* HDMI or other output, DDP HDMI target is [-45, 0] */
         else {
@@ -334,10 +297,10 @@ static int get_ms12_tunnel_input_latency(audio_format_t input_format, enum OUT_P
         break;
     }
     case AUDIO_FORMAT_AC4: {
-        /* CVBS/Speaker output, Dolby MS12 AVSync target is [-45, +125] */
-        if ((port == OUTPORT_SPEAKER) || (port == OUTPORT_AUX_LINE)) {
-            prop_name = AVSYNC_MS12_TUNNEL_AC4_CVBS_LATENCY_PROPERTY;
-            latency_ms = AVSYNC_MS12_TUNNEL_AC4_CVBS_LATENCY;
+        /* Device which has speaker as default port. */
+        if ((platform_type == TV) || (platform_type == SBR)) {
+            prop_name = AVSYNC_MS12_SPKDEVICE_TUNNEL_AC4_LATENCY_PROPERTY;
+            latency_ms = AVSYNC_MS12_SPKDEVICE_TUNNEL_AC4_LATENCY;
         }
         /* HDMI output, Dolby MS12 AVSync target is [-45, 0] */
         else {
@@ -351,20 +314,13 @@ static int get_ms12_tunnel_input_latency(audio_format_t input_format, enum OUT_P
         break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
 
-static int get_ms12_netflix_nontunnel_input_latency(audio_format_t input_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_ms12_netflix_nontunnel_input_latency(audio_format_t input_format, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     struct aml_audio_device *adev = adev_get_handle();
@@ -402,20 +358,14 @@ static int get_ms12_netflix_nontunnel_input_latency(audio_format_t input_format)
         break;
 
     }
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
 
-static int get_ms12_netflix_tunnel_input_latency(audio_format_t input_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_ms12_netflix_tunnel_input_latency(audio_format_t input_format, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     struct aml_audio_device *adev = adev_get_handle();
@@ -454,20 +404,13 @@ static int get_ms12_netflix_tunnel_input_latency(audio_format_t input_format) {
         break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
 
-static int get_ms12_output_latency(audio_format_t output_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_ms12_output_latency(audio_format_t output_format, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (output_format) {
@@ -496,20 +439,12 @@ static int get_ms12_output_latency(audio_format_t output_format) {
         break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
-    ALOGV("%s output format =0x%x latency ms =%d", __func__, output_format, latency_ms);
-    return latency_ms;
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
+    return latency_ms;
 }
 
-static int get_ms12_netflix_output_latency(audio_format_t output_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_ms12_netflix_output_latency(audio_format_t output_format, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     struct aml_audio_device *adev = adev_get_handle();
@@ -559,21 +494,13 @@ static int get_ms12_netflix_output_latency(audio_format_t output_format) {
         break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
-    ALOGV("%s output format =0x%x latency ms =%d", __func__, output_format, latency_ms);
-    return latency_ms;
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
+    return latency_ms;
 }
 
-static int get_ms12_netflix_soundeffect_latency(bool dap_enable, bool virtual_bass_enable)
+static int get_ms12_netflix_soundeffect_latency(bool dap_enable, bool virtual_bass_enable, bool is_show_tuning_info)
 {
-    char buf[PROPERTY_VALUE_MAX];
-    int ret = -1;
     int latency_ms = 0;
     int dap_latency_ms = 0;
     int dap_tuning_ms = 0;
@@ -592,13 +519,7 @@ static int get_ms12_netflix_soundeffect_latency(bool dap_enable, bool virtual_ba
             dap_tuning_ms = AVSYNC_SOUNDBAR_MS12_NETFLIX_DAP_TUNING_LATENCY;
             prop_name = AVSYNC_SOUNDBAR_MS12_NETFLIX_DAP_TUNING_LATENCY_PROPERTY;
         }
-        if (prop_name) {
-            memset(buf, 0, sizeof(buf));
-            ret = property_get(prop_name, buf, NULL);
-            if (ret > 0) {
-                dap_tuning_ms = atoi(buf);
-            }
-        }
+        dap_tuning_ms = get_the_final_value(prop_name, dap_tuning_ms, is_show_tuning_info);
     }
 
     // customer soundeffect process
@@ -606,28 +527,22 @@ static int get_ms12_netflix_soundeffect_latency(bool dap_enable, bool virtual_ba
         cus_latency_ms = AVSYNC_SOUNDBAR_MS12_NETFLIX_CUS_PROCESS_LATENCY;
         prop_name = AVSYNC_SOUNDBAR_MS12_NETFLIX_CUS_PROCESS_LATENCY_PROPERTY;
 
-        if (prop_name) {
-            memset(buf, 0, sizeof(buf));
-            ret = property_get(prop_name, buf, NULL);
-            if (ret > 0) {
-                cus_latency_ms = atoi(buf);
-            }
-        }
+        cus_latency_ms = get_the_final_value(prop_name, cus_latency_ms, is_show_tuning_info);
     }
 
     latency_ms = dap_latency_ms + dap_tuning_ms + cus_latency_ms;
-    ALOGV("%s dap_enable=%d, virtual_bass_enable=%d, dap_latency_ms=%d, dap_tuning_ms=%d cus_latency_ms=%d, latency_ms=%d",
+    if (is_show_tuning_info) {
+        ALOGI("%s dap_enable=%d, virtual_bass_enable=%d, dap_latency_ms=%d, dap_tuning_ms=%d cus_latency_ms=%d, latency_ms=%d",
         __func__, dap_enable, virtual_bass_enable, dap_latency_ms, dap_tuning_ms, cus_latency_ms, latency_ms);
+    }
     return latency_ms;
 }
 
 
-int get_ms12_netflix_port_latency( enum OUT_PORT port, audio_format_t output_format)
+int get_ms12_netflix_port_latency( enum OUT_PORT port, audio_format_t output_format, bool is_show_tuning_info)
 {
     int latency_ms = 0;
-    int ret = 0;
     char *prop_name = NULL;
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
 
     switch (port)  {
         case OUTPORT_HDMI_ARC:
@@ -656,22 +571,14 @@ int get_ms12_netflix_port_latency( enum OUT_PORT port, audio_format_t output_for
             break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
-    ALOGV("%s output format =0x%x latency ms =%d", __func__, output_format, latency_ms);
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
-int get_ms12_port_latency(enum OUT_PORT port, audio_format_t output_format, bool is_eARC, bool is_tunnel, audio_format_t optical_format)
+int get_ms12_port_latency(enum OUT_PORT port, audio_format_t output_format, bool is_eARC, bool is_tunnel, audio_format_t optical_format, bool is_show_tuning_info)
 {
     int attend_type, earc_latency;
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
     int latency_ms = 0;
     char *prop_name = NULL;
     bool is_speaker_mute = aml_get_speaker_mute_status();
@@ -753,13 +660,7 @@ int get_ms12_port_latency(enum OUT_PORT port, audio_format_t output_format, bool
             break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
-    ALOGV("%s output format =0x%x latency ms =%d", __func__, output_format, latency_ms);
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
@@ -768,9 +669,10 @@ static int get_ms12_nontunnel_latency_offset(enum OUT_PORT port
     , audio_format_t input_format
     , audio_format_t output_format
     , bool is_netflix
-    , device_type_t platform_type __unused
+    , device_type_t platform_type
     , bool is_eARC
-    , audio_format_t optical_format)
+    , audio_format_t optical_format
+    , bool is_show_tuning_info)
 {
     int latency_ms = 0;
     int input_latency_ms = 0;
@@ -783,33 +685,33 @@ static int get_ms12_nontunnel_latency_offset(enum OUT_PORT port
     bool virtual_bass_enable = get_ms12_dap_virtual_bass_enable();
 
     if (is_netflix) {
-        input_latency_ms  = get_ms12_netflix_nontunnel_input_latency(input_format);
-        output_latency_ms = get_ms12_netflix_output_latency(output_format);
+        input_latency_ms  = get_ms12_netflix_nontunnel_input_latency(input_format, is_show_tuning_info);
+        output_latency_ms = get_ms12_netflix_output_latency(output_format, is_show_tuning_info);
         if (adev->bDVEnable && !is_TV(adev)) {
-            output_latency_ms += get_sink_dv_latency_offset(false, true);
+            output_latency_ms += get_sink_dv_latency_offset(false, true, is_show_tuning_info);
         }
         if (port == OUTPORT_SPEAKER) {
-            sound_effect_latency_ms = get_ms12_netflix_soundeffect_latency(dap_enable, virtual_bass_enable);
+            sound_effect_latency_ms = get_ms12_netflix_soundeffect_latency(dap_enable, virtual_bass_enable, is_show_tuning_info);
         }
-        port_latency_ms = get_ms12_netflix_port_latency(port, output_format);
+        port_latency_ms = get_ms12_netflix_port_latency(port, output_format, is_show_tuning_info);
     } else {
-        input_latency_ms  = get_ms12_nontunnel_input_latency(input_format, port);
-        output_latency_ms = get_ms12_output_latency(output_format);
+        input_latency_ms  = get_ms12_nontunnel_input_latency(input_format, port, is_show_tuning_info, platform_type);
+        output_latency_ms = get_ms12_output_latency(output_format, is_show_tuning_info);
         if (adev->compensate_video_enable) {
             output_latency_ms = 0;
         }
-        port_latency_ms   = get_ms12_port_latency(port, output_format, is_eARC, is_tunnel, optical_format);
+        port_latency_ms   = get_ms12_port_latency(port, output_format, is_eARC, is_tunnel, optical_format, is_show_tuning_info);
     }
     latency_ms = input_latency_ms + output_latency_ms + port_latency_ms + sound_effect_latency_ms;
-    ALOGV("%s total latency =%d ms in=%d ms out=%d ms port=%d ms sound_effect=%d ms", __func__,
-        latency_ms, input_latency_ms, output_latency_ms, port_latency_ms, sound_effect_latency_ms);
+    if (is_show_tuning_info) {
+        ALOGI("%s total latency =%d ms in=%d ms out=%d ms port=%d ms sound_effect=%d ms", __func__,
+            latency_ms, input_latency_ms, output_latency_ms, port_latency_ms, sound_effect_latency_ms);
+    }
     return latency_ms;
 }
 
-static int get_ms12_nontunel_deepbuffer_latency_offset(bool is_netflix)
+static int get_ms12_nontunel_deepbuffer_latency_offset(bool is_netflix, bool is_show_tuning_info)
 {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
     int latency_ms = 0;
     char *prop_name = NULL;
 
@@ -822,12 +724,8 @@ static int get_ms12_nontunel_deepbuffer_latency_offset(bool is_netflix)
         latency_ms = AVSYNC_MS12_NONTUNNEL_DEEPBUFFER_LATENCY;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
+
     return latency_ms;
 }
 
@@ -837,9 +735,10 @@ static int get_ms12_tunnel_latency_offset(enum OUT_PORT port
     , audio_format_t output_format
     , bool is_netflix
     , bool is_output_ddp_atmos
-    , device_type_t platform_type __unused
+    , device_type_t platform_type
     , bool is_eARC
-    , audio_format_t optical_format)
+    , audio_format_t optical_format
+    , bool is_show_tuning_info)
 {
     int latency_ms = 0;
     int input_latency_ms = 0;
@@ -856,14 +755,14 @@ static int get_ms12_tunnel_latency_offset(enum OUT_PORT port
     //ALOGD("%s  prot:%d, is_netflix:%d, input_format:0x%x, output_format:0x%x", __func__,
     //            port, is_netflix, input_format, output_format);
     if (is_netflix) {
-        input_latency_ms  = get_ms12_netflix_tunnel_input_latency(input_format);
-        output_latency_ms = get_ms12_netflix_output_latency(output_format);
+        input_latency_ms  = get_ms12_netflix_tunnel_input_latency(input_format, is_show_tuning_info);
+        output_latency_ms = get_ms12_netflix_output_latency(output_format, is_show_tuning_info);
         if ((output_format == AUDIO_FORMAT_E_AC3) || (output_format == AUDIO_FORMAT_AC3)) {
             output_latency_ms += AVSYNC_MS12_NETFLIX_DDP_OUT_TUNNEL_TUNING;
         }
-        port_latency_ms   = get_ms12_netflix_port_latency(port, output_format);
+        port_latency_ms   = get_ms12_netflix_port_latency(port, output_format, is_show_tuning_info);
         if (port == OUTPORT_SPEAKER) {
-            sound_effect_latency_ms = get_ms12_netflix_soundeffect_latency(dap_enable, virtual_bass_enable);
+            sound_effect_latency_ms = get_ms12_netflix_soundeffect_latency(dap_enable, virtual_bass_enable, is_show_tuning_info);
          }
     } else {
         /*
@@ -873,28 +772,28 @@ static int get_ms12_tunnel_latency_offset(enum OUT_PORT port
          * and one 32ms in SPDIF Encoder delay for DDP_JOC, but test result is 16ms.
          * so, better to dig into this hard coding part.
          */
-        input_latency_ms  = get_ms12_tunnel_input_latency(input_format, port)
+        input_latency_ms  = get_ms12_tunnel_input_latency(input_format, port, is_show_tuning_info,platform_type)
                             + is_output_ddp_atmos * AVSYNC_MS12_TUNNEL_DIFF_DDP_JOC_VS_DDP_LATENCY;
         if (is_dv) {
-            input_latency_ms += get_ms12_dv_tunnel_input_latency(input_format);
+            input_latency_ms += get_ms12_dv_tunnel_input_latency(input_format, is_show_tuning_info);
         }
-        output_latency_ms = get_ms12_output_latency(output_format);
+        output_latency_ms = get_ms12_output_latency(output_format, is_show_tuning_info);
         if (is_dv) {
-            output_latency_ms += get_ms12_dv_tunnel_output_latency(output_format);
+            output_latency_ms += get_ms12_dv_tunnel_output_latency(output_format, is_show_tuning_info);
         }
-        port_latency_ms   = get_ms12_port_latency(port, output_format, is_eARC, is_tunnel, optical_format);
+        port_latency_ms   = get_ms12_port_latency(port, output_format, is_eARC, is_tunnel, optical_format, is_show_tuning_info);
     }
     latency_ms = input_latency_ms + output_latency_ms + port_latency_ms + sound_effect_latency_ms;
-    ALOGV("%s total latency =%d ms in=%d ms out=%d ms(is output ddp_atmos %d) port=%d ms sound_effect=%d ms", __func__,
-        latency_ms, input_latency_ms, output_latency_ms, is_output_ddp_atmos, port_latency_ms, sound_effect_latency_ms);
+    if (is_show_tuning_info)  {
+        ALOGI("%s total latency =%d ms in=%d ms out=%d ms(is output ddp_atmos %d) port=%d ms sound_effect=%d ms", __func__,
+            latency_ms, input_latency_ms, output_latency_ms, is_output_ddp_atmos, port_latency_ms, sound_effect_latency_ms);
+    }
     return latency_ms;
 }
 
 
-int get_ms12_atmos_latency_offset(bool tunnel, bool is_netflix)
+int get_ms12_atmos_latency_offset(bool tunnel, bool is_netflix, bool is_show_tuning_info)
 {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
     int latency_ms = 0;
     char *prop_name = NULL;
     struct aml_audio_device *adev = adev_get_handle();
@@ -932,18 +831,15 @@ int get_ms12_atmos_latency_offset(bool tunnel, bool is_netflix)
             latency_ms = AVSYNC_MS12_NONTUNNEL_ATMOS_LATENCY;
         }
     }
-    ret = property_get(prop_name, buf, NULL);
-    if (ret > 0) {
-        latency_ms = atoi(buf);
-    }
+
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
+
     return latency_ms;
 }
 
 
-int get_ms12_bypass_latency_offset(bool tunnel, bool is_netflix)
+int get_ms12_bypass_latency_offset(bool tunnel, bool is_netflix, bool is_show_tuning_info)
 {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
     int latency_ms = 0;
     char *prop_name = NULL;
 
@@ -968,10 +864,9 @@ int get_ms12_bypass_latency_offset(bool tunnel, bool is_netflix)
             latency_ms = AVSYNC_MS12_NONTUNNEL_BYPASS_LATENCY;
         }
     }
-    ret = property_get(prop_name, buf, NULL);
-    if (ret > 0) {
-        latency_ms = atoi(buf);
-    }
+
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
+
     return latency_ms;
 }
 
@@ -1101,10 +996,11 @@ int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream)
     int32_t atmos_tuning_delay = 0;
     int32_t bypass_delay = 0;
     int32_t video_delay = 0;
-    int32_t dv_delay = 0;
+    int32_t hdrv_delay = 0;//High Dynamic Range Video Delay
     bool is_output_ddp_atmos = aml_audio_output_ddp_atmos(stream);
     device_type_t platform_type = STB;
     bool is_earc = is_earc_connected(adev);
+    bool is_show_tuning_info = out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
 
     int hdmi_delay = 0;
 
@@ -1149,7 +1045,8 @@ int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream)
                                                       is_output_ddp_atmos,
                                                       platform_type,
                                                       is_earc,
-                                                      adev->optical_format) * 48;
+                                                      adev->optical_format,
+                                                      is_show_tuning_info) * 48;
 
     if ((eDolbyMS12Lib == adev->dolby_lib_type)
         && (adev->dev_ms12_version == eDolbyMS12_V282)
@@ -1163,35 +1060,35 @@ int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream)
          * In DV AV sync, the ATMOS(DDP_JOC) item, it will add atmos_tuning_delay into the latency_frames.
          * If other case choose an diff value, here separate by is_netflix.
          */
-        atmos_tuning_delay = get_ms12_atmos_latency_offset(true, adev->is_netflix) * 48;
+        atmos_tuning_delay = get_ms12_atmos_latency_offset(true, adev->is_netflix, is_show_tuning_info) * 48;
     }
 
     if (ms12_dec->is_bypass_ms12) {
-        bypass_delay = get_ms12_bypass_latency_offset(true, adev->is_netflix) * 48;
+        bypass_delay = get_ms12_bypass_latency_offset(true, adev->is_netflix, is_show_tuning_info) * 48;
     }
 
     if (is_TV(adev)) {
         video_delay = get_ms12_tunnel_video_delay(stream) * 48;
     } else if (adev->bDVEnable) {
-        dv_delay = get_sink_dv_latency_offset(true, adev->is_netflix) * 48;
+        hdrv_delay = get_sink_dv_latency_offset(true, adev->is_netflix, is_show_tuning_info) * 48;
     }
 
-    latency_frames = tuning_delay + atmos_tuning_delay + bypass_delay - video_delay + dv_delay + hdmi_delay;
+    latency_frames = tuning_delay + atmos_tuning_delay + bypass_delay - video_delay + hdrv_delay + hdmi_delay;
 
     if (adev->aml_pcm_record_delay.aloop_write_enable) {
         latency_frames += adev->aml_pcm_record_delay.delay_in_ms * 48;
     }
 
-    ALOGV("latency frames =%d tuning delay=%d ms atmos =%d ms video delay %d ms dv_delay %d ms",
-        latency_frames, tuning_delay / 48, atmos_tuning_delay / 48, video_delay / 48, dv_delay / 48);
+    if (is_show_tuning_info) {
+        ALOGI("latency frames =%d tuning delay=%d ms atmos =%d ms video delay %d ms hdrv_delay %d ms",
+            latency_frames, tuning_delay / 48, atmos_tuning_delay / 48, video_delay / 48, hdrv_delay / 48);
+    }
     return latency_frames;
 }
 
-int get_nonms12_port_latency(enum OUT_PORT port, audio_format_t output_format, bool is_eARC)
+int get_nonms12_port_latency(enum OUT_PORT port, audio_format_t output_format, bool is_eARC, bool is_show_tuning_info)
 {
     int attend_type, earc_latency;
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (port) {
@@ -1258,20 +1155,13 @@ int get_nonms12_port_latency(enum OUT_PORT port, audio_format_t output_format, b
             break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
 
-static int get_nonms12_netflix_tunnel_input_latency(audio_format_t input_format, unsigned int input_channel_count, device_type_t platform_type) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_nonms12_netflix_tunnel_input_latency(audio_format_t input_format, unsigned int input_channel_count, device_type_t platform_type, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (input_format) {
@@ -1310,19 +1200,12 @@ static int get_nonms12_netflix_tunnel_input_latency(audio_format_t input_format,
         break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
-static int get_nonms12_tunnel_input_latency(audio_format_t input_format, device_type_t platform_type, enum OUT_PORT port) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_nonms12_tunnel_input_latency(audio_format_t input_format, device_type_t platform_type, enum OUT_PORT port, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     if (platform_type == STB) {
@@ -1372,19 +1255,12 @@ static int get_nonms12_tunnel_input_latency(audio_format_t input_format, device_
         ;/* TODO */
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
-static int get_nonms12_output_latency(audio_format_t output_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int get_nonms12_output_latency(audio_format_t output_format, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (output_format) {
@@ -1408,13 +1284,8 @@ static int get_nonms12_output_latency(audio_format_t output_format) {
         break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
-    ALOGV("%s output format =0x%x latency ms =%d", __func__, output_format, latency_ms);
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
+
     return latency_ms;
 }
 
@@ -1426,7 +1297,8 @@ static int get_nonms12_tunnel_latency_offset(enum OUT_PORT port
     , bool is_netflix
     , bool is_output_ddp_atmos
     , device_type_t platform_type
-    , bool is_eARC)
+    , bool is_eARC
+    , bool is_show_tuning_info)
 {
     int latency_ms = 0;
     int input_latency_ms = 0;
@@ -1436,22 +1308,22 @@ static int get_nonms12_tunnel_latency_offset(enum OUT_PORT port
     struct aml_audio_device *adev = adev_get_handle();
 
     if (is_netflix) {
-        input_latency_ms  = get_nonms12_netflix_tunnel_input_latency(input_format, input_channel_count, platform_type);
+        input_latency_ms  = get_nonms12_netflix_tunnel_input_latency(input_format, input_channel_count, platform_type, is_show_tuning_info);
         if (is_TV(adev)) {
-            output_latency_ms = aml_audio_get_netflix_port_latency(port, output_format);
+            output_latency_ms = aml_audio_get_netflix_port_latency(port, output_format, is_show_tuning_info);
         }
     } else {
-        input_latency_ms  = get_nonms12_tunnel_input_latency(input_format, platform_type, port);
-        port_latency_ms   = get_nonms12_port_latency(port, output_format, is_eARC);
+        input_latency_ms  = get_nonms12_tunnel_input_latency(input_format, platform_type, port, is_show_tuning_info);
+        port_latency_ms   = get_nonms12_port_latency(port, output_format, is_eARC, is_show_tuning_info);
         if (platform_type == STB) {
-            output_latency_ms = get_nonms12_output_latency(output_format);
+            output_latency_ms = get_nonms12_output_latency(output_format, is_show_tuning_info);
         }
         if (is_dv) {
-            input_latency_ms += get_nonms12_dv_tunnel_input_latency(input_format);
+            input_latency_ms += get_nonms12_dv_tunnel_input_latency(input_format, is_show_tuning_info);
         }
 
         if (is_dv) {
-            output_latency_ms += get_nonms12_dv_tunnel_output_latency(output_format);
+            output_latency_ms += get_nonms12_dv_tunnel_output_latency(output_format, is_show_tuning_info);
         }
     }
 
@@ -1461,8 +1333,10 @@ static int get_nonms12_tunnel_latency_offset(enum OUT_PORT port
         latency_ms += adev->aml_pcm_record_delay.delay_in_ms;
     }
 
-    ALOGV("%s total latency =%d, ms in=%d ms out=%d ms(is output ddp_atmos %d) port=%d ms", __func__,
-       latency_ms, input_latency_ms, output_latency_ms, is_output_ddp_atmos, port_latency_ms);
+    if (is_show_tuning_info) {
+        ALOGI("%s total latency =%d, ms in=%d ms out=%d ms(is output ddp_atmos %d) port=%d ms", __func__,
+           latency_ms, input_latency_ms, output_latency_ms, is_output_ddp_atmos, port_latency_ms);
+    }
 
     return latency_ms;
 }
@@ -1477,6 +1351,7 @@ int aml_audio_get_nonms12_tunnel_latency(struct audio_stream_out * stream, audio
     bool is_output_ddp_atmos = aml_audio_output_ddp_atmos(stream);
     device_type_t platform_type = STB;
     bool is_earc = is_earc_connected(adev);
+    bool is_show_tuning_info = out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
 
     if (is_STB(adev)) {
         platform_type = STB;
@@ -1488,6 +1363,10 @@ int aml_audio_get_nonms12_tunnel_latency(struct audio_stream_out * stream, audio
         platform_type = SBR;
     }
 
+    if (is_show_tuning_info) {
+        ALOGI("platform_type =%d(STB:0, TV:1, SBR:2)\n", platform_type);
+    }
+
     //alsa_delay = (int32_t)out_get_latency(stream);
     //ALOGI("latency_frames =%d", latency_frames);
     tuning_delay = get_nonms12_tunnel_latency_offset(aml_audio_device_get_single_device(adev->cur_out_devices),
@@ -1497,12 +1376,15 @@ int aml_audio_get_nonms12_tunnel_latency(struct audio_stream_out * stream, audio
                                                       adev->is_netflix,
                                                       is_output_ddp_atmos,
                                                       platform_type,
-                                                      is_earc) * 48;
+                                                      is_earc,
+                                                      is_show_tuning_info) * 48;
 
     latency_frames = alsa_delay + tuning_delay;
 
-    ALOGV("latency frames =%d, alsa delay=%d ms  tuning delay=%d ms",
-        latency_frames, alsa_delay / 48, tuning_delay / 48);
+    if (is_show_tuning_info) {
+        ALOGI("latency frames =%d, alsa delay=%d ms  tuning delay=%d ms",
+            latency_frames, alsa_delay / 48, tuning_delay / 48);
+    }
 
     return latency_frames;
 }
@@ -1537,6 +1419,7 @@ int aml_audio_get_ms12_nontunel_tune_latency(const struct audio_stream_out * str
     int frame_latency = 0;
     device_type_t platform_type = STB;
     bool is_netflix = adev->is_netflix;
+    bool is_show_tuning_info = out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
 
     if (eDolbyMS12Lib != adev->dolby_lib_type || !out->ms12_dec_handle) {
         return 0;
@@ -1551,9 +1434,9 @@ int aml_audio_get_ms12_nontunel_tune_latency(const struct audio_stream_out * str
     }
 
     if (out->ms12_dec_handle->is_bypass_ms12) {
-        frame_latency = get_ms12_bypass_latency_offset(false, is_netflix) * 48;
+        frame_latency = get_ms12_bypass_latency_offset(false, is_netflix, is_show_tuning_info) * 48;
         if (adev->bDVEnable && !is_TV(adev)) {
-            frame_latency += get_sink_dv_latency_offset(false, is_netflix) * 48;
+            frame_latency += get_sink_dv_latency_offset(false, is_netflix, is_show_tuning_info) * 48;
         }
     } else {
         if (out->hw_sync_mode) {
@@ -1564,7 +1447,8 @@ int aml_audio_get_ms12_nontunel_tune_latency(const struct audio_stream_out * str
                                                               is_output_ddp_atmos,
                                                               platform_type,
                                                               is_earc,
-                                                              adev->optical_format) * 48;
+                                                              adev->optical_format,
+                                                              is_show_tuning_info) * 48;
        } else {
             frame_latency = get_ms12_nontunnel_latency_offset(aml_audio_device_get_single_device(adev->cur_out_devices),
                                                               out->hal_internal_format,
@@ -1572,7 +1456,8 @@ int aml_audio_get_ms12_nontunel_tune_latency(const struct audio_stream_out * str
                                                               is_netflix,
                                                               platform_type,
                                                               is_earc,
-                                                              adev->optical_format) * 48;
+                                                              adev->optical_format,
+                                                              is_show_tuning_info) * 48;
         }
 
         if ((eDolbyMS12Lib == adev->dolby_lib_type)
@@ -1583,16 +1468,18 @@ int aml_audio_get_ms12_nontunel_tune_latency(const struct audio_stream_out * str
         }
 
         if (out->is_normal_pcm && b_deepbuffer) {
-            frame_latency += get_ms12_nontunel_deepbuffer_latency_offset(is_netflix) * 48;
+            frame_latency += get_ms12_nontunel_deepbuffer_latency_offset(is_netflix, is_show_tuning_info) * 48;
         }
         if (out->ms12_dec_handle->is_dolby_atmos || adev->atoms_lock_flag) {
             if (is_netflix && platform_type == TV && adev->sink_format == AUDIO_FORMAT_E_AC3) {
                 // Do not add atmos latency, reduce apk atmos bitstream underrun probability
             } else {
-                frame_latency += get_ms12_atmos_latency_offset(false, is_netflix) * 48;
+                frame_latency += get_ms12_atmos_latency_offset(false, is_netflix, is_show_tuning_info) * 48;
             }
         }
     }
+
+    out->flag_print_done = true;
 
     return frame_latency;
 }
@@ -1606,6 +1493,7 @@ int aml_audio_get_ms12_presentation_position(const struct audio_stream_out *stre
     bool b_raw_out = false;
     uint64_t frames_written_hw = out->last_frames_position;
     bool b_deepbuffer = (out->flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER);
+    bool is_show_tuning_info = out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
 
     if (frames_written_hw == 0) {
         ALOGV("%s(), not ready yet", __func__);
@@ -1622,7 +1510,7 @@ int aml_audio_get_ms12_presentation_position(const struct audio_stream_out *stre
             if (out->ms12_dec_handle->ms12_position_update) {
                 int diff_ms = calc_time_interval_us(&out->ms12_dec_handle->timestamp, timestamp) / MSEC_PER_SEC;
                 /*ms12 output is 32ms, so we only consider the below drift*/
-                if (adev->debug_flag) {
+                if (adev->debug_flag || is_show_tuning_info) {
                     ALOGI(" original frames:%"PRIu64" , diff_ms = %d", *frames, diff_ms);
                 }
                 if (diff_ms > 32) {
@@ -1655,12 +1543,14 @@ int aml_audio_get_ms12_presentation_position(const struct audio_stream_out *stre
         frame_latency = aml_audio_get_ms12_nontunel_tune_latency(stream);
     }
     char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
-    ALOGV("[%s]cur_devices %s out->hal_internal_format %x adev->ms12.sink_format %x adev->continuous_audio_mode %d \n",
-            __func__, aml_audio_device_to_string(adev->cur_out_devices, strBuf), out->hal_internal_format,
-            adev->ms12.sink_format, adev->continuous_audio_mode);
-    ALOGV("[%s]adev->atmos_lock_flag %d\n",
-            __func__, adev->atoms_lock_flag);
-    ALOGV("[%s]  *frames:%"PRIu64"  frame_latency %d\n",__func__, *frames, frame_latency);
+    if (is_show_tuning_info) {
+        ALOGI("[%s]cur_devices %s out->hal_internal_format %x adev->ms12.sink_format %x adev->continuous_audio_mode %d \n",
+                __func__, aml_audio_device_to_string(adev->cur_out_devices, strBuf), out->hal_internal_format,
+                adev->ms12.sink_format, adev->continuous_audio_mode);
+        ALOGI("[%s]adev->atmos_lock_flag %d\n",
+                __func__, adev->atoms_lock_flag);
+        ALOGI("[%s]  *frames:%"PRIu64"  frame_latency %d\n",__func__, *frames, frame_latency);
+    }
 
     if (frame_latency < 0) {
         *frames -= frame_latency;
@@ -2175,5 +2065,30 @@ int aml_audio_dtv_get_nonms12_latency(struct audio_stream_out * stream)
     ALOGV("latency frames =%d tuning delay=%d ms", latency_frames, tuning_delay / 48);
 
     return latency_frames;
+}
+
+int aml_audio_get_avsync_tune_property_status(const struct audio_stream_out * stream)
+{
+    struct aml_stream_out *out = (struct aml_stream_out *) stream;
+    struct aml_audio_device *adev = out->dev;
+    char buf[PROPERTY_VALUE_MAX] = {'\0'};
+    int ret = -1;
+    char *prop_name = NULL;
+
+    // Get the debug trigger property value
+    ret = property_get("vendor.media.audio.debug.trigger",
+                                  buf,
+                                  NULL);
+
+    if (ret > 0) {
+        if (strcmp(buf, "avsync") == 0) {
+            out->audio_dbg_trigger = TUNE_AVSYNC_FILTER;
+            out->flag_print_done = false;
+            ALOGI("%s getprop of vendor.media.audio.debug.trigger: %s audio_dbg_trigger %d",
+                __func__, buf, out->audio_dbg_trigger);
+        }
+    }
+
+    return 0;
 }
 
