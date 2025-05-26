@@ -450,7 +450,8 @@ typedef enum ms_dap_mode_t
 {
     DAP_NO_PROC = 0,
     DAP_CONTENT_PROC = 1,
-    DAP_CONTENT_PROC_DEVICE_PROC = 2
+    DAP_CONTENT_PROC_DEVICE_PROC = 2,
+    DAP_CONTENT_PROC_DEVICE_PROC_FLEX_PROC = 3
 } ms_dap_mode_t;
 
 int get_ms12_dap_init_mode(bool is_tv)

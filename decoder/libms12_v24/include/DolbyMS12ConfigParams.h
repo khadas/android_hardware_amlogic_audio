@@ -772,6 +772,25 @@ private:
         .de_amount = 0,
     };
 
+    bool mDAPActiveDownmix = true;
+    bool mDAPCenterSpreadEnable = false;
+    bool mDAPModeler = false;
+    DAPOptimizer DeviceDAPOptimizer = {
+        .optimizer_enable = 0,
+        .opt_nb_bands = 10,
+        .opt_band_center_freq = {32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000},
+        .opt_band_gains = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                           0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                           0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                           0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                           0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                           0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                           0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                           0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                           0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                           0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    };
+
     bool mDualOutputFlag;
 
     bool mActivateOTTSignal;

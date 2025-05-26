@@ -43,7 +43,7 @@ typedef struct
     int optimizer_enable;//(0,1, def: 0)
     int opt_nb_bands;//(1...20, def: 10)
     int opt_band_center_freq[20];//(20...20000, def: {32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000})
-    int opt_band_gains[8*20];//(-480...480, def: {10*0, 10*0, 10*0, 10*0, 10*0, 10*0, 10*0, 10*0})
+    int opt_band_gains[10 * 20];//(-480...480, def: {10*0, 10*0, 10*0, 10*0, 10*0, 10*0, 10*0, 10*0})
 }DAPOptimizer;
 
 typedef struct

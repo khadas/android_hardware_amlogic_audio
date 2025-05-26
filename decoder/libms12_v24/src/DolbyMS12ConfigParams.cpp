@@ -166,6 +166,9 @@ DolbyMS12ConfigParams::DolbyMS12ConfigParams():
     , mHasAssociateInput(false)
     , mHasSystemInput(false)
     , mHasAppInput(false)
+    , mDAPActiveDownmix(true)
+    , mDAPCenterSpreadEnable(false)
+    , mDAPModeler(false)
     , mDualOutputFlag(false)
     , mActivateOTTSignal(false)
     , mAtmosLock(false)//off(default) if mActivateOTTSignal is true
@@ -807,20 +810,33 @@ int DolbyMS12ConfigParams::SetFunctionalSwitches(char **ConfigParams, int *row_i
         }
     }
 
-    if ((mDAPInitMode > 0) && (mDAPInitMode <=  2)) {
-        sprintf(ConfigParams[*row_index], "%s", "-dap_init_mode");
-        (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%d", mDAPInitMode);
-        (*row_index)++;
-    }
+    if (mVersion == MS12_VERSION_28) {
+        if (mDAPInitMode == 2) {
+            sprintf(ConfigParams[*row_index], "%s", "-flap_mode");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d", 0);
+            (*row_index)++;
+        } else if (mDAPInitMode == 3) {
+            sprintf(ConfigParams[*row_index], "%s", "-flap_mode");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d", 1);
+            (*row_index)++;
+        }
+    } else {
+        if ((mDAPInitMode > 0) && (mDAPInitMode <=  2)) {
+            sprintf(ConfigParams[*row_index], "%s", "-dap_init_mode");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d", mDAPInitMode);
+            (*row_index)++;
+        }
 
-    if (mDAPVirtualBassEnable == 1) {
-        sprintf(ConfigParams[*row_index], "%s", "-b_dap_vb_enable");
-        (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%d", mDAPVirtualBassEnable);
-        (*row_index)++;
+        if (mDAPVirtualBassEnable == 1) {
+            sprintf(ConfigParams[*row_index], "%s", "-b_dap_vb_enable");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d", mDAPVirtualBassEnable);
+            (*row_index)++;
+        }
     }
-
     mDBGOut = aml_getprop_hex_int("vendor.media.audio.ms12.dbgout");
 #if 0
     -dbgout             <int>   Bitmask to activate different debug wave output files (default: none)
@@ -1281,6 +1297,8 @@ int DolbyMS12ConfigParams::SetPCMSwitches(char **ConfigParams, int *row_index)
 {
     if ((mAudioStreamOutFormat & AUDIO_FORMAT_MAIN_MASK) == AUDIO_FORMAT_PCM) {
          if (mVersion == MS12_VERSION_28) {
+            sprintf(ConfigParams[*row_index], "%s", "-chp");
+            (*row_index)++;
             switch (ChannelMask2ChannelConfig(mDolbyMS12OutChannelMask[MS12_INPUT_MAIN])) {
             case 1:
                 sprintf(ConfigParams[*row_index], "%s", "MONO");
@@ -1499,12 +1517,6 @@ int DolbyMS12ConfigParams::SetOTTProcessingGraphSwitches(char **ConfigParams, in
             (*row_index)++;
         }
 #endif
-        if ((mPause == true) || (mPause == false)) {
-            sprintf(ConfigParams[*row_index], "%s", "-pause");
-            (*row_index)++;
-            sprintf(ConfigParams[*row_index], "%d", mPause);
-            (*row_index)++;
-        }
     }
 
     ALOGV("-%s() line %d\n", __FUNCTION__, __LINE__);
@@ -1626,6 +1638,42 @@ int DolbyMS12ConfigParams::SetDAPDeviceSwitches(char **ConfigParams, int *row_in
                 DeviceDAPVirtualBass.virtual_bass_subgains[2], DeviceDAPVirtualBass.virtual_bass_low_mix_freq,
                 DeviceDAPVirtualBass.virtual_bass_high_mix_freq);
         (*row_index)++;
+    }
+
+    if (mVersion == MS12_VERSION_28) {
+        sprintf(ConfigParams[*row_index], "%s", "-dap_active_downmix");
+        (*row_index)++;
+        sprintf(ConfigParams[*row_index], "%d", mDAPActiveDownmix);
+        (*row_index)++;
+
+        sprintf(ConfigParams[*row_index], "%s", "-dap_center_spreading_enable");
+        (*row_index)++;
+        sprintf(ConfigParams[*row_index], "%d", mDAPCenterSpreadEnable);
+        (*row_index)++;
+
+        sprintf(ConfigParams[*row_index], "%s", "-dap_modeler");
+        (*row_index)++;
+        sprintf(ConfigParams[*row_index], "%d", mDAPModeler);
+        (*row_index)++;
+
+        if (DeviceDAPOptimizer.optimizer_enable == 1) {
+            sprintf(ConfigParams[*row_index], "%s", "-dap_optimizer");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%d,%d", DeviceDAPOptimizer.optimizer_enable, DeviceDAPOptimizer.opt_nb_bands);
+            tmpParam += String8::format("%s", ConfigParams[*row_index]);
+            int i = 0;
+            for (i = 0; i < DeviceDAPOptimizer.opt_nb_bands; i++) {
+                sprintf(ConfigParams[*row_index], ",%d", DeviceDAPOptimizer.opt_band_center_freq[i]);
+                tmpParam += String8::format("%s", ConfigParams[*row_index]);
+            }
+            for (i = 0; i < DeviceDAPOptimizer.opt_nb_bands * 10; i++) {
+                sprintf(ConfigParams[*row_index], ",%d", DeviceDAPOptimizer.opt_band_gains[i]);
+                tmpParam += String8::format("%s", ConfigParams[*row_index]);
+            }
+            memcpy(ConfigParams[*row_index], tmpParam.c_str(), strlen(tmpParam.c_str()));
+            (*row_index)++;
+        }
+        tmpParam.clear();
     }
 
     ALOGV("-%s() line %d\n", __FUNCTION__, __LINE__);
@@ -2163,6 +2211,35 @@ char **DolbyMS12ConfigParams::UpdateDolbyMS12RuntimeConfigParams(int *argc, char
                     mSysPrimMixGain.shape = param[2];
                 ALOGI("-sys_prim_mixgain: %d %d %d", param[0], param[1], param[2]);
             }
+        } else if (strcmp(opt, "dap_active_downmix") == 0) {
+            val = atoi(mRuntimeConfigParams[index]);
+            mDAPActiveDownmix = val ? true : false;
+            ALOGI("-dap_active_downmix: %d", mDAPActiveDownmix);
+        } else if (strcmp(opt, "dap_center_spreading_enable") == 0) {
+            val = atoi(mRuntimeConfigParams[index]);
+            mDAPCenterSpreadEnable = val ? true : false;
+            ALOGI("-dap_center_spreading_enable: %d", mDAPCenterSpreadEnable);
+        } else if (strcmp(opt, "dap_modeler") == 0) {
+            val = atoi(mRuntimeConfigParams[index]);
+            mDAPModeler = val ? true : false;
+            ALOGI("-dap_modeler: %d", mDAPModeler);
+        } else if (strcmp(opt, "dap_optimizer") == 0) {
+            DAPOptimizer op;
+            char *ptr = mRuntimeConfigParams[index];
+            if (ms_get_int_from_str(&ptr, &op.optimizer_enable) < 0)
+                goto eq_error;
+            if (ms_get_int_from_str(&ptr, &op.opt_nb_bands) < 0)
+                goto eq_error;
+            if (op.opt_nb_bands > 20)
+                goto eq_error;
+            if (ms_get_int_array_from_str(&ptr, op.opt_nb_bands,
+                &op.opt_band_center_freq[0]) < 0)
+                goto eq_error;
+            if (ms_get_int_array_from_str(&ptr, op.opt_nb_bands * 10,
+                &op.opt_band_gains[0]) < 0)
+                goto eq_error;
+            DeviceDAPOptimizer = op;
+            ALOGI("-dap_optimizer DeviceDAPOptimizer: %d %d", op.optimizer_enable, op.opt_nb_bands);
         }
 
 eq_error:
