@@ -661,8 +661,47 @@ ndk::ScopedAStatus AmlModule::updateAudioMode(AudioMode in_mode) {
 
 ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_requested,
                                               AudioPortConfig* out_suggested, bool* _aidl_return) {
+
     AudioPortConfig aml_suggested = in_requested;
     LOG(DEBUG) << __func__ << " in_requested AudioPortConfig :" << in_requested.toString();
+
+    if (in_requested.format.has_value() && in_requested.channelMask.has_value()
+        && in_requested.sampleRate.has_value() && in_requested.ext.getTag() == AudioPortExt::Tag::mix) {
+        if (in_requested.portId == 0) {
+            LOG(ERROR) << __func__ << ": requested port config does not specify portId";
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+        auto& ports = getConfig().ports;
+        auto portIt = findById<AudioPort>(ports, in_requested.portId);
+        if (portIt == ports.end()) {
+            LOG(ERROR) << __func__ << ": requested port config points to non-existent portId " << in_requested.portId;
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+        if (("built-in mic") == portIt->name) {
+            String8 builtinmic_alsa_dev_id_Config("builtinmic_alsa_dev_id_Config");
+            char* halkeyValues = mHWDevice->get_parameters(mHWDevice, builtinmic_alsa_dev_id_Config.c_str());
+            if (halkeyValues != NULL) {
+                String8 keyvalues(halkeyValues);
+                free(halkeyValues);
+                AudioParameter Parakeyvalues(keyvalues);
+                int reconfig;
+                Parakeyvalues.getInt(builtinmic_alsa_dev_id_Config,reconfig);
+                LOG(DEBUG) << __func__ << ":reconfig:" << reconfig;
+                if (reconfig == 1 && (AmlAidlConversion::get_audio_format_t(in_requested.format.value()) != AUDIO_FORMAT_PCM_16_BIT ||
+                                      AmlAidlConversion::get_audio_channel_mask_t(in_requested.channelMask.value(), true) != AUDIO_CHANNEL_IN_STEREO ||
+                                      in_requested.sampleRate.value().value != 48000)) {
+                    *out_suggested = in_requested;
+                    out_suggested->format = AudioFormatDescription{.type = AudioFormatType::PCM, .pcm = PcmType::INT_16_BIT};
+                    out_suggested->channelMask = AudioChannelLayout::make<AudioChannelLayout::layoutMask>(AudioChannelLayout::LAYOUT_STEREO);
+                    out_suggested->sampleRate = Int{.value = 48000};
+                    *_aidl_return = false;
+                    LOG(DEBUG) << __func__ << ": built-in mic is not support request profile,use out_suggested config:" << out_suggested->toString();
+                    return ndk::ScopedAStatus::ok();
+                }
+            }
+        }
+    }
+
     if (!in_requested.format.has_value() && !in_requested.channelMask.has_value()
         && !in_requested.sampleRate.has_value() && in_requested.ext.getTag() == AudioPortExt::Tag::mix
         && in_requested.flags.has_value() && in_requested.id == 0) {

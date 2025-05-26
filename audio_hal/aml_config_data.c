@@ -211,6 +211,9 @@ char * get_parameters_from_json_config(struct audio_board_config *board_config, 
     }  else if (!strcmp(keys, "VAD_Switch_Audio_Config")) {
         sprintf(temp_buf, "VAD_Switch_Audio_Config=%s",
             (board_config->vad_Switch_Audio_Config == 1 ? "1" : "0"));
+    } else if (!strcmp(keys, "builtinmic_alsa_dev_id_Config")) {
+        sprintf(temp_buf, "builtinmic_alsa_dev_id_Config=%s",
+             (board_config->builtinmic_alsa_dev_id != -1 ? "1" : "0"));
         return strdup(temp_buf);
     }
 
