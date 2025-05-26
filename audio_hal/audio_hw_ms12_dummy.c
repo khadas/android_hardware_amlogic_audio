@@ -639,6 +639,11 @@ int dolby_ms12_deep_buffer_process(
     return 0;
 }
 
+void dolby_ms12_deep_buffer_reset(struct audio_stream_out *stream __unused)
+{
+    return;
+}
+
 int set_ms12_fadein_max_detect_time_ms(int time_ms __unused)
 {
     // now not implement
