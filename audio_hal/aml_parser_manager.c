@@ -424,7 +424,7 @@ int aml_parser_process(aml_parser_t *pAmlParser, const void *aBuffer, void *pCal
             .callback = parser_data_callback,
         };
 
-        pParserFunc->f_process(pParserHandle, aBuffer, outAudioBuffer, (void *)(&parserCallback));
+        ret = pParserFunc->f_process(pParserHandle, aBuffer, outAudioBuffer, (void *)(&parserCallback));
     }
 
     return ret;

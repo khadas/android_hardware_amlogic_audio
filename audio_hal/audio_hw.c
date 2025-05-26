@@ -587,7 +587,7 @@ static size_t out_get_buffer_size (const struct audio_stream *stream)
         }
         break;
     case AUDIO_FORMAT_AC4:
-        size = DIRECT_DDP_BUFSIZE;
+        size = (DEFAULT_PLAYBACK_PERIOD_SIZE << 4);
         break;
     case AUDIO_FORMAT_DOLBY_TRUEHD:
         if (out->flags & AUDIO_OUTPUT_FLAG_IEC958_NONAUDIO) {
@@ -7442,13 +7442,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
      * pthread_mutex_unlock(&aml_out->lock);
      */
     pthread_mutex_lock(&adev->lock);
-    ret = _get_stream_write_func(aml_out);
-    if (ret < 0) {
-        AM_LOGE("%s() failed", __func__);
-        pthread_mutex_unlock(&adev->lock);
-        aml_audio_trace_int("out_write_new", 0);
-        return ret;
-    }
+    _get_stream_write_func(aml_out);
     pthread_mutex_unlock(&adev->lock);
 
     aml_audio_buffer_info_t *pBuffer = (aml_audio_buffer_info_t *)aml_out->audio_buffer;
@@ -7464,12 +7458,9 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         audioBuffer->bufFormat.channelMask = aml_out->hal_channel_mask;
         audioBuffer->bufFormat.format = aml_out->hal_internal_format;
         audioBuffer->bufFormat.sampleRate = aml_out->hal_rate;
-
-        //audioBuffer->isPassthroughMode
     } else {
         AM_LOGW(" audio_buffer:%p, please check it.", aml_out->audio_buffer);
     }
-
 
 
     if (aml_out->aml_parser) {
@@ -7493,9 +7484,9 @@ ssize_t out_write_new(struct audio_stream_out *stream,
             pthread_mutex_unlock(&aml_out->parser_MutexLock);
             return ret;
         }
-        do {
-            int ret = aml_parser_get_buffer(aml_out->aml_parser, &tmpABuffer, &tmpbuf);
-            if (tmpABuffer) {
+        {
+            int retValue = aml_parser_get_buffer(aml_out->aml_parser, &tmpABuffer, &tmpbuf);
+            if (tmpABuffer && retValue == AML_AUDIO_BUFFER_VALID) {
                 tmpABuffer->pData = tmpbuf;
                 //AM_LOGI(" buffer:%p bytes:%zu outApts:0x%" PRIx64 " (%" PRIu64 " ms) ",
                 //    tmpABuffer->pData, tmpABuffer->size, tmpABuffer->apts, tmpABuffer->apts/90);
@@ -7505,17 +7496,10 @@ ssize_t out_write_new(struct audio_stream_out *stream,
                 }
             }
 
-            if (ret == AML_AUDIO_BUFFER_VALID) {
+            if (retValue == AML_AUDIO_BUFFER_VALID) {
                 aml_out->write(stream, tmpABuffer);
-            } else {
-                break;
             }
-
-            if (aml_out->is_insert_zero_data) {
-                AM_LOGD("insert_zero_data state,exit the loop");
-                break;
-             }
-        } while (!aml_out->pause_status);
+        }
 #endif
         pthread_mutex_unlock(&aml_out->parser_MutexLock);
     } else {
@@ -7549,7 +7533,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     }
 
     if (adev->debug_flag > 1) {
-        ALOGI("--- write_count:%d, ret %zd,%p total_write_size:%"PRIu64", hwsync_parsed_frames_sum:%"PRIu64"",
+        AM_LOGI("--- write_count:%d, ret %zd, %p total_write_size:%"PRIu64", hwsync_parsed_frames_sum:%"PRIu64"",
             aml_out->write_count, ret, stream, aml_out->total_write_size, aml_out->hwsync_parsed_frames_sum);
     }
     if (get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
