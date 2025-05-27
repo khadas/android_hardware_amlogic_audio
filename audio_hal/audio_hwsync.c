@@ -714,9 +714,16 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
                 *p_adjust_ms = pcr_pts_gap;
                 out->is_insert_zero_data = true;
             } else {
-                out->is_insert_zero_data = false;
+                if (out->is_insert_zero_data) {
+                    struct timespec current_timestamp;
+                    clock_gettime(CLOCK_MONOTONIC, &current_timestamp);
+                    int64_t diffms = calc_time_interval_us(&out->pre_insert_zero_timestamp, &current_timestamp);
+                    if (diffms > out->insert_zero_data_ms * 1000LL) {
+                        out->is_insert_zero_data = false;
+                        AM_LOGD("out->is_insert_zero_data,out->insert_zero_data_ms %d diffms :%d,",out->insert_zero_data_ms,diffms);
+                    }
+                }
             }
-
         } else {
             ALOGI("%s not ready  apts =%" PRIx64 ", latency_frames =%d", __func__, apts, latency_frames);
         }

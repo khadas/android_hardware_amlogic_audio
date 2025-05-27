@@ -4550,28 +4550,15 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
     // but audio don't receive in time pause signal due to poor system performance.
     // sometime netflix service java don't adev_set_parameters(is_netflix) in time.
     if (adjust_ms > 0 && !adev->is_netflix && !aml_out->is_netflix_src_stream && !disable_adjust) {
-        uint64_t target_time = aml_audio_get_systime() + adjust_ms * 1000 + stDelay.u32DelayFrame / 48 * 1000;
+        int total_adjust_ms = adjust_ms + stDelay.u32DelayFrame / 48;
+        uint64_t target_time = aml_audio_get_systime() + total_adjust_ms * 1000;
         uint64_t current_time = 0;
         uint64_t time_left = 0;
         main_dec_handle->main_input_insert_zero = true;
-        ALOGI("%s begin wait %d ms delay=%d", __func__, adjust_ms, stDelay.u32DelayFrame / 48);
-        do {
-            current_time = aml_audio_get_systime();
-            if (current_time >= target_time) {
-                break;
-            }
-            time_left = target_time - current_time;
-            if (time_left >= 5 *1000) {
-                aml_audio_sleep(5 * 1000);
-            }
-            else {
-                aml_audio_sleep(time_left);
-            }
-        } while(1);
-        ALOGI("%s wait done", __func__);
+        clock_gettime(CLOCK_MONOTONIC, &aml_out->pre_insert_zero_timestamp);
+        aml_out->insert_zero_data_ms = total_adjust_ms;
+        ALOGI("%s begin insert zero data total_adjust_ms=%d adjust_ms %d ms delay=%d ", __func__, total_adjust_ms,adjust_ms, stDelay.u32DelayFrame / 48);
     }
-
-
     if (debug_enable) {
         ALOGI("%s ms12 pos info: %p %"PRIu64", sec = %ld, nanosec = %ld\n",__func__,
         aml_out, ms12_main_position, ms12_main_ts.tv_sec, ms12_main_ts.tv_nsec);
