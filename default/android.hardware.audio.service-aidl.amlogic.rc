@@ -8,6 +8,6 @@ service vendor.audio-hal-aidl /vendor/bin/hw/android.hardware.audio.service-aidl
     # setting RLIMIT_RTPRIO allows binder RT priority inheritance
     rlimit rtprio 10 10
     ioprio rt 4
-    task_profiles ProcessCapacityHigh HighPerformance
+    task_profiles ProcessCapacityHigh MaxPerformance
     onrestart restart audioserver
 
