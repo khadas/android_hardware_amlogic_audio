@@ -532,10 +532,13 @@ int Balance_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
     case EFFECT_CMD_SET_PARAM:
         if (pCmdData == NULL ||
             cmdSize != (int)(sizeof(effect_param_t) + sizeof(uint32_t) + sizeof(uint32_t)) ||
-            pReplyData == NULL || replySize == NULL || *replySize != sizeof(int32_t))
+            pReplyData == NULL || replySize == NULL || *replySize != sizeof(int32_t)) {
+            ALOGW("%s() Warning, cmdSize:%d replySize:%d", __func__, cmdSize, *replySize);
             return -EINVAL;
+        }
         p = (effect_param_t *)pCmdData;
         if (p->psize != sizeof(uint32_t) || p->vsize != sizeof(uint32_t)) {
+            ALOGW("%s() Warning, psize:%d vsize:%d", __func__, p->psize, p->vsize);
             *(int32_t *)pReplyData = -EINVAL;
             break;
         }
@@ -578,12 +581,16 @@ int Balance_getDescriptor(effect_handle_t self, effect_descriptor_t *pDescriptor
 int BalanceLib_Create(const effect_uuid_t *uuid, int32_t sessionId __unused, int32_t ioId __unused, effect_handle_t *pHandle)
 {
     int i;
-
-    if (pHandle == NULL || uuid == NULL)
+    ALOGD("+++%s()", __func__);
+    if (pHandle == NULL || uuid == NULL) {
+        ALOGE("%s: Invalid! pHandle or uuid is null", __FUNCTION__);
         return -EINVAL;
+    }
 
-    if (memcmp(uuid, &BalanceDescriptor.uuid, sizeof(effect_uuid_t)) != 0)
+    if (memcmp(uuid, &BalanceDescriptor.uuid, sizeof(effect_uuid_t)) != 0) {
+        ALOGE("%s: UUID not match!", __FUNCTION__);
         return -EINVAL;
+    }
 
     BalanceContext *pContext = new BalanceContext;
     if (!pContext) {
@@ -612,7 +619,7 @@ int BalanceLib_Create(const effect_uuid_t *uuid, int32_t sessionId __unused, int
 
     pContext->state = BALANCE_STATE_INITIALIZED;
 
-    ALOGD("%s: %p", __FUNCTION__, pContext);
+    ALOGD("---%s: %p", __FUNCTION__, pContext);
 
     return 0;
 }

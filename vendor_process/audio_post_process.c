@@ -561,19 +561,21 @@ static int do_effect_process(struct aml_native_postprocess *native_postprocess, 
 */
 void set_post_process_callback(struct aml_native_postprocess *native_postprocess, void *owner, AmlStreamProcessCallback callback)
 {
-    if (native_postprocess->amlStreamOut != NULL && native_postprocess->processCallback != NULL) {
-        ALOGD("%s() already register aidl processing callback, return!", __func__);
-        return;
-    }
-
+    pthread_mutex_lock(&native_postprocess->lock);
     native_postprocess->amlStreamOut = owner;
     native_postprocess->processCallback = callback;
+    pthread_mutex_unlock(&native_postprocess->lock);
 }
 
 size_t aidl_effect_process(struct aml_native_postprocess *native_postprocess, audio_buffer_t inBuffer, audio_buffer_t outBuffer)
 {
+    static int32_t sLog_count = 0;
     if (!native_postprocess->amlStreamOut || !native_postprocess->processCallback) {
-        //ALOGE("%s() Error, AmlStream::process_callback is Null!", __func__);
+        if ((sLog_count == 0) || sLog_count > 50) {
+            ALOGW("%s() Warning, AmlStream::process_callback is Null!", __func__);
+            sLog_count = 0;
+        }
+        sLog_count++;
         return inBuffer.frameCount;
     }
 

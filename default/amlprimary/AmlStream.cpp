@@ -85,9 +85,10 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
     mIsPrimaryOutput = (primary_outputflags == getContext().getFlags() || deepbuffer_outputflags ==  getContext().getFlags());
 
     //register post-processing  callback
-    if (mHWStreamOut && (primary_outputflags == getContext().getFlags())) {
-        // mHWStreamOut->set_callback(mHWStreamOut, (stream_callback_t)(&AmlStream::nativeCProcess), this);
-        // ALOGD("%s() register post-processing: %p", __func__, reinterpret_cast<void*>(&AmlStream::nativeCProcess));
+    if (mHWStreamOut && (primary_outputflags == getContext().getFlags()) && !mAmlModule->isPrimaryStreamOutExist()) {
+        mAmlModule->setPrimaryStreamOutExists(true);
+        mHWStreamOut->set_callback(mHWStreamOut, (stream_callback_t)(&AmlStream::nativeCProcess), this);
+        ALOGD("%s() register post-processing: %p", __func__, reinterpret_cast<void*>(&AmlStream::nativeCProcess));
     }
     LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
     return ::android::OK;

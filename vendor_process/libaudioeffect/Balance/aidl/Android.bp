@@ -34,12 +34,14 @@ cc_library_shared {
         "latest_android_hardware_audio_core_ndk_shared",
     ],
     srcs: [
-        "DownmixSw.cpp",
+        "BalanceSw.cpp",
         ":effectCommonFile",
+        ":amleffectimplfiles",
     ],
 
     header_libs: [
         "libbinder_headers",
+        "libamleffectimpl_headers_aml",
         "libaudioaidl_headers_aml",
         "libaudio_aidl_conversion_common_util_cpp",
         "libutils_headers",

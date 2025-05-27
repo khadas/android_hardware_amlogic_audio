@@ -32,10 +32,16 @@ namespace aidl::android::hardware::audio::core {
 class AmlModule final : public Module  {
   public:
     AmlModule(std::unique_ptr<Configuration>&& config)
-        : Module(Type::DEFAULT, std::move(config)) {
+        : Module(Type::DEFAULT, std::move(config)), mIsPrimaryOutputExists(false) {
                 loadAmlAudiohal();}
     void closeOutputStream(audio_stream_out_t* stream,int ioHandle);
     void closeInputStream(audio_stream_in_t* stream,int ioHandle);
+    void setPrimaryStreamOutExists(bool exist) {
+        mIsPrimaryOutputExists = exist;
+    }
+    bool isPrimaryStreamOutExist() {
+        return mIsPrimaryOutputExists;
+    }
 
     static std::shared_ptr<Module> createInstance(Type type,
                                                   std::unique_ptr<Configuration>&& config);
@@ -118,6 +124,7 @@ class AmlModule final : public Module  {
     std::set<int32_t> mRetryportIds;
     audio_patch_handle_t AML_HAL_INVALID_PATCH_HANDLE = -1;
     std::set<audio_patch_handle_t> mHalBypassPatchIds;
+    bool mIsPrimaryOutputExists;
 
     void loadAmlAudiohal();
     int loadAudioInterface(const char* if_name, audio_hw_device_t** dev);

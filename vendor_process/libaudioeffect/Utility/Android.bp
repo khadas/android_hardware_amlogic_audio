@@ -1,0 +1,28 @@
+
+package {
+    default_team: "trendy_team_android_media_audio_framework",
+    // See: http://go/android-license-faq
+    // A large-scale-change added 'default_applicable_licenses' to import
+    // all of the 'license_kinds' from "hardware_amlogic_license"
+    // to get the below license kinds:
+    //   SPDX-license-identifier-Apache-2.0
+    default_applicable_licenses: ["hardware_amlogic_license"],
+}
+
+filegroup {
+    name: "amleffectimplfiles",
+    srcs: [
+        "AmlLegacyEffect.cpp",
+        "AmlEffectParam.cpp",
+    ],
+    visibility: ["//hardware/interfaces/audio/aidl/default",
+                "//hardware/amlogic/audio:__subpackages__",
+    ],
+}
+
+cc_library_headers {
+    name: "libamleffectimpl_headers_aml",
+    export_include_dirs: ["."],
+    vendor_available: true,
+    host_supported: true,
+}

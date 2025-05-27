@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2022 The Android Open Source Project
+ * Copyright (C) 2018 Amlogic Corporation.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,6 +12,10 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ *  DESCRIPTION:
+ *      This file implements a special EQ  from Amlogic.
+ *
  */
 
 #pragma once
@@ -23,34 +27,26 @@
 
 
 #include "effect-impl/EffectImpl.h"
+#include "AmlLegacyEffect.h"
+#include "AmlEffectParam.h"
 
 namespace aidl::android::hardware::audio::effect {
 
-class DownmixSwContext final : public EffectContext {
+class HpeqSwContext final : public EffectContext {
   public:
-    DownmixSwContext(int statusDepth, const Parameter::Common& common)
+    HpeqSwContext(int statusDepth, const Parameter::Common& common)
         : EffectContext(statusDepth, common) {
         LOG(DEBUG) << __func__;
     }
-
-    RetCode setDmType(Downmix::Type type) {
-        // TODO : Add implementation to apply new type
-        mType = type;
-        return RetCode::SUCCESS;
-    }
-    Downmix::Type getDmType() const { return mType; }
-
-  private:
-    Downmix::Type mType = Downmix::Type::STRIP;
 };
 
-class DownmixSw final : public EffectImpl {
+class HpeqSw final : public EffectImpl {
   public:
     static const std::string kEffectName;
     static const Capability kCapability;
     static const Descriptor kDescriptor;
-    DownmixSw() { LOG(DEBUG) << __func__; }
-    ~DownmixSw() {
+    HpeqSw() { LOG(DEBUG) << __func__; }
+    ~HpeqSw() {
         cleanUp();
         LOG(DEBUG) << __func__;
     }
@@ -70,9 +66,9 @@ class DownmixSw final : public EffectImpl {
             REQUIRES(mImplMutex) override;
 
   private:
-    std::shared_ptr<DownmixSwContext> mContext GUARDED_BY(mImplMutex);
+    std::shared_ptr<HpeqSwContext> mContext GUARDED_BY(mImplMutex);
 
-    ndk::ScopedAStatus getParameterDownmix(const Downmix::Tag& tag, Parameter::Specific* specific)
-            REQUIRES(mImplMutex);
+    std::shared_ptr<AmlEffectParamConverter> mEffectPram;
+    std::shared_ptr<AmlLegacyEffect> mLcEffectIns;
 };
 }  // namespace aidl::android::hardware::audio::effect

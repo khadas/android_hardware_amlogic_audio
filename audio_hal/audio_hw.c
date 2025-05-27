@@ -3155,11 +3155,6 @@ int out_set_callback(struct audio_stream_out *stream, stream_callback_t callback
         return 0;
     }
 
-    if (!callback || !cookie) {
-        ALOGE("%s() Invalid callback!, callback: %p cookie: %p", __func__, callback, cookie);
-        return 0;
-    }
-
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct aml_native_postprocess *nativeProcessMgr = &adev->native_postprocess;
@@ -7857,6 +7852,12 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
     }
     if (aml_out->streamType == STREAM_RAW_DIRECT && is_dts_format(aml_out->hal_internal_format)) {
         adev->stream_bitrate = -1;
+    }
+
+    // The primary output will be closed during XTS runtime. However,
+    // since the submix is always running, the post-process callback will crash due to missing its attached stream.
+    if (aml_out->flags & AUDIO_OUTPUT_FLAG_PRIMARY) {
+        out_set_callback(stream, NULL, NULL);
     }
 
     adev_close_output_stream(dev, stream);
