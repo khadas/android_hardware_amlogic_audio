@@ -573,7 +573,7 @@ void set_post_process_callback(struct aml_native_postprocess *native_postprocess
 size_t aidl_effect_process(struct aml_native_postprocess *native_postprocess, audio_buffer_t inBuffer, audio_buffer_t outBuffer)
 {
     if (!native_postprocess->amlStreamOut || !native_postprocess->processCallback) {
-        ALOGE("%s() Error, AmlStream::process_callback is Null!", __func__);
+        //ALOGE("%s() Error, AmlStream::process_callback is Null!", __func__);
         return inBuffer.frameCount;
     }
 

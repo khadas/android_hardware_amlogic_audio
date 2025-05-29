@@ -86,8 +86,8 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
 
     //register post-processing  callback
     if (mHWStreamOut && (primary_outputflags == getContext().getFlags())) {
-        mHWStreamOut->set_callback(mHWStreamOut, (stream_callback_t)(&AmlStream::nativeCProcess), this);
-        ALOGD("%s() register post-processing: %p", __func__, reinterpret_cast<void*>(&AmlStream::nativeCProcess));
+        // mHWStreamOut->set_callback(mHWStreamOut, (stream_callback_t)(&AmlStream::nativeCProcess), this);
+        // ALOGD("%s() register post-processing: %p", __func__, reinterpret_cast<void*>(&AmlStream::nativeCProcess));
     }
     LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
     return ::android::OK;
@@ -406,7 +406,8 @@ ndk::ScopedAStatus AmlStream::removeEffect(const std::shared_ptr<::aidl::android
 {
     if (effect == nullptr) {
         LOG(ERROR) << __func__ << ": Warning! effect is null, remaining effects:" << mEffectClientsMap.size();
-        return ndk::ScopedAStatus::ok();
+        //return ndk::ScopedAStatus::ok();
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
 
     char effectName[EFFECT_STRING_LEN_MAX] = "Unknown";
