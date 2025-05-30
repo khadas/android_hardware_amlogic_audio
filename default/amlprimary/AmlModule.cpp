@@ -885,6 +885,7 @@ ndk::ScopedAStatus AmlModule::connectExternalDevice(const AudioPort& in_template
             }
         }
     }
+    _aidl_return->profiles = {};
     return result;
 }
 
