@@ -148,6 +148,7 @@ void release_atv_audio_patch(struct aml_audio_device *aml_dev);
 
 void patch_mgr_check_sink_and_routing_by_stream(struct aml_audio_device *adev, struct aml_stream_out *out);
 void set_tv_source_mute(struct aml_audio_device *adev, int mute);
+void set_tv_source_gain(struct aml_audio_device *adev, float source_gain);
 void update_tv_source_gain(struct aml_audio_device *adev, struct audio_stream_out *stream);
 void set_tv_mute_flag(struct aml_audio_device *adev, int mute);
 int get_tv_mute_flag(struct aml_audio_device *adev);

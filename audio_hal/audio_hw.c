@@ -8337,7 +8337,8 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
         set_inport_gain(aml_dev, inport, DbToAmpl(config->gain.values[0] / 100.0));
         AM_LOGI("set src_gain[%s]: %f (%s:%s)", inputPort2Str(inport), get_inport_gain(aml_dev, inport),
             audioDevType2Str(config->ext.device.type), config->ext.device.address);
-        set_source_gain_by_device_address(DbToAmpl(config->gain.values[0] / 100.0), config->ext.device.address);
+        float source_gain = DbToAmpl(config->gain.values[0] / 100.0);
+        set_source_gain_by_device_address(source_gain, config->ext.device.address);
     } else if (config->role == AUDIO_PORT_ROLE_SINK) {
         enum OUT_PORT outport = OUTPORT_SPEAKER;
         android_dev_convert_to_hal_dev(config->ext.device.type, (int *)&outport);

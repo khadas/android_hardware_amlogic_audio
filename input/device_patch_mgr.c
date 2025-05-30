@@ -1424,8 +1424,10 @@ void set_source_gain_by_device_address(float gain, const char *address)
             dtv_patch_set_volume_for_stream(patch, gain);
 #endif
         } else {
-            if (patch->output_stream) {
-                patch->output_stream->stream.set_volume(&patch->output_stream->stream, gain, gain);
+            struct audio_patch *AudPatchTmp = NULL;
+            get_audio_patch_by_src_dev(&aml_dev->hw_device, AUDIO_DEVICE_IN_TV_TUNER, &AudPatchTmp);
+            if (is_same_patch_src(aml_dev, SRC_HDMIIN) || is_same_patch_src(aml_dev, SRC_LINEIN) || AudPatchTmp) {
+                set_tv_source_gain(aml_dev, gain);
             }
         }
     } else {
@@ -1480,6 +1482,14 @@ void set_tv_source_mute(struct aml_audio_device *adev, int mute)
     /* If it mute or unmute tv source, it needs to set mute flag to value true. */
     patch_manager->update_src_gain = true;
     ALOGI("%s: update src gain %d source gain %f", __func__, patch_manager->update_src_gain, patch_manager->source_gain);
+}
+
+void set_tv_source_gain(struct aml_audio_device *adev, float source_gain)
+{
+    struct patch_manager *patch_manager = get_patch_manager(adev);
+    patch_manager->source_gain = source_gain;
+    patch_manager->update_src_gain = true;
+    ALOGI("%s update_src_gain %d, source gain:%f", __func__, patch_manager->update_src_gain, patch_manager->source_gain);
 }
 
 void update_tv_source_gain(struct aml_audio_device *adev, struct audio_stream_out *stream)
