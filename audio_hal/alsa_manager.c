@@ -265,7 +265,10 @@ int aml_alsa_output_open(struct audio_stream_out *stream) {
         ALOGI("%s device(%d) enable_soundbar_mode %d", __func__, device, adev->enable_soundbar_mode);
         if (!adev->enable_soundbar_mode) {
             config->channels = 2;
-            config->format = PCM_FORMAT_S16_LE;
+            if (get_primary_out_format(adev) == AUDIO_FORMAT_PCM_32_BIT)
+                config->format = PCM_FORMAT_S32_LE;
+            else
+                config->format = PCM_FORMAT_S16_LE;
             device = PORT_I2S;//TDM-C 0,2 (TDM-C-dummy-alsaPORT-i2s/alsa_port = i2s)
             path="dlb/ms12&pureOTT_HDMI";
         }
