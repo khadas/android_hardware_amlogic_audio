@@ -60,7 +60,7 @@ struct aml_spdif_decoder {
     int32_t payload_size;
 };
 
-int aml_spdif_decoder_open(void **spdifdec_handle)
+int aml_spdif_decoder_open(void **spdifdec_handle, void *pParserConfig __unused)
 {
     struct aml_spdif_decoder *spdif_dec_handle = NULL;
 

@@ -1023,7 +1023,7 @@ static int aml_hwsync_data_process(void *pHwsync, const void *inABuffer, void *o
     return ret;
 }
 
-static int aml_get_hwsync_parser_instance(void **pphandle)
+static int aml_get_hwsync_parser_instance(void **pphandle, void *pParserConfig __unused)
 {
     *pphandle;
     struct aml_stream_out *pAmlStream = (struct aml_stream_out *)*pphandle;

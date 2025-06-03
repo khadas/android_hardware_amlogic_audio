@@ -127,11 +127,13 @@ struct aml_ac3_parser {
     int32_t buf_remain;
     uint32_t status;
     int32_t framesize;
+    bool is_sub_parser;
 };
 
-int aml_ac3_parser_open(void **pparser_handle)
+int aml_ac3_parser_open(void **pparser_handle, void *pParserConfig)
 {
     struct aml_ac3_parser *aml_parser_handle = NULL;
+    parser_config_t *pConfig = (parser_config_t *)pParserConfig;
 
     aml_parser_handle = (struct aml_ac3_parser *)aml_audio_calloc(1, sizeof(struct aml_ac3_parser));
     if (aml_parser_handle == NULL) {
@@ -149,6 +151,9 @@ int aml_ac3_parser_open(void **pparser_handle)
     }
     aml_parser_handle->status = PARSER_SYNCING;
     aml_parser_handle->buf_remain = 0;
+    if (pConfig) {
+        aml_parser_handle->is_sub_parser = pConfig->isSubParser;
+    }
     *pparser_handle = aml_parser_handle;
     ALOGI("%s exit =%p", __func__, aml_parser_handle);
     return 0;
@@ -668,30 +673,44 @@ int ac3_parsing_data_process(void *phandle, const void *inABuffer, void *outABuf
     void *outBuffer = NULL;
     int32_t outBytes = 0;
     int32_t leftBytes = inBytes;
-    int32_t usedBytes = 0;
+    int32_t usedBytes = 0, totalUsedBytes = 0;
     int32_t inSize = (int32_t)inBytes;
     char *inBuf = (char *)inBuffer;
+    struct aml_ac3_parser *pParserHanle = (struct aml_ac3_parser *)phandle;
+    bool is_sub_parser = pParserHanle->is_sub_parser;
 
-    aml_ac3_parser_process(phandle, inBuf, inSize, &usedBytes, &outBuffer, &outBytes, &ac3_info);
-    if (leftBytes >= usedBytes) {
-        leftBytes -= usedBytes;
-        inSize = leftBytes;
-    }
+    do {
+        aml_ac3_parser_process(phandle, inBuf, inSize, &usedBytes, &outBuffer, &outBytes, &ac3_info);
+        totalUsedBytes += usedBytes;
+        if (leftBytes >= usedBytes) {
+            leftBytes -= usedBytes;
+            inSize = leftBytes;
+        }
+        inBuf = inBuf + usedBytes;
 
-    if (parser_callback && outBuffer && outBytes > 0) {
-        aml_parser_data_callback_t *pCallback = (aml_parser_data_callback_t *)parser_callback;
-        Func_Write_CallBack __callback = pCallback->callback;
-        outAudioBuffer->pData = outBuffer;
-        outAudioBuffer->size = outBytes;
-        outAudioBuffer->apts = audioBuffer->apts;
-        memcpy(&outAudioBuffer->bufFormat, &audioBuffer->bufFormat, sizeof(buffer_data_format_t));
+        if (parser_callback && outBuffer && outBytes > 0) {
+            aml_parser_data_callback_t *pCallback = (aml_parser_data_callback_t *)parser_callback;
+            Func_Write_CallBack __callback = pCallback->callback;
+            outAudioBuffer->pData = outBuffer;
+            outAudioBuffer->size = outBytes;
+            outAudioBuffer->apts = audioBuffer->apts;
+            memcpy(&outAudioBuffer->bufFormat, &audioBuffer->bufFormat, sizeof(buffer_data_format_t));
 
-        retValue = (*__callback)(pCallback->common.pAmlParser, outAudioBuffer, phandle);
-    }
-    AM_LOGV("phandle:%p inBuf:%p inSize(leftBytes):%d %d,  used_bytes:%d outBuffer:%p out_frame_size:%d  ac3_info.frame_size:%d",
-        phandle, inBuf, inSize, leftBytes, usedBytes, outBuffer, outBytes, ac3_info.frame_size);
+            retValue = (*__callback)(pCallback->common.pAmlParser, outAudioBuffer, phandle);
+        }
+        AM_LOGV(" is_sub_parser:%d  phandle:%p inBuf:%p inSize(leftBytes):%d %d,  used_bytes:%d totalUsedBytes:%d outBuffer:%p out_frame_size:%d  ac3_info.frame_size:%d",
+            is_sub_parser, phandle, inBuf, inSize, leftBytes, usedBytes, totalUsedBytes, outBuffer, outBytes, ac3_info.frame_size);
 
-    retValue = usedBytes;
+        /*if it is sub parser, shouldn't break directly.
+         *one hwsync packet maybe contains multi data frames,
+         *so it should loop parse all frames.
+         */
+        if (!is_sub_parser) {
+            retValue = usedBytes;
+            break;
+        }
+    } while (inSize > 0);
+
     return retValue;
 }
 

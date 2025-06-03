@@ -3504,7 +3504,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     }
 
     if (out->hal_format == AUDIO_FORMAT_AC4) {
-        aml_ac4_parser_open(&out->ac4_parser_handle);
+        aml_ac4_parser_open(&out->ac4_parser_handle, NULL);
     }
     aml_audio_speed_init_start_ts(&out->speed_info.start_ts);
     aml_stream_clear_speed_aux_info(out);
@@ -7495,7 +7495,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
             pthread_mutex_unlock(&aml_out->parser_MutexLock);
             return ret;
         }
-        {
+        do {
             int retValue = aml_parser_get_buffer(aml_out->aml_parser, &tmpABuffer, &tmpbuf);
             if (tmpABuffer && retValue == AML_AUDIO_BUFFER_VALID) {
                 tmpABuffer->pData = tmpbuf;
@@ -7509,8 +7509,15 @@ ssize_t out_write_new(struct audio_stream_out *stream,
 
             if (retValue == AML_AUDIO_BUFFER_VALID) {
                 aml_out->write(stream, tmpABuffer);
+            } else {
+                break;
             }
-        }
+
+            if (aml_out->is_insert_zero_data) {
+                AM_LOGD("insert_zero_data state,exit the loop");
+                break;
+            }
+        } while (!aml_out->pause_status);
 #endif
         pthread_mutex_unlock(&aml_out->parser_MutexLock);
     } else {
