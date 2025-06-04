@@ -225,15 +225,19 @@ enum {
 
     for (index = 0; index < CMD_TIMER_INFO_NUM; ++index) {
         if (pCmdTimerInfo[index].cmdDevice == -1 || pCmdTimerInfo[index].cmdTimerId == -1) {
-            //found the fist unused position in cmdTimerInfo table.
+            //found the first unused position in cmdTimerInfo table.
             break;
         }
     }
 
-    pCmdTimerInfo = &(pAudioCmdWorker->cmdTimerInfo[index]);
-    pCmdTimerInfo->cmdDevice = cmdDevice;
-    pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_timer_callback);
-    AM_LOGI(" timer create done, index:%d  cmdTimerId:%d  cmdDevice:0x%x", index, pCmdTimerInfo->cmdTimerId, pCmdTimerInfo->cmdDevice);
+    if (index < CMD_TIMER_INFO_NUM) {
+        pCmdTimerInfo = &(pAudioCmdWorker->cmdTimerInfo[index]);
+        pCmdTimerInfo->cmdDevice = cmdDevice;
+        pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_timer_callback);
+        AM_LOGI(" timer create done, index:%d  cmdTimerId:%d  cmdDevice:0x%x", index, pCmdTimerInfo->cmdTimerId, pCmdTimerInfo->cmdDevice);
+    } else {
+        AM_LOGW(" index:%d, not found available position in cmdTimerInfo table", index);
+    }
 
 timer_found_exit:
     return pCmdTimerInfo;
