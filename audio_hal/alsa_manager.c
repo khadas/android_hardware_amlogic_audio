@@ -607,7 +607,7 @@ write:
     * Here need to restart pcm/tdm device when select audio source tdm to HDMITx.
     * Or the sink device will no sound when it just only support pcm.
     **/
-    if (aml_is_audio_samesource_enable() && adev->raw_to_pcm_flag) {
+    if (adev->raw_to_pcm_flag) {
         int stop_now = true;
 
         if (aml_audio_device_contains_out_arc(adev->cur_out_devices) &&

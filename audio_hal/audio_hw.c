@@ -1142,12 +1142,16 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
     bool is_tv_stream = is_tv_stream_out(out);
     bool is_asdk_test = property_get_bool("persist.vendor.audio.ms12.default.values", false);
 
-    AM_LOGI("out:%p left:%f continuous:%d internal_format:%s dolby:%d direct pcm:%d mmap_pcm:%d",
-        stream, left, continuous_mode(adev), audioFormat2Str(out->hal_internal_format),
+    AM_LOGI("out:%p is_tv_stream:%d left:%f continuous:%d internal_format:%s dolby:%d direct pcm:%d mmap_pcm:%d",
+        stream, is_tv_stream, left, continuous_mode(adev), audioFormat2Str(out->hal_internal_format),
         is_dolby_format, is_direct_pcm, is_mmap_pcm);
 
     /* for not use ms12 case, we can use spdif enc mute, other wise ms12 can handle it*/
-    if (is_dts || (is_dolby_format &&
+    /* add is_tv_stream logic, send mute/unmute to spdif module by aml_audio_spdifout_mute.
+     * keep unmute state update to spdif module in time.
+     * fix spdif is memset 0 and no sound issue, when dtv send mp2/mp3/aac signal.
+     */
+    if (is_dts || ((is_dolby_format || is_tv_stream) &&
         (eDolbyDcvLib == adev->dolby_lib_type || is_bypass_dolbyms12(stream) ||
             adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS))) {
         if (out->volume_l < FLOAT_ZERO && left > FLOAT_ZERO) {

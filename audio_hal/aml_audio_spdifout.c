@@ -553,7 +553,8 @@ int aml_audio_spdifout_open(void **pphandle, spdif_config_t *spdif_config)
             if (aml_dev->optical_format != aml_dev->sink_format && aml_dev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
                 if (bd_config->spdif_independent) {
                     aml_audio_select_src_to_hdmi(bd_config->hdmitx_src);
-                    if (is_STB(aml_dev)) {
+                    //add is_SBR logic for SBR's OTT mode.
+                    if (is_STB(aml_dev) || is_SBR(aml_dev)) {
                         phandle->restore_hdmitx_selection = true;
                     } else {
                         //BDS no need spdif data in HDMItx.
