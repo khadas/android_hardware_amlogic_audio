@@ -31,7 +31,7 @@
 #define DRA_LIB_PATH "/vendor/lib/libdra.so"
 #endif
 
-#define DRA_MAX_LENGTH (1024 * 64)
+#define DRA_MAX_LENGTH (1024 * 128)
 #define DRA_REMAIN_BUFFER_SIZE (4096 * 10)
 #define DRA_AD_NEED_CACHE_FRAME_COUNT  2
 
