@@ -2953,6 +2953,18 @@ const char* audioFormat2Str(audio_format_t type)
     ENUM_TYPE_TO_STR(AUDIO_FORMAT_DTS_UHD)
     ENUM_TYPE_TO_STR(AUDIO_FORMAT_DTS_UHD_P2)
     ENUM_TYPE_TO_STR(AUDIO_FORMAT_DRA)
+    ENUM_TYPE_TO_STR(AUDIO_FORMAT_IAMF_SIMPLE_OPUS)
+    ENUM_TYPE_TO_STR(AUDIO_FORMAT_IAMF_SIMPLE_AAC)
+    ENUM_TYPE_TO_STR(AUDIO_FORMAT_IAMF_SIMPLE_PCM)
+    ENUM_TYPE_TO_STR(AUDIO_FORMAT_IAMF_SIMPLE_FLAC)
+    ENUM_TYPE_TO_STR(AUDIO_FORMAT_IAMF_BASE_OPUS)
+    ENUM_TYPE_TO_STR(AUDIO_FORMAT_IAMF_BASE_AAC)
+    ENUM_TYPE_TO_STR(AUDIO_FORMAT_IAMF_BASE_PCM)
+    ENUM_TYPE_TO_STR(AUDIO_FORMAT_IAMF_BASE_FLAC)
+    ENUM_TYPE_TO_STR(AUDIO_FORMAT_IAMF_BASE_ENHANCED_OPUS)
+    ENUM_TYPE_TO_STR(AUDIO_FORMAT_IAMF_BASE_ENHANCED_AAC)
+    ENUM_TYPE_TO_STR(AUDIO_FORMAT_IAMF_BASE_ENHANCED_PCM)
+    ENUM_TYPE_TO_STR(AUDIO_FORMAT_IAMF_BASE_ENHANCED_FLAC)
     ENUM_TYPE_TO_STR_END
 }
 const char* audioSourceType2Str(audio_source_t type)
@@ -3141,8 +3153,9 @@ int aml_get_stream_dump_file_name(audio_format_t audio_format, char *file_name)
     }
     else if (is_dts_format(audio_format)) {
         snprintf(audio_type, 32, "%s", "dts");
-    }
-    else {
+    } else if (audio_format & AUDIO_FORMAT_IAMF) {
+        snprintf(audio_type, 32, "%s", "iamf");
+    } else {
         snprintf(audio_type, 32, "%s", "pcm");
     }
 

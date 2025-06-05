@@ -1070,6 +1070,16 @@ static void pcm_decoder_config_prepare(struct audio_stream_out *stream, aml_pcm_
     return;
 }
 
+static void iamf_decoder_config_prepare(struct audio_stream_out *stream, aml_iamf_config_t * iamf_config){
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+
+    iamf_config->channel    = aml_out->hal_ch;
+    iamf_config->samplerate = aml_out->hal_rate;
+    iamf_config->format = aml_out->hal_format;
+
+    return;
+}
+
 int aml_decoder_config_prepare(struct audio_stream_out *stream, audio_format_t format, aml_dec_config_t * dec_config)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
@@ -1152,6 +1162,21 @@ int aml_decoder_config_prepare(struct audio_stream_out *stream, audio_format_t f
     }
     case AUDIO_FORMAT_IEC61937: {
         iec_decoder_config_prepare(stream, &dec_config->iec_config);
+        break;
+    }
+    case AUDIO_FORMAT_IAMF_SIMPLE_OPUS:
+    case AUDIO_FORMAT_IAMF_SIMPLE_AAC:
+    case AUDIO_FORMAT_IAMF_SIMPLE_PCM:
+    case AUDIO_FORMAT_IAMF_SIMPLE_FLAC:
+    case AUDIO_FORMAT_IAMF_BASE_OPUS:
+    case AUDIO_FORMAT_IAMF_BASE_AAC:
+    case AUDIO_FORMAT_IAMF_BASE_PCM:
+    case AUDIO_FORMAT_IAMF_BASE_FLAC:
+    case AUDIO_FORMAT_IAMF_BASE_ENHANCED_OPUS:
+    case AUDIO_FORMAT_IAMF_BASE_ENHANCED_AAC:
+    case AUDIO_FORMAT_IAMF_BASE_ENHANCED_PCM:
+    case AUDIO_FORMAT_IAMF_BASE_ENHANCED_FLAC:{
+        iamf_decoder_config_prepare(stream, &dec_config->iamf_config);
         break;
     }
     default:

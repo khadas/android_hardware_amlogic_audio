@@ -41,6 +41,7 @@
 #include "aml_aac_dec_api.h"
 #include "aml_dra_dec_api.h"
 #include "aml_mpegh_dec_api.h"
+#include "aml_iamf_dec_api.h"
 #include "aml_dump_debug.h"
 #include "aml_audio_report.h"
 #include "aml_audio_sysfs.h"
@@ -133,6 +134,21 @@ static aml_dec_func_t *get_dynamic_decoder_function(aml_dec_t *aml_dec, audio_fo
     }
     case AUDIO_FORMAT_IEC61937: {
         pFunc = get_iec_dec_func_handle();
+        return pFunc;
+    }
+    case AUDIO_FORMAT_IAMF_SIMPLE_OPUS:
+    case AUDIO_FORMAT_IAMF_SIMPLE_AAC:
+    case AUDIO_FORMAT_IAMF_SIMPLE_PCM:
+    case AUDIO_FORMAT_IAMF_SIMPLE_FLAC:
+    case AUDIO_FORMAT_IAMF_BASE_OPUS:
+    case AUDIO_FORMAT_IAMF_BASE_AAC:
+    case AUDIO_FORMAT_IAMF_BASE_PCM:
+    case AUDIO_FORMAT_IAMF_BASE_FLAC:
+    case AUDIO_FORMAT_IAMF_BASE_ENHANCED_OPUS:
+    case AUDIO_FORMAT_IAMF_BASE_ENHANCED_AAC:
+    case AUDIO_FORMAT_IAMF_BASE_ENHANCED_PCM:
+    case AUDIO_FORMAT_IAMF_BASE_ENHANCED_FLAC:{
+        pFunc = get_iamf_dec_func_handle();
         return pFunc;
     }
     default:

@@ -661,6 +661,27 @@ static size_t out_get_buffer_size (const struct audio_stream *stream)
             return size;
         }
     }
+    case AUDIO_FORMAT_IAMF_SIMPLE_OPUS:
+    case AUDIO_FORMAT_IAMF_SIMPLE_AAC:
+    case AUDIO_FORMAT_IAMF_SIMPLE_PCM:
+    case AUDIO_FORMAT_IAMF_SIMPLE_FLAC:
+    case AUDIO_FORMAT_IAMF_BASE_OPUS:
+    case AUDIO_FORMAT_IAMF_BASE_AAC:
+    case AUDIO_FORMAT_IAMF_BASE_PCM:
+    case AUDIO_FORMAT_IAMF_BASE_FLAC:
+    case AUDIO_FORMAT_IAMF_BASE_ENHANCED_OPUS:
+    case AUDIO_FORMAT_IAMF_BASE_ENHANCED_AAC:
+    case AUDIO_FORMAT_IAMF_BASE_ENHANCED_PCM:
+    case AUDIO_FORMAT_IAMF_BASE_ENHANCED_FLAC: {
+        if (out->flags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) {
+            size = BUFF_SIZE_IAMF * 8;
+        } else {
+            size = BUFF_SIZE_IAMF;
+        }
+        ALOGI("%s AUDIO_FORMAT_IAMF buffer size = %zu frames", __FUNCTION__, size);
+        break;
+    }
+
     default:
         if (adev->continuous_audio_mode && audio_is_linear_pcm(out->hal_internal_format)) {
             /*Tunnel sync HEADER is 20 bytes*/

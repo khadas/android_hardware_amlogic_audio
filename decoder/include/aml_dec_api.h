@@ -259,6 +259,12 @@ typedef struct aml_mpegh_config {
     int channel;
 } aml_mpegh_config_t;
 
+typedef struct aml_iamf_config {
+    audio_format_t format;
+    int samplerate;
+    int channel;
+} aml_iamf_config_t;
+
 typedef struct aml_dec_config {
     /*config for decoder init*/
     aml_dcv_config_t dcv_config;
@@ -270,6 +276,7 @@ typedef struct aml_dec_config {
     aml_iec_config_t iec_config;
     aml_mpegh_config_t mpegh_config;
     aml_pcm_config_t pcm_config;
+    aml_iamf_config_t iamf_config;
 
     /*config for runtime*/
     bool ad_decoder_supported;
