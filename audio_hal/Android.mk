@@ -179,7 +179,8 @@ include $(BUILD_PREBUILT)
         libbinder_ndk \
         libbase \
         libfmq \
-        libamlaudiomixer
+        libamlaudiomixer \
+        libprocessgroup
 
     LOCAL_STATIC_LIBRARIES += \
         libAudioSignalProcess

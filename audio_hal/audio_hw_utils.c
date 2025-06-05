@@ -40,6 +40,10 @@
 #include <sound/asound.h>
 #include <tinyalsa/asoundlib.h>
 #include <dlfcn.h>
+#include <unistd.h>
+#include <sys/syscall.h>
+#include <cutils/sched_policy.h>
+
 
 #define ATRACE_TAG ATRACE_TAG_AUDIO
 #include <cutils/trace.h>
@@ -1507,6 +1511,47 @@ int aml_audio_get_dolby_dap_drc_mode(struct dolby_ms12_desc *ms12, int *drc_mode
     return -1;
 }
 
+int aml_set_thread_cpuset_policy(int cpuset_policy)
+{
+    int                 ret = 0;
+    pid_t tid = syscall(SYS_gettid);
+    ret = set_cpuset_policy(0, cpuset_policy);
+    ALOGD("[%s:%d] set_cpuset_policy, ret:%d tid=%d policy:%d",
+        __func__, __LINE__, ret, tid, cpuset_policy);
+    return ret;
+}
+
+void aml_set_background_cpuset() {
+    char buf[16];
+    int ret = 0;
+    pid_t tid = gettid();
+    int fd = open("/dev/cpuset/background/tasks", O_WRONLY);
+    if (fd >= 0) {
+        memset(buf, 0, sizeof(buf));
+        snprintf(buf, sizeof(buf), "%d", tid);
+        ret = write(fd, buf, sizeof(buf));
+        close(fd);
+    } else {
+        ALOGE("%s open /dev/cpuset/background/tasks error =%s", __func__, strerror(errno));
+    }
+}
+
+void aml_set_root_cpuset() {
+    char buf[16];
+    int ret = 0;
+    pid_t tid = gettid();
+    int fd = open("/dev/cpuset/tasks", O_WRONLY);
+    if (fd >= 0) {
+        memset(buf, 0, sizeof(buf));
+        snprintf(buf, sizeof(buf), "%d", tid);
+        ret = write(fd, buf, sizeof(buf));
+        close(fd);
+    } else {
+        ALOGE("%s open /dev/cpuset/tasks error =%s", __func__, strerror(errno));
+    }
+}
+
+
 void aml_audio_set_cpu_affinity(bool APU)
 {
     cpu_set_t cpuSet;
@@ -1516,6 +1561,9 @@ void aml_audio_set_cpu_affinity(bool APU)
     CPU_ZERO(&cpuSet);
 
     if (APU == true && bd_config->cpux_affinity_support > 0) {
+        /*set to root cpuset, then it can do sched_setaffinity*/
+        aml_set_root_cpuset();
+        //aml_set_thread_cpuset_policy(SP_BACKGROUND);
         CPU_SET(bd_config->cpux_affinity_support, &cpuSet);
         ALOGI("%s(), set affinity for some chips which support cpu %d.\n", __FUNCTION__, bd_config->cpux_affinity_support);
     } else {
