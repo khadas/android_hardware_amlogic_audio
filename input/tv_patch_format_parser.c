@@ -822,6 +822,29 @@ static void update_earc_type_parser_status(audio_type_parse_t *type_parser, enum
     }
 }
 
+static int resample_source_transfer_device_in(eMixerAudioResampleSource src)
+{
+    audio_devices_t dev;
+
+    switch (src) {
+    case RESAMPLE_FROM_FRHDMIRX:
+    case RESAMPLE_FROM_TDMIN_B:
+        dev = AUDIO_DEVICE_IN_HDMI;
+        break;
+    case RESAMPLE_FROM_EARCRX_DMAC:
+        dev = AUDIO_DEVICE_IN_HDMI_ARC;
+        break;
+    case RESAMPLE_FROM_SPDIFIN:
+        dev = AUDIO_DEVICE_IN_SPDIF;
+        break;
+    default:
+        dev = AUDIO_DEVICE_IN_HDMI;
+        break;
+    }
+
+    return dev;
+}
+
 #define WAIT_COUNT_MAX 10
 static void* audio_type_parse_threadloop(void *data)
 {
@@ -831,7 +854,8 @@ static void* audio_type_parse_threadloop(void *data)
     int last_cur_samplerate = HW_RESAMPLE_DISABLE;
     hdmiin_audio_packet_t cur_audio_packet = AUDIO_PACKET_NONE;
     int read_bytes = 0, read_back, nodata_count;
-    int type = LPCM, bit_depth = -1;;
+    int type = LPCM, bit_depth = -1;
+    eMixerAudioResampleSource resamplesource;
 
     /* check whether pcpd monitor module is enable */
     int chip_with_pcpd_monitor = aml_mixer_ctrl_get_int(audio_type_status->mixer_handle, AML_MIXER_ID_AUDIO_PCPD_MONITOR_ENABLE);
@@ -1051,8 +1075,13 @@ static void* audio_type_parse_threadloop(void *data)
         }
     }
 
+    resamplesource = get_resample_source(audio_type_status->mixer_handle);
+    /* if the source which get from tinymix is not same with
+     * thread loop itself, can't disable resample.
+     */
+    if (resample_source_transfer_device_in(resamplesource) == audio_type_status->input_dev)
+        enable_HW_resample(audio_type_status->mixer_handle, HW_RESAMPLE_DISABLE);
     audio_type_parse_release(audio_type_status);
-    enable_HW_resample(audio_type_status->mixer_handle, HW_RESAMPLE_DISABLE);
 
     ALOGI("Exit thread loop for audio type parse!\n");
     return ((void *) 0);

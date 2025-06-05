@@ -407,7 +407,7 @@ void *audio_patch_input_threadloop(void *data)
         if (IS_DIGITAL_IN_HW(patch->input_src) &&
                 (audio_parse_get_audio_packet_type(patch->audio_parse_para) == AUDIO_PACKET_HBR || in->spdif_fmt_hw == MAT)) {
             period_mul = 4;
-            if (!is_same_patch_src(aml_dev, SRC_ARCIN))
+            if (!(in->device & AUDIO_DEVICE_IN_HDMI_ARC))
                 in->tv_param.read_mul_factor = EAC3_MULTIPLIER;
             else
                 in->tv_param.read_mul_factor = HBR_MULTIPLIER;
@@ -472,7 +472,7 @@ void *audio_patch_input_threadloop(void *data)
             if (is_same_patch_src(aml_dev, SRC_HDMIIN) && in->tv_param.audio_packet_type == AUDIO_PACKET_AUDS && in->config.channels != 2) {
                 /* we now don't downmix multich pcm of input */
                 input_stream_channels_adjust(&in->stream, patch->in_buf, read_bytes, false);
-            } else if (is_same_patch_src(aml_dev, SRC_ARCIN) && (patch->arc_layout_b || in->config.channels > 2)) {
+            } else if ((in->device & AUDIO_DEVICE_IN_HDMI_ARC) && (patch->arc_layout_b || in->config.channels > 2)) {
                 input_stream_channels_adjust(&in->stream, patch->in_buf, read_bytes, false);
                 buffer = input_stream_do_resample(&in->stream, patch->in_buf, &bytes_avail);
             }else {

@@ -70,6 +70,7 @@ int get_hdmiin_samplerate(struct aml_mixer_handle *mixer_handle);
 int get_hdmiin_channel(struct aml_mixer_handle *mixer_handle);
 hdmiin_audio_packet_t get_hdmiin_audio_packet(struct aml_mixer_handle *mixer_handle);
 int set_resample_source(struct aml_mixer_handle *mixer_handle, enum ResampleSource source);
+int get_resample_source(struct aml_mixer_handle *mixer_handle);
 int set_spdifin_pao(struct aml_mixer_handle *mixer_handle,int enable);
 
 /*@brief check the hdmi rx audio stability by HW register */

@@ -110,7 +110,7 @@ int input_stream_channels_adjust(struct audio_stream_in *stream, void* buffer, s
         return ret;
 
     norminal_channel_cnt = in->config.channels;
-    if (is_same_patch_src(adev, SRC_ARCIN)) {
+    if (in->device & AUDIO_DEVICE_IN_HDMI_ARC) {
         if (patch->arc_layout_b) {
             norminal_channel_cnt = 8;
             in->tv_param.read_mul_factor = EAC3_MULTIPLIER;
@@ -646,6 +646,11 @@ bool is_data_packet_changed(struct aml_stream_in *stream_in)
 int set_resample_source(struct aml_mixer_handle *mixer_handle, enum ResampleSource source)
 {
     return aml_mixer_ctrl_set_int(mixer_handle, AML_MIXER_ID_HW_RESAMPLE_SOURCE, source);
+}
+
+int get_resample_source(struct aml_mixer_handle *mixer_handle)
+{
+    return aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_HW_RESAMPLE_SOURCE);
 }
 
 int set_spdifin_pao(struct aml_mixer_handle *mixer_handle,int enable)
