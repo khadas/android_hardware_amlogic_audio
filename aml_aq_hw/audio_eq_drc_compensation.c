@@ -448,7 +448,7 @@ int eq_drc_init(struct eq_drc_data *pdata)
         filename = MODEL_SUM_OTT_DEFAULT_PATH;
     } else {
         ALOGW("%s: model_sum.ini does not exist", __FUNCTION__);
-        return -1;
+        goto func_exit;
     }
     ALOGD("%s: %s exist", __FUNCTION__, filename);
     /* parse amlogic ini file with default value : ini_file_index */
@@ -546,7 +546,7 @@ func_exit:
 
         AM_LOGI(" ret_val:%d,  aed l/rch_volume:%d %d, master_volume:%d", ret_val, pdata->aed_lch_volume, pdata->aed_rch_volume, pdata->aed_master_volume);
     }
-    return ret;
+    return 0;
 }
 
 int eq_drc_release(struct eq_drc_data *pdata)
