@@ -3599,6 +3599,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     aml_stream_clear_speed_aux_info(out);
     aml_audio_speed_init_post_delay(&speed_info->post_delay, 48000);
     aml_audio_data_handle_init((struct audio_stream_out *)out);
+    pthread_mutex_init(&out->volume_easing.ease_lock, NULL);
 
     out->current_digital_audio_format = adev->digital_audio_mode;
 
@@ -3859,6 +3860,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         out->data_handle_info.pcm16_buf = NULL;
         out->data_handle_info.pcm16_buf_size = 0;
     }
+    pthread_mutex_destroy(&out->volume_easing.ease_lock);
 
     /*the dolby lib is changed, so we need restore it*/
     if (out->restore_dolby_lib_type) {

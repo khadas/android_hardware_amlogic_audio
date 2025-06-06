@@ -26,7 +26,6 @@
 #include "aml_audio_resample_manager.h"
 #include "aml_alsa_mixer.h"
 
-
 typedef enum AML_FAST_MIX_TYPE {
     AML_FAST_MIX_TYPE_SW = 0,
     AML_FAST_MIX_TYPE_HW,
@@ -41,23 +40,22 @@ typedef enum AML_FAST_MIXER_CONFIG_TYPE {
     AML_FAST_MIXER_CFG_TYPE_MAX
 } aml_fast_mixer_cfg_type_t;
 
-/*
- * Low-latency/post-process mixer :
- * Input port buffer level is low, should add pause/flush/resume status?
-*/
-typedef enum AML_FAST_MIXER_INPORT_STATE {
-    AML_FAST_MIXER_INPORT_IDLE = 0,
-    AML_FAST_MIXER_INPORT_ACTIVE,
-    AML_FAST_MIXER_INPORT_STOP,
 
-    AML_FAST_MIXER_INPORT_STATE_MAX,
-} aml_fast_mixer_inport_state_t;
+typedef enum AML_FAST_MIXER_MSG {
+    AML_FAST_MIXER_MSG_PAUSE, // when fade out function enable, the time between pause and stop/flush msg should >= 12ms
+    AML_FAST_MIXER_MSG_RESUME,
+    AML_FAST_MIXER_MSG_FLUSH,
+    AML_FAST_MIXER_MSG_STOP,
+
+    AML_FAST_MIXER_MSG_CNT_MAX,
+} aml_fast_mixer_msg_t;
 
 typedef struct aml_fast_mixer_inport_param {
     struct audioCfg config;
     struct pcm_config hw_mixer_config;
     aml_fast_mix_type_t mixer_type;
     bool estimate_buffer_level;
+    bool disable_fading;
     int start_threshold_frame;
     int buffer_frame_count;
     int (*read_callback)(void *callback_data, void* buffer, int bytes);
@@ -100,8 +98,8 @@ int aml_fast_mixer_inport_add(void *fast_mixer, aml_fast_mixer_inport_param_st *
 /* remove input port from mixer */
 int aml_fast_mixer_inport_remove(void *fast_mixer, int port_id);
 
-/* set input port state */
-void aml_fast_mixer_inport_set_state(void *fast_mixer, int port_id, aml_fast_mixer_inport_state_t state);
+/* set input port message */
+void aml_fast_mixer_inport_send_message(void *fast_mixer, int port_id, aml_fast_mixer_msg_t msg);
 
 /* get input port position and timespec */
 int aml_fast_mixer_inport_get_position(void *fast_mixer, int port_id, uint64_t *frames, struct timespec *timestamp);

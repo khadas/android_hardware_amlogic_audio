@@ -971,7 +971,7 @@ int mmap_audio_start_client(void *pstManager, int client_id)
     }
 
     if (pstMmapClient->s32PostMixPortId >= 0) {
-        aml_fast_mixer_inport_set_state(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId, AML_FAST_MIXER_INPORT_ACTIVE);
+        aml_fast_mixer_inport_send_message(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId, AML_FAST_MIXER_MSG_RESUME);
     }
 
     pthread_mutex_lock(&pstMmapClient->statusMutex);
@@ -999,7 +999,7 @@ int mmap_audio_stop_client(void *pstManager, int client_id)
     aml_mmap_audio_param_st *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
     /* send message stop when AML_FAST_MIX_TYPE_HW_NOIRQ */
     if (pstParam->fastMixType == AML_FAST_MIX_TYPE_HW_NOIRQ && pstMmapClient->s32PostMixPortId >= 0) {
-        aml_fast_mixer_inport_set_state(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId, AML_FAST_MIXER_INPORT_STOP);
+        aml_fast_mixer_inport_send_message(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId, AML_FAST_MIXER_MSG_STOP);
     }
 
     pthread_mutex_lock(&pstMmapClient->statusMutex);
@@ -1285,7 +1285,7 @@ static int mmap_audio_process_client_data(aml_mmap_audio_manager_st *pstMmapMana
             pstParam->s64BufferEmptyNs = 0;
 
             if (pstMmapClient->s32PostMixPortId >= 0) {
-                aml_fast_mixer_inport_set_state(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId, AML_FAST_MIXER_INPORT_STOP);
+                aml_fast_mixer_inport_send_message(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId, AML_FAST_MIXER_MSG_STOP);
             }
             AM_LOGI("stream %p, client id %d, stop_done", out, pstMmapClient->s32AllocId);
         }
@@ -1588,6 +1588,7 @@ int mmap_audio_enable_post_mix(void *pstManager, int client_id, void *post_mixer
             mixer_param.start_threshold_frame = MMAP_POST_MIX_START_THRESHOLD_FRAMES;
             mixer_param.buffer_frame_count = MMAP_POST_MIX_BUFFER_NUM * MMAP_WRITE_SIZE_FRAME;
             mixer_param.estimate_buffer_level = true;
+            mixer_param.disable_fading = true;
 
             pstMmapClient->pPostMixer = post_mixer;
             pstMmapClient->s32PostMixPortId = aml_fast_mixer_inport_add(post_mixer, &mixer_param);

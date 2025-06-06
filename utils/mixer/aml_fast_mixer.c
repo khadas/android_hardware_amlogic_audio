@@ -26,6 +26,7 @@
 #include <sys/stat.h>
 #include <stdbool.h>
 #include <cutils/log.h>
+#include <cutils/list.h>
 #include <string.h>
 #include <hardware/audio_alsaops.h>
 #include <sound/asound.h>
@@ -38,12 +39,34 @@
 #include "aml_fast_mixer.h"
 #include "aml_hwmixer_handle.h"
 #include "aml_audio_ease.h"
+#include "aml_audio_ease.h"
 
 /*****************************************************************
  * Private struct or define, do not move to header file.
 *******************************************************************/
 
 #define AML_FAST_MIXER_INPORT_NUM    8
+
+typedef enum AML_FAST_MIXER_INPORT_STATE {
+    AML_FAST_MIXER_INPORT_IDLE = 0,
+    AML_FAST_MIXER_INPORT_ACTIVE,
+    AML_FAST_MIXER_INPORT_PAUSING,
+    AML_FAST_MIXER_INPORT_PAUSING_FADE,
+    AML_FAST_MIXER_INPORT_PAUSED,
+    AML_FAST_MIXER_INPORT_RESUMING, // next stage will change to ACTIVE
+    AML_FAST_MIXER_INPORT_FLUSHING,
+    AML_FAST_MIXER_INPORT_FLUSHED,
+    AML_FAST_MIXER_INPORT_STOPPING,
+    AML_FAST_MIXER_INPORT_STOPPED,
+
+    AML_FAST_MIXER_INPORT_STATE_MAX,
+} aml_fast_mixer_inport_state_t;
+
+typedef struct aml_fast_mixer_inport_message {
+    aml_fast_mixer_msg_t msg_what;
+    struct listnode list;
+} aml_fast_mixer_inport_message_t;
+
 
 typedef struct aml_fast_mixer_buffer {
     struct ring_buffer rbuffer;
@@ -65,6 +88,9 @@ typedef struct aml_fast_mixer_inport {
     struct timespec lasttimestamp;
     pthread_mutex_t apts_lock;
     aml_audio_ease_t *vol_ease;
+    struct listnode msg_list;
+    pthread_mutex_t msg_lock;
+    aml_audio_ease_t *fade_ease;
 
     int64_t write_time_us;
     float volume;
@@ -83,6 +109,16 @@ typedef struct aml_fast_mixer {
     bool initialized;
     bool drop_enable;
 } aml_fast_mixer_st;
+
+
+static const char *fast_mixer_port_msg_string[AML_FAST_MIXER_MSG_CNT_MAX] = {
+    "MSG_PAUSE",
+    "MSG_RESUME",
+    "MSG_FLUSH",
+    "MSG_STOP"
+};
+
+static int fast_mixer_remove_inport_all_messages(aml_fast_mixer_inport_st *port);
 
 
 
@@ -240,7 +276,9 @@ static void aml_fast_mixer_logParameters(const aml_fast_mixer_inport_param_st *p
                param->hw_mixer_config.start_threshold, param->hw_mixer_config.stop_threshold);
         }
 
-    ALOGI("read_callback = %p, callback_data = %p", param->read_callback, param->callback_data);
+
+    ALOGI("disable_fading = %d, read_callback = %p, callback_data = %p",
+          param->disable_fading, param->read_callback, param->callback_data);
 }
 
 int aml_fast_mixer_inport_add(void *fast_mixer, aml_fast_mixer_inport_param_st *param)
@@ -298,6 +336,7 @@ int aml_fast_mixer_inport_add(void *fast_mixer, aml_fast_mixer_inport_param_st *
     new_port->port_id = port_id;
     memcpy(&new_port->param, param, sizeof(*param));
     pthread_mutex_init(&new_port->apts_lock, NULL);
+    pthread_mutex_init(&new_port->msg_lock, NULL);
     pthread_mutex_unlock(&mixer->lock);
 
     if (aml_audio_ease_init(&new_port->vol_ease) != 0) {
@@ -315,6 +354,7 @@ int aml_fast_mixer_inport_add(void *fast_mixer, aml_fast_mixer_inport_param_st *
         ALOGE("%s aml_fast_mixer_init_buffer fail !", __func__);
         goto error_init_buffer;
     }
+    list_init(&new_port->msg_list);
     new_port->first_read = true;
     new_port->state = AML_FAST_MIXER_INPORT_ACTIVE;
     AM_LOGI("port_id %d success !", port_id);
@@ -357,13 +397,27 @@ int aml_fast_mixer_inport_remove(void *fast_mixer, int port_id)
 
     aml_audio_ease_close(input_port->vol_ease);
     input_port->vol_ease = NULL;
+
+    if (input_port->fade_ease != NULL) {
+        aml_audio_ease_close(input_port->fade_ease);
+        input_port->fade_ease = NULL;
+    }
+    fast_mixer_remove_inport_all_messages(input_port);
     aml_fast_mixer_deinit_buffer(input_port);
     aml_audio_free(input_port);
     AM_LOGI("port_id %d ok !", port_id);
     return 0;
 }
 
-void aml_fast_mixer_inport_set_state(void *fast_mixer, int port_id, aml_fast_mixer_inport_state_t state)
+static const char *fast_mixer_inport_msg_to_str(aml_fast_mixer_msg_t msg)
+{
+    if (msg < 0 || msg >= AML_FAST_MIXER_MSG_CNT_MAX) {
+        return "invalid !";
+    }
+    return fast_mixer_port_msg_string[msg];
+}
+
+void aml_fast_mixer_inport_send_message(void *fast_mixer, int port_id, aml_fast_mixer_msg_t msg)
 {
     aml_fast_mixer_inport_state_t last_state;
     aml_fast_mixer_inport_st *input_port = NULL;
@@ -377,8 +431,8 @@ void aml_fast_mixer_inport_set_state(void *fast_mixer, int port_id, aml_fast_mix
         AM_LOGE("invalid port_id %d", port_id);
         return;
     }
-    if (state < AML_FAST_MIXER_INPORT_IDLE || state >= AML_FAST_MIXER_INPORT_STATE_MAX) {
-        AM_LOGE("port_id %d, invalid state %d", port_id, state);
+    if (msg < 0 || msg >= AML_FAST_MIXER_MSG_CNT_MAX) {
+        AM_LOGE("port_id %d, invalid message %d", port_id, msg);
         return;
     }
 
@@ -388,28 +442,87 @@ void aml_fast_mixer_inport_set_state(void *fast_mixer, int port_id, aml_fast_mix
         return;
     }
 
-    last_state = input_port->state;
-    input_port->state = state;
-    if ((state == AML_FAST_MIXER_INPORT_ACTIVE)
-         && (last_state == AML_FAST_MIXER_INPORT_IDLE || last_state == AML_FAST_MIXER_INPORT_STOP)) {
-        input_port->first_read = true;
+    aml_fast_mixer_inport_message_t *p_msg = aml_audio_calloc(1, sizeof(aml_fast_mixer_inport_message_t));
+    if (p_msg == NULL) {
+        AM_LOGE("port_id %d, no memory, size:%zu", port_id, sizeof(aml_fast_mixer_inport_message_t));
+        return;
     }
 
-    // set hw mixer state by pcm api
-    if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_HW_NOIRQ) {
-        int ret = -1;
-        if (state == AML_FAST_MIXER_INPORT_ACTIVE) {
-            ret = aml_hwmixer_pcm_start(&input_port->hwmixer_hdl);
-        } else if (state == AML_FAST_MIXER_INPORT_STOP) {
-            ret = aml_hwmixer_pcm_stop(&input_port->hwmixer_hdl);
-        }
-        if (ret) {
-            AM_LOGE("set hwmixer state error!");
-            return;
-        }
-    }
+    p_msg->msg_what = msg;
+    pthread_mutex_lock(&input_port->msg_lock);
+    list_add_tail(&input_port->msg_list, &p_msg->list);
+    pthread_mutex_unlock(&input_port->msg_lock);
 
-    AM_LOGI("port_id %d, state %d", port_id, state);
+    AM_LOGI("port_id %d, %s", port_id, fast_mixer_inport_msg_to_str(msg));
+}
+
+static aml_fast_mixer_inport_message_t *fast_mixer_get_inport_message(aml_fast_mixer_inport_st *port)
+{
+    aml_fast_mixer_inport_message_t *p_msg = NULL;
+    struct listnode *item = NULL;
+
+    pthread_mutex_lock(&port->msg_lock);
+    if (!list_empty(&port->msg_list)) {
+        item = list_head(&port->msg_list);
+        p_msg = node_to_item(item, aml_fast_mixer_inport_message_t, list);
+    }
+    pthread_mutex_unlock(&port->msg_lock);
+    return p_msg;
+}
+
+
+static int fast_mixer_remove_inport_message(aml_fast_mixer_inport_st *port, aml_fast_mixer_inport_message_t *p_msg)
+{
+    if (port == NULL || p_msg == NULL) {
+        return 0;
+    }
+    pthread_mutex_lock(&port->msg_lock);
+    list_remove(&p_msg->list);
+    pthread_mutex_unlock(&port->msg_lock);
+    aml_audio_free(p_msg);
+    return 0;
+}
+
+static int fast_mixer_remove_inport_all_messages(aml_fast_mixer_inport_st *port)
+{
+    aml_fast_mixer_inport_message_t *p_msg = NULL;
+    struct listnode *node = NULL, *n = NULL;
+
+    pthread_mutex_lock(&port->msg_lock);
+    list_for_each_safe(node, n, &port->msg_list) {
+        p_msg = node_to_item(node, aml_fast_mixer_inport_message_t, list);
+        ALOGI("%s, msg: %s", __func__, fast_mixer_inport_msg_to_str(p_msg->msg_what));
+        list_remove(&p_msg->list);
+        aml_audio_free(p_msg);
+    }
+    pthread_mutex_unlock(&port->msg_lock);
+    return 0;
+}
+
+static void fast_mixer_process_inport_msg(aml_fast_mixer_inport_st *in_port)
+{
+    aml_fast_mixer_inport_message_t *msg = fast_mixer_get_inport_message(in_port);
+    if (msg) {
+        AM_LOGI("msg: %s", fast_mixer_inport_msg_to_str(msg->msg_what));
+        switch (msg->msg_what) {
+            case AML_FAST_MIXER_MSG_PAUSE:
+                in_port->state = AML_FAST_MIXER_INPORT_PAUSING;
+                break;
+            case AML_FAST_MIXER_MSG_RESUME:
+                in_port->state = AML_FAST_MIXER_INPORT_RESUMING;
+                break;
+            case AML_FAST_MIXER_MSG_FLUSH:
+                in_port->state = AML_FAST_MIXER_INPORT_FLUSHING;
+                break;
+             case AML_FAST_MIXER_MSG_STOP:
+                in_port->state = AML_FAST_MIXER_INPORT_STOPPING;
+                break;
+            default:
+                AM_LOGE("not support %d", msg->msg_what);
+                break;
+        }
+        fast_mixer_remove_inport_message(in_port, msg);
+    }
 }
 
 void aml_fast_mixer_inport_set_mute(void *fast_mixer, int port_id, bool mute)
@@ -718,6 +831,10 @@ int aml_fast_mixer_inport_write(void *fast_mixer, int port_id, void *buffer, int
 
     } else if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_SW) {
         // write data to ring buffer
+        avail_bytes = get_buffer_write_space(&input_port->buffer.rbuffer);
+        if (avail_bytes < bytes) {
+            ALOGE("%s avail_bytes %d < bytes %d, override data !", __func__, avail_bytes, bytes);
+        }
         ring_buffer_write(&input_port->buffer.rbuffer, buffer, bytes, COVER_WRITE);
     } else if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_HW) {
         // write data to hwmixer and do process inside
@@ -851,6 +968,48 @@ static int aml_fast_mixer_inport_resample(aml_fast_mixer_buffer_st *mix_buffer,
     return 0;
 }
 
+static void fast_mixer_config_fading(aml_fast_mixer_inport_st *in_port, bool is_fade_in, int avail_frames, const struct audioCfg *data_cfg)
+{
+    ease_setting_t setting;
+    aml_data_format_t data_format;
+    int ease_frames = 512;
+    float current_volume = 1.0f;
+
+    if (ease_frames > avail_frames && !is_fade_in) {
+        ALOGI("%s fade out, avail_frames %d", __func__, avail_frames);
+        ease_frames = avail_frames;
+    }
+    data_format.format = data_cfg->format;
+    data_format.sr = data_cfg->sampleRate;
+    data_format.ch = data_cfg->channelCnt;
+    data_format.endian = 0;
+    memset(&setting, 0, sizeof(setting));
+    if (in_port->fade_ease == NULL) {
+        if (aml_audio_ease_init(&in_port->fade_ease) != 0) {
+            ALOGE("%s init fade_ease fail !", __func__);
+            return;
+        }
+    }
+
+    if (is_fade_in) {
+        setting.start_volume = 0;
+        setting.target_volume = 1.0;
+    } else {
+        setting.start_volume = 1.0;
+        setting.target_volume = 0;
+    }
+
+    if (in_port->fade_ease && in_port->fade_ease->do_easing) {
+        current_volume = aml_audio_ease_get_current_volume(in_port->fade_ease);
+        setting.start_volume = current_volume;
+        ALOGI("%s input port %d do_easing, start_volume %f", __func__, in_port->port_id, setting.start_volume);
+    }
+    ALOGI("%s : fade %s, easing frames %d", __func__, is_fade_in ? "in" : "out", ease_frames);
+
+    setting.ease_type = EaseLinear;
+    setting.ease_frames = ease_frames;
+    aml_audio_ease_config_frame(in_port->fade_ease, &setting, &data_format);
+}
 
 static int _mixer_inport_volume_mute_process(aml_fast_mixer_inport_st *input_port, void *buffer, int bytes, struct audioCfg *data_cfg)
 {
@@ -920,6 +1079,8 @@ static int aml_fast_mixer_inport_read(aml_fast_mixer_st *mixer, int port_id, int
     int avail_frames = 0;
     int64_t estimated_frames = 0;
     int request_bytes = 0;
+    bool config_fade_out = false;
+    bool config_fade_in = false;
     const struct audioCfg *input_cfg = NULL;
     aml_fast_mixer_inport_st *input_port = NULL;
     aml_fast_mixer_buffer_st *mix_buffer = NULL;
@@ -940,11 +1101,32 @@ static int aml_fast_mixer_inport_read(aml_fast_mixer_st *mixer, int port_id, int
         goto read_end;
     }
 
-    // process port state
-    if (input_port->state == AML_FAST_MIXER_INPORT_STOP) {
+    // process input port message
+    fast_mixer_process_inport_msg(input_port);
+
+    if (input_port->state == AML_FAST_MIXER_INPORT_PAUSING) {
+        input_port->state = AML_FAST_MIXER_INPORT_PAUSING_FADE;
+        config_fade_out = true;
+    } else if (input_port->state == AML_FAST_MIXER_INPORT_PAUSING_FADE) {
+        if (!input_port->fade_ease->do_easing) {
+            input_port->state = AML_FAST_MIXER_INPORT_PAUSED;
+        }
+    } else if (input_port->state == AML_FAST_MIXER_INPORT_RESUMING) {
+        input_port->state = AML_FAST_MIXER_INPORT_ACTIVE;
+    } else if (input_port->state == AML_FAST_MIXER_INPORT_FLUSHING) {
         _aml_fast_mixer_inport_reset(input_port);
-        input_port->state = AML_FAST_MIXER_INPORT_IDLE;
-        goto read_end;
+        input_port->state = AML_FAST_MIXER_INPORT_FLUSHED;
+    } else if (input_port->state == AML_FAST_MIXER_INPORT_STOPPING) {
+        _aml_fast_mixer_inport_reset(input_port);
+        input_port->state = AML_FAST_MIXER_INPORT_STOPPED;
+    }
+
+    if (input_port->state == AML_FAST_MIXER_INPORT_PAUSED
+        || input_port->state == AML_FAST_MIXER_INPORT_FLUSHED
+        || input_port->state == AML_FAST_MIXER_INPORT_STOPPED) {
+        // prepare for the next reading
+        input_port->first_read = true;
+        return 0;
     }
 
     // read data
@@ -975,6 +1157,7 @@ static int aml_fast_mixer_inport_read(aml_fast_mixer_st *mixer, int port_id, int
                 goto read_end;
             }
             input_port->first_read = false;
+            config_fade_in = true;
         }
         if (get_debug_value(AML_DEBUG_AUDIOHAL_FAST_MIXER)) {
             avail_frames = get_buffer_read_space(&mix_buffer->rbuffer) / input_cfg->frame_size;
@@ -996,6 +1179,15 @@ static int aml_fast_mixer_inport_read(aml_fast_mixer_st *mixer, int port_id, int
      memcpy(out_cfg, input_cfg, sizeof(*out_cfg));
 
     _mixer_inport_volume_mute_process(input_port, *ptr_out_buffer, *ptr_out_bytes, out_cfg);
+    // fade in/out process
+    if (!input_param->disable_fading) {
+        if (config_fade_in || config_fade_out) {
+            fast_mixer_config_fading(input_port, config_fade_in, avail_frames, input_cfg);
+        }
+        if (input_port->fade_ease && input_port->fade_ease->do_easing) {
+            aml_audio_ease_process(input_port->fade_ease, *ptr_out_buffer, *ptr_out_bytes, true);
+        }
+    }
 
     // do downmix
     if (out_cfg->channelCnt > 2 && out_cfg->channelCnt > mix_cfg->channelCnt) {
@@ -1085,8 +1277,19 @@ int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes, const struc
 
     for (index = 0; index < AML_FAST_MIXER_INPORT_NUM; index++) {
         input_port = mixer->inports[index];
-        if (input_port == NULL || input_port->state == AML_FAST_MIXER_INPORT_IDLE) {
+        if (input_port == NULL) {
             continue;
+        }
+        if (list_empty(&input_port->msg_list)) {
+            if (input_port->state == AML_FAST_MIXER_INPORT_IDLE
+                || input_port->state == AML_FAST_MIXER_INPORT_PAUSED
+                || input_port->state == AML_FAST_MIXER_INPORT_FLUSHED
+                || input_port->state == AML_FAST_MIXER_INPORT_STOPPED) {
+                if (get_debug_value(AML_DEBUG_AUDIOHAL_FAST_MIXER)) {
+                    ALOGI("%s port %d, state %d, skip it", __func__, input_port->port_id, input_port->state);
+                }
+                continue;
+            }
         }
 
         /* handle when type is SW */
