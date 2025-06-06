@@ -2897,12 +2897,14 @@ int set_dtv_parameters(struct audio_hw_device *dev, struct str_parms *parms)
     ret = str_parms_get_int(parms, "hal_param_dtv_media_first_lang", &val);
     if (ret >= 0) {
         dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_MEDIA_FIRST_LANG, val);
+        dtv_convert_language_to_string(val, adev->first_preferred_lang);
         goto exit;
     }
 
     ret = str_parms_get_int(parms, "hal_param_dtv_media_second_lang", &val);
     if (ret >= 0) {
         dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_MEDIA_SECOND_LANG, val);
+        dtv_convert_language_to_string(val, adev->second_preferred_lang2);
         goto exit;
     }
 

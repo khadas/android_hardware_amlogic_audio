@@ -5475,6 +5475,15 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     bool is_asdk_test = property_get_bool("persist.vendor.audio.ms12.default.values", false);
 
     AML_MS12_CodecInfo_t codec_info;
+    int ac4_pat = adev->ms12.pat;
+    char first_preferred_lang[4] = {0};
+    char second_preferred_lang2[4] = {0};
+    int ac4_preferred_associated_type = 1;//default
+    int ac4_short_prog_id = -1;//default -1;
+
+    if ((adev->ms12.at) >= 1 && (adev->ms12.at <= 3)) {
+        ac4_preferred_associated_type = adev->ms12.at;
+    }
 
     memset(&codec_info, 0, sizeof(AML_MS12_CodecInfo_t));
 
@@ -5560,12 +5569,18 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
             /*for ac4, there is only one input case*/
             if (hal_internal_format == AUDIO_FORMAT_AC4) {
                 codec_info.s32AdInput = 0;
+                strncpy(first_preferred_lang, adev->ms12.lang, sizeof(first_preferred_lang));
+                strncpy(second_preferred_lang2, adev->ms12.lang2, sizeof(second_preferred_lang2));
             }
        } else {
             codec_info.s32AdInput = 0;
             associate_audio_mixing_enable = 0;
             if (hal_internal_format == AUDIO_FORMAT_AC4) {
                 media_presentation_id = aml_out->ac4_pres_group_idx;
+                associate_audio_mixing_enable = 1;//use the default AD(ON)
+                strncpy(first_preferred_lang, adev->first_preferred_lang, sizeof(first_preferred_lang));
+                strncpy(second_preferred_lang2, adev->second_preferred_lang2, sizeof(second_preferred_lang2));
+                ac4_pat = 0;
             }
        }
     } else {
@@ -5608,16 +5623,15 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     aml_ms12_main_decoder_open(ms12, aml_out->ms12_dec_handle, &codec_info);
 
     if (hal_internal_format == AUDIO_FORMAT_AC4) {
-        AM_LOGI("%s() ac4_de=%d lang=%s lang2=%s at=%d pat=%d\n",__func__, adev->ms12.ac4_de,  adev->ms12.lang, adev->ms12.lang2, adev->ms12.at, adev->ms12.pat);
+        AM_LOGI("%s() ac4_de=%d lang=%s lang2=%s at=%d pat=%d\n",__func__, adev->ms12.ac4_de,  first_preferred_lang, second_preferred_lang2, ac4_preferred_associated_type, ac4_pat);
         AM_LOGI("%s() media_presentation_id=%d\n",__func__, media_presentation_id);
         set_ms12_ac4_dialogue_enhancement(stream, adev->ms12.ac4_de);
-        set_ms12_ac4_1st_preferred_language_code(stream, adev->ms12.lang);
-        set_ms12_ac4_2nd_preferred_language_code(stream, adev->ms12.lang2);
-        if ((adev->ms12.at) >= 1 && (adev->ms12.at <= 3)) {
-            set_ms12_ac4_preferred_associated_type(stream, adev->ms12.at);
-        }
-        set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language(stream, adev->ms12.pat);
+        set_ms12_ac4_1st_preferred_language_code(stream, first_preferred_lang);
+        set_ms12_ac4_2nd_preferred_language_code(stream, second_preferred_lang2);
+        set_ms12_ac4_preferred_associated_type(stream, ac4_preferred_associated_type);
+        set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language(stream, ac4_pat);
         set_ms12_ac4_presentation_group_index(stream, media_presentation_id);
+        set_ms12_ac4_short_prog_identifier(stream, ac4_short_prog_id);
     }
 
     if (hal_internal_format == AUDIO_FORMAT_AAC || hal_internal_format == AUDIO_FORMAT_AAC_LATM) {

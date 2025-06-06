@@ -3316,9 +3316,12 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         case AUDIO_FORMAT_IEC61937:
             AM_LOGD("current format is %s", audioFormat2Str(out->hal_internal_format));
             break;
+        case AUDIO_FORMAT_AC4:
+            out->ac4_pres_group_idx = -1;
+            AM_LOGI("out %p set ac4_pres_group_idx %d as default\n", out, out->ac4_pres_group_idx);
+            break;
         case AUDIO_FORMAT_AC3:
         case AUDIO_FORMAT_E_AC3:
-        case AUDIO_FORMAT_AC4:
         case AUDIO_FORMAT_DOLBY_TRUEHD:
             break;
         case AUDIO_FORMAT_DTS:

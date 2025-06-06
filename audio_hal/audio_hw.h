@@ -652,6 +652,8 @@ struct aml_audio_device {
     void *zero_data_detect_list;
     void *ms12_post_mixer;
     void *aml_command_worker;
+    char first_preferred_lang[4];
+    char second_preferred_lang2[4];
 };
 
 struct meta_data {
