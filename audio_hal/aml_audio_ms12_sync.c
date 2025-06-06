@@ -667,7 +667,7 @@ int get_ms12_netflix_port_latency( enum OUT_PORT port, audio_format_t output_for
     return latency_ms;
 }
 
-int get_ms12_port_latency(enum OUT_PORT port, audio_format_t output_format, bool is_eARC, bool is_tunnel)
+int get_ms12_port_latency(enum OUT_PORT port, audio_format_t output_format, bool is_eARC, bool is_tunnel, audio_format_t optical_format)
 {
     int attend_type, earc_latency;
     char buf[PROPERTY_VALUE_MAX] = {'\0'};
@@ -737,8 +737,14 @@ int get_ms12_port_latency(enum OUT_PORT port, audio_format_t output_format, bool
         case OUTPORT_SPEAKER:
         case OUTPORT_AUX_LINE:
             if (is_speaker_mute) {
-                latency_ms = AVSYNC_MS12_SPDIF_OUT_LATENCY;
-                prop_name = AVSYNC_MS12_SPDIF_OUT_LATENCY_PROPERTY;
+                if (optical_format == AUDIO_FORMAT_AC3) {
+                    latency_ms = AVSYNC_MS12_SPDIF_OUT_LATENCY;
+                    prop_name = AVSYNC_MS12_SPDIF_OUT_LATENCY_PROPERTY;
+                }
+                else {
+                    latency_ms = AVSYNC_MS12_SPDIF_OUT_PCM_LATENCY;
+                    prop_name = AVSYNC_MS12_SPDIF_OUT_PCM_LATENCY_PROPERTY;
+                }
             } else {
                 latency_ms = AVSYNC_MS12_SPEAKER_LATENCY;
                 prop_name = AVSYNC_MS12_SPEAKER_LATENCY_PROPERTY;
@@ -763,7 +769,8 @@ static int get_ms12_nontunnel_latency_offset(enum OUT_PORT port
     , audio_format_t output_format
     , bool is_netflix
     , device_type_t platform_type __unused
-    , bool is_eARC)
+    , bool is_eARC
+    , audio_format_t optical_format)
 {
     int latency_ms = 0;
     int input_latency_ms = 0;
@@ -791,7 +798,7 @@ static int get_ms12_nontunnel_latency_offset(enum OUT_PORT port
         if (adev->compensate_video_enable) {
             output_latency_ms = 0;
         }
-        port_latency_ms   = get_ms12_port_latency(port, output_format, is_eARC, is_tunnel);
+        port_latency_ms   = get_ms12_port_latency(port, output_format, is_eARC, is_tunnel, optical_format);
     }
     latency_ms = input_latency_ms + output_latency_ms + port_latency_ms + sound_effect_latency_ms;
     ALOGV("%s total latency =%d ms in=%d ms out=%d ms port=%d ms sound_effect=%d ms", __func__,
@@ -831,7 +838,8 @@ static int get_ms12_tunnel_latency_offset(enum OUT_PORT port
     , bool is_netflix
     , bool is_output_ddp_atmos
     , device_type_t platform_type __unused
-    , bool is_eARC)
+    , bool is_eARC
+    , audio_format_t optical_format)
 {
     int latency_ms = 0;
     int input_latency_ms = 0;
@@ -874,7 +882,7 @@ static int get_ms12_tunnel_latency_offset(enum OUT_PORT port
         if (is_dv) {
             output_latency_ms += get_ms12_dv_tunnel_output_latency(output_format);
         }
-        port_latency_ms   = get_ms12_port_latency(port, output_format, is_eARC, is_tunnel);
+        port_latency_ms   = get_ms12_port_latency(port, output_format, is_eARC, is_tunnel, optical_format);
     }
     latency_ms = input_latency_ms + output_latency_ms + port_latency_ms + sound_effect_latency_ms;
     ALOGV("%s total latency =%d ms in=%d ms out=%d ms(is output ddp_atmos %d) port=%d ms sound_effect=%d ms", __func__,
@@ -1140,7 +1148,8 @@ int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream)
                                                       adev->is_netflix,
                                                       is_output_ddp_atmos,
                                                       platform_type,
-                                                      is_earc) * 48;
+                                                      is_earc,
+                                                      adev->optical_format) * 48;
 
     if ((eDolbyMS12Lib == adev->dolby_lib_type)
         && (adev->dev_ms12_version == eDolbyMS12_V282)
@@ -1545,14 +1554,16 @@ int aml_audio_get_ms12_nontunel_tune_latency(const struct audio_stream_out * str
                                                               is_netflix,
                                                               is_output_ddp_atmos,
                                                               platform_type,
-                                                              is_earc) * 48;
+                                                              is_earc,
+                                                              adev->optical_format) * 48;
        } else {
             frame_latency = get_ms12_nontunnel_latency_offset(aml_audio_device_get_single_device(adev->cur_out_devices),
                                                               out->hal_internal_format,
                                                               adev->sink_format,
                                                               is_netflix,
                                                               platform_type,
-                                                              is_earc) * 48;
+                                                              is_earc,
+                                                              adev->optical_format) * 48;
         }
 
         if ((eDolbyMS12Lib == adev->dolby_lib_type)
