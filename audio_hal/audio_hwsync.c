@@ -575,6 +575,7 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
     int pcr_pts_gap = 0;
     bool amaster_mode = true;
     aml_stream_speed_info_t *speed_info = NULL;
+    aml_audio_speed_post_delay_t *p_post_delay = NULL;
 
     ALOGV("%s,================", __func__);
 
@@ -613,10 +614,15 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
     }
     latency_pts = latency_frames / 48 * 90;
     speed_info = &out->speed_info;
+    p_post_delay = &speed_info->post_delay;
 
     if (p_hwsync->use_mediasync) {
         uint64_t apts64 = 0;
-        if (p_hwsync->first_apts_flag == false && (apts >= abs(latency_pts) || latency_pts <= 0)) {
+        bool speed_transitioning = false;
+        if (p_post_delay->transitioning || !is_float_equal(p_post_delay->next_speed, speed_info->speed)) {
+            speed_transitioning = true;
+        }
+        if (p_hwsync->first_apts_flag == false && (apts >= abs(latency_pts) || latency_pts <= 0) && !speed_transitioning) {
             ALOGI("%s apts =%" PRIx64 "", __func__, apts);
             ALOGI("%s apts = 0x%" PRIx64 " (%" PRIu64 " ms) latency=0x%x (%d ms)", __func__, apts, apts / 90, latency_pts, latency_pts/90);
             ALOGI("%s aml_audio_hwsync_set_first_pts = 0x%" PRIx64 " (%" PRIu64 " ms)", __func__, apts - latency_pts, (apts - latency_pts)/90);
@@ -659,7 +665,6 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
             } else {
                 float speed_select = speed_info->speed;
                 bool force_update = false;
-                aml_audio_speed_post_delay_t *p_post_delay = &speed_info->post_delay;
 
                 if (p_post_delay->transitioning || !is_float_equal(p_post_delay->next_speed, speed_info->speed)) {
                     speed_select = p_post_delay->last_speed;
@@ -725,7 +730,8 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
                 }
             }
         } else {
-            ALOGI("%s not ready  apts =%" PRIx64 ", latency_frames =%d", __func__, apts, latency_frames);
+            ALOGI("%s not ready  apts =%" PRIx64 ", latency_frames =%d, speed_transitioning =%d", __func__,
+                  apts, latency_frames, speed_transitioning);
         }
     } else {
         //do nothing

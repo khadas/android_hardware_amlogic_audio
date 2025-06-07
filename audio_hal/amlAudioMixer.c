@@ -2385,6 +2385,7 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
     uint64_t cur_real_pts = 0; // just for speed avsync
     struct timespec current_timestamp;
     aml_stream_speed_info_t *speed_info = &aml_out->speed_info;
+    aml_audio_speed_post_delay_t *p_post_delay = &speed_info->post_delay;
     int post_delay_ms = 0;
 
     if (audioBuffer) {
@@ -2457,6 +2458,10 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
             AM_LOGI("alsa is not stable, skip this packet !");
             return 0;
         }
+        if (p_post_delay->transitioning || !is_float_equal(p_post_delay->next_speed, speed_info->speed)) {
+            AM_LOGI("speed is transitioning, skip this packet !");
+            return 0;
+        }
     }
 
     if (is_valid_pts) {
@@ -2484,7 +2489,6 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
         } else {
             float speed_select = speed_info->speed;
             bool force_update = false;
-            aml_audio_speed_post_delay_t *p_post_delay = &speed_info->post_delay;
 
             if (p_post_delay->transitioning || !is_float_equal(p_post_delay->next_speed, speed_info->speed)) {
                 speed_select = p_post_delay->last_speed;
