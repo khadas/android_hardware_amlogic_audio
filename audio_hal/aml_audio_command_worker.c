@@ -437,13 +437,13 @@ int aml_audio_cmd_worker_thread_destroy(struct aml_audio_device *adev)
         }
 
         pAudioCmdWorker->cmdThreadExitFlag = true;
+        pthread_cond_signal(&pAudioCmdWorker->cmdCondition);
+        pthread_mutex_unlock(&pAudioCmdWorker->cmdMutexLock);
         pthread_join(pAudioCmdWorker->cmdThreadId, NULL);
         pAudioCmdWorker->cmdThreadId = 0;
         pAudioCmdWorker->adev = NULL;
-
         pAudioCmdWorker->cmdListHead.prev = NULL;
         pAudioCmdWorker->cmdListHead.next = NULL;
-        pthread_mutex_unlock(&pAudioCmdWorker->cmdMutexLock);
 
         /*destroy cond & mutex*/
         pthread_cond_destroy(&pAudioCmdWorker->cmdCondition);
