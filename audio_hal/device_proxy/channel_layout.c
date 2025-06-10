@@ -70,6 +70,26 @@ int scr_4p1p2_layout[] = {
     CTA_TpFR,
 };
 
+int scr_5p1_layout[] = {
+    CTA_FL,
+    CTA_FR,
+    CTA_FC,
+    CTA_LFE1,
+    CTA_LS,
+    CTA_RS
+};
+
+int scr_5p1p2_layout[] = {
+    CTA_FL,
+    CTA_FR,
+    CTA_FC,
+    CTA_LFE1,
+    CTA_TpFL,
+    CTA_TpFR,
+    CTA_LS,
+    CTA_RS,
+};
+
 int sink_channel_layout[SPK_MAX_CHANNELS] = {
     CTA_FL,
     CTA_FR,
@@ -303,7 +323,11 @@ static int ch_2_layout(int ch, int *layout)
     case 7:
         layout_config = scr_4p1p2_layout;
         break;
+    case 8:
+        layout_config = scr_5p1p2_layout;
+        break;
     default:
+        ALOGE("%s line %d unsupported layout by ch %d", __func__, __LINE__, ch);
         return -1;
     }
     if (layout_config != NULL)

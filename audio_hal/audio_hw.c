@@ -7805,6 +7805,8 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     size_t in_frames = bytes / frame_size;
 
     bool is_dolby_truehd = (aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD);
+    adev->is_tv_tuning_mode = get_debug_value(AML_DEBUG_AUDIOHAL_TVTUNING);
+
     R_CHECK_POINTER_LEGAL(-1, aml_out,);
     R_CHECK_POINTER_LEGAL(-1, adev,);
     if (adev->debug_flag > 1) {

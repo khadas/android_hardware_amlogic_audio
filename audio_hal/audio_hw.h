@@ -664,6 +664,11 @@ struct aml_audio_device {
     int mmap_netflix_position_compensate_ms;  /* default 2, device may set 4 */
     bool is_ms12_flexr_sconf;//Flexr stream config
     bool is_ms12_flexr_dconf;//Flexr device config
+    char *tv_tuning_pcm_buffer;
+    size_t tv_tuning_pcm_buffer_size;
+    char *tmp_pcm_16bits_buffer;
+    size_t tmp_pcm_16bits_buffer_size;
+    bool is_tv_tuning_mode;
 };
 
 struct meta_data {

@@ -181,6 +181,8 @@
 #define DDP_FRAME_MAX_NUMBLK (6)
 #define MS12_PROCESS_FRAME  256
 
+#define NBYTES_OF_TV_TUNING_PROCESSING (960*2*8)//for channel-based 8ch/2bytes/960frames when output is 16bits
+
 /*this enum should be same with ms12 lib*/
 typedef enum {
     MS12_SYNC_AUDIO_UNKNOWN = 0,
@@ -223,6 +225,7 @@ static int ms12_decoder_volume_process(struct aml_stream_out *aml_out, Aml_MS12_
 static int ms12_decoder_sound_mode_process(struct aml_stream_out *aml_out, Aml_MS12_ProcessInfo_t *pstProcessInfo);
 static void ms12_stream_config_apts_gap_easing(struct aml_stream_out *aml_out);
 static int acmod_convert_to_channel_mask(AML_DOLBY_ACMOD acmod, int lfeon);
+static int ms12_decoder_tv_tuning_process(struct aml_stream_out *aml_out, Aml_MS12_TvTuningInfo_t *pstTvTuningInfo);
 
 
 static const unsigned int ms12_muted_dd_raw[] = {
@@ -1483,7 +1486,7 @@ int get_the_dolby_ms12_prepared(
     int ms12_init_count = 0;
     struct aml_arc_hdmi_desc* hdmi_descs = NULL;
     bool output_5_1_ddp = getprop_bool(MS12_OUTPUT_5_1_DDP);
-    ms12->tv_tuning_flag = getprop_bool(MS12_TV_TUNING);
+    //ms12->tv_tuning_flag = getprop_bool(MS12_TV_TUNING);
 
     if (adev->ms12.dap_only_enable) {
         aml_dap_close(&(adev->ms12));
@@ -3965,12 +3968,16 @@ int dap_pcm_output(void *buffer, void *priv_data, size_t size,aml_ms12_dec_info_
     audio_format_t output_format = ms12_info->data_type;
     int ret = 0;
     int i;
+    int frames_num = 0;
+    int tv_tuning_pcm_bytes = 0;
+    struct aml_stream_out *focus_stream_out = adev->focus_ms12_stream;
 
     if (adev->debug_flag > 1) {
         ALOGI("+%s() size %zu,ch %d", __FUNCTION__, size,ms12_info->output_ch);
     }
     if (ms12_info->output_ch != 0)
         ms12->dap_pcm_frames += size / (audio_bytes_per_sample(output_format) * ms12_info->output_ch);
+
     /*dump ms12 pcm output*/
     if (get_ms12_dump_enable(DUMP_MS12_OUTPUT_SPEAKER_PCM)) {
         dump_ms12_output_data(buffer, size, MS12_OUTPUT_SPEAKER_PCM_FILE);
@@ -3982,6 +3989,31 @@ int dap_pcm_output(void *buffer, void *priv_data, size_t size,aml_ms12_dec_info_
             ssize_t alsa_ret = aml_audio_close_pcm_output((struct audio_stream_out *)aml_out);
             adev->is_alsa_device_conflict = false;
         }
+    }
+
+    if (adev->is_tv_tuning_mode && ms12->tv_tuning_flag && (focus_stream_out && (adev->ms12.focus_audioformat == AUDIO_FORMAT_MAT))) {
+        frames_num = size / (audio_bytes_per_sample(output_format) * ms12_info->output_ch);
+        tv_tuning_pcm_bytes = frames_num * audio_bytes_per_sample(output_format) * 8;
+        aml_ms12_dec_info_t tv_tuning_pcm_out_info = {0};
+        tv_tuning_pcm_out_info.output_ch = 8;
+        tv_tuning_pcm_out_info.output_sr = 48000;
+        tv_tuning_pcm_out_info.data_type = ms12_info->data_type;
+        tv_tuning_pcm_out_info.output_bitwidth = ms12_info->output_bitwidth;
+        //ALOGI("+%s() tv_tuning_pcm_bytes %d", __FUNCTION__, tv_tuning_pcm_bytes);
+        if (ms12->tv_tuning_ring_buffer.size && get_buffer_read_space(&ms12->tv_tuning_ring_buffer) >= (int)tv_tuning_pcm_bytes) {
+            ring_buffer_read(&adev->ms12.tv_tuning_ring_buffer, (unsigned char*)adev->tv_tuning_pcm_buffer, tv_tuning_pcm_bytes);
+            ms12_output_master(adev->tv_tuning_pcm_buffer, priv_data, tv_tuning_pcm_bytes, output_format, &tv_tuning_pcm_out_info);
+            ALOGI("+%s() tv_tuning_pcm_bytes %d", __FUNCTION__, tv_tuning_pcm_bytes);
+            return ret;
+        }
+    }
+
+
+    if (adev->is_tv_tuning_mode && (focus_stream_out && (adev->ms12.focus_audioformat == AUDIO_FORMAT_MAT))) {
+        if (adev->debug_flag > 1) {
+            ALOGI("%s line %d adev->is_tv_tuning_mode %d, mute the sound to zero", __FUNCTION__, __LINE__, adev->is_tv_tuning_mode);
+        }
+        memset(buffer, 0, size);
     }
 
     if (is_dolbyms12_dap_enable(aml_out) || ms12->dap_only_enable) {
@@ -4046,6 +4078,15 @@ int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_i
         aml_audio_pcm_output((struct audio_stream_out *)aml_out, buffer, size, &stereo_device_data_info);
     }
     //step 2: DAP is disabled, so MS12 only out stereo pcm to default devices;
+    if (adev->is_tv_tuning_mode && (focus_stream_out && (adev->ms12.focus_audioformat == AUDIO_FORMAT_MAT))) {
+        if (adev->debug_flag > 1) {
+            ALOGI("%s line %d adev->is_tv_tuning_mode %d, mute the sound to zero", __FUNCTION__, __LINE__, adev->is_tv_tuning_mode);
+        }
+        memset(buffer, 0, size);
+        //To avoid the output strange when the DAP status is OFF.
+        return ret;
+    }
+
     /*it has dap output, then this will be used for spdif output*/
     if (is_dolbyms12_dap_enable(aml_out) || ms12->dap_only_enable) {
         if (get_buffer_write_space (&ms12->spdif_ring_buffer) >= (int) size) {
@@ -5658,6 +5699,24 @@ int ms12_bypass_callback(void *priv_data, void *info) {
     return ret;
 }
 
+int ms12_tv_tuning_callback(void *priv_data, void *info) {
+    if (priv_data == NULL || info == NULL) {
+        return -1;
+    }
+
+    int ret = 0;
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    Aml_MS12_TvTuningInfo_t *pstProcessInfo = (Aml_MS12_TvTuningInfo_t *)info;
+
+    ALOGV("FrameType %d, InBuffer %p, InBufferSize %d", pstProcessInfo->s32InFrameType, pstProcessInfo->pu8InBuffer, pstProcessInfo->u32InBufferSize);
+
+    ms12_decoder_tv_tuning_process(aml_out, pstProcessInfo);
+
+    return ret;
+}
+
 int ms12_content_process_callback(void *priv_data, void *info) {
     if (priv_data == NULL || info == NULL) {
         return -1;
@@ -6193,6 +6252,35 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     }
 
     memset(&codec_info, 0, sizeof(AML_MS12_CodecInfo_t));
+    ms12->tv_tuning_flag = get_debug_value(AML_DEBUG_AUDIOHAL_TVTUNING);
+    ALOGI("%s tv_tuning_flag %d %#x\n", __FUNCTION__, ms12->tv_tuning_flag, aml_out->hal_internal_format);
+    if (aml_out->hal_internal_format == AUDIO_FORMAT_MAT && ms12->tv_tuning_flag) {
+        size_t tv_tuning_buffer_size = 122880;//（8ch * 4bytes * 960sample * 2) *2
+        ret = ring_buffer_init(&ms12->tv_tuning_ring_buffer, tv_tuning_buffer_size);
+        ALOGI("%s tv_tuning_ring_buffer ret %d\n", __FUNCTION__, ret);
+        if (ret != 0) {
+            ALOGE("%s line %d init is error", __func__, __LINE__);
+            return -1;
+        }
+        ret = aml_audio_check_and_realloc((void **)&adev->tv_tuning_pcm_buffer, &adev->tv_tuning_pcm_buffer_size, tv_tuning_buffer_size);
+        ALOGI("%s tv_tuning_pcm_buffer_size realloc ret %d\n", __FUNCTION__, ret);
+        if (ret != 0) {
+            ALOGE("%s line %d init is error", __func__, __LINE__);
+            return -1;
+        }
+        R_CHECK_RET(ret, "alloc tv_tuning_tmp_buffer size:%zu fail", tv_tuning_buffer_size);
+        memset(adev->tv_tuning_pcm_buffer, 0, adev->tv_tuning_pcm_buffer_size);
+        if (get_primary_out_format(adev) == AUDIO_FORMAT_PCM_16_BIT) {
+            ret = aml_audio_check_and_realloc((void **)&adev->tmp_pcm_16bits_buffer, &adev->tmp_pcm_16bits_buffer_size, NBYTES_OF_TV_TUNING_PROCESSING);
+            ALOGI("%s tmp_pcm_16bits_buffer_size realloc ret %d\n", __FUNCTION__, ret);
+            if (ret != 0) {
+                ALOGE("%s line %d init is error", __func__, __LINE__);
+                return -1;
+            }
+            R_CHECK_RET(ret, "alloc tmp_pcm_16bits_buffer size:%zu fail", adev->tmp_pcm_16bits_buffer_size);
+            memset(adev->tmp_pcm_16bits_buffer, 0, adev->tmp_pcm_16bits_buffer_size);
+        }
+    }
 
     ms12_dec = aml_out->ms12_dec_handle;
     if (is_float_equal(ms12_dec->tempo_speed, 0)) {
@@ -6434,6 +6522,11 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         }
     }
 
+    //set the TV Tuning mode
+    if (aml_out->hal_internal_format == AUDIO_FORMAT_MAT && ms12->tv_tuning_flag) {
+        ALOGI("set tv tuning enable, hdmi/arc/earc in mat case, should use the SPEAKER output!!!");
+        aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_TVTUNING, ms12_tv_tuning_callback, (void *)stream);
+    }
 
     /*register bypass function*/
     if ((!aml_out->is_tv_src_stream) &&
@@ -6519,6 +6612,24 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
         aml_truehd_parser_close(ms12_dec->truehd_parser_handle);
         ms12_dec->truehd_parser_handle = NULL;
 
+        //unregister the callback for TV Tuning mode
+        {
+            aml_ms12_decoder_unregister_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_TVTUNING);
+            ms12->tv_tuning_flag = false;
+            ring_buffer_release(&ms12->tv_tuning_ring_buffer);
+            if (adev->tv_tuning_pcm_buffer) {
+                aml_audio_free(adev->tv_tuning_pcm_buffer);
+                adev->tv_tuning_pcm_buffer = NULL;
+                adev->tv_tuning_pcm_buffer_size = 0;
+            }
+            if (adev->tmp_pcm_16bits_buffer) {
+                aml_audio_free(adev->tmp_pcm_16bits_buffer);
+                adev->tmp_pcm_16bits_buffer = NULL;
+                adev->tmp_pcm_16bits_buffer_size = 0;
+            }
+            ALOGI("%s line %d Processing of tv tuning(enable) with mat case, this is the END!!!", __func__, __LINE__);
+        }
+
         aml_ac3_parser_close(ms12_dec->ac3_parser_handle);
         ms12_dec->ac3_parser_handle = NULL;
         aml_spdif_decoder_close(ms12_dec->spdif_dec_handle);
@@ -6538,6 +6649,9 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
         //set_ms12_main_audio_mute(ms12, false, 0);
         ms12_dec->mat_stream_profile = 0;
         ms12_dec->is_bypass_ms12 = false;
+
+        ms12_dec->codec_info.u32AudioFormat = AUDIO_FORMAT_INVALID;
+        update_ms12_focus_info(stream);
 
         if (adev->focus_ms12_stream == aml_out) {
             adev->focus_ms12_stream = NULL;
@@ -8132,4 +8246,62 @@ static void ms12_stream_config_apts_gap_easing(struct aml_stream_out *aml_out)
         AM_LOGI("average_gap_ms %d, easing_speed %.3f, easing_frames %d", average_gap_ms, easing_speed, easing_frames);
     }
     aml_audio_speed_reset_apts_gap(&speed_info->sync_apts_gap, AML_AUDIO_SPEED_DETECT_GAP_TIME_MS);
+}
+
+static int ms12_decoder_tv_tuning_process(struct aml_stream_out *aml_out, Aml_MS12_TvTuningInfo_t *pstTvTuningInfo)
+{
+    if (aml_out == NULL || pstTvTuningInfo == NULL || pstTvTuningInfo->s32Channel <= 0) {
+        AM_LOGE("%s line %d aml_out %p pstProcessInfo %p s32Channel %d\n", __func__, __LINE__, aml_out, pstTvTuningInfo, pstTvTuningInfo->s32Channel);
+        return -1;
+    }
+
+    int sample_size = 2;
+    int frame_size = 0;
+    int n_data_frames = 0;
+    int nchannels = pstTvTuningInfo->s32Channel > 8 ? (8) : (pstTvTuningInfo->s32Channel);//only use channel-based(output channel is 8ch)
+
+    aml_data_format_t data_format;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+
+    memset(&data_format, 0, sizeof(data_format));
+    data_format.sr = pstTvTuningInfo->s32SampleRate;
+    data_format.ch = pstTvTuningInfo->s32Channel;
+    data_format.endian = 0;
+
+    if (adev->debug_flag >= 2) {
+        AM_LOGI("%s line %d s32InFrameType %d\n", __func__, __LINE__, pstTvTuningInfo->s32InFrameType);
+    }
+
+    switch (pstTvTuningInfo->s32InFrameType) {
+        case PCM_INT16:
+            sample_size = 2;
+            data_format.format = AUDIO_FORMAT_PCM_16_BIT;
+            break;
+        case PCM_INT32:
+            sample_size = 4;
+            data_format.format = AUDIO_FORMAT_PCM_32_BIT;
+            break;
+        case PCM_FLOAT32:
+            sample_size = 4;
+            data_format.format = AUDIO_FORMAT_PCM_FLOAT;
+            break;
+        default:
+            sample_size = 2;
+            break;
+    }
+    frame_size = pstTvTuningInfo->s32Channel * sample_size;
+    n_data_frames = pstTvTuningInfo->u32InBufferSize / frame_size;
+
+
+    //if ms12->tv_tuning_flag is true
+    //should store the 8ch/float pcm into the tv_tuning_ring_buffer
+    if (adev->is_tv_tuning_mode && get_buffer_write_space (&ms12->tv_tuning_ring_buffer) >= (int) pstTvTuningInfo->u32InBufferSize) {
+        ring_buffer_write(&ms12->tv_tuning_ring_buffer, (unsigned char *)pstTvTuningInfo->pu8InBuffer, pstTvTuningInfo->u32InBufferSize, UNCOVER_WRITE);
+        if (adev->debug_flag >= 2) {
+            AM_LOGI("tv_tuning_flag %d pu8InBuffer %p u32InBufferSize %d\n", ms12->tv_tuning_flag, pstTvTuningInfo->pu8InBuffer, pstTvTuningInfo->u32InBufferSize);
+        }
+    }
+
+    return 0;
 }

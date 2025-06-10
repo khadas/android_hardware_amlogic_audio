@@ -103,6 +103,7 @@ typedef enum {
     MS12_CODEC_CALLBACK_SCALETEMPO,
     MS12_CODEC_CALLBACK_CLIPMETA,
     MS12_CODEC_CALLBACK_BYPASS,
+    MS12_CODEC_CALLBACK_TVTUNING,
     MS12_CODEC_CALLBACK_MAX,
 } ms12_codec_callback_type_t;
 
@@ -161,6 +162,18 @@ typedef struct Aml_MS12_ProcessInfo_s {
     int s32InBufferAllocSize;
     int as32Reserved[7];
 } Aml_MS12_ProcessInfo_t;
+
+typedef struct Aml_MS12_TvTuningInfo_s {
+    int s32SampleRate;
+    int s32Channel;
+    int s32InSampleSize;
+    int s32InFrameType;
+    char *pu8InBuffer;
+    unsigned int u32InBufferSize;
+    int s32InBufferAllocSize;
+    int as32Reserved[8];
+} Aml_MS12_TvTuningInfo_t;
+
 typedef struct Aml_MS12_DecInfo_s {
     int s32SampleRate;
     int s32ChannelAcmod;
@@ -368,7 +381,12 @@ struct dolby_ms12_desc {
     uint64_t dtv_decoder_offset_base;  /*save the dtv input offset, which is related with PTS*/
     /* MAT Encoder inside ms12, end */
     /* For DAP multi output except the stereo output */
+    //-tv_tuning                  Flag to activate a special processing graph for TV tuning purposes:
+    //    * The input is expected to be a MAT tuning signal (-im).
+    //    * The output is the MAT decoded signal without further processing (-o_dap_speaker). —— ignored this in ninjia11
     bool tv_tuning_flag;
+    ring_buffer_t tv_tuning_ring_buffer;//v2.4 output max 8ch(5.1.2)
+
     int ms12_scheduler_state;
     int last_scheduler_state;
     uint32_t ms12_timer_id;

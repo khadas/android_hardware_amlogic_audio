@@ -188,6 +188,10 @@ static ssize_t processing_multich_pcm(struct audio_stream_out *stream,
         /* apply volume for spk/hp, SPDIF/HDMI keep the max volume */
         float gain_speaker = 1.0;
 
+        if (adev->is_tv_tuning_mode) {
+            gain_speaker = adev->sink_gain[OUTPORT_SPEAKER];
+        }
+
         if (is_bootvideo_running()) {
             gain_speaker = BOOT_VIDEO_FIXED_VOLUME;
         }
