@@ -815,6 +815,8 @@ char*  get_hdmi_sink_cap_new(const char *keys, audio_format_t format, struct aml
                  p_hdmi_descs->dtshd_fmt.dts_vsdb_byte3 = \
                     audio_cap_item->dep_value > p_hdmi_descs->dtshd_fmt.dts_vsdb_byte3 ? audio_cap_item->dep_value : p_hdmi_descs->dtshd_fmt.dts_vsdb_byte3;
             }
+            if (adev->dts_lib_type == eDTSXLib && p_hdmi_descs->dtshd_fmt.dts_vsdb_byte3 == 0x7)
+                size += sprintf(aud_cap + size, "|%s", "AUDIO_FORMAT_DTS_UHD_P2");
             ALOGI("%s dts-hd vendor special byte3:0x%x\n", __func__, p_hdmi_descs->dtshd_fmt.dts_vsdb_byte3);
         } else if ((audio_cap_item = get_edid_support_audio_format(AUDIO_FORMAT_DTS)) != NULL) {
             size += sprintf(aud_cap + size, "|%s", "AUDIO_FORMAT_DTS");
