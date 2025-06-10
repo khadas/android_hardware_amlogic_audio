@@ -2990,6 +2990,11 @@ static int in_get_active_microphones (const struct audio_stream_in *stream,
     return 0;
 }
 
+static audio_devices_t in_get_device(const struct audio_stream *stream){
+    struct aml_stream_in *in = (struct aml_stream_in *)stream;
+    return in->device | AUDIO_DEVICE_BIT_IN;
+}
+
 static int adev_get_microphones (const struct audio_hw_device* dev __unused,
                                 struct audio_microphone_characteristic_t* mic_array,
                                 size_t* mic_count) {
@@ -5460,6 +5465,7 @@ int adev_open_input_stream(struct audio_hw_device *dev,
         in->stream.get_active_microphones = in_get_active_microphones;
         in->stream.common.add_audio_effect = in_add_audio_effect;
         in->stream.common.remove_audio_effect = in_remove_audio_effect;
+        in->stream.common.get_device = in_get_device;
     }
 
     in->io_handle = handle;

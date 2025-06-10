@@ -260,14 +260,16 @@ ndk::ScopedAStatus AmlStream::setConnectedDevices(
             streamDataProcessor->setAudioDevice(devices[0]);
         }
 
-        if (mIsInput && getConnectedDevices().empty()) {
+        if (mIsInput && !devices.empty() && mHWStreamIn->common.get_device(&mHWStreamIn->common) == AUDIO_DEVICE_BIT_IN) {
             LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput << "set device:" <<  ::android::internal::ToString(devices);
             char halDeviceAddress[AUDIO_DEVICE_MAX_ADDRESS_LEN] = "";
             audio_devices_t halDevice = AUDIO_DEVICE_NONE;
             aidl2legacy_AudioDevice_audio_device(devices[0], &halDevice,halDeviceAddress);
             AudioParameter param;
-            param.addInt(String8(AudioParameter::keyRouting), (int)halDevice);
-            LOG(DEBUG) << __func__ << ": key:" << AudioParameter::keyRouting << "value:" << halDevice;
+            std::string strValue = std::to_string(halDevice);
+            String8 string8Value(strValue.c_str());
+            param.add(String8(AudioParameter::keyRouting), string8Value);
+            LOG(DEBUG) << __func__ << ": key:" << AudioParameter::keyRouting << "value:" << string8Value << " halDevice:" << halDevice;
             AmlAidlConversion::analyzeScopedAStatus("mHWDevice","set_parameters",mHWStreamIn->common.set_parameters(&mHWStreamIn->common, param.toString().c_str()));
         }
     }

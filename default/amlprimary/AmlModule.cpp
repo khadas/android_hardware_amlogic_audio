@@ -95,11 +95,20 @@ bool findAudioProfile(const AudioPort& port, const AudioFormatDescription& forma
     return false;
 }
 
+inline bool isSurroundProfile(const AudioProfile& profile) {
+    return AmlAidlConversion::get_audio_format_t(profile.format) == AUDIO_FORMAT_AC3 ||
+           AmlAidlConversion::get_audio_format_t(profile.format) == AUDIO_FORMAT_E_AC3 ||
+           AmlAidlConversion::get_audio_format_t(profile.format) == AUDIO_FORMAT_E_AC3_JOC ||
+           AmlAidlConversion::get_audio_format_t(profile.format) == AUDIO_FORMAT_DTS;
+}
+
 bool isHdmiOutDevicePort(const AudioPort& audioPort) {
-    // "hdmi"  "hdmi-arc" "hdmi-earc" ?
+    // "hdmi"  "hdmi-arc" "hdmi-earc"
     return audioPort.ext.getTag() == AudioPortExt::Tag::device &&
-        audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_HDMI &&
-        audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::OUT_DEVICE;
+           audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::OUT_DEVICE &&
+           (audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_HDMI ||
+            audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_HDMI_ARC ||
+            audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_HDMI_EARC);
 }
 
 inline bool isIECProfile(const AudioProfile& profile) {
@@ -885,7 +894,10 @@ ndk::ScopedAStatus AmlModule::connectExternalDevice(const AudioPort& in_template
             }
         }
     }
-    _aidl_return->profiles = {};
+    if (isHdmiOutDevicePort(*_aidl_return)) {
+        erase_if(_aidl_return->profiles,[](const auto& profile) { return isSurroundProfile(profile);});
+    }
+    LOG(DEBUG) << __func__ << "_aidl_return: " << _aidl_return->toString();
     return result;
 }
 
