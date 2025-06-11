@@ -3528,6 +3528,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->streamType = attr_to_streamType(out->device, out->hal_format, out->flags);
     *stream_out = &out->stream;
     adev->debug_flag = aml_audio_get_debug_flag();
+    out->ac4_pres_group_idx = -1; //-ac4_pres_group_idx default -1
 
     AM_LOGI("result profile ch_mask:%#x rate:%d format:%s(%#x) streamType:%s callback:%p", config->channel_mask,
         config->sample_rate, audioFormat2Str(config->format), config->format, streamType2Str(out->streamType),  out->stream.set_callback);

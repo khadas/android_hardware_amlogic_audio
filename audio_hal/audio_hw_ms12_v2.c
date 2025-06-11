@@ -1535,6 +1535,8 @@ int get_the_dolby_ms12_prepared(
     ms12->tempo_speed        = 1.0f;
     ms12->ms12_continuous_state = MS12_SCHEDULER_RUNNING;
     ms12->ms12_scheduler_state = MS12_SCHEDULER_RUNNING;
+    ms12->at = 1; //-at default 1
+    ms12->pat = 1; //-pat default 1
 
     if (sem_init(&ms12->standby_sem, 0, 1)) {
         ALOGE("%s init ms12 standby semaphore failed\n", __FUNCTION__);
