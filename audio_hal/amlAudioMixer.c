@@ -851,6 +851,13 @@ static int mixer_update_tstamp(struct amlAudioMixer *audio_mixer)
 
         if (pcm_get_htimestamp(out_port->pcm_handle, &avail, &in_port->timestamp) == 0) {
             size_t kernel_buf_size = DEFAULT_KERNEL_FRAMES;
+            //for cts SWPL-216740
+            if (in_port->is_hwsync && in_port->bytes_to_insert >= in_port->data_len_bytes) {
+                avail = in_port->last_avail;
+                AM_LOGD("in_port:%p  avail remain unchanged during insert zero data",in_port,avail);
+            }
+            in_port->last_avail = avail;
+
             int64_t signed_frames = in_port->mix_consumed_frames - kernel_buf_size + avail;
             if (signed_frames < 0) {
                 in_port->s64_negative_frames = signed_frames;

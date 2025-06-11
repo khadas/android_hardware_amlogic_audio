@@ -146,6 +146,7 @@ typedef struct INPUT_PORT {
     /* channel mux mixer need these configs*/
     uint32_t mux_channel_table[MAX_IN_PORT_CHANNEL_COUNT];
     uint32_t mux_channels;
+    unsigned int last_avail;
     port_speed_info speed;
 } input_port;
 

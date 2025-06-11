@@ -604,6 +604,7 @@ multi_aaudio_init:
     port->is_hwsync = false;
     port->consumed_bytes = 0;
     port->volume = volume;
+    port->last_avail = 0;
     inport_reset_speed_info(port);
     list_init(&port->msg_list);
     //TODO
