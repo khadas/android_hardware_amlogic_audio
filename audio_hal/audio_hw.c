@@ -6390,8 +6390,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         }
     }
 
-    /*for ms12 continuous mode, we need update status here, instead of in hw_write*/
-    if (aml_out->stream_status == STREAM_STANDBY && continuous_mode(adev)) {
+    if (aml_out->stream_status == STREAM_STANDBY) {
         aml_out->stream_status = STREAM_HW_WRITING;
     }
 
