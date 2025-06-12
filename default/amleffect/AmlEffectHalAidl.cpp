@@ -15,6 +15,7 @@
  */
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #define LOG_TAG "AmlEffectHalAidl"
 //#define LOG_NDEBUG 0
@@ -35,6 +36,7 @@
 #include "amleffect/AmlAidlEffectBuffer.h"
 #include "amleffect/AmlEffectUtils.h"
 
+
 using ::aidl::android::hardware::audio::effect::CommandId;
 using ::aidl::android::hardware::audio::effect::Descriptor;
 using ::aidl::android::hardware::audio::effect::IEffect;
@@ -48,8 +50,17 @@ using ::android::status_t;
 using ::android::sp;
 using ::android::EffectBufferHalInterface;
 
-
 namespace aidl::android::hardware::audio::effect {
+
+std::string AmlEffectHalAidl::gAmlEffectNames[] = {
+    [AmlEffectHalAidl::AML_EFFECT_BALANCE]         = "Balance",
+    [AmlEffectHalAidl::AML_EFFECT_HPEQ]            = "Hpeq",
+    [AmlEffectHalAidl::AML_EFFECT_TREBLE_BASS]     = "TrebleBass",
+    [AmlEffectHalAidl::AML_EFFECT_VIRTUAL_SURROUND]= "Virtualsurround",
+    [AmlEffectHalAidl::AML_EFFECT_DPE]             = "DPE",
+    [AmlEffectHalAidl::AML_EFFECT_DAP]             = "MS12v2 DAP",
+    [AmlEffectHalAidl::AML_EFFECT_VIRTUALX]        = "Virtualx",
+};
 
 AmlEffectHalAidl::AmlEffectHalAidl(const std::shared_ptr<IEffect>& effect,
                                 int32_t sessionId,
@@ -64,7 +75,8 @@ AmlEffectHalAidl::AmlEffectHalAidl(const std::shared_ptr<IEffect>& effect,
 {
     assert(mEffect != nullptr);
     createAidlConversion(effect, sessionId, ioId, desc);
-    ALOGD("%s()", __func__);
+    mEffectType = nameToType(mEffectName);
+    ALOGD("%s() mEffectName:%s type:%d", __func__, mEffectName.c_str(), mEffectType);
 }
 
 AmlEffectHalAidl::~AmlEffectHalAidl() {
@@ -144,12 +156,24 @@ status_t AmlEffectHalAidl::createAidlConversion(std::shared_ptr<IEffect> effect,
     return 0;
 }
 
+
+::android::status_t AmlEffectHalAidl::processForData(void *data, size_t bytes)
+{
+    size_t frameCount = bytes / (2 * sizeof(int32_t));
+    mInBuffer->setExternalData(data);
+    mInBuffer->setFrameCount(frameCount);
+    //ALOGD("+%s() update frames:%d",__func__, frameCount);
+    mInBuffer->update(bytes);
+    process();
+    mInBuffer->commit(bytes);
+    //ALOGD("-%s() commit frames:%d",__func__, frameCount);
+    return 0;
+}
+
 // write to input FMQ here, wait for statusMQ STATUS_OK, and read from output FMQ
 status_t AmlEffectHalAidl::process() {
     State state = State::INIT;
     status_t ret = 0;
-
-    AML_LOGD("++%s()", __func__);
 
     if (!mEffect->getState(&state).isOk() || (state != State::PROCESSING && state != State::DRAINING)) {
         ALOGI("%s skipping process because it's %s", mEffectName.c_str(),
@@ -182,7 +206,6 @@ status_t AmlEffectHalAidl::process() {
         return ret;
     }
 
-    AML_LOGD("---%s()", __func__);
     return ::android::OK;
 }
 
@@ -197,9 +220,9 @@ size_t AmlEffectHalAidl::writeToHalInputFmqAndSignal(const std::shared_ptr<::and
     const size_t samplesInBuffer = mInBuffer->audioBuffer()->frameCount * mConversion->getInputChannelCount();
     const size_t samplesToWrite = std::min(fmqSpaceSamples, samplesInBuffer);
     if (samplesToWrite == 0) {
-        ALOGE("%s -- not able to write, samplesInBuffer %zu, fmqSpaceSamples %zu mInBuffer.FrameCount %zu channels %zu", mEffectName.c_str(),
+        ALOGI("%s -- not able to write, samplesInBuffer %zu, fmqSpaceSamples %zu mInBuffer.FrameCount %zu channels %zu", mEffectName.c_str(),
             samplesInBuffer, fmqSpaceSamples, mInBuffer->audioBuffer()->frameCount, mConversion->getInputChannelCount());
-        return 0;
+      return 0;
     }
 
     const float* const inputRawBuffer = static_cast<const float*>(mInBuffer->audioBuffer()->f32);
@@ -300,6 +323,21 @@ status_t AmlEffectHalAidl::setOutBuffer(const ::android::sp<::android::EffectBuf
 {
     mOutBuffer = buffer;
     return ::android::OK;
+}
+
+int AmlEffectHalAidl::nameToType(const std::string &name) {
+    bool matched = false;
+    for (int i = 0; i <= AmlEffectHalAidl::AML_EFFECT_NUM_MAX; i++) {
+        if (name.find(gAmlEffectNames[i]) != std::string::npos) {
+            matched = true;
+            return i;
+        }
+    }
+
+    if (!matched) {
+        ALOGW("%s() Not find matched amlogic effect for name:%s", __func__, name.c_str());
+    }
+    return AmlEffectHalAidl::AML_EFFECT_UNKNOWN;
 }
 
 } // namespace effect

@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <mutex>
 #include <vector>
 
 #include "core-impl/AmlModule.h"
@@ -34,6 +35,7 @@
 #include <system/audio_effects/effect_uuid.h>
 
 #include "amleffect/AmlEffectHalAidl.h"
+#include "amleffect/AmlEffectCallback.h"
 
 //using ::aidl::android::hardware::audio::effect;
 
@@ -63,6 +65,8 @@ public:
                                            bool in_async) override;
 
     //Effect APIs
+    static AmlEffectCallbacks LegacyEffectCallbacks;
+
     using AmlEffectKey = ::ndk::SpAIBinder;
     ndk::ScopedAStatus addEffect(
       const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& in_effect)
@@ -72,9 +76,24 @@ public:
       const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& in_effect)
       override;
 
-    ndk::ScopedAStatus postProcess(void *buffer, size_t bytes);
+    ::android::sp<effect::AmlEffectHalAidl> getEffectClient_l(int type);
 
+    ::android::status_t postProcess(void *buffer, size_t bytes);
+    ::android::status_t vxExtProcess(void *buffer, size_t bytes);
+    ::android::status_t command(int type,
+                              uint32_t cmdCode,
+                              uint32_t cmdSize,
+                              void* pCmdData,
+                              uint32_t* replySize,
+                              void* pReplyData);
     static void nativeCProcess(void* userData, void* buffer, size_t bytes);
+    static void nativeVxExtProcess(void* userData, void* buffer, size_t bytes);
+    static int  nativeCommand(void* userData, int type,
+                              uint32_t cmdCode,
+                              uint32_t cmdSize,
+                              void* pCmdData,
+                              uint32_t* replySize,
+                              void* pReplyData);
     //End of Effect APIs
 
 protected:
@@ -90,6 +109,8 @@ protected:
     bool mIsPrimaryOutput = false;
 
     std::map<AmlEffectKey, ::android::sp<effect::AmlEffectHalAidl>> mEffectClientsMap;
+    ::android::sp<effect::AmlEffectHalAidl> mVirtualxEffect;
+    std::mutex mEffectMutex;
 };
 
 class AmlStreamIn final : public StreamIn, public AmlStream, public StreamInHwGainHelper {

@@ -3045,7 +3045,6 @@ static int out_set_event_callback(struct audio_stream_out *stream,
     AM_LOGI("io %d: out:%p, callback:%p cookie:%p", out->io_handle, stream, callback, cookie);
     out->stream_event_callback = callback;
     out->stream_cookie = cookie;
-
     return 0;
 
 }
@@ -3166,11 +3165,17 @@ int out_set_callback(struct audio_stream_out *stream, stream_callback_t callback
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct aml_native_postprocess *nativeProcessMgr = &adev->native_postprocess;
-    AmlStreamProcessCallback postProcessCallback = (AmlStreamProcessCallback)callback;
+    AmlEffectCallbacks *callbacks = (AmlEffectCallbacks*)callback;
     void *callbackOwner = cookie;
 
-    set_post_process_callback(nativeProcessMgr, callbackOwner, postProcessCallback);
+    set_post_process_callback(nativeProcessMgr, callbackOwner, callbacks);
 
+    //assign outport with post-processing callback for submix
+    if (adev->useAudioMixer) {
+        void *process = &adev->native_postprocess;
+        subMixingSetAudioPostprocess(adev, &process);
+        ALOGI("%s, add audio postprocess: %p", __func__, process);
+    }
     ALOGD("%s() callback:%p cookie:%p", __func__, (void*)callback, cookie);
     return 0;
 }

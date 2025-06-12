@@ -33,6 +33,8 @@
 #include "amleffect/AmlAidlEffectFactory.h"
 #include "amleffect/AmlAidlEffectBuffer.h"
 #include "amleffect/AmlEffectUtils.h"
+#include "amleffect/AmlEffectCallback.h"
+
 
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;
@@ -65,6 +67,12 @@ void printBacktrace() {
 
 namespace aidl::android::hardware::audio::core {
 
+AmlEffectCallbacks AmlStream::LegacyEffectCallbacks = {
+    .process = &AmlStream::nativeCProcess,
+    .command = &AmlStream::nativeCommand,
+    .vxExtProcess = &AmlStream::nativeVxExtProcess,
+};
+
 AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stream_out_t* HWStreamOut,audio_stream_in_t* HWStreamIn,AmlModule* amlModule)
     : StreamCommonImpl(context, metadata),
       mIsAsynchronous(!!getContext().getAsyncCallback()),
@@ -87,7 +95,7 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
     //register post-processing  callback
     if (mHWStreamOut && (primary_outputflags == getContext().getFlags()) && !mAmlModule->isPrimaryStreamOutExist()) {
         mAmlModule->setPrimaryStreamOutExists(true);
-        mHWStreamOut->set_callback(mHWStreamOut, (stream_callback_t)(&AmlStream::nativeCProcess), this);
+        mHWStreamOut->set_callback(mHWStreamOut, (stream_callback_t)(&LegacyEffectCallbacks), this);
         ALOGD("%s() register post-processing: %p", __func__, reinterpret_cast<void*>(&AmlStream::nativeCProcess));
     }
     LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
@@ -337,20 +345,61 @@ ndk::ScopedAStatus AmlStream::setVendorParameters(
 }
 
 
-ndk::ScopedAStatus AmlStream::postProcess(void *buffer, size_t bytes)
+::android::status_t AmlStream::postProcess(void *buffer, size_t bytes)
 {
+    if (!buffer || (bytes == 0)) {
+        ALOGW("%s() Invalid buffer:%p bytes:%d", __func__, buffer, bytes);
+        return 0;
+    }
+
+    std::lock_guard<std::mutex> lock(mEffectMutex);
+
     if (mEffectClientsMap.size() == 0) {
-        ndk::ScopedAStatus::ok();
+        return 0;
     }
 
     for (auto it = mEffectClientsMap.begin(); it != mEffectClientsMap.end(); ++it) {
         const ::android::sp<effect::AmlEffectHalAidl> amlEffect = it->second;
-        amlEffect->process();
+        amlEffect->processForData(buffer, bytes);
     }
-
-    return ndk::ScopedAStatus::ok();
+    return 0;
 }
 
+::android::status_t AmlStream::vxExtProcess(void *buffer, size_t bytes) {
+    if (!buffer || (bytes == 0)) {
+        ALOGW("%s() Invalid buffer:%p bytes:%d", __func__, buffer, bytes);
+        return 0;
+    }
+
+    std::lock_guard<std::mutex> lock(mEffectMutex);
+    if (mEffectClientsMap.size() == 0 || !mVirtualxEffect) {
+        ALOGW("%s() Warning, Virtualx is NULL!", __func__);
+        return 0;
+    }
+
+    mVirtualxEffect->processForData(buffer, bytes);
+    return 0;
+}
+
+::android::status_t AmlStream::command(int type,
+                              uint32_t cmdCode,
+                              uint32_t cmdSize,
+                              void* pCmdData,
+                              uint32_t* replySize,
+                              void* pReplyData) {
+
+    std::lock_guard<std::mutex> lock(mEffectMutex);
+    ::android::sp<effect::AmlEffectHalAidl> effectClient = getEffectClient_l(type);
+    if (!effectClient) {
+        ALOGW("%s() Warning! Can't fine EffectClient for type:%d", __func__, type);
+        return -EINVAL;
+    }
+
+    int ret = effectClient->command(cmdCode, cmdSize, pCmdData, replySize, pReplyData);
+    return ret;
+}
+
+//static
 void AmlStream::nativeCProcess(void* userData, void* buffer, size_t bytes) {
     if (userData == nullptr) {
         ALOGE("%s: Error userData is null!", __func__);
@@ -361,8 +410,46 @@ void AmlStream::nativeCProcess(void* userData, void* buffer, size_t bytes) {
     stream->postProcess(buffer, bytes);
 }
 
+//static
+void AmlStream::nativeVxExtProcess(void* userData, void* buffer, size_t bytes) {
+    if (userData == nullptr) {
+        ALOGE("%s: Error userData is null!", __func__);
+        return;
+    }
+
+    AmlStream* stream = static_cast<AmlStream*>(userData);
+    stream->vxExtProcess(buffer, bytes);
+}
+
+//static
+int AmlStream::nativeCommand(void* userData, int type, uint32_t cmdCode, uint32_t cmdSize, void* pCmdData, uint32_t* replySize, void* pReplyData) {
+    if (userData == nullptr) {
+        ALOGE("%s: Error userData is null!", __func__);
+        return -EINVAL;
+    }
+    AmlStream* stream = static_cast<AmlStream*>(userData);
+    return stream->command(type, cmdCode,  cmdSize, pCmdData,  replySize, pReplyData);
+}
+
+::android::sp<effect::AmlEffectHalAidl> AmlStream::getEffectClient_l(int type) {
+    if (mEffectClientsMap.size() == 0) {
+        return NULL;
+    }
+
+    for (auto it = mEffectClientsMap.begin(); it != mEffectClientsMap.end(); ++it) {
+        const ::android::sp<effect::AmlEffectHalAidl> temp = it->second;
+        if (temp->getType() == type) {
+            return temp;
+        }
+    }
+
+    return NULL;
+}
+
 ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& effect)
 {
+    std::lock_guard<std::mutex> lock(mEffectMutex);
+
     if (effect == nullptr) {
         LOG(ERROR) << __func__ << ": Warning! effect is null, remaining effects:" << mEffectClientsMap.size();
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
@@ -394,6 +481,10 @@ ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::h
 
     mEffectClientsMap.insert({key, amlEffectClient});
 
+    if (amlEffectClient->getType() == AmlEffectHalAidl::AML_EFFECT_VIRTUALX) {
+        mVirtualxEffect = amlEffectClient;
+    }
+
     ALOGD("%s: effect: %s, addr: %p, key: %p, remaining effects: %zu ",
         __func__,  amlEffectClient->getEffectName().c_str(), effect.get(),  key.get(), mEffectClientsMap.size());
     return ndk::ScopedAStatus::ok();
@@ -401,6 +492,7 @@ ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::h
 
 ndk::ScopedAStatus AmlStream::removeEffect(const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& effect)
 {
+    std::lock_guard<std::mutex> lock(mEffectMutex);
     if (effect == nullptr) {
         LOG(ERROR) << __func__ << ": Warning! effect is null, remaining effects:" << mEffectClientsMap.size();
         //return ndk::ScopedAStatus::ok();
@@ -413,6 +505,11 @@ ndk::ScopedAStatus AmlStream::removeEffect(const std::shared_ptr<::aidl::android
     if (mEffectClientsMap.count(key) == 0) {
         ALOGW("%s: Warning! Can't find effect: %s, addr: %p, key: %p", __func__, effectName, effect.get(), key.get());
         return ndk::ScopedAStatus::ok();
+    }
+
+    ::android::sp<effect::AmlEffectHalAidl> amlEffectClient = mEffectClientsMap.at(key);
+    if (amlEffectClient->getType() == AmlEffectHalAidl::AML_EFFECT_VIRTUALX) {
+        mVirtualxEffect = nullptr;
     }
 
     mEffectClientsMap.erase(key);

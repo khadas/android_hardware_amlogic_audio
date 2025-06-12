@@ -79,7 +79,7 @@ void* AmlAidlEffectBuffer::externalData() const {
 void AmlAidlEffectBuffer::setFrameCount(size_t frameCount) {
     mAudioBuffer.frameCount = frameCount;
     mFrameCountChanged = true;
-    ALOGD("%s() frameCount:%d", __func__, mAudioBuffer.frameCount);
+    //ALOGD("%s() frameCount:%d", __func__, mAudioBuffer.frameCount);
 }
 
 bool AmlAidlEffectBuffer::checkFrameCountChange() {

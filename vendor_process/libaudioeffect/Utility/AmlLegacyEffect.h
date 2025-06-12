@@ -30,7 +30,7 @@ public:
     enum aml_effect_type_e {
         AML_EFFECT_BALANCE = 0,
         AML_EFFECT_HPEQ,
-        AML_EFFECT_TREBLE_BASE,
+        AML_EFFECT_TREBLE_BASS,
         AML_EFFECT_VIRTUAL_SURROUND,
         AML_EFFECT_DPE,
         AML_EFFECT_DAP,

@@ -18,6 +18,7 @@
 #define _AUDIO_POST_PROCESS_H_
 
 #include <hardware/audio_effect.h>
+#include "../../default/include/amleffect/AmlEffectCallback.h"
 
 #define MAX_POSTPROCESSORS 9
 
@@ -118,14 +119,16 @@ struct aml_native_postprocess {
 
     /* AIDL effect stream callback */
     void *amlStreamOut;
-    AmlStreamProcessCallback processCallback;
+    AmlEffectCallbacks *callbacks;
 };
 
 /*
 * AIDL stream out process callback register
 */
-void set_post_process_callback(struct aml_native_postprocess *native_postprocess, void *owner, AmlStreamProcessCallback callback);
+void set_post_process_callback(struct aml_native_postprocess *native_postprocess, void *owner, AmlEffectCallbacks *callbacks);
 size_t aidl_audio_post_process(struct aml_native_postprocess *native_postprocess, void *in_buffer, size_t in_frames, audio_format_t format);
+int aidl_vx_ext_process(struct aml_native_postprocess *native_postprocess, void *buffer, size_t bytes, audio_format_t format);
+
 /*
  *@brief audio_post_process
  * native_postprocess:

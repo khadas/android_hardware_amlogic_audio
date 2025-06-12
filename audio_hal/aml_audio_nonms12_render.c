@@ -375,7 +375,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 } else {
                     if (is_dts_format(aml_out->hal_internal_format) && (dec_pcm_data->data_ch == 6 || dec_pcm_data->data_ch == 8)) {
                         //the output_format follow dts decoder output format
-                        ret = audio_VX_post_process(VX_postprocess, (int16_t *)dec_data, pcm_len, output_format);
+                        ret = aidl_vx_ext_process(VX_postprocess, (int16_t *)dec_data, pcm_len, output_format);
                         if (ret > 0) {
                             pcm_len = ret; /* VX will downmix 6ch/8ch to 2ch, pcm size will be changed */
                             dec_pcm_data->data_ch = 2;

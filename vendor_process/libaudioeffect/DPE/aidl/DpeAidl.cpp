@@ -88,7 +88,8 @@ const Descriptor DpeSw::kDescriptor = {.common = {.id = {.type = getEffectTypeUu
                                                   .flags = {.type = Flags::Type::POST_PROC,
                                                             .insert = Flags::Insert::ANY,
                                                             .volume = Flags::Volume::CTRL,
-                                                            .bypass = true},
+                                                            .bypass = true,
+                                                            .offloadIndication = true,},
 
                                                   //.flags =    {.type = Flags::Type::INSERT, .insert =
                                                   // Flags::Insert::FIRST},
@@ -174,13 +175,15 @@ RetCode DpeSw::releaseContext() {
 
 // Processing method running in EffectWorker thread.
 IEffect::Status DpeSw::effectProcessImpl(float *in, float *out, int samples) {
+    size_t frameCount = samples / 2/* 2 channels*/;
     audio_buffer_t inBuffer;
     audio_buffer_t outBuffer;
-    inBuffer.raw = in;
-    outBuffer.raw = out;
+    inBuffer.frameCount = frameCount;
+    outBuffer.frameCount = frameCount;
+    inBuffer.raw = (void*) in;
+    outBuffer.raw = (void*) out;
 
     mLcEffectIns->process(&inBuffer, &outBuffer);
-
     return {STATUS_OK, samples, samples};
 }
 

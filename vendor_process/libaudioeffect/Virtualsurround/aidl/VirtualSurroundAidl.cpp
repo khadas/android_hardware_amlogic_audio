@@ -88,10 +88,9 @@ const Descriptor VirtualSurroundSw::kDescriptor = {.common = {.id = {.type = get
                                                               .flags = {.type = Flags::Type::POST_PROC,
                                                                         .insert = Flags::Insert::ANY,
                                                                         .volume = Flags::Volume::CTRL,
-                                                                        .bypass = true},
-
-                                                              //.flags =    {.type = Flags::Type::INSERT, .insert =
-                                                              // Flags::Insert::FIRST},
+                                                                        .bypass = true,
+                                                                        .offloadIndication = true,
+                                                               },
                                                               .name = kEffectName,
                                                               .implementor = "Amlogic"}};
 
@@ -175,13 +174,15 @@ RetCode VirtualSurroundSw::releaseContext() {
 
 // Processing method running in EffectWorker thread.
 IEffect::Status VirtualSurroundSw::effectProcessImpl(float *in, float *out, int samples) {
+    size_t frameCount = samples / 2/* 2 channels*/;
     audio_buffer_t inBuffer;
     audio_buffer_t outBuffer;
-    inBuffer.raw = in;
-    outBuffer.raw = out;
+    inBuffer.frameCount = frameCount;
+    outBuffer.frameCount = frameCount;
+    inBuffer.raw = (void*) in;
+    outBuffer.raw = (void*) out;
 
     mLcEffectIns->process(&inBuffer, &outBuffer);
-
     return {STATUS_OK, samples, samples};
 }
 

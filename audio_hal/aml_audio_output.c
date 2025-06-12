@@ -295,7 +295,7 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
                 need_ease = true;
             }
             output_port = OUTPORT_SPEAKER;
-            size_t ret_frames = audio_post_process(&adev->native_postprocess, processing_buffer, out_frames, format);
+            size_t ret_frames = aidl_audio_post_process(&adev->native_postprocess, processing_buffer, out_frames, format);
             if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
                 aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_spk_pcm32.raw", adev->out_32_buf, bytes);
             }
@@ -581,7 +581,7 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                         adev->volume_ease[OUTPORT_SPEAKER].config_easing = false;
                     }
 
-                    out_frames = audio_post_process(&adev->native_postprocess, adev->out_16_buf, out_frames, output_format);
+                    out_frames = aidl_audio_post_process(&adev->native_postprocess, adev->out_16_buf, out_frames, output_format);
                     bytes = out_frames * 4;
 
                     if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {

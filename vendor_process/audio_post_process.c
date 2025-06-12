@@ -8,6 +8,7 @@
  *
  */
 
+
 #define LOG_TAG "audio_hw_process_effect_postprocess"
 //#define LOG_NDEBUG 0
 
@@ -555,22 +556,86 @@ static int do_effect_process(struct aml_native_postprocess *native_postprocess, 
     return ret;
 }
 
-
 /*
 * AIDL effect processing APIs
 */
-void set_post_process_callback(struct aml_native_postprocess *native_postprocess, void *owner, AmlStreamProcessCallback callback)
+void set_post_process_callback(struct aml_native_postprocess *native_postprocess, void *owner, AmlEffectCallbacks *callbacks)
 {
     pthread_mutex_lock(&native_postprocess->lock);
     native_postprocess->amlStreamOut = owner;
-    native_postprocess->processCallback = callback;
+    native_postprocess->callbacks = callbacks;
     pthread_mutex_unlock(&native_postprocess->lock);
+}
+
+int aidl_vx_ext_process(struct aml_native_postprocess *native_postprocess, void *buffer, size_t bytes, audio_format_t format) {
+    int ret = 0;
+    audio_buffer_t in_buf;
+    audio_buffer_t out_buf;
+    size_t src_samples = bytes / audio_bytes_per_sample(format);
+    size_t proced_samples = 0;
+    void *processing_buffer = buffer;
+    //virtual:x using source buffer to do memmove
+    //so, here should allocate enough buffer
+    //TODO: The management of buffer combinations will be implemented in the underlying layer
+    int buffer_need_size = bytes * 3; // src_format to proc_format need size.
+    int out_frames = 0;
+    ALOGI("%s() bytes:%d", __func__, bytes);
+    if (native_postprocess->libvx_running) {
+        check_dts_chmask_config(native_postprocess);
+    }
+
+    if (native_postprocess->proc_format != format) {
+        buffer_need_size = src_samples * audio_bytes_per_sample(native_postprocess->proc_format);
+        ret = aml_audio_check_and_realloc((void **)&native_postprocess->temp_vx_proc_buffer, &native_postprocess->temp_vx_proc_capacity, buffer_need_size);
+        R_CHECK_RET(ret, "alloc temp_vx_proc_buffer size:%d fail", buffer_need_size);
+        processing_buffer = native_postprocess->temp_vx_proc_buffer;
+        ret = 0;
+    }
+
+    if (buffer && native_postprocess->libvx_running && (native_postprocess->effect_in_ch == 6 || native_postprocess->effect_in_ch == 8)) {
+        memcpy_by_audio_format(processing_buffer, native_postprocess->proc_format, buffer, format, src_samples);
+        /* do multi channel processing for dts streaming in VX */
+        size_t frame_count = src_samples / native_postprocess->effect_in_ch;
+        in_buf.frameCount = frame_count;
+        out_buf.frameCount = frame_count;
+        in_buf.s32 = out_buf.s32 = (int32_t *)processing_buffer;
+
+        native_postprocess->callbacks->vxExtProcess(native_postprocess->amlStreamOut, in_buf.raw, (size_t)src_samples * sizeof(int32_t));
+
+        out_frames = bytes / native_postprocess->effect_in_ch / audio_bytes_per_sample(format);
+        proced_samples = out_frames * 2;   // (frameCount * effect_out_ch) For TV, Virtual:X always output 2ch.
+        memcpy_by_audio_format(buffer, format, processing_buffer, native_postprocess->proc_format, proced_samples);
+        if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+            aml_dump_audio_bitstreams("/data/vendor/audiohal/after_vx_processed.raw", buffer, proced_samples * audio_bytes_per_sample(format));
+        }
+    }
+
+    return (out_frames * audio_bytes_per_sample(format) * 2 /*out channels*/);
+}
+
+int aidl_command(struct aml_native_postprocess *native_postprocess,
+                    int type,
+                    uint32_t cmdCode,
+                    uint32_t cmdSize,
+                    void* pCmdData,
+                    uint32_t* replySize,
+                    void* pReplyData)
+{
+    if (!native_postprocess->amlStreamOut || !native_postprocess->callbacks) {
+        ALOGW("%s() Warning, AmlStream::process_callback is Null!", __func__);
+        return -1;
+    }
+
+    int ret = 0;
+    void *owner = native_postprocess->amlStreamOut;
+    ret =  native_postprocess->callbacks->command(owner, type, cmdCode, cmdSize, pCmdData, replySize, pReplyData);
+    return ret;
 }
 
 size_t aidl_effect_process(struct aml_native_postprocess *native_postprocess, audio_buffer_t inBuffer, audio_buffer_t outBuffer)
 {
     static int32_t sLog_count = 0;
-    if (!native_postprocess->amlStreamOut || !native_postprocess->processCallback) {
+    if (!native_postprocess->amlStreamOut || !native_postprocess->callbacks) {
         if ((sLog_count == 0) || sLog_count > 50) {
             ALOGW("%s() Warning, AmlStream::process_callback is Null!", __func__);
             sLog_count = 0;
@@ -587,7 +652,7 @@ size_t aidl_effect_process(struct aml_native_postprocess *native_postprocess, au
     void *owner = native_postprocess->amlStreamOut;
     size_t bytes = inBuffer.frameCount * sizeof(int32_t) /*PCM32*/ * 2 /*2 channels*/;
     void *raw = inBuffer.raw;
-    native_postprocess->processCallback(owner, raw, bytes);
+    native_postprocess->callbacks->process(owner, raw, bytes);
     outBuffer = inBuffer;
 
     //ALOGD("%s() native_postprocess frameCount:%zu", __func__, inBuffer.frameCount);
@@ -638,8 +703,6 @@ size_t aidl_audio_post_process(struct aml_native_postprocess *native_postprocess
     audio_buffer_t out_buf;
     int frames = in_frames;
 
-    //ALOGD("%s() in_frames:%d format:%x", __func__, in_frames, format);
-
     if (format != AUDIO_FORMAT_PCM_16_BIT && format != AUDIO_FORMAT_PCM_32_BIT) {
         ALOGE("%s() Not support format:%x return!",__func__, format);
         return frames;
@@ -655,7 +718,6 @@ size_t aidl_audio_post_process(struct aml_native_postprocess *native_postprocess
 
 static int VirtualX_setparameter(struct aml_native_postprocess *native_postprocess, int param, int ch_num, int cmdCode)
 {
-    effect_handle_t effect = native_postprocess->postprocessors[0].itfe;
     int32_t replyData = 0;
     uint32_t replySize = sizeof(int32_t);
     uint32_t cmdSize = (int)(sizeof(effect_param_t) + sizeof(uint32_t) + sizeof(uint32_t));
@@ -667,9 +729,13 @@ static int VirtualX_setparameter(struct aml_native_postprocess *native_postproce
     *(int32_t *)p->data = param;
     *((int32_t *)p->data + 1) = ch_num;
 
-    if (effect && (*effect) && (*effect)->command) {
-        (*effect)->command(effect, cmdCode, cmdSize, (void *)p, &replySize, &replyData);
-    }
+    aidl_command(native_postprocess,
+            6, //AmlLegacyEffect::AML_EFFECT_VIRTUALX
+            cmdCode,
+            cmdSize,
+            (void *)p,
+            &replySize,
+            &replyData);
 
     return replyData;
 }

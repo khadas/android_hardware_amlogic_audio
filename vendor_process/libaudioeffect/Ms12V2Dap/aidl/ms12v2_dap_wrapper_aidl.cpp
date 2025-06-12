@@ -89,7 +89,9 @@ const Descriptor Ms12V2DapSw::kDescriptor = {.common = {.id = {.type = getEffect
                                                         .flags = {.type = Flags::Type::POST_PROC,
                                                                   .insert = Flags::Insert::ANY,
                                                                   .volume = Flags::Volume::CTRL,
-                                                                  .bypass = true},
+                                                                  .bypass = true,
+                                                                  .offloadIndication = true,
+                                                                },
 
                                                         //.flags =    {.type = Flags::Type::INSERT, .insert =
                                                         // Flags::Insert::FIRST},
@@ -177,10 +179,13 @@ RetCode Ms12V2DapSw::releaseContext() {
 
 // Processing method running in EffectWorker thread.
 IEffect::Status Ms12V2DapSw::effectProcessImpl(float *in, float *out, int samples) {
+    size_t frameCount = samples / 2/* 2 channels*/;
     audio_buffer_t inBuffer;
     audio_buffer_t outBuffer;
-    inBuffer.raw = in;
-    outBuffer.raw = out;
+    inBuffer.frameCount = frameCount;
+    outBuffer.frameCount = frameCount;
+    inBuffer.raw = (void*) in;
+    outBuffer.raw = (void*) out;
 
     mLcEffectIns->process(&inBuffer, &outBuffer);
 

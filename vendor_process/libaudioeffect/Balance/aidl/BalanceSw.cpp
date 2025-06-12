@@ -119,7 +119,8 @@ const Descriptor BalanceSw::kDescriptor = {
                 .flags = {.type = Flags::Type::POST_PROC,
                             .insert = Flags::Insert::ANY,
                             .volume = Flags::Volume::CTRL,
-                            .bypass = true
+                            .bypass = true,
+                            .offloadIndication = true,
                         },
                 .name = kEffectName,
                 .implementor = "Amlogic"}
@@ -207,10 +208,13 @@ RetCode BalanceSw::releaseContext() {
 // Processing method running in EffectWorker thread.
 IEffect::Status BalanceSw::effectProcessImpl(float* in, float* out, int samples) {
     //LOG(DEBUG) << __func__ << " in " << in << " out " << out << " samples " << samples;
+    size_t frameCount = samples / 2/* 2 channels*/;
     audio_buffer_t inBuffer;
     audio_buffer_t outBuffer;
-    inBuffer.raw = in;
-    outBuffer.raw = out;
+    inBuffer.frameCount = frameCount;
+    outBuffer.frameCount = frameCount;
+    inBuffer.raw = (void*) in;
+    outBuffer.raw = (void*) out;
 
     mLcEffectIns->process(&inBuffer, &outBuffer);
 

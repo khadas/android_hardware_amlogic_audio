@@ -36,6 +36,21 @@ namespace aidl::android::hardware::audio::effect {
 
 class AmlEffectHalAidl : public  ::android::RefBase {
 public:
+    enum aml_effect_type_e {
+        AML_EFFECT_UNKNOWN = -1,
+        AML_EFFECT_BALANCE = 0,
+        AML_EFFECT_HPEQ,
+        AML_EFFECT_TREBLE_BASS,
+        AML_EFFECT_VIRTUAL_SURROUND,
+        AML_EFFECT_DPE,
+        AML_EFFECT_DAP,
+        AML_EFFECT_VIRTUALX,
+        AML_EFFECT_NUM_MIN = AML_EFFECT_BALANCE,
+        AML_EFFECT_NUM_MAX = AML_EFFECT_VIRTUALX,
+    };
+
+    static std::string gAmlEffectNames[AML_EFFECT_NUM_MAX + 1];
+
     // Can not be constructed directly by clients.
     AmlEffectHalAidl(const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& effect,
                     int32_t sessionId,
@@ -58,6 +73,9 @@ public:
 
     // Effect process function.
     ::android::status_t process();
+
+    //process for external buffer
+    ::android::status_t processForData(void *data, size_t bytes);
 
     // Send a command and receive a response to/from effect engine.
     ::android::status_t command(uint32_t cmdCode, uint32_t cmdSize, void* pCmdData, uint32_t* replySize, void* pReplyData);
@@ -89,6 +107,7 @@ public:
     ::android::status_t mirrorBuffer(void* external,
                                     size_t size,
                                     ::android::sp<::android::EffectBufferHalInterface>* buffer);
+    int getType() { return mEffectType;}
 
 private:
     const std::shared_ptr<::aidl::android::hardware::audio::effect::IFactory> mFactory;
@@ -101,6 +120,7 @@ private:
     const uint32_t mEventFlagDataMqNotEmpty;
     bool mIsHapticGenerator = false;
     std::string mEffectName;
+    int mEffectType;
 
     ::android::sp<::android::EffectBufferHalInterface> mInBuffer, mOutBuffer;
 
@@ -119,7 +139,7 @@ private:
     size_t writeToHalInputFmqAndSignal(const std::shared_ptr<::android::hardware::EventFlag>& efGroup) const;
     ::android::status_t  waitHalStatusFmq(size_t samplesWritten) const;
     ::android::status_t readFromHalOutputFmq(size_t samplesWritten) const;
-
+    int nameToType(const std::string &name);
 };
 
 } // namespace effect
