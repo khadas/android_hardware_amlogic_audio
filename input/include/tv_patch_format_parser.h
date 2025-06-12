@@ -33,7 +33,8 @@ enum audio_type {
     DTSCD,
     MUTE,
     MPEGH,
-    MULTICH_LPCM
+    MULTICH_LPCM,
+    DTSHD_MA
 };
 
 static inline bool is_linear_pcm_type(enum audio_type type)

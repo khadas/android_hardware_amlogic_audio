@@ -200,6 +200,9 @@ int earc_coding_type_to_codec(enum earc_audio_type type)
         case EARC_MULTICH_8CH_LPCM:
             audio_codec = MULTICH_LPCM;
             break;
+        case EARC_DTS_HD_MA:
+            audio_codec = DTSHD_MA;
+            break;
         default:
             audio_codec = LPCM;
             break;
@@ -1253,6 +1256,7 @@ audio_format_t audio_type_convert_to_android_audio_format_t(int codec_type)
     case DTSCD:
         return AUDIO_FORMAT_DTS;
     case DTSHD:
+    case DTSHD_MA:
         return AUDIO_FORMAT_DTS_HD;
     case TRUEHD:
         return AUDIO_FORMAT_DOLBY_TRUEHD;
@@ -1288,6 +1292,8 @@ int android_audio_format_t_convert_to_audio_type(audio_format_t format)
         return TRUEHD;
     case AUDIO_FORMAT_PCM:
         return LPCM;
+    case AUDIO_FORMAT_DTS_HD_MA:
+        return DTSHD_MA;
     default:
         return LPCM;
     }
