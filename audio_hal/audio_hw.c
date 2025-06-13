@@ -6717,8 +6717,9 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
 
         aml_out->standby = false;
 #ifndef AUDIO_HAL_DISABLE_MS12
-        // NTS PCM mode: volume-tunel-nontunel/audio-lat-heaac testcase.
-        if ((eDolbyMS12Lib == adev->dolby_lib_type) && !dolby_stream_active(adev) && adev->is_netflix) {
+        // only system stream, here set use PCM-Line mode
+        // if other streams are existing, do not change drc setting.
+        if ((eDolbyMS12Lib == adev->dolby_lib_type) && !dolby_stream_active(adev) && !hw_mix) {
             ALOGI("%s : without dolby_stream, pcm drc use line mode", __func__);
             set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
                 adev
