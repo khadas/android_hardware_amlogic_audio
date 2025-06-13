@@ -33,6 +33,9 @@
 #include <string.h>
 #include <signal.h>
 #include <endian.h>
+#include <unistd.h>
+#include <time.h>
+
 #include "aml_malloc_debug.h"
 
 #define ID_RIFF 0x46464952
@@ -211,6 +214,22 @@ int sample_is_playable(unsigned int card, unsigned int device, unsigned int chan
     return can_play;
 }
 
+#define MSEC_PER_SEC    1000L
+#define USEC_PER_MSEC   1000L
+#define NSEC_PER_USEC   1000L
+#define NSEC_PER_MSEC   1000000L
+#define USEC_PER_SEC    1000000L
+#define NSEC_PER_SEC    1000000000LL
+#define FSEC_PER_SEC    1000000000000000LL
+
+static long long timespec_sub(struct timespec a, struct timespec b)
+{
+    long long ret = MSEC_PER_SEC * b.tv_sec + b.tv_nsec / NSEC_PER_MSEC;
+
+    ret -= MSEC_PER_SEC * a.tv_sec + a.tv_nsec / NSEC_PER_MSEC;
+    return ret;
+}
+
 void play_sample(FILE *file, unsigned int card, unsigned int device, unsigned int channels,
                  unsigned int rate, unsigned int bits, unsigned int period_size,
                  unsigned int period_count, uint32_t data_sz)
@@ -220,6 +239,11 @@ void play_sample(FILE *file, unsigned int card, unsigned int device, unsigned in
     char *buffer;
     unsigned int size, read_sz;
     int num_read;
+    unsigned int avail, delay_frames, start_frames;
+    struct timespec tstamp, start_ts;
+    int64_t time_ms_alsa = 0, num_write_frames = 0, total_consumed_frames = 0;
+    int64_t time_ms_tstamp = 0;
+    int first_round = 1;
 
     memset(&config, 0, sizeof(config));
     config.channels = channels;
@@ -270,6 +294,20 @@ void play_sample(FILE *file, unsigned int card, unsigned int device, unsigned in
                 break;
             }
             data_sz -= num_read;
+            pcm_get_htimestamp(pcm, &avail, &tstamp);
+
+            num_write_frames += num_read / (bits / 8) / channels;
+            delay_frames = pcm_get_buffer_size(pcm) - avail;
+            if (first_round) {
+                start_ts = tstamp;
+                start_frames = num_write_frames - delay_frames;
+                first_round = 0;
+            }
+
+            total_consumed_frames = num_write_frames - delay_frames;
+            time_ms_alsa = (total_consumed_frames - start_frames) / ((unsigned long) rate / MSEC_PER_SEC);
+            time_ms_tstamp = timespec_sub(start_ts, tstamp);
+            printf("time status: alsa(%lld)ms, sys(%lld)ms, diff(%lld)ms\n", time_ms_alsa, time_ms_tstamp, time_ms_alsa - time_ms_tstamp);
         }
     } while (!close && num_read > 0 && data_sz > 0);
 
