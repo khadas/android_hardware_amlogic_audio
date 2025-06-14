@@ -33,6 +33,8 @@ typedef struct android_resample_handle {
     void *resampler;
     void *provider;
     audio_format_t aformat;
+    void *convert_buf;
+    unsigned int convert_buf_size;
 }android_resample_handle_t;
 
 int android_resample_init(android_resample_handle_t *handle,

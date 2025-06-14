@@ -55,7 +55,9 @@ int android_resample_open(void **handle, const audio_resample_config_t *resample
     resample->channels  = resample_config->channels;
     resample->input_sr  = resample_config->input_sr;
     resample->output_sr = resample_config->output_sr;
+    resample->convert_buf_size = 1024;
 
+    resample->convert_buf = aml_audio_malloc(resample->convert_buf_size);
     resample->ringbuf_size = resample->channels * audio_bytes_per_sample(resample->aformat) * RING_BUF_FRAMES;
     ret = ring_buffer_init(&resample->ring_buf, resample->ringbuf_size);
     if (ret < 0) {
@@ -81,6 +83,10 @@ int android_resample_open(void **handle, const audio_resample_config_t *resample
 
 exit:
     if (resample) {
+        if (resample->convert_buf) {
+            aml_audio_free(resample->convert_buf);
+            resample->convert_buf = NULL;
+        }
         ring_buffer_release(&resample->ring_buf);
         aml_audio_free(resample);
         *handle = 0;
@@ -100,7 +106,10 @@ void android_resample_close(void *handle)
     }
     ALOGD("resample close\n");
     android_resample_release(handle);
-
+    if (resample->convert_buf) {
+        aml_audio_free(resample->convert_buf);
+        resample->convert_buf = NULL;
+    }
     ring_buffer_release(&resample->ring_buf);
     aml_audio_free(resample);
 
@@ -121,14 +130,19 @@ int android_resample_process(void *handle, void * in_buffer, size_t bytes, void 
         ALOGE("simple resample is NULL\n");
         return -1;
     }
-
     if (get_buffer_write_space(&resample->ring_buf) > (int)bytes) {
         if (resample->aformat == AUDIO_FORMAT_PCM_32_BIT) {
-            memcpy_to_float_from_i32((float*)(in_buffer),
-                                     (int32_t*)(in_buffer),
+            if (resample->convert_buf_size < bytes) {
+                resample->convert_buf = aml_audio_realloc(resample->convert_buf, bytes);
+                resample->convert_buf_size = bytes;
+            }
+            memcpy(resample->convert_buf, in_buffer, bytes);
+            memcpy_to_float_from_i32((float*)(resample->convert_buf),
+                                     (int32_t*)(resample->convert_buf),
                                     bytes / audio_bytes_per_sample(AUDIO_FORMAT_PCM_32_BIT));
-        }
-        ring_buffer_write(&resample->ring_buf, in_buffer, bytes, UNCOVER_WRITE);
+            ring_buffer_write(&resample->ring_buf, resample->convert_buf, bytes, UNCOVER_WRITE);
+        } else
+            ring_buffer_write(&resample->ring_buf, in_buffer, bytes, UNCOVER_WRITE);
     } else {
         ALOGE("Lost data, bytes:%zu\n", bytes);
     }
