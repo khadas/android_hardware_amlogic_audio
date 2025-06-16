@@ -27,6 +27,9 @@
 
 #include <amlprimary/AmlAidlConversion.h>
 #include <media/AidlConversionCppNdk.h>
+#include <android/binder_auto_utils.h>
+#include <android/binder_ibinder.h>
+#include <android/binder_manager.h>
 
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;
@@ -52,6 +55,8 @@ using aidl::android::hardware::audio::common::getFrameSizeInBytes;
 using aidl::android::media::audio::common::AudioDeviceDescription;
 using aidl::android::media::audio::common::AudioFormatType;
 using aidl::android::media::audio::common::PcmType;
+using aidl::android::hardware::audio::core::IConfig;
+using aidl::android::hardware::audio::core::SurroundSoundConfig;
 
 namespace aidl::android::hardware::audio::core {
 
@@ -93,13 +98,6 @@ bool findAudioProfile(const AudioPort& port, const AudioFormatDescription& forma
         return true;
     }
     return false;
-}
-
-inline bool isSurroundProfile(const AudioProfile& profile) {
-    return AmlAidlConversion::get_audio_format_t(profile.format) == AUDIO_FORMAT_AC3 ||
-           AmlAidlConversion::get_audio_format_t(profile.format) == AUDIO_FORMAT_E_AC3 ||
-           AmlAidlConversion::get_audio_format_t(profile.format) == AUDIO_FORMAT_E_AC3_JOC ||
-           AmlAidlConversion::get_audio_format_t(profile.format) == AUDIO_FORMAT_DTS;
 }
 
 bool isHdmiOutDevicePort(const AudioPort& audioPort) {
@@ -150,6 +148,21 @@ std::shared_ptr<Module> AmlModule::createInstance(Type type, std::unique_ptr<Con
             return Module::createInstance(type,std::move(config));
     }
 }
+
+void AmlModule::loadConfigService() {
+    const std::string configFqn = std::string().append(IConfig::descriptor).append("/default");
+    ndk::SpAIBinder mBinder = ndk::SpAIBinder(AServiceManager_waitForService(configFqn.c_str()));
+    if (mBinder == nullptr) {
+        LOG(ERROR) << "Failed to get service " << configFqn;
+    } else {
+        mConfig = IConfig::fromBinder(mBinder);
+        auto tempConfig = std::make_unique<SurroundSoundConfig>();
+        mConfig->getSurroundSoundConfig(tempConfig.get());
+        mSurroundSoundConfig = std::move(tempConfig);
+        LOG(DEBUG) << "Succeeded to get service " << configFqn << " mSurroundSoundConfig:" << mSurroundSoundConfig->toString();
+    }
+}
+
 
 ndk::ScopedAStatus AmlModule::getTelephony(std::shared_ptr<ITelephony>* _aidl_return) {
     if (!mTelephony) {
@@ -903,7 +916,15 @@ ndk::ScopedAStatus AmlModule::connectExternalDevice(const AudioPort& in_template
         }
     }
     if (isHdmiOutDevicePort(*_aidl_return)) {
-        erase_if(_aidl_return->profiles,[](const auto& profile) { return isSurroundProfile(profile);});
+        auto isSurroundProfile = [this](const AudioProfile& profile) {
+            for (SurroundSoundConfig::SurroundFormatFamily surroundformatfamily : mSurroundSoundConfig->formatFamilies) {
+                if (profile.format == surroundformatfamily.primaryFormat) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        erase_if(_aidl_return->profiles,[&isSurroundProfile](const auto& profile) { return isSurroundProfile(profile);});
     }
     LOG(DEBUG) << __func__ << "_aidl_return: " << _aidl_return->toString();
     return result;

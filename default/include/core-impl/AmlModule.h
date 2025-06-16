@@ -26,6 +26,7 @@ extern "C" {
 #include <media/AudioParameter.h>
 #include <media/TypeConverter.h>
 #include <set>
+#include <aidl/android/hardware/audio/core/IConfig.h>
 
 namespace aidl::android::hardware::audio::core {
 
@@ -33,7 +34,8 @@ class AmlModule final : public Module  {
   public:
     AmlModule(std::unique_ptr<Configuration>&& config)
         : Module(Type::DEFAULT, std::move(config)), mIsPrimaryOutputExists(false) {
-                loadAmlAudiohal();}
+                loadAmlAudiohal();
+                loadConfigService();}
     void closeOutputStream(audio_stream_out_t* stream,int ioHandle);
     void closeInputStream(audio_stream_in_t* stream,int ioHandle);
     void setPrimaryStreamOutExists(bool exist) {
@@ -125,9 +127,12 @@ class AmlModule final : public Module  {
     audio_patch_handle_t AML_HAL_INVALID_PATCH_HANDLE = -1;
     std::set<audio_patch_handle_t> mHalBypassPatchIds;
     bool mIsPrimaryOutputExists;
+    std::shared_ptr<::aidl::android::hardware::audio::core::IConfig> mConfig;
+    std::unique_ptr<::aidl::android::hardware::audio::core::SurroundSoundConfig> mSurroundSoundConfig;
 
     void loadAmlAudiohal();
     int loadAudioInterface(const char* if_name, audio_hw_device_t** dev);
+    void loadConfigService();
     size_t getInputBufferSizeFrames(audio_config_t config);
 };
 
