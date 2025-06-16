@@ -260,7 +260,7 @@ ndk::ScopedAStatus AmlStream::setConnectedDevices(
             streamDataProcessor->setAudioDevice(devices[0]);
         }
 
-        if (mIsInput && !devices.empty() && mHWStreamIn->common.get_device(&mHWStreamIn->common) == AUDIO_DEVICE_BIT_IN) {
+        if (mIsInput && !devices.empty() && mHWStreamIn->common.get_device != nullptr && mHWStreamIn->common.get_device(&mHWStreamIn->common) == AUDIO_DEVICE_BIT_IN) {
             LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput << "set device:" <<  ::android::internal::ToString(devices);
             char halDeviceAddress[AUDIO_DEVICE_MAX_ADDRESS_LEN] = "";
             audio_devices_t halDevice = AUDIO_DEVICE_NONE;
