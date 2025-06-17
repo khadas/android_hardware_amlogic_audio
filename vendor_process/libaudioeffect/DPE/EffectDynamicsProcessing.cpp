@@ -381,7 +381,7 @@ int DP_process(effect_handle_t self, audio_buffer_t *inBuffer,
         outBuffer == NULL || outBuffer->raw == NULL ||
         inBuffer->frameCount != outBuffer->frameCount ||
         inBuffer->frameCount == 0) {
-        ALOGE("inBuffer or outBuffer are NULL or have problems with frame count");
+        // ALOGE("inBuffer or outBuffer are NULL or have problems with frame count");
         return -EINVAL;
     }
 

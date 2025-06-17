@@ -97,7 +97,12 @@ cc_library_headers {
 cc_library_shared {
     name: "libamaudioutils",
     vendor: true,
-    defaults: ["audio_utils_go_defaults"],
+    defaults: [
+        "audio_utils_go_defaults",
+        "aidlaudioservice_defaults",
+        "latest_android_media_audio_common_types_ndk_shared",
+        "latest_android_hardware_audio_core_ndk_shared",
+    ],
     compile_multilib: "both",
     header_libs: [
         "libaudioclient_headers",
@@ -107,6 +112,7 @@ cc_library_shared {
         "libutils_headers",
         "libamaudioutils_headers",
         "libamaudioutils_boot_headers",
+        "libmedia_helper_headers",
     ],
 
     srcs: [
@@ -115,6 +121,7 @@ cc_library_shared {
         "audio_data_process.c",
         "aml_alsa_mixer.c",
         "aml_android_hidl_utils.cpp",
+        "aml_android_aidl_utils.cpp",
         "aml_android_utils.c",
         "aml_audio_spdifdec.c",
         "aml_buffer_provider.c",
@@ -145,7 +152,10 @@ cc_library_shared {
         "libaudioutils",
         "libdroidaudiospdif",
         "android.hardware.audio.common-util",
-        "libamaudioutils_boot"
+        "libamaudioutils_boot",
+        "libbinder_ndk",
+        "libhardware",
+        "libmedia_helper",
     ],
 
     cflags: [

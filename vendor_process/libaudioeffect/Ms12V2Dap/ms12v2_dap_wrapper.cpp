@@ -37,8 +37,10 @@
 #include <utils/String8.h>
 #include <utils/Errors.h>
 #include "aml_android_hidl_utils.h"
+#include "aml_android_aidl_utils.h"
 #include "ms12v2_dap_wrapper.h"
 #include "IniParser.h"
+#include <android/api-level.h>
 
 using namespace android;
 
@@ -648,6 +650,15 @@ error:
     return result;
 }
 
+static void setParamsToHal(const String8 &keyValuePairs){
+    if (__ANDROID_API__ >= AML_ANDROID_AIDL_START_VERSION) {
+        setVendorParameters(keyValuePairs);
+    }else{
+        setParameters(keyValuePairs);
+    }
+    return;
+}
+
 int DAPV2_init(DAPV2Context *pContext)
 {
     Ms12data *data = &pContext->gMs12data;
@@ -688,7 +699,7 @@ int DAPV2_init(DAPV2Context *pContext)
         char parm[BUFFER_MAX_LENGTH] = "";
         sprintf(parm, "bypass_dap=%d %f", 1 ,data->bypass_gain);
         if (strlen(parm) > 0) {
-            setParameters(String8(parm));
+            setParamsToHal(String8(parm));
         }
     }
     ALOGD("%s: successful", __FUNCTION__);
@@ -838,16 +849,16 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
             sprintf(tempbuffer1,"ms12_runtime=-dap_surround_decoder_enable %d -dap_surround_virtualizer %d,%d",
                 data->dolby_base_profile[value].dap_surround_param.surround_decoder_enable,
                 data->dolby_base_profile[value].dap_virtual_surround.mode, data->dolby_base_profile[value].dap_virtual_surround.boost);
-            setParameters(String8(tempbuffer1));
+            setParamsToHal(String8(tempbuffer1));
         } else {
             //Set speaker virtualizer off, when ms12 is not config_Z
             sprintf(tempbuffer1,"ms12_runtime=-dap_surround_decoder_enable %d -dap_surround_virtualizer %d,%d", 0, 0, 0);
-            setParameters(String8(tempbuffer1));
+            setParamsToHal(String8(tempbuffer1));
         }
         data->dolby_base_profile[value].dap_dialog_enhance.ac4_de_amount = DAPV2_get_ac4_de_amount(data->dolby_base_profile[value].dap_dialog_enhance.de_enable,
                                                                                                  data->dolby_base_profile[value].dap_dialog_enhance.de_amount);
         sprintf(tempbuffer2,"ms12_runtime=-ac4_de %d", data->dolby_base_profile[value].dap_dialog_enhance.ac4_de_amount);
-        setParameters(String8(tempbuffer2));
+        setParamsToHal(String8(tempbuffer2));
         sprintf(tempbuf,"ms12_runtime=-dap_mi_steering %d -dap_bass_enhancer %d,%d,%d,%d -dap_dialogue_enhancer %d,%d"
             " -dap_leveler %d,%d -dap_gains %d -dap_ieq %d,%d,%d",
             data->dolby_base_profile[value].dap_surround_param.misteering,
@@ -882,7 +893,7 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
             tmpParam += String8::format("%s",tempbuf);
         }
         memcpy(tempbuf, tmpParam.c_str(), strlen(tmpParam.c_str()) > BUFFER_MAX_LENGTH ? BUFFER_MAX_LENGTH : strlen(tmpParam.c_str()));
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
 
         ALOGD("set profile is %d",value);
         break;
@@ -894,7 +905,7 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
             value = 1;
         data->surrounddecoderenable = value;
         sprintf(tempbuf, "ms12_runtime=-dap_surround_decoder_enable %d", data->surrounddecoderenable);
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         ALOGD("set up mixer is %d ", data->surrounddecoderenable);
         break;
     case DAP_PARAM_CONTENT_PROCESS:
@@ -911,7 +922,7 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
         else
             data->VolumeLevelerStrength = DAP_LEVELER_AMOUNT_MAX;
         sprintf(tempbuf, "ms12_runtime=-dap_leveler %d,%d", DAP_LEVELER_SETTING_MAX - 1, data->VolumeLevelerStrength); /* add for customer, dap mode is 1*/
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         ALOGD("set content process value %d", value);
         break;
     case DAP_PARAM_SPEAKER_VIRTUALIZER:
@@ -922,7 +933,7 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
         }
         data->VirtualizerMode = value;
         sprintf(tempbuf,"ms12_runtime=-dap_surround_virtualizer %d,%d",data->VirtualizerMode, DEFAULT_BOOST_VALUE);
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         ALOGD("set spk virtualizer is %d",value);
 
         //for ms12_version(2.0/2.1), we need ensure the dap_surround_virtualizer and dap_surround_decoder_enable
@@ -932,7 +943,7 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
         else
             data->surrounddecoderenable = 0;
         snprintf(tempbuf, sizeof(tempbuf),"ms12_runtime=-dap_surround_decoder_enable %d",data->surrounddecoderenable);
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         ALOGD("set surround decoder enable is %d",data->surrounddecoderenable);
         break;
     case DAP_PARAM_SURROUND_VIRTUALIZER:
@@ -942,7 +953,7 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
         data->VirtualizerMode = (signed int)surround_virtualizer_value.band1;
         data->VirtualizerSurroundBoost = (signed int)surround_virtualizer_value.band2;
         sprintf(tempbuf,"ms12_runtime=-dap_surround_virtualizer %d,%d",data->VirtualizerMode,data->VirtualizerSurroundBoost);
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         ALOGD("set surround virtualizer enable is %d and surround boost is %d",data->VirtualizerMode, data->VirtualizerSurroundBoost);
         break;
     case DAP_PARAM_DIALOGUE:
@@ -974,9 +985,9 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
             break;
         }
         sprintf(tempbuf,"ms12_runtime=-dap_dialogue_enhancer %d,%d", data->de_enable, data->de_amount);
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         sprintf(temp,"ms12_runtime=-ac4_de %d", data->ac4_de_amount);
-        setParameters(String8(temp));
+        setParamsToHal(String8(temp));
         ALOGD("set dap dialog enhance enable is %d and amount is %d", data->de_enable, data->de_amount);
         ALOGD("set ac4 dialog enhance amount is %d", data->ac4_de_amount);
         break;
@@ -1008,7 +1019,7 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
         data->bassenhancerwidth = (signed int)bass_enhancer_value.band6;
         sprintf(tempbuf,"ms12_runtime=-dap_bass_enhancer %d,%d,%d,%d",data->bassenhancerenable,
                 data->bassenhancerboost, data->bassenhancercutoff, data->bassenhancerwidth);
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         ALOGD("set bass enhancer enable = %d, boost = %d, cutoff = %d, width = %d", data->bassenhancerenable, data->bassenhancerboost,
                  data->bassenhancercutoff, data->bassenhancerwidth);
         break;
@@ -1031,7 +1042,7 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
             return -EINVAL;
         }
         memcpy(tempbuf, tmpParam.c_str(), strlen(tmpParam.c_str()));
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         break;
     case DAP_PARAM_IEQ:
         ptmp = (int32_t *)pValue;
@@ -1053,14 +1064,14 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
             return -EINVAL;
         }
         memcpy(tempbuf, tmpParam.c_str(), strlen(tmpParam.c_str()));
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         break;
     case DAP_PARAM_POST_GAIN:
         value = *(int32_t *)pValue;
         data->postgain = value;
         if ((data->postgain  >= DAP_POST_GAIN_MIN_VALUE) && (data->postgain  <= DAP_POST_GAIN_MAX_VALUE)) {
             sprintf(tempbuf,"ms12_runtime=-dap_gains %d",data->postgain);
-            setParameters(String8(tempbuf));
+            setParamsToHal(String8(tempbuf));
         }
         ALOGD("set post gain is %d",value);
         break;
@@ -1068,21 +1079,21 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
         value = *(int32_t *)pValue;
         data->misteering = value;
         sprintf(tempbuf, "ms12_runtime=-dap_mi_steering %d",data->misteering);
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         ALOGD("set mi steering is %d",value);
         break;
     case DAP_PARAM_SURROUND_DECODER_ENABLE:
         value = *(int32_t *)pValue;
         data->surrounddecoderenable = value;
         sprintf(tempbuf, "ms12_runtime=-dap_surround_decoder_enable %d",data->surrounddecoderenable);
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         ALOGD("set surround decoder enable is %d",data->surrounddecoderenable);
         break;
     case DAP_PARAM_DAP_DRC:
         value = *(int32_t *)pValue;
         data->drcenable = value;
         sprintf(tempbuf, "ms12_runtime=-dap_drc %d",data->drcenable);
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         ALOGD("set dap drc is %d",data->drcenable);
         break;
     case DAP_PARAM_DAP_LEVELER:
@@ -1092,15 +1103,15 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
         data->VolumeLevelerMode = (signed int)volume_leveler_value.band1;
         data->VolumeLevelerStrength = (signed int)volume_leveler_value.band2;
         sprintf(tempbuf, "ms12_runtime=-dap_leveler %d,%d",data->VolumeLevelerMode,data->VolumeLevelerStrength);
-        setParameters(String8(tempbuf));
+        setParamsToHal(String8(tempbuf));
         ALOGD("set volume leveler mode is %d and strength is %d",data->VolumeLevelerMode, data->VolumeLevelerStrength);
         break;
     case DAP_EFFECT_ENABLE:
         pContext->dap_effect_enable = *(bool *)pValue;
         if (pContext->dap_effect_enable)
-            setParameters(String8("Effect_enable=DAP_ON"));
+            setParamsToHal(String8("Effect_enable=DAP_ON"));
         else
-            setParameters(String8("Effect_enable=DAP_OFF"));
+            setParamsToHal(String8("Effect_enable=DAP_OFF"));
         ALOGD("%s: DAP effect enable: %d", __FUNCTION__, pContext->dap_effect_enable);
         break;
     default:
@@ -1270,6 +1281,7 @@ int DAPV2_getDescriptor(effect_handle_t self, effect_descriptor_t *pDescriptor)
 
 int DAPV2Lib_Create(const effect_uuid_t *uuid, int32_t sessionId __unused, int32_t ioId __unused, effect_handle_t *pHandle)
 {
+    ALOGD("DAP legacy create, android_api_version:%d", __ANDROID_API__);
     if (pHandle == NULL || uuid == NULL) {
         return -EINVAL;
     }
@@ -1308,7 +1320,7 @@ int DAPV2Lib_Create(const effect_uuid_t *uuid, int32_t sessionId __unused, int32
 
     pContext->state = DAPV2_STATE_INITIALIZED;
     pContext->dap_effect_enable = true;
-    setParameters(String8("Effect_enable=DAP_ON"));
+    setParamsToHal(String8("Effect_enable=DAP_ON"));
 
     ALOGD("%s: %p", __FUNCTION__, pContext);
 
@@ -1330,7 +1342,7 @@ int DAPV2Lib_Release(effect_handle_t handle)
     DAPV2_release(pContext);
     pContext->state = DAPV2_STATE_UNINITIALIZED;
     pContext->dap_effect_enable = false;
-    setParameters(String8("Effect_enable=DAP_OFF"));
+    setParamsToHal(String8("Effect_enable=DAP_OFF"));
 
     delete pContext;
 
@@ -1364,9 +1376,9 @@ audio_effect_library_t AUDIO_EFFECT_LIBRARY_INFO_SYM = {
     .name = "MS12V2 DAP",
     .implementor = "MS12 Labs",
     .create_effect = DAPV2Lib_Create,
-    .create_effect_3_1 = DAPV2Lib_Create_3_1,
     .release_effect = DAPV2Lib_Release,
     .get_descriptor = DAPV2Lib_GetDescriptor,
+    .create_effect_3_1 = DAPV2Lib_Create_3_1,
 };
 
 }; // extern "C"

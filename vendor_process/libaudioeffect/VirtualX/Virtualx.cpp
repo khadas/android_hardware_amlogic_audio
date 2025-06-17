@@ -38,6 +38,7 @@
 #include <hardware/audio_effect.h>
 
 #include "aml_android_hidl_utils.h"
+#include "aml_android_aidl_utils.h"
 #include "IniParser.h"
 #include "Virtualx.h"
 
@@ -2112,6 +2113,15 @@ static int Virtualx_configure(vxContext *pContext, effect_config_t *pConfig)
     memcpy(&pContext->config, pConfig, sizeof(effect_config_t));
 
     return 0;
+}
+
+static void setParamsToHal(const String8 &keyValuePairs){
+    if (__ANDROID_API__ >= AML_ANDROID_AIDL_START_VERSION) {
+        setVendorParameters(keyValuePairs);
+    }else{
+        setParameters(keyValuePairs);
+    }
+    return;
 }
 
 static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue)

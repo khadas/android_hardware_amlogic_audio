@@ -110,7 +110,7 @@ Parameter AmlEffectParamConverter::createParameterFromId(const Parameter::Id& id
 }
 
 int32_t AmlEffectParamConverter::setParametersToLegacyEffect(const Parameter &aidlParam) {
-    ScopedEffectParam param(0, 16, 16, 1024);
+    ScopedEffectParam param(0, 16, 1024, 1040);
     if (!param.get()) {
         ALOGE("Failed to allocate effect parameter");
         return -ENOMEM;
