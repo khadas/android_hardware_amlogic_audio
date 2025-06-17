@@ -2192,7 +2192,7 @@ int start_input_stream(struct aml_stream_in *in)
 #ifdef LOWPOWER_DSP_FFV
     if (in->device & AUDIO_DEVICE_IN_BUILTIN_MIC) {
         ret = sound_trigger_open(in, port, card);
-        if (ret != 0)
+        if (ret < 0)
             return ret;
     } else {
 #endif
@@ -2215,7 +2215,7 @@ int start_input_stream(struct aml_stream_in *in)
 #ifdef LOWPOWER_DSP_FFV
             if (in->device & AUDIO_DEVICE_IN_BUILTIN_MIC) {
                 ret = sound_trigger_close(in);
-                if (ret != 0)
+                if (ret < 0)
                     return ret;
             }
             if (in->pcm != NULL)

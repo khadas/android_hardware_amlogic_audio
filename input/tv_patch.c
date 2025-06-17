@@ -532,10 +532,13 @@ void *audio_patch_input_threadloop(void *data)
 
         if (in->standby) {
             ret = start_input_stream(in);
-            if (ret < 0) {
-                ALOGE("start_input_stream failed !");
+            if (ret >= 0) {
+                in->standby = 0;
+            } else {
+                AM_LOGE(" start_input_stream failed, and continue next !");
+                usleep(1000);
+                continue;
             }
-            in->standby = 0;
         }
 
         bytes_avail = read_bytes;
