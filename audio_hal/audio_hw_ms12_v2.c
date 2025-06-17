@@ -7263,7 +7263,7 @@ static int ms12_decoder_sound_mode_process(struct aml_stream_out *aml_out, Aml_M
             AM_LOGI("output_format=%#x", output_format);
         }
         if (pstProcessInfo->as32Acmod[0] == AML_DOLBY_ACMOD_STEREO) {
-            size_t in_buff_chans = 8;
+            size_t in_buff_chans = pstProcessInfo->s32Channel;
             size_t out_buff_chans = 2;
             pstProcessInfo->u32InBufferSize = adjust_channels((const void* )pstProcessInfo->pu8InBuffer, in_buff_chans,
                              (void*)pstProcessInfo->pu8InBuffer, out_buff_chans,
@@ -7277,7 +7277,7 @@ static int ms12_decoder_sound_mode_process(struct aml_stream_out *aml_out, Aml_M
                 dump_ms12_output_data((void*)pstProcessInfo->pu8InBuffer, pstProcessInfo->u32InBufferSize, MS12_CALLBACK_OUT_FILE);
             }
             in_buff_chans = 2;
-            out_buff_chans = 8;
+            out_buff_chans = pstProcessInfo->s32Channel;
             pstProcessInfo->u32InBufferSize = adjust_channels((const void* )pstProcessInfo->pu8InBuffer, in_buff_chans,
                              (void*)pstProcessInfo->pu8InBuffer, out_buff_chans,
                              sample_size, pstProcessInfo->u32InBufferSize);
