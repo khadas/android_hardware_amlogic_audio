@@ -122,18 +122,23 @@ typedef struct aml_dtv_audio_instance {
     struct timespec last_timestamp;
     int64_t last_queue_es_apts;
 } aml_dtv_audio_instance_t;
+typedef struct aml_dtv_vol {
+     int address_id;
+     float gain;
+} aml_dtv_vol_t;
+#define  DTV_VOL_INDEX_MAX 5
 
 typedef struct aml_dtv_audio_context {
     int dtv_demux_id;
     aml_dtv_audio_instance_t instances[DVB_DEMUX_SUPPORT_MAX_NUM];
+    struct aml_dtv_vol vol_context[DTV_VOL_INDEX_MAX];
     pthread_t audio_cmd_process_threadID;
     pthread_cond_t dtv_cmd_process_cond;
-	pthread_cond_t dtv_cmd_processed_cond;
+    pthread_cond_t dtv_cmd_processed_cond;
     pthread_mutex_t dtv_cmd_process_mutex;
     struct cmd_node dtv_cmd_list;
     int cmd_process_thread_exit;
 } aml_dtv_audio_context_t;
-
 
 int create_dtv_patch(struct aml_audio_patch **audio_patch, audio_devices_t input, audio_devices_t output __unused);
 int release_dtv_patch(struct aml_audio_patch *audio_patch);
@@ -168,5 +173,5 @@ int dtv_patch_get_es_pts_dts_flag(struct aml_audio_device *aml_dev);
 int dtv_patch_get_cmd_close_status(struct aml_audio_device *aml_dev);
 int dtv_patch_get_decoder_fmt(struct aml_audio_device *aml_dev);
 int dtv_patch_get_ac4_acivie_res_id(struct aml_audio_device *aml_dev);
-int dtv_patch_set_volume_for_stream(struct aml_audio_patch *patch, float gain);
+int dtv_patch_set_source_gain_by_address(float gain, const char *address);
 #endif /* _DTV_PATCH_H_ */

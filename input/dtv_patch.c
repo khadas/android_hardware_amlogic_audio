@@ -78,6 +78,8 @@ static ssize_t dtv_stream_out_write(struct audio_stream_out *stream_out,
                                      size_t bytes);
 static ssize_t dtv_audio_package_write(struct package *p_package,
                                          struct aml_dtv_stream_out *stream_out);
+static float dtv_patch_get_source_gain_by_address(int address_id);
+
 static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val) {
 
     struct aml_audio_device *adev = (struct aml_audio_device *) dev;
@@ -1204,7 +1206,8 @@ void update_dtv_audio_decoder_runtime_params(struct aml_stream_out *aml_out, aml
         }
 #endif
     }
-    float dtv_vol = dtv_audio_info->volume * dtv_get_volume_on_non_TV_device(aml_out);
+    dtv_audio_info->source_gain = dtv_patch_get_source_gain_by_address(dtv_audio_info->address_id);
+    float dtv_vol = dtv_audio_info->volume * dtv_get_volume_on_non_TV_device(aml_out) * dtv_audio_info->source_gain;
     if (aml_out->volume_l != dtv_vol) {
         AM_LOGI("aml_out->volume_l %f dtv_audio_info->volume %f ", aml_out->volume_l, dtv_audio_info->volume);
         aml_out->volume_l = aml_out->volume_r = dtv_vol;
@@ -1472,7 +1475,7 @@ void  clean_dtv_audio_info(aml_dtv_audiopara_t *dtv_audio_info)
     dtv_audio_info->ad_fade = 0;
     dtv_audio_info->ad_pan = 0;
     dtv_audio_info->playback_mode = NORMAL_MODE;
-    dtv_audio_info->volume = 1.0f;
+    dtv_audio_info->volume = 0.0f;
     dtv_audio_info->tv_mute = 0;
 }
 
@@ -2197,19 +2200,33 @@ int dtv_patch_get_ac4_acivie_res_id(struct aml_audio_device *aml_dev) {
 #endif
     return ac4_active_presentation;
 }
-int dtv_patch_set_volume_for_stream(struct aml_audio_patch *patch, float gain)
+
+static float dtv_patch_get_source_gain_by_address(int address_id)
 {
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
-    aml_dtv_audio_instance_t *dtv_audio_instance =  (aml_dtv_audio_instance_t *)patch;
-    aml_dtv_audiopara_t *dmx_info = &dtv_audio_instance->dtv_audio_info;
-    int path_id = dmx_info->demux_id;
-    int ret = 0, val = 0;
+    struct aml_dtv_vol *dtv_audio_vol = get_dtv_audio_context(aml_dev)->vol_context;
+    float gain = dtv_audio_vol[3].gain;//SOURCE_DTVKIT
+    for (int i = 0; i < DTV_VOL_INDEX_MAX; i ++) {
+         if (dtv_audio_vol[i].address_id == address_id) {
+             gain = dtv_audio_vol[i].gain;
+         }
+    }
+    return gain;
+}
 
-    AM_LOGI("dtv_patch_set_volume_for_stream patch_id:%d left:%f ", dmx_info->demux_id, gain);
-    val = gain * 100;
-    val = (path_id << DVB_DEMUX_ID_BASE | val);
-    ret = dtv_patch_handle_event(&aml_dev->hw_device, AUDIO_DTV_PATCH_CMD_SET_VOLUME, val);
-    dmx_info->tv_mute = 0;
+int dtv_patch_set_source_gain_by_address(float gain, const char *address)
+{
+    struct aml_audio_device *aml_dev = aml_adev_get_handle();
+    struct aml_dtv_vol *dtv_audio_vol = get_dtv_audio_context(aml_dev)->vol_context;
+    int address_value = atoi(address);
+    int ret = 0;
+
+    AM_LOGI("dtv_patch_set_volume_for_stream address_value:%d left:%f ", address_value, gain);
+    for (int i = 0; i < DTV_VOL_INDEX_MAX; i ++) {
+         if (dtv_audio_vol[i].address_id == address_value) {
+             dtv_audio_vol[i].gain = gain;
+         }
+    }
     return ret;
 }
 
@@ -2576,6 +2593,7 @@ int out_set_volume_for_tunerframework(struct audio_stream_out *stream, float lef
         /*atf player do not use hal_param_tv_mute to control stream volume, when other source
         switch to atf and set hal_param_tv_mute to true,that will lead to atf case mute*/
         dmx_info->tv_mute = 0;
+        dmx_info->source_gain = 1.0f;
     }
     return ret;
 }

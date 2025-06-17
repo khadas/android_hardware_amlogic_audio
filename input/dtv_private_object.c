@@ -156,9 +156,16 @@ int init_dtv_object(struct aml_audio_device *adev)
             dtv_audio_context->instances[index].dtv_scene = DTV_AUDIO_PATCH;
             dtv_audio_context->instances[index].dtv_audio_info.playback_mode = NORMAL_MODE;
             dtv_audio_context->instances[index].dtv_audio_info.volume = 1.0f;
+            dtv_audio_context->instances[index].dtv_audio_info.source_gain = 0.0f;
             dtv_audio_context->instances[index].dtv_audio_info.tv_mute = 0;
             dtv_audio_context->instances[index].cbs_stream_out = NULL;
         }
+        struct aml_dtv_vol *dtv_audio_vol = dtv_audio_context->vol_context;
+        dtv_audio_vol[0].address_id = SOURCE_DTV;
+        dtv_audio_vol[1].address_id = SOURCE_IPTV;
+        dtv_audio_vol[2].address_id = SOURCE_ADTV;
+        dtv_audio_vol[3].address_id = SOURCE_DTVKIT;
+        dtv_audio_vol[4].address_id = SOURCE_DTVKIT_PIP;
     }
 
     pthread_mutex_init(&dtv_obj->dtv_lock, NULL);

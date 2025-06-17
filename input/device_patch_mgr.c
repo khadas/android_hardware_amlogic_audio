@@ -1411,28 +1411,35 @@ struct aml_audio_patch *get_patch_by_address(struct patch_manager *patch_mgr, co
       return aml_audio_patch;
 
 }
-
+bool  is_dtv_source_address(const char *address) {
+    int address_value = atoi(address);
+    if (address_value == SOURCE_DTV ||
+        address_value == SOURCE_IPTV ||
+        address_value == SOURCE_ADTV ||
+        address_value == SOURCE_DTVKIT ||
+        address_value == SOURCE_DTVKIT_PIP) {
+        return true;
+    }
+    return false;
+}
 void set_source_gain_by_device_address(float gain, const char *address)
 {
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
     struct patch_manager *patch_mgr = get_patch_manager(aml_dev);
     struct aml_audio_patch *patch = get_patch_by_address(patch_mgr, address);
-    struct aml_stream_out *output_stream = NULL;
-    if (patch) {
-        if (patch->input_src == AUDIO_DEVICE_IN_TV_TUNER_DTV) {
+
+    if (is_dtv_source_address(address)) {
 #ifdef ENABLE_DVB_PATCH
-            dtv_patch_set_volume_for_stream(patch, gain);
+        dtv_patch_set_source_gain_by_address(gain, address);
 #endif
-        } else {
-            struct audio_patch *AudPatchTmp = NULL;
-            get_audio_patch_by_src_dev(&aml_dev->hw_device, AUDIO_DEVICE_IN_TV_TUNER, &AudPatchTmp);
-            if (is_same_patch_src(aml_dev, SRC_HDMIIN) || is_same_patch_src(aml_dev, SRC_LINEIN) || AudPatchTmp) {
-                set_tv_source_gain(aml_dev, gain);
-            }
-        }
     } else {
-        ALOGI("exception patch address %s", address);
+        struct audio_patch *AudPatchTmp = NULL;
+        get_audio_patch_by_src_dev(&aml_dev->hw_device, AUDIO_DEVICE_IN_TV_TUNER, &AudPatchTmp);
+        if (is_same_patch_src(aml_dev, SRC_HDMIIN) || is_same_patch_src(aml_dev, SRC_LINEIN) || AudPatchTmp) {
+            set_tv_source_gain(aml_dev, gain);
+        }
     }
+
 }
 
 void audio_patch_dump(struct audio_patch *patch, int fd)

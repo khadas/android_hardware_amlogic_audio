@@ -204,8 +204,9 @@ typedef struct aml_dtv_audiopara {
     uint8_t ad_pan;
     uint8_t ad_placement;
     float  volume;
-	int playback_mode;
+    int playback_mode;
     int address_id;
+    float source_gain;
 } aml_dtv_audiopara_t;
 
 int dtv_package_list_flush(package_list *list);
