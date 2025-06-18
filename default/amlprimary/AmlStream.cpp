@@ -104,11 +104,8 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
         if (hasMmapFlag(getContext().getFlags())) {
             return ::android::OK;
         }
-        if (AmlState == StreamDescriptor::State::PAUSED) {
-            ::android::status_t halstatus = mHWStreamOut->resume(mHWStreamOut);
-            AmlState = StreamDescriptor::State::ACTIVE;
-            return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->resume",halstatus);
-        }
+        ::android::status_t halstatus = mHWStreamOut->resume(mHWStreamOut);
+        return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->resume",halstatus);
     }
     return ::android::OK;
 }
@@ -152,7 +149,6 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
     LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle  << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
     if (!mIsInput&&!mIsPrimaryOutput) {
         ::android::status_t halstatus = mHWStreamOut->pause(mHWStreamOut);
-        AmlState = StreamDescriptor::State::PAUSED;
         LOG(DEBUG) << __func__ <<  ":mHWStreamOut->pause:" << halstatus;
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->pause",halstatus,{ENOSYS});
     }
@@ -162,9 +158,8 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
 ::android::status_t AmlStream::flush() {
     LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
     if (!mIsInput&&!mIsPrimaryOutput) {
-         ::android::status_t halstatus = mHWStreamOut->flush(mHWStreamOut);
-         LOG(DEBUG) << __func__ <<  ":mHWStreamOut->flush:" << halstatus;
-         AmlState = StreamDescriptor::State::IDLE;
+        ::android::status_t halstatus = mHWStreamOut->flush(mHWStreamOut);
+        LOG(DEBUG) << __func__ <<  ":mHWStreamOut->flush:" << halstatus;
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->flush",halstatus,{ENOSYS});
     }
     return ::android::OK;
@@ -175,7 +170,6 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
     if (mIsInput) {
         ::android::status_t halstatus = mHWStreamIn->common.standby(&mHWStreamIn->common);
         LOG(DEBUG) << __func__ <<  ":mHWStreamIn->common.standby:" << halstatus;
-        AmlState = StreamDescriptor::State::STANDBY;
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamIn->common.standby",halstatus);
     }
     else {

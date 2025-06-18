@@ -88,7 +88,6 @@ protected:
     audio_stream_out_t* mHWStreamOut;
     audio_stream_in_t* mHWStreamIn;
     bool mIsPrimaryOutput = false;
-    std::atomic<StreamDescriptor::State> AmlState = StreamDescriptor::State::STANDBY;
 
     std::map<AmlEffectKey, ::android::sp<effect::AmlEffectHalAidl>> mEffectClientsMap;
 };

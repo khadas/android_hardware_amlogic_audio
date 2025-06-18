@@ -1376,14 +1376,9 @@ static int out_resume_new (struct audio_stream_out *stream)
     aml_audio_trace_int("out_resume_new", 1);
     pthread_mutex_lock(&aml_dev->lock);
     pthread_mutex_lock(&aml_out->lock);
-    /* a stream should fail to resume if not previously paused */
-    // aml_out->standby is always "1" in ms12 continuous mode, which will cause fail to resume here
-    if (/*aml_out->standby || */aml_out->pause_status == false) {
-        // If output stream is not standby or not paused,
-        // we should return Result::INVALID_STATE (3),
-        // thus we can pass VTS test.
-        ALOGE ("Amlogic_HAL - %s: cannot resume, because output stream isn't in standby or paused state.", __FUNCTION__);
-        ret = 3;
+    /* return ok if not previously paused */
+    if (aml_out->pause_status == false) {
+        ALOGD ("Amlogic_HAL - %s: already resume, return ok", __FUNCTION__);
         goto exit;
     }
     if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
