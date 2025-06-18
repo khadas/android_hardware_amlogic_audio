@@ -40,6 +40,7 @@
 #define DEFAULT_DUMMY_DDP_FILE_NAME "dummy.ac3"
 #define DEFAULT_DUMMY2_DDP_FILE_NAME "dummy.ac3"
 #define DEFAULT_DAP_TUNING_FILE_NAME "/vendor/etc/ms12_tuning.dat"
+#define DEFAULT_DAP_TUNING_V28_FILE_NAME "/vendor/etc/ms12_tuning_v28.dat"
 
 #define MS12_ARG_TYPE_MASTER   0
 #define MS12_ARG_TYPE_RUNTIME  1
@@ -720,6 +721,7 @@ private:
 
     //DAP SWITCHES (device specific)
     const char *mDAPTuningFile;
+    const char *mDAPTuningFileV28;
     int mDAPGains = 0;//postgain (-2080...480, def: 0)
     bool mDAPSurDecEnable = true;//DAP surround decoder enable flag (Default 1)
     bool mHasAssociateInput = false;

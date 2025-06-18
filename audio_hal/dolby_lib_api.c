@@ -470,10 +470,19 @@ int get_ms12_dap_init_mode(bool is_tv)
 
 bool is_ms12_tuning_dat_in_dut() //available in Dolby MS12 V2.4 or later
 {
-    if (file_accessible(DOLBY_TUNING_DAT) == 0)
-        return true;
-    else
-        return false;
+    aml_ms12_version_t *ms12_version = get_dolby_lib_version();
+
+    if (ms12_version->eDevVersion == eDolbyMS12_V282) {
+        if (file_accessible(DOLBY_TUNING_DAT_V28) == 0) {
+            return true;
+        }
+    } else {
+        if (file_accessible(DOLBY_TUNING_DAT) == 0) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 #endif

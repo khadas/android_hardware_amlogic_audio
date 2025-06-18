@@ -38,6 +38,7 @@
 #endif
 
 #define DOLBY_TUNING_DAT "/vendor/etc/ms12_tuning.dat"
+#define DOLBY_TUNING_DAT_V28 "/vendor/etc/ms12_tuning_v28.dat"
 
 /** Dolby Lib Type used in Current System */
 typedef enum eDolbyLibType {

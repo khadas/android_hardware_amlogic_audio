@@ -161,6 +161,7 @@ DolbyMS12ConfigParams::DolbyMS12ConfigParams():
 
     //DAP SWITCHES (device specific)
     , mDAPTuningFile(DEFAULT_DAP_TUNING_FILE_NAME)
+    , mDAPTuningFileV28(DEFAULT_DAP_TUNING_V28_FILE_NAME)
     , mDAPGains(0)
     , mDAPSurDecEnable(true)
     , mHasAssociateInput(false)
@@ -225,7 +226,7 @@ DolbyMS12ConfigParams::DolbyMS12ConfigParams():
     //TODO: use a system property to override default DAP tuning file name
     // If we detected DAP tuning file exists then DAP will be enabled with both
     // content and device processing. And the speaker output will be from DAP output
-    if ((access(mDAPTuningFile, F_OK)) != -1) {
+    if (((access(mDAPTuningFile, F_OK)) != -1) || ((access(mDAPTuningFileV28, F_OK)) != -1)) {
         mDAPInitMode = 2;
     }
     ALOGD("-%s() main1 %s main2 %s DAPInitMode %d", __FUNCTION__, mDolbyMain1FileName, mDolbyMain2FileName, mDAPInitMode);
@@ -1574,7 +1575,11 @@ int DolbyMS12ConfigParams::SetDAPDeviceSwitches(char **ConfigParams, int *row_in
     if (mDAPTuningFile && !is_runtime) {
         sprintf(ConfigParams[*row_index], "%s", "-dap_tuning");
         (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%s", mDAPTuningFile);
+        if (mVersion == MS12_VERSION_28) {
+            sprintf(ConfigParams[*row_index], "%s", mDAPTuningFileV28);
+        } else {
+            sprintf(ConfigParams[*row_index], "%s", mDAPTuningFile);
+        }
         (*row_index)++;
     }
 
