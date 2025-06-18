@@ -633,6 +633,14 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
             LOG(DEBUG) << __func__ << ":  mHWDevice->create_audio_patch" << "patch id:" << halPatchHandle << "_aidl_return->id:" << _aidl_return->id;
             mHalBypassPatchIds.insert(_aidl_return->id);
         }
+
+        if (sources[0]->ext.getTag() == AudioPortExt::device && sinks[0]->ext.getTag() == AudioPortExt::device && sources[0]->gain.has_value()) {
+            halstatus = mHWDevice->set_audio_port_config(mHWDevice, &halSources[0]);
+            if (halstatus != 0 ) {
+                LOG(DEBUG) << __func__ <<  ": mHWDevice set_audio_port_config fail:" << halstatus;
+            }
+        }
+
         return AmlAidlConversion::analyzeScopedAStatus("mHWDevice","create_audio_patch",halstatus);
     }
     return result;
