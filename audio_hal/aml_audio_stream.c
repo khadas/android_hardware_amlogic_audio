@@ -527,6 +527,8 @@ void get_sink_format(struct audio_stream_out *stream)
         case AML_DIGITAL_AUDIO_MODE_AUTO:
             if (is_dts_format(source_format)) {
                 sink_audio_format = MIN(source_format, sink_dts_capability);
+            } else if (is_mpegh_format(source_format)) {
+                sink_audio_format = sink_mpegh_capability;
             } else {
                 sink_audio_format = get_suitable_output_format(aml_out, source_format, sink_capability);
             }
@@ -544,7 +546,7 @@ void get_sink_format(struct audio_stream_out *stream)
             /*if the sink device only support pcm, we check whether we can output dd or dts to spdif,
              *For arc case, we can't support pcm and dd dual output, so we limit it to non arc case
              */
-            if (bd_config->spdif_independent && (!aml_audio_device_contains_out_arc(adev->cur_out_devices)) && adev->dual_spdif_support) {
+            if (bd_config->spdif_independent && (!aml_audio_device_contains_out_arc(adev->cur_out_devices)) && adev->dual_spdif_support && !is_mpegh_format(source_format)) {
                 if (sink_audio_format == AUDIO_FORMAT_PCM_16_BIT) {
                     if (is_dts_format(source_format)) {
                         optical_audio_format = MIN(source_format, AUDIO_FORMAT_DTS);
@@ -591,7 +593,7 @@ void get_sink_format(struct audio_stream_out *stream)
             }
             optical_audio_format = sink_audio_format;
             /*if the sink device only support pcm, we check whether we can output dd or dts to spdif*/
-            if (bd_config->spdif_independent && (!aml_audio_device_contains_out_arc(adev->cur_out_devices)) && adev->dual_spdif_support) {
+            if (bd_config->spdif_independent && (!aml_audio_device_contains_out_arc(adev->cur_out_devices)) && adev->dual_spdif_support && !is_mpegh_format(source_format)) {
                 if (sink_audio_format == AUDIO_FORMAT_PCM_16_BIT) {
                     if (is_dts_format(source_format)) {
                         optical_audio_format = MIN(source_format, AUDIO_FORMAT_DTS);

@@ -16,7 +16,8 @@
 
 #ifndef _AML_MPEGH_DEC_API_H_
 #define _AML_MPEGH_DEC_API_H_
-
+#include "EarconPacketWriter_lib.h"
+#include "iec61937_enc.h"
 #define TT_MHAS             20 /**< MPEG-H 3D Audio Stream. */
 #define TT_MHAS_PACKETIZED  24 /**< MPEG-H 3D Audio Packets. */
 #define TT_MHA_RAW          60 /**< MPEGH 3D Audio */
@@ -59,6 +60,8 @@ typedef struct mpegh_dec {
     unsigned long total_pcm_size;
     unsigned long total_time;
     void *mpeghLibHandler;
+    HANDLE_IEC61937_ENCODER encoder_handle;
+    int rate_factor;
 } mpegh_dec_t;
 aml_dec_func_t *get_mpegh_dec_func_handle(void);
 #endif
