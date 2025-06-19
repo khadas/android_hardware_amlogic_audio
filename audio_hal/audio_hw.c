@@ -3062,9 +3062,6 @@ int output_stream_hwsync_prepare(struct aml_stream_out *out, int hw_sync_id)
             pthread_mutex_lock(&adev->mediasync_lock);
             if (hw_sync_id != -1)  {
                 pMediaSyncHandle = aml_lookup_mediasync_handle(adev->mediasync, hw_sync_id);
-                if (pMediaSyncHandle != NULL) {
-                    aml_add_mediasync_ref_count(adev->mediasync, hw_sync_id);
-                }
                 int retryCount = 0;
                 while (pMediaSyncHandle == NULL) {
                     pMediaSyncHandle = aml_audio_hwsync_create();
@@ -3076,6 +3073,9 @@ int output_stream_hwsync_prepare(struct aml_stream_out *out, int hw_sync_id)
                         break;
                     }
                     retryCount++;
+                }
+                if (pMediaSyncHandle != NULL) {
+                    aml_add_mediasync_ref_count(adev->mediasync, hw_sync_id);
                 }
             }
             pthread_mutex_unlock(&adev->mediasync_lock);
