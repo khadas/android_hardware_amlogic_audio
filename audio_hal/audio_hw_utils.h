@@ -189,6 +189,8 @@ audio_format_t encoding_fmt_to_native_fmt(int audioFormat);
 #endif
 enum patch_src_assort android_input_dev_convert_to_hal_patch_src(audio_devices_t android_dev);
 enum input_source android_input_dev_convert_to_hal_input_src(audio_devices_t android_dev);
+bool support_mediasync();
+
 
 const char* patchSrc2Str(enum patch_src_assort type);
 const char* streamType2Str(stream_type_t type);

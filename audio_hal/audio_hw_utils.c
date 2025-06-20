@@ -43,7 +43,8 @@
 #include <unistd.h>
 #include <sys/syscall.h>
 #include <cutils/sched_policy.h>
-
+#include <sys/utsname.h>
+#include <string.h>
 
 #define ATRACE_TAG ATRACE_TAG_AUDIO
 #include <cutils/trace.h>
@@ -4220,5 +4221,44 @@ void aml_audio_lock_so_memory(void)
         aml_load_lock_lib_address(is_ms12, is_stb);
         aml_lock_lib_address();
         adev->mlock_library_done = true;
+    }
+}
+/*****************************************************************************
+*   Function Name: support_mediasync
+*   Description: T5D, U215 and TXHD2 support mediasync in kernel versions higher than 5.4.
+*   Return value:  true or false .
+******************************************************************************/
+
+bool support_mediasync() {
+    struct utsname kernel_msg;
+    int major, minor;
+    uname(&kernel_msg);
+    if (uname(&kernel_msg) != 0) {
+        return false;
+    } else {
+        char *copy = strdup(kernel_msg.release);
+        if (!copy) return false;
+
+        char *dot = strchr(copy, '.');
+        if (!dot) {
+            free(copy);
+            return false;
+        }
+        *dot = '\0';
+        major = atoi(copy);
+
+        char *dash = strchr(dot + 1, '-');
+        char *next_dot = strchr(dot + 1, '.');
+        char *end = dash ? dash : (next_dot ? next_dot : (dot + 1) + strlen(dot + 1));
+        char save = *end;
+        *end = '\0';
+        minor = atoi(dot + 1);
+        *end = save;
+        free(copy);
+
+        if ((major > 5) || (major == 5 && minor >= 4))
+            return true;
+        else
+            return false;
     }
 }

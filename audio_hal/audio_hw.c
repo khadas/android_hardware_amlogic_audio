@@ -8748,6 +8748,10 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->dev_ms12_version = adev->dolby_lib_version->eDevVersion;
     ALOGI("%s(), dolby_lib_type: %d, dev_ms12_version: %d", __func__,
         adev->dolby_lib_type, adev->dev_ms12_version);
+#if ANDROID_PLATFORM_SDK_VERSION >= 30
+    /*T5D, U215 and TXHD2 support mediasync in kernel versions higher than 5.4.*/
+    adev->singleDmxNonTunnelMode = (int)support_mediasync();
+#endif
 
     adev->dolby_decode_enable = dolby_lib_decode_enable(adev->dolby_lib_type_last);
     adev->dts_lib_type = detect_dts_lib_type();
@@ -8757,17 +8761,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         adev->dts_decode_enable = dts_lib_decode_enable();
     }
     adev->is_ms12_tuning_dat = is_ms12_tuning_dat_in_dut();
-
-#if ANDROID_PLATFORM_SDK_VERSION >= 30
-        struct utsname kernel_msg;
-        uname(&kernel_msg);
-        if (strstr(kernel_msg.release, "5.15") != NULL) {
-            adev->singleDmxNonTunnelMode = true;
-        } else {
-            adev->singleDmxNonTunnelMode = false;
-        }
-#endif
-
     /* convert MS to data buffer length need to cache */
     adev->spk_tuning_lvl = (spdif_tuning_latency * bytes_per_frame * MM_FULL_POWER_SAMPLING_RATE) / 1000;
     /* end of speaker tuning things */
