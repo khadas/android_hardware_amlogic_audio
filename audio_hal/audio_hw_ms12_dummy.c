@@ -653,3 +653,9 @@ int set_ms12_fadein_max_detect_time_ms(int time_ms __unused)
 bool get_ms12_dap_virtual_bass_enable(void) {
     return false;
 }
+
+void set_ms12_set_main_start_threshold(struct audio_stream_out *stream __unused, int start_threshold __unused)
+{
+    return;
+}
+
