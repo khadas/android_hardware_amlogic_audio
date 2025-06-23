@@ -211,14 +211,12 @@ const char *locker_msg_to_str(LOCKER_MSG msg)
 
 int send_locker_message(struct audio_locker *locker, LOCKER_MSG msg, void *info, int info_len)
 {
-    locker_message_t *p_msg = aml_audio_calloc(1, sizeof(locker_message_t) + info_len);
-    int ret = 0;
-
     if (locker == NULL) {
         ALOGE("%s(), NULL locker handle.", __func__);
         return -EINVAL;
     }
 
+    locker_message_t *p_msg = aml_audio_calloc(1, sizeof(locker_message_t) + info_len);
     if (p_msg == NULL) {
         ALOGE("%s(), NO memory line: %d", __func__, __LINE__);
         return -ENOMEM;

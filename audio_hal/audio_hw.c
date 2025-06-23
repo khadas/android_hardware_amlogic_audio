@@ -7439,7 +7439,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
      */
     if (((!is_unsupport_raw_stream_for_debug(aml_out) && is_raw_stream_flag && !bypass_parser) || aml_out->hw_sync_mode)
         && NULL == aml_out->aml_parser) {
-        parser_config_t parserConfig;
+        parser_config_t parserConfig = {0};
         parserConfig.isHwsyncFlag =
             aml_out->streamType == STREAM_PCM_HWSYNC || aml_out->streamType == STREAM_RAW_HWSYNC;
         parserConfig.pAmlStream = (void *)aml_out;

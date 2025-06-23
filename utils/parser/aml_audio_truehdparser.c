@@ -229,7 +229,8 @@ int aml_truehd_parser_process(
     }
 
     /*we have a complete payload*/
-    if ((aml_parser_handle->buf_remain + buf_left) >= frame_size) {
+    if (frame_size >= 0 && aml_parser_handle->buf_remain >= 0 &&
+        (aml_parser_handle->buf_remain + buf_left) >= frame_size) {
         need_size = frame_size - (aml_parser_handle->buf_remain);
         if (frame_size >= aml_parser_handle->buf_remain) {
             memcpy(parser_buf + aml_parser_handle->buf_remain, buffer + buf_offset, need_size);

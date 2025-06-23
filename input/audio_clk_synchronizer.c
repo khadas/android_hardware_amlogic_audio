@@ -196,7 +196,6 @@ void audio_clk_synchronizer_release(struct audio_clk_synchronizer *clk_sync)
     locker_stop(clk_sync->locker);
     locker_release(clk_sync->locker);
 
-    aml_audio_free(clk_sync->locker);
     aml_audio_free(clk_sync);
     ALOGD("%s(), done", __func__);
 

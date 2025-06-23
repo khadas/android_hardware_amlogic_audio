@@ -309,6 +309,7 @@ enum vx_param_mode_t {
         int band = _cmd->band[_mode];\
         char *_dest = _cmd->value_store[_mode][band];\
         strncpy(_dest, _value, MAX_PARAM_VALUE_LEN);\
+        _dest[MAX_PARAM_VALUE_LEN - 1] = '\0'; \
         _cmd->value = _cmd->value_store[_mode][band];\
         _cmd->count++;\
         _cmd->band[_mode] = _cmd->band[_mode] + 1;\
@@ -3249,11 +3250,12 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
     if (pContext == NULL) {
         return -EINVAL;
     }
-
+    pthread_mutex_lock(&virtualx_mutex);
     if (inBuffer == NULL || inBuffer->raw == NULL ||
         outBuffer == NULL || outBuffer->raw == NULL ||
         inBuffer->frameCount != outBuffer->frameCount ||
         inBuffer->frameCount == 0) {
+        pthread_mutex_unlock(&virtualx_mutex);
         return -EINVAL;
     }
 
@@ -3289,6 +3291,7 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
                 }
 #endif
             }
+            pthread_mutex_unlock(&virtualx_mutex);
             return 0;
         }
 
@@ -3296,10 +3299,9 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
             *out++ = *in++;
             *out++ = *in++;
         }
+        pthread_mutex_unlock(&virtualx_mutex);
         return 0;
     }
-
-    pthread_mutex_lock(&virtualx_mutex);
 
     if (pContext->left_bytes > 0) {
         ALOGV("%s: in_ch_num=%d, out_ch_num=%d in_frameCount=%zu, out_frameCount=%zu, left_bytes=%d", __FUNCTION__,
