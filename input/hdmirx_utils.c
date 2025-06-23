@@ -519,7 +519,7 @@ int update_edid_after_edited_audio_sad(struct audio_hw_device *dev)
 {
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
     struct aml_arc_hdmi_desc *hdmi_desc = get_arc_hdmi_cap(adev);
-    int output_device = aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_EARC_TX_ATTENDED_TYPE);
+    int output_device = aml_audio_earctx_get_type(adev);
 
     ALOGD("digital_audio_mode = %d; output device type = %d; ddp atmos:%d; mat atmos:%d;",
             adev->digital_audio_mode, output_device, hdmi_desc->ddp_fmt.atmos_supported, hdmi_desc->mat_fmt.atmos_supported);
@@ -633,17 +633,6 @@ int set_arc_format(struct audio_hw_device *dev, char *value, size_t len)
     if (strlen (value) > len) {
         ALOGW("[%s:%d] value array len:%zu overflow!", __func__, __LINE__, strlen(value));
         return -EINVAL;
-    }
-
-    /*because pcm format is not updated now, so we add a check here, we can remove this after pcm format is added
-     * when it is set arc mode, we should use 2ch pcm
-     */
-    if (is_arc_connected(adev)) {
-        if (aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_EARC_TX_ATTENDED_TYPE) == ATTEND_TYPE_EARC) {
-            hdmi_desc->pcm_fmt.max_channels = 8;
-        } else {
-            hdmi_desc->pcm_fmt.max_channels = 2;
-        }
     }
 
     /*

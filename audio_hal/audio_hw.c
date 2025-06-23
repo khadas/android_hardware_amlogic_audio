@@ -3842,11 +3842,6 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
         enable_device_force_routing(adev, true);
         do_output_device_routing(adev, AUDIO_DEVICE_OUT_HDMI_ARC, enable);
         enable_device_force_routing(adev, false);
-        if (enable == false) {
-            struct aml_arc_hdmi_desc * hdmi_descs = get_arc_hdmi_cap(adev);
-            hdmi_descs->mat_fmt.MAT_PCM_48kHz_only = false;
-            hdmi_descs->pcm_fmt.max_channels = 2;
-        }
         break;
     case AUDIO_DEVICE_OUT_WIRED_HEADSET:
     case AUDIO_DEVICE_OUT_WIRED_HEADPHONE:
@@ -3931,8 +3926,24 @@ static int check_usb_card_device(struct str_parms *parms, int device)
 static void set_device_connect_state(struct aml_audio_device *adev, struct str_parms *parms, int device, bool state)
 {
     char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    struct aml_arc_hdmi_desc *hdmi_desc = get_arc_hdmi_cap(adev);
+
     AM_LOGI("state:%d, dev:%s(%#x), pre_out:%s, pre_in:%#x", state, audioDevType2Str(device),
         device, aml_audio_device_to_string(adev->out_device, strBuf), adev->in_device);
+
+    /* because pcm format is not updated now, so we add a check here, we can remove this after pcm format is added
+     * when it is set arc mode, we should use 2ch pcm
+     */
+#if ANDROID_PLATFORM_SDK_VERSION > 32
+    if (state && (device == AUDIO_DEVICE_OUT_HDMI_EARC)) {
+#else
+    if (state && (aml_audio_earctx_get_type(adev) == ATTEND_TYPE_EARC)) {
+#endif
+        hdmi_desc->pcm_fmt.max_channels = 8;
+    } else if (device & AUDIO_DEVICE_OUT_HDMI_ARC) {
+        hdmi_desc->pcm_fmt.max_channels = 2;
+        hdmi_desc->mat_fmt.MAT_PCM_48kHz_only = false;
+    }
 
     /*
      * AUDIO DEVICE OUT HDMI EARC is multi-bit mask, for convenience
