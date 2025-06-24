@@ -607,7 +607,7 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
             Module::resetAudioPatch(_aidl_return->id);
             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
         }
-        if (isUpdatePatch) {
+        if (isUpdatePatch && sources[0]->ext.getTag() == AudioPortExt::device) {
             std::set<int32_t> newsourcePortConfigIds(_aidl_return->sourcePortConfigIds.begin(), _aidl_return->sourcePortConfigIds.end());
             std::set<int32_t> newsinkPortConfigIds(_aidl_return->sinkPortConfigIds.begin(), _aidl_return->sinkPortConfigIds.end());
             if (oldsourcePortConfigIds == newsourcePortConfigIds && oldsinkPortConfigIds == newsinkPortConfigIds) {
