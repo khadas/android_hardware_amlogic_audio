@@ -6414,18 +6414,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         adev->digital_audio_mode_updated = 0;
 
         if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
-            set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPEAKER, true, true/*use fade*/);
-            clock_gettime(CLOCK_MONOTONIC, &adev->fmt_start_ts);
-            adev->fmt_start_mute = true;
-            adev->fmt_mdelay = 2 * DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT / (MM_FULL_POWER_SAMPLING_RATE / 1000);
-        }
-    }
-
-    if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER) && adev->fmt_start_mute) {
-        int flag = Stop_watch(adev->fmt_start_ts, adev->fmt_mdelay);
-        if (!flag) {
-            adev->fmt_start_mute = false;
-            set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPEAKER, false, true);
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPEAKER, 300 /*ms*/);
         }
     }
 
@@ -8967,8 +8956,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->effect_ctrl.effect_mode = EFFECT_MODE_OFF;
     adev->native_postprocess.effect_ctrl.effect_mode = EFFECT_MODE_OFF;
     pthread_mutex_unlock(&adev_mutex);
-
-    adev->fmt_start_mute = false;
 
     adev->aaudio_low_latency = false;
     adev->aaudio_low_latency_updated = false;
