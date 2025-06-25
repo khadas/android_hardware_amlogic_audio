@@ -183,15 +183,6 @@ cc_defaults {
     ],
 }
 
-filegroup {
-    name: "effectCommonFile",
-    srcs: [
-        "EffectContext.cpp",
-        "EffectThread.cpp",
-        "EffectImpl.cpp",
-    ],
-}
-
 cc_binary {
     name: "android.hardware.audio.effect.service-aidl.amlogic",
     relative_install_path: "hw",
@@ -206,6 +197,9 @@ cc_binary {
         "EffectConfig.cpp",
         "EffectFactory.cpp",
         "EffectMain.cpp",
+    ],
+    header_libs: [
+        "libaudioaidl_headers",
     ],
 }
 
