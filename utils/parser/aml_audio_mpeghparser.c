@@ -153,7 +153,7 @@ static bool mpegh_parse_header(struct audio_bit_parser *bit_parser, unsigned cha
 
     // 4. Read payload length (11+24+24 bits 3-level escape)
     header->payload_length = read_escaped_int(bit_parser, 11, 24, 24, &num);
-    if (-1 == header->label) {
+    if (-1 == header->payload_length) {
         AM_LOGE("payload_length:%" PRIu64", error!", header->payload_length);
         goto fail;
     }
@@ -173,9 +173,22 @@ static bool mpegh_parse_header(struct audio_bit_parser *bit_parser, unsigned cha
             {
                 aml_audio_bitparser_getBits(bit_parser, 8);
                 uint8_t usacSamplingFrequencyIndex = aml_audio_bitparser_getBits(bit_parser, 5);
-                header->sample_lens = aml_mpegh_getSampleLength(usacSamplingFrequencyIndex);
-                header->sample_rate   = getSamplingFrequency(usacSamplingFrequencyIndex);
-                AM_LOGI("samplerate_idx:%d, frame_samples:%d, sample_rate:%d", usacSamplingFrequencyIndex, header->sample_lens, header->sample_rate);
+                if (0x1f == usacSamplingFrequencyIndex) {
+                    AM_LOGI("0x1f, rate:%d", aml_audio_bitparser_getBits(bit_parser, 24));
+                }
+
+                int32_t coreSbrFrameLengthIndex = aml_audio_bitparser_getBits(bit_parser, 3);
+                int32_t sample_lens = aml_mpegh_getSampleLength(usacSamplingFrequencyIndex);
+                int32_t sample_rate = getSamplingFrequency(usacSamplingFrequencyIndex);
+                if ((0 < sample_lens) && (0 < sample_rate)) {
+                    header->sample_lens = sample_lens;
+                    header->sample_rate = sample_rate;
+                } else {
+                    AM_LOGW("samplerate_idx:%d, errsamples:%d, errrate:%d", usacSamplingFrequencyIndex, sample_lens, sample_rate);
+                    goto fail;
+                }
+                AM_LOGI("samplerate_idx:%d, frame_samples:%d, sample_rate:%d, coreSbrFrameLengthIndex:%d",
+                        usacSamplingFrequencyIndex, header->sample_lens, header->sample_rate, coreSbrFrameLengthIndex);
                 break;
             }
             case PACTYP_AUDIOTRUNCATION:
@@ -215,9 +228,15 @@ void mpegh_reset_parser (aml_mpegh_parser *parser)
 {
     unsigned char *working_tmp = parser->working_buf;
     ParseState current_state = parser->current_state;
-
-    memset(parser, 0x0, sizeof(aml_mpegh_parser));
-    parser->working_buf   = working_tmp;
+    memset(parser->working_buf, 0, MAX_MPEGH_FRAME_LENGTH);
+    int32_t sample_lens = parser->active_header.sample_lens;
+    int32_t sample_rate = parser->active_header.sample_rate;
+    int debug_enable = parser->debug_enable;
+    memset(parser, 0, sizeof(aml_mpegh_parser));
+    parser->active_header.sample_lens = sample_lens;
+    parser->active_header.sample_rate = sample_rate;
+    parser->debug_enable = debug_enable;
+    parser->working_buf = working_tmp;
     parser->current_state = STATE_FINDING_SYNC;//STATE_READING_HEADER;
     return;
 }
@@ -244,8 +263,8 @@ int aml_mpegh_parser_internal (aml_mpegh_parser *parser, const void *input, int3
     int debug   = parser->debug_enable;
     AM_LOGV("enter");
 
-    /* new data input need cache into working buffer first */
-    if (1 == parser->need_input) {
+    /*for local play,new data input need cache into working buffer first.*/
+    if (parser->need_input) {
         if (0 != parser->working_start) {
             if (debug) {
                 AM_LOGI("start:%d, pos:%d, size:%d", parser->working_start, parser->working_pos, parser->working_end);
@@ -281,10 +300,10 @@ int aml_mpegh_parser_internal (aml_mpegh_parser *parser, const void *input, int3
         }
         switch (parser->current_state) {
             case STATE_FINDING_SYNC: {
-                int sync_pos = 0;
+                int sync_pos = -1;
                 if (detect_syncword((uint8_t *)input + processed, input_len - processed, &sync_pos)) {
                     processed += sync_pos;  // Skip invalid preamble data
-                    if (0 != sync_pos) {
+                    if (sync_pos >= 0) {
                         memcpy(parser->working_buf, (uint8_t *)input + processed, input_len - processed);
                         parser->working_end = input_len - processed;
                         parser->working_pos = 0;
@@ -301,6 +320,7 @@ int aml_mpegh_parser_internal (aml_mpegh_parser *parser, const void *input, int3
                     }
                 } else {
                     processed = input_len;
+                    mpegh_reset_parser(parser);
                     goto finish;
                 }
                 break;
@@ -413,7 +433,7 @@ int aml_mpegh_parser_open(void **parser_handle, void *pParserConfig)
         phandle->is_sub_parser = pConfig->isSubParser;
     }
     *parser_handle = phandle;
-    AM_LOGI("success, phandle:%p", phandle);
+    AM_LOGI("success, phandle:%p, is_sub_parser = %d", phandle, phandle->is_sub_parser);
     return 0;
 
 error:
