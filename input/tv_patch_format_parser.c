@@ -1160,9 +1160,10 @@ static void* audio_type_parse_threadloop(void *data)
         enable_HW_resample(audio_type_status->mixer_handle, HW_RESAMPLE_DISABLE);
     audio_type_parse_release(audio_type_status);
 
-    if (audio_type_status->clk_sync)
+    if (audio_type_status->clk_sync) {
         audio_clk_synchronizer_release(audio_type_status->clk_sync);
-
+        audio_type_status->clk_sync = NULL;
+    }
     ALOGI("Exit thread loop for audio type parse!\n");
     return ((void *) 0);
 }
