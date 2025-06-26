@@ -35,6 +35,12 @@
 #include "aml_audio_device_manager.h"
 
 #define MS12_OUTPUT_5_1_DDP "vendor.media.audio.ms12.output.5_1_ddp"
+//Table 4: Delay in number of samples for each node at 48 kHz
+//MS12 version v2.4
+//Dolby MAT encoder: 480
+//MS12 version v2.8
+//Dolby MAT encoder: 0
+#define MAT_ENCODER_LATENCY_OPTIMIZATION 10
 
 static int get_nonms12_dv_tunnel_input_latency(audio_format_t input_format) {
     char buf[PROPERTY_VALUE_MAX] = {'\0'};
@@ -1135,6 +1141,13 @@ int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream)
                                                       platform_type,
                                                       is_earc) * 48;
 
+    if ((eDolbyMS12Lib == adev->dolby_lib_type)
+        && (adev->dev_ms12_version == eDolbyMS12_V282)
+        && (is_earc || (aml_audio_device_get_single_device(adev->cur_out_devices) == OUTPORT_HDMI))
+        && (adev->sink_format == AUDIO_FORMAT_MAT)) {
+        tuning_delay -= MAT_ENCODER_LATENCY_OPTIMIZATION;
+    }
+
     if (ms12_dec->is_dolby_atmos || adev->atoms_lock_flag) {
         /*
          * In DV AV sync, the ATMOS(DDP_JOC) item, it will add atmos_tuning_delay into the latency_frames.
@@ -1540,6 +1553,14 @@ int aml_audio_get_ms12_nontunel_tune_latency(const struct audio_stream_out * str
                                                               platform_type,
                                                               is_earc) * 48;
         }
+
+        if ((eDolbyMS12Lib == adev->dolby_lib_type)
+            && (adev->dev_ms12_version == eDolbyMS12_V282)
+            && (is_earc || (aml_audio_device_get_single_device(adev->cur_out_devices) == OUTPORT_HDMI))
+            && (adev->sink_format == AUDIO_FORMAT_MAT)) {
+            frame_latency -= MAT_ENCODER_LATENCY_OPTIMIZATION;
+        }
+
         if (out->is_normal_pcm && b_deepbuffer) {
             frame_latency += get_ms12_nontunel_deepbuffer_latency_offset(is_netflix) * 48;
         }
