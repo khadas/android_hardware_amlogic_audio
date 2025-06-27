@@ -853,22 +853,10 @@ static struct audio_patch_set *register_audio_patch(struct audio_hw_device *dev,
         if (patch_tmp->sources[0].type == AUDIO_PORT_TYPE_MIX &&
             patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE &&
             sources[0].ext.mix.handle == patch_tmp->sources[0].ext.mix.handle) {
-            if (audio_patches_are_equal(patch_tmp, patch_new)) {
-#if !defined(AUDIOHAL_ENABLE_AIDL)// handle was created in module for aidl service
-                *handle = patch_tmp->id;
-#endif
-                AM_LOGI("Patch %d:id:%d mix(io:%d)->dev_0[%s(id:%d)] found, register the same patch, do nothing.",
-                    *handle, patch_tmp->id, patch_tmp->sources[0].ext.mix.handle,
-                    audioDevType2Str(patch_tmp->sinks[0].ext.device.type), patch_tmp->sinks[0].id);
-                aml_audio_free(patch_set_new);
-                release_patchlist_mgr_lock(pm_tmp);
-                return patch_set_tmp;
-            } else {
-                AM_LOGI("Patch %d:id:%d mix(io:%d)->dev_0[%s(id:%d)] found, remove it, and register new patch.", *handle,patch_tmp->id,
-                    patch_tmp->sources[0].ext.mix.handle, audioDevType2Str(patch_tmp->sinks[0].ext.device.type), patch_tmp->sinks[0].id);
-                unregister_audio_patch(dev, patch_set_tmp);
-                break;
-            }
+            AM_LOGI("Patch %d:id:%d mix(io:%d)->dev_0[%s(id:%d)] found, remove it, and register new patch.", *handle,patch_tmp->id,
+                patch_tmp->sources[0].ext.mix.handle, audioDevType2Str(patch_tmp->sinks[0].ext.device.type), patch_tmp->sinks[0].id);
+            unregister_audio_patch(dev, patch_set_tmp);
+            break;
         } else if (patch_tmp->sources[0].type == AUDIO_PORT_TYPE_DEVICE &&
             patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_MIX &&
             sinks[0].ext.mix.handle == patch_tmp->sinks[0].ext.mix.handle) {
