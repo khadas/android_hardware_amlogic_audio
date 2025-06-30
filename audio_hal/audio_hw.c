@@ -3995,18 +3995,14 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                        device == AUDIO_DEVICE_OUT_BLE_HEADSET || device == AUDIO_DEVICE_OUT_BLE_SPEAKER ||
                        device == AUDIO_DEVICE_OUT_BLE_BROADCAST) {
                 aml_bluetooth_audio_open(device);
-                aml_audio_device_add(adev->out_device, device);
             } else if (device & AUDIO_DEVICE_OUT_ALL_USB) {
-                aml_audio_device_add(adev->out_device, device);
                 if (adev->address != NULL) {
                     free(adev->address);
                 }
                 adev->address = str_parms_to_str(parms);
                 AM_LOGI("connect device:0x%x address=%p/'%s'", device, adev->address, adev->address);
-            } else if (device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE ||
-                       device & AUDIO_DEVICE_OUT_WIRED_HEADSET) {
-                aml_audio_device_add(adev->out_device, device);
             }
+            aml_audio_device_add(adev->out_device, device);
         }
     } else {
         if (audio_is_output_device(device)) {
@@ -4023,10 +4019,8 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
             } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP || device == AUDIO_DEVICE_OUT_HEARING_AID ||
                        device == AUDIO_DEVICE_OUT_BLE_HEADSET || device == AUDIO_DEVICE_OUT_BLE_SPEAKER ||
                        device == AUDIO_DEVICE_OUT_BLE_BROADCAST) {
-                aml_audio_device_remove(adev->out_device, device);
                 aml_bluetooth_audio_close(device);
             } else if (device &  AUDIO_DEVICE_OUT_ALL_USB) {
-                aml_audio_device_remove(adev->out_device, device);
                 AM_LOGI("disconnect device:0x%x address=%p", device, adev->address);
                 free(adev->address);
                 adev->address = NULL;
@@ -4037,10 +4031,8 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                 }
                 pthread_mutex_unlock(&adev->usb_lock);
                 AM_LOGI("tag=usb usb_out_close");
-            } else if (device & AUDIO_DEVICE_OUT_WIRED_HEADPHONE||
-                       device & AUDIO_DEVICE_OUT_WIRED_HEADSET) {
-                aml_audio_device_remove(adev->out_device, device);
             }
+            aml_audio_device_remove(adev->out_device, device);
         }
     }
 }
