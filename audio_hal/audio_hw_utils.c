@@ -3400,10 +3400,14 @@ void check_write_time(struct audio_stream_out *stream, size_t bytes)
     aml_out->last_write_data_in_byte = cur_write_data_in_byte;
 }
 
+/* tinyalsa_new miss this macro */
+#ifndef    PCM_STATE_PAUSED
+#define    PCM_STATE_PAUSED	 (6)
+#endif
 
 void aml_alsa_pcm_info_dump(struct pcm* pcm, int fd)
 {
-    struct pcm_config alsa_config;
+    const struct pcm_config *alsa_config = NULL;
     struct snd_pcm_info info;
     struct snd_pcm_status status;
     int ret = 0;
@@ -3427,10 +3431,9 @@ void aml_alsa_pcm_info_dump(struct pcm* pcm, int fd)
         return;
     }
 
-    ret = pcm_get_config(pcm, &alsa_config);
-    if (ret < 0) {
+    alsa_config = pcm_get_config(pcm);
+    if (alsa_config == NULL)
         return;
-    }
 
     ret = pcm_ioctl(pcm, SNDRV_PCM_IOCTL_INFO, &info);
     if (ret < 0) {
@@ -3453,18 +3456,18 @@ void aml_alsa_pcm_info_dump(struct pcm* pcm, int fd)
     dprintf(fd, "\t\tsubdevices_avail:%d\n", info.subdevices_avail);
 
     dprintf(fd, "\thw_params:\n");
-    dprintf(fd, "\t\tbit_depth:%d\n", pcm_format_to_bits(alsa_config.format));
-    dprintf(fd, "\t\tchannels:%d\n", alsa_config.channels);
-    dprintf(fd, "\t\trate:%d\n", alsa_config.rate);
-    dprintf(fd, "\t\tperiod_size:%d\n", alsa_config.period_size);
-    dprintf(fd, "\t\tperiod_count:%d\n", alsa_config.period_count);
+    dprintf(fd, "\t\tbit_depth:%d\n", pcm_format_to_bits(alsa_config->format));
+    dprintf(fd, "\t\tchannels:%d\n", alsa_config->channels);
+    dprintf(fd, "\t\trate:%d\n", alsa_config->rate);
+    dprintf(fd, "\t\tperiod_size:%d\n", alsa_config->period_size);
+    dprintf(fd, "\t\tperiod_count:%d\n", alsa_config->period_count);
     dprintf(fd, "\t\tbuffer_size:%d\n", pcm_get_buffer_size(pcm));
 
     dprintf(fd, "\tsw_params:\n");
-    dprintf(fd, "\t\tstart_threshold:%lu\n", alsa_config.start_threshold);
-    dprintf(fd, "\t\tstop_threshold:%lu\n", alsa_config.stop_threshold);
-    dprintf(fd, "\t\tsilence_threshold:%lu\n", alsa_config.silence_threshold);
-    dprintf(fd, "\t\tsilence_size:%lu\n", alsa_config.silence_size);
+    dprintf(fd, "\t\tstart_threshold:%lu\n", alsa_config->start_threshold);
+    dprintf(fd, "\t\tstop_threshold:%lu\n", alsa_config->stop_threshold);
+    dprintf(fd, "\t\tsilence_threshold:%lu\n", alsa_config->silence_threshold);
+    dprintf(fd, "\t\tsilence_size:%lu\n", alsa_config->silence_size);
 
     dprintf(fd, "\tstatus:\n");
     dprintf(fd, "\t\tstate:%s\n", (status.state < ARRAY_SIZE(state_map) ? state_map[status.state].str : "UNKNOWN"));

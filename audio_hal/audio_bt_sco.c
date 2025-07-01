@@ -34,6 +34,7 @@ static const struct pcm_config config_bt = {
     .period_size = 1024,
     .period_count = PLAYBACK_PERIOD_COUNT,
     .format = PCM_FORMAT_S16_LE,
+    .silence_size = LONG_MAX,
 };
 
 static void dump_output_data(struct aml_bt_output *bt, const void *buffer, uint32_t size)
@@ -71,7 +72,7 @@ int open_btSCO_device(struct aml_audio_device *adev, size_t frames)
         bt->cfg.rate = VX_WB_SAMPLING_RATE;
     ALOGD("%s(), BT SCO sampling rate(%d)", __func__, bt->cfg.rate);
 
-    pcm = pcm_open(card, port, PCM_OUT, &bt->cfg);
+    pcm = pcm_open(card, port, PCM_OUT | PCM_MMAP, &bt->cfg);
     if (!pcm_is_ready(pcm)) {
         ALOGE("%s() cannot open pcm_out: %s, card %d, device %d",
                 __func__, pcm_get_error(pcm), card, port);

@@ -335,10 +335,11 @@ int aml_alsa_output_open(struct audio_stream_out *stream) {
         //int alsa_port = alsa_device_get_port_index(device);
         //int device_index = alsa_device_update_pcm_index(alsa_port, PLAYBACK);
 
+        config->silence_size = LONG_MAX;
         AM_LOGI("alsa_dev=%d/%s port=%d/%s card=%d dev=%d cfg=%s",
                 device, show_alsa_device(device), alsa_port, show_alsa_port(alsa_port),
                 card, device_index, show_pcm_config(config, s, PCM_CONFIG_STR_LEN));
-        pcm = pcm_open(card, device_index, PCM_OUT | PCM_MONOTONIC, config);
+        pcm = pcm_open(card, device_index, PCM_OUT | PCM_MONOTONIC | PCM_MMAP, config);
         if (!pcm || !pcm_is_ready(pcm)) {
             if (pcm) {
                 ALOGE("%s, pcm %p open [ready %d] failed", __func__, pcm, pcm_is_ready(pcm));
@@ -724,6 +725,7 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
     size_t  read_bytes = 0;
     int nodata_count = 0;
     struct pcm *pcm_handle = in->pcm;
+    unsigned int read_frames = 0;
 
     if (in->is_tv_src_stream && in->tv_param.patch)
         in->tv_param.patch->data_read_from_alsa = 0;
@@ -745,15 +747,19 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
             goto exit;
         }
 
-        ret = pcm_read(pcm_handle, (unsigned char *)buffer + read_bytes, bytes - read_bytes);
+        read_frames = pcm_bytes_to_frames(pcm_handle, bytes - read_bytes);
+        ret = pcm_readi(pcm_handle, (unsigned char *)buffer + read_bytes, read_frames);
         if (ret >= 0) {
+            int ret_bytes = pcm_frames_to_bytes(pcm_handle, ret);
+
             if (get_debug_value(AML_DUMP_AUDIOHAL_IN) && pcm_handle != NULL) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/alsa_read.raw", buffer, ret);
+                aml_dump_audio_bitstreams("/data/vendor/audiohal/alsa_read.raw", buffer, ret_bytes);
             }
+
             nodata_count = 0;
-            read_bytes += ret;
+            read_bytes += ret_bytes;
             if (in->is_tv_src_stream && in->tv_param.patch)
-                in->tv_param.patch->data_read_from_alsa += ret;
+                in->tv_param.patch->data_read_from_alsa += ret_bytes;
             ALOGV("pcm_handle:%p, ret:%d read_bytes:%zu, bytes:%zu ",
             pcm_handle, ret, read_bytes, bytes);
         } else if (ret != -EAGAIN) {
@@ -949,6 +955,7 @@ int aml_alsa_output_open_new(void **handle, aml_stream_config_t * stream_config,
 
     config->format = aml_pcm_format_from_audio_format(format);
     config->avail_min = 0;
+    config->silence_size = LONG_MAX;
     card = alsa_device_get_card_index();
     pcm_index = alsa_get_device_index(device_config);
 
@@ -956,10 +963,10 @@ int aml_alsa_output_open_new(void **handle, aml_stream_config_t * stream_config,
     ALOGI("%s, audio open card(%d), device(%d) \n", __func__, card, pcm_index);
     ALOGI("ALSA open configs: channels %d format %d period_count %d period_size %d rate %d \n",
           config->channels, config->format, config->period_count, config->period_size, config->rate);
-    ALOGI("ALSA open configs: threshold start %lu stop %lu silence %lu silence_size %lu avail_min %d \n",
+    ALOGI("ALSA open configs: threshold start %lu stop %lu silence %lu silence_size %lu avail_min %ld \n",
           config->start_threshold, config->stop_threshold, config->silence_threshold, config->silence_size, config->avail_min);
 
-    pcm = pcm_open(card, pcm_index, PCM_OUT, config);
+    pcm = pcm_open(card, pcm_index, PCM_OUT | PCM_MONOTONIC | PCM_MMAP, config);
     if (!pcm || !pcm_is_ready(pcm)) {
         ALOGE("%s, pcm %p open [ready %d] failed \n", __func__, pcm, pcm_is_ready(pcm));
         goto exit;
@@ -1318,7 +1325,7 @@ char *show_pcm_config(struct pcm_config *cfg, char *s, size_t len)
         snprintf(s, len, "(nil)");
     } else {
         // should < STR_CFG_LEN
-        snprintf(s, len, "(fmt=%d,rt=%d,ch=%d,period=%d*%d,thr=%lu-%lu,sil=%lu-%lu,avail_min=%d)",
+        snprintf(s, len, "(fmt=%d,rt=%d,ch=%d,period=%d*%d,thr=%lu-%lu,sil=%lu-%lu,avail_min=%lu)",
                  cfg->format, cfg->rate, cfg->channels,
                  cfg->period_count, cfg->period_size,
                  cfg->start_threshold, cfg->stop_threshold,

@@ -1028,6 +1028,7 @@ static char *usb_hal_out_get_parameters(const struct audio_stream *stream, const
                 .format = aml_pcm_format_from_audio_format(get_primary_out_format(adev)),
                 .period_count = 4,
                 .period_size = 1536,
+                .silence_size = LONG_MAX,
             };
             AM_LOGI("open usb with config.rate:%d channels:%d format:0x%x; stream config.rate:%d channels:%d format:0x%x",
                 pcm_config.rate, pcm_config.channels, pcm_config.format, out->config.rate, out->config.channels, out->config.format);
@@ -2284,7 +2285,7 @@ int start_input_stream(struct aml_stream_in *in)
             return ret;
     } else {
 #endif
-        in->pcm = pcm_open(card, alsa_device, PCM_IN | PCM_MONOTONIC | PCM_NONEBLOCK, &in->config);
+        in->pcm = pcm_open(card, alsa_device, PCM_IN | PCM_MONOTONIC | PCM_NONBLOCK | PCM_MMAP, &in->config);
         if (!pcm_is_ready(in->pcm)) {
             ALOGE("%s: cannot open pcm_in driver: %s", __func__, pcm_get_error(in->pcm));
             pcm_close (in->pcm);

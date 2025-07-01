@@ -189,7 +189,7 @@ static ssize_t mic_data_input(struct kara_manager *kara, size_t frames)
                 AM_LOGE("in->pcm_handle is null");
                 return -1;
             }
-            ret = pcm_read(in->pcm_handle, read_buff, num_read_buff_bytes);
+            ret = pcm_readi(in->pcm_handle, read_buff, real_frames);
             break;
         default:
             //add other read function here
@@ -553,7 +553,8 @@ static int kara_open_aloop_handle(struct kara_manager *kara, struct audioCfg *cf
         pcm_mixout_config.period_count = ALOOP_DEFAULT_PERIOD_COUNT;
         pcm_mixout_config.start_threshold = pcm_mixout_config.period_size *
                                             pcm_mixout_config.period_count / 2;
-        kara->loopback_handle = pcm_open(aloop_card, aloop_device, PCM_OUT, &pcm_mixout_config);
+        pcm_mixout_config.silence_size = LONG_MAX;
+        kara->loopback_handle = pcm_open(aloop_card, aloop_device, PCM_OUT | PCM_MMAP, &pcm_mixout_config);
         if (!pcm_is_ready(kara->loopback_handle)) {
             AM_LOGE("cannot open loopback: %s", pcm_get_error(kara->loopback_handle));
             pcm_close (kara->loopback_handle);
@@ -805,7 +806,7 @@ static int kara_open_linein_micphone(struct kara_manager *kara, struct audioCfg 
     /* open alsa capture handle */
     int card = alsa_device_get_card_index();
     int device = alsa_device_update_pcm_index(PORT_I2S, CAPTURE);
-    pcmIn = pcm_open(card, device, PCM_IN, &pcm_linein_config);
+    pcmIn = pcm_open(card, device, PCM_IN | PCM_MMAP, &pcm_linein_config);
     if (!pcm_is_ready(pcmIn)) {
         AM_LOGE("pcm_is_ready error!");
         if (pcmIn != NULL) {

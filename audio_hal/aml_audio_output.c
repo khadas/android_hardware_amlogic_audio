@@ -682,6 +682,7 @@ ssize_t usb_check_write(struct aml_audio_device *adev, void *buffer, size_t byte
             .format = aml_pcm_format_from_audio_format(cfg->format),
             .period_count = 4,
             .period_size = 1536,
+            .silence_size = LONG_MAX,
         };
         if (adev->usb) {
             AM_LOGI("usb output profile changed, reopen card.");

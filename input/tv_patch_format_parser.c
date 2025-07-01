@@ -673,7 +673,7 @@ static int audio_type_parse_init(audio_type_parse_t *status)
 
     if (audio_type_status->soft_parser) {
         in = pcm_open(audio_type_status->card, audio_type_status->device,
-                      PCM_IN | PCM_NONEBLOCK, &audio_type_status->config_in);
+                      PCM_IN | PCM_NONBLOCK | PCM_MMAP, &audio_type_status->config_in);
         if (!pcm_is_ready(in)) {
             ALOGE("open device failed: %s\n", pcm_get_error(in));
             pcm_close(in);
@@ -794,7 +794,7 @@ static int reconfig_pcm_by_packet_type(audio_type_parse_t *audio_type_status,
 
         ALOGI("%s(), reopen channels %d", __func__, audio_type_status->config_in.channels);
         in = pcm_open(audio_type_status->card, audio_type_status->device,
-                      PCM_IN | PCM_NONEBLOCK, &audio_type_status->config_in);
+                      PCM_IN | PCM_NONBLOCK | PCM_MMAP, &audio_type_status->config_in);
         if (!pcm_is_ready(in)) {
             ALOGE("open device failed: %s\n", pcm_get_error(in));
             pcm_close(in);
@@ -925,6 +925,7 @@ static void* audio_type_parse_threadloop(void *data)
     int read_bytes = 0, read_back, nodata_count;
     int type = LPCM, bit_depth = -1;
     eMixerAudioResampleSource resamplesource;
+    unsigned int read_frames = 0;
 
     /* check whether pcpd monitor module is enable */
     int chip_with_pcpd_monitor = aml_mixer_ctrl_get_int(audio_type_status->mixer_handle, AML_MIXER_ID_AUDIO_PCPD_MONITOR_ENABLE);
@@ -1035,15 +1036,16 @@ static void* audio_type_parse_threadloop(void *data)
             nodata_count = 0;
             read_back = 0;
             while (read_back < read_bytes && audio_type_status->running_flag) {
-                ret = pcm_read(audio_type_status->in,
-                        audio_type_status->parse_buffer + read_back + 3, read_bytes - read_back);
+                read_frames = pcm_bytes_to_frames(audio_type_status->in, read_bytes - read_back);
+                ret = pcm_readi(audio_type_status->in,
+                        audio_type_status->parse_buffer + read_back + 3, read_frames);
                 if (ret >= 0) {
                     nodata_count = 0;
                     if (read_back + ret > audio_type_status->period_bytes) {
                         AM_LOGW("overflow buffer read_cnt:%d ret:%d period_bytes:%d need:%d", read_back, ret, audio_type_status->period_bytes, read_bytes);
                         read_back = audio_type_status->period_bytes;
                     } else {
-                        read_back += ret;
+                        read_back += pcm_frames_to_bytes(audio_type_status->in, ret);;
                     }
                 } else if (ret != -EAGAIN) {
                     ALOGD("%s:%d, pcm_read fail, ret:%#x, error info:%s",

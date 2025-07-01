@@ -147,7 +147,6 @@ include $(BUILD_PREBUILT)
         $(LOCAL_PATH)/../utils/include \
         $(LOCAL_PATH)/../utils/ini/include \
         $(LOCAL_PATH)/../rcaudio \
-        $(LOCAL_PATH)/../utils/tinyalsa/include \
         $(LOCAL_PATH)/../aml_aq_hw \
         $(LOCAL_PATH)/../aml_aq_hw/ini \
         $(LOCAL_PATH)/../utils/cJSON \
@@ -164,7 +163,7 @@ include $(BUILD_PREBUILT)
         hardware/amlogic/audio/input/include \
         hardware/amlogic/audio/decoder/include \
         hardware/amlogic/audio/utils/mixer/include \
-        $(LOCAL_PATH)/../vendor_process/libaudioeffect/Utility \
+        $(LOCAL_PATH)/../vendor_process/libaudioeffect/Utility
 
     LOCAL_LDFLAGS_arm += $(LOCAL_PATH)/../aml_aq_hw/lib_aml_ng.a
     LOCAL_LDFLAGS_arm += $(LOCAL_PATH)/../aml_aq_hw/Amlogic_EQ_Param_Generator.a
@@ -174,8 +173,8 @@ include $(BUILD_PREBUILT)
     LOCAL_LDFLAGS_arm64 += $(LOCAL_PATH)/../aml_aq_hw/lib_aml_ng64.a
 
     LOCAL_SHARED_LIBRARIES := \
-        liblog libcutils libamltinyalsa \
-        libaudioutils libdl libaudioroute libutils \
+        liblog libcutils libtinyalsav2 \
+        libaudioutils libdl libaudioroutev2 libutils \
         libdroidaudiospdif libamaudioutils libamaudioutils_boot \
         libnano \
         libion \

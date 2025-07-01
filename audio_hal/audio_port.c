@@ -815,7 +815,7 @@ static int output_port_start(output_port *port)
     port->alsa_buffer_frames = pcm_cfg.period_size * pcm_cfg.period_count;
     //pcm_cfg.stop_threshold = pcm_cfg.period_size * pcm_cfg.period_count - 128;
     //pcm_cfg.silence_threshold = pcm_cfg.stop_threshold;
-    //pcm_cfg.silence_size = 1024;
+    pcm_cfg.silence_size = LONG_MAX;
 
     if (cfg.format == AUDIO_FORMAT_PCM_16_BIT)
         pcm_cfg.format = PCM_FORMAT_S16_LE;
@@ -827,7 +827,7 @@ static int output_port_start(output_port *port)
     }
     ALOGI("%s(), open ALSA hw:%d,%d, channels:%d, format:%d",
             __func__, card, device, pcm_cfg.channels, pcm_cfg.format);
-    pcm = pcm_open(card, device, PCM_OUT | PCM_MONOTONIC, &pcm_cfg);
+    pcm = pcm_open(card, device, PCM_OUT | PCM_MONOTONIC | PCM_MMAP, &pcm_cfg);
     if ((pcm == NULL) || !pcm_is_ready(pcm)) {
         ALOGE("cannot open pcm_out driver: %s", pcm_get_error(pcm));
         pcm_close(pcm);
@@ -1288,8 +1288,9 @@ static struct pcm *output_open_alsa(struct audioCfg *config, int alsa_port)
     alsa_config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
     alsa_config.period_count = DEFAULT_PLAYBACK_PERIOD_CNT;
     alsa_config.start_threshold = alsa_config.period_size * alsa_config.period_count / 2;
+    alsa_config.silence_size = LONG_MAX;
     AM_LOGI("open ALSA alsa_port:%d, hw:%d,%d", alsa_port, card, device);
-    pcm = pcm_open(card, device, PCM_OUT | PCM_MONOTONIC, &alsa_config);
+    pcm = pcm_open(card, device, PCM_OUT | PCM_MONOTONIC | PCM_MMAP, &alsa_config);
     if (pcm == NULL || !pcm_is_ready(pcm)) {
         AM_LOGE("cannot open pcm_out driver: %s", pcm_get_error(pcm));
         pcm_close(pcm);

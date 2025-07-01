@@ -44,8 +44,6 @@
 #undef  LOG_TAG
 #define LOG_TAG  "audio_hw_aq"
 
-
-
 static struct audio_file_config_s dev_cfg[3] = {
     {/*amlogic inner EQ & DRC*/
         "AMLOGIC_SOC_INI_PATH",

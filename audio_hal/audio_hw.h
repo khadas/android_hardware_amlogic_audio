@@ -176,6 +176,10 @@ static unsigned int DEFAULT_OUT_SAMPLING_RATE = 48000;
 #define DOLBY_ENABLE "/sys/class/amaudio/dolby_enable"
 #define DTS_ENABLE "/sys/class/amaudio/dts_enable"
 
+#ifndef TLV_HEADER_SIZE
+#define TLV_HEADER_SIZE (2 * sizeof(unsigned int))
+#endif
+
 /*the same as "AUDIO HAL FORMAT" in kernel*/
 enum audio_hal_format {
     TYPE_PCM = 0,

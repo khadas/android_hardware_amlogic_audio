@@ -860,6 +860,7 @@ int usb_out_profile_init(struct usb_out *out, struct pcm_config *config, char *a
     out->proxy_config.channels = profile_get_default_channel_count(&out->profile);
     out->proxy_config.period_count = config->period_count; // for pcm config comparing
     out->proxy_config.period_size = config->period_size;
+    out->proxy_config.silence_size = config->silence_size;
 
 #if (ANDROID_PLATFORM_SDK_VERSION > 33) || (ANDROID_PLATFORM_SDK_VERSION == 33 \
             && (ANDROID_PLATFORM_SDK_EXTENSION_VERSION >= 5))
