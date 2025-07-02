@@ -7213,10 +7213,12 @@ static int ms12_decoder_sound_mode_process(struct aml_stream_out *aml_out, Aml_M
     if (aml_out == NULL || pstProcessInfo == NULL || pstProcessInfo->s32Channel <= 0) {
         return -1;
     }
-    if (is_dolby_ms12_support_compression_format (aml_out->hal_internal_format)) {
+    //Dolby MS12 versions above 2.4 no longer internally support the dual mode function.
+    //However, there is still a requirement for the sound mode feature in AAC bitstreams. To accommodate this need,
+    //PCM data decoded from AAC formats must still undergo sound mode processing.
+    if (is_dolby_ms12_support_compression_format (aml_out->hal_internal_format) && !is_aac_format(aml_out->hal_internal_format)) {
         return -1;
     }
-
     int sample_size = 2;
     struct aml_audio_device *adev = aml_out->dev;
     AM_AOUT_OutputMode_t cur_sound_track_mode = adev->sound_track_mode;
