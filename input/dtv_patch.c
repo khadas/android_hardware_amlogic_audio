@@ -2221,6 +2221,9 @@ static float dtv_patch_get_source_gain_by_address(int address_id)
              gain = dtv_audio_vol[i].gain;
          }
     }
+    if (address_id == DTV_ATF_ADDRESS_ID) {
+        gain = 1.0;
+    }
     return gain;
 }
 
@@ -2603,7 +2606,7 @@ int out_set_volume_for_tunerframework(struct audio_stream_out *stream, float lef
         /*atf player do not use hal_param_tv_mute to control stream volume, when other source
         switch to atf and set hal_param_tv_mute to true,that will lead to atf case mute*/
         dmx_info->tv_mute = 0;
-        dmx_info->source_gain = 1.0f;
+        dmx_info->address_id = DTV_ATF_ADDRESS_ID;
     }
     return ret;
 }

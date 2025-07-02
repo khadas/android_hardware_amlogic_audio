@@ -1411,7 +1411,7 @@ struct aml_audio_patch *get_patch_by_address(struct patch_manager *patch_mgr, co
       return aml_audio_patch;
 
 }
-bool  is_dtv_source_address(const char *address) {
+static bool  is_dtv_source_address(const char *address) {
     int address_value = atoi(address);
     if (address_value == SOURCE_DTV ||
         address_value == SOURCE_IPTV ||
@@ -1422,17 +1422,45 @@ bool  is_dtv_source_address(const char *address) {
     }
     return false;
 }
+
+static bool  is_tv_source_address(const char *address) {
+    int address_value = atoi(address);
+    if (address_value == SOURCE_TV ||
+        address_value == SOURCE_AV1 ||
+        address_value == SOURCE_AV2 ||
+        address_value == SOURCE_YPBPR1 ||
+        address_value == SOURCE_YPBPR2 ||
+        address_value == SOURCE_HDMI1 ||
+        address_value == SOURCE_HDMI2 ||
+        address_value == SOURCE_HDMI3 ||
+        address_value == SOURCE_HDMI4 ||
+        address_value == SOURCE_VGA ||
+        address_value == SOURCE_MPEG ||
+        address_value == SOURCE_SVIDEO ||
+        address_value == SOURCE_SPDIF ||
+        address_value == SOURCE_ADTV ||
+        address_value == SOURCE_AUX ||
+        address_value == SOURCE_ARC) {
+        return true;
+    }
+    return false;
+}
+
 void set_source_gain_by_device_address(float gain, const char *address)
 {
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
     struct patch_manager *patch_mgr = get_patch_manager(aml_dev);
-    struct aml_audio_patch *patch = get_patch_by_address(patch_mgr, address);
 
     if (is_dtv_source_address(address)) {
 #ifdef ENABLE_DVB_PATCH
         dtv_patch_set_source_gain_by_address(gain, address);
 #endif
-    } else {
+    }
+    /*for tvserver uses SOURCE_ADTV as address for both dtv an atv,
+      so set_tv_source_gain and set_dtv_source  api will both work
+      when address is SOURCE_ADTV
+    */
+    if (is_tv_source_address(address)) {
         struct audio_patch *AudPatchTmp = NULL;
         get_audio_patch_by_src_dev(&aml_dev->hw_device, AUDIO_DEVICE_IN_TV_TUNER, &AudPatchTmp);
         if (is_same_patch_src(aml_dev, SRC_HDMIIN) || is_same_patch_src(aml_dev, SRC_LINEIN) || AudPatchTmp) {
