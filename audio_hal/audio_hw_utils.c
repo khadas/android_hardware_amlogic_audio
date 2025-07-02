@@ -4317,3 +4317,17 @@ void aml_audio_lock_so_memory(void)
     }
 }
 
+bool is_bootvideo_running() {
+    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
+    if (adev->bootvideo_running) {
+        if (property_get_int32("vendor.bootvideo.exit", 1) == 0) {
+            if (adev->debug_flag) {
+                AM_LOGD("waiting for bootvideo exit...");
+            }
+            return adev->bootvideo_running;
+        }
+        AM_LOGD("vendor.bootvideo.exit is true,boot video exit succeed");
+        adev->bootvideo_running = false;
+    }
+    return adev->bootvideo_running;
+}

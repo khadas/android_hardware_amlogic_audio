@@ -9054,6 +9054,8 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->aaudio_low_latency_updated = false;
     adev->aaudio_low_latency_count = 0;
 
+    adev->bootvideo_running = true;
+
     create_async_write_thread();
     if (get_media_aaudio_enable_status()) {
         adev->mmap_audio_manager = mmap_audio_new_manager(eDolbyMS12Lib == adev->dolby_lib_type);

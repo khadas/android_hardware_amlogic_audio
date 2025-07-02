@@ -660,6 +660,7 @@ struct aml_audio_device {
     char second_preferred_lang2[4];
     pcm_record_delay_t aml_pcm_record_delay;
     struct hwmixer_manager hwmixer_mgr; // hwmixer manager
+    bool bootvideo_running;
 };
 
 

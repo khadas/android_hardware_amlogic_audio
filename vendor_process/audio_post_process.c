@@ -662,6 +662,10 @@ size_t aidl_effect_process(struct aml_native_postprocess *native_postprocess, au
         return inBuffer.frameCount;
     }
 
+    if (is_bootvideo_running()) {
+        return inBuffer.frameCount;
+    }
+
     void *owner = native_postprocess->amlStreamOut;
     size_t bytes = inBuffer.frameCount * sizeof(int32_t) /*PCM32*/ * 2 /*2 channels*/;
     void *raw = inBuffer.raw;

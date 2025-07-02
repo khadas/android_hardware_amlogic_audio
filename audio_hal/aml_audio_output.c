@@ -179,7 +179,9 @@ ssize_t processing_multich_pcm(struct audio_stream_out *stream,
             if (adev->enable_soundbar_mode && is_SBR(adev)) {
                 gain_speaker = adev->sink_gain[OUTPORT_SPEAKER];
             }
-
+            if (is_bootvideo_running()) {
+                gain_speaker = BOOT_VIDEO_FIXED_VOLUME;
+            }
             if (input_format == AUDIO_FORMAT_PCM_32_BIT) {
                 apply_volume(gain_speaker, (int32_t *)buffer, sizeof(uint32_t), in_bytes);
                 memcpy(adev->out_32_buf, buffer, in_bytes);
@@ -338,7 +340,9 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
             config_volume_easing(adev->volume_ease[output_port].ease, vol_now, volume);
             adev->volume_ease[output_port].config_easing = false;
         }
-
+        if (is_bootvideo_running()) {
+            volume = BOOT_VIDEO_FIXED_VOLUME;
+        }
         if (need_ease && adev->volume_ease[output_port].easing_init && adev->volume_ease[output_port].ease->do_easing) {
             size_t ease_bytes = (format == AUDIO_FORMAT_PCM_32_BIT ? bytes : bytes * 2);
             apply_volume_2ch_by_format(1.0, processing_buffer, samples, format, AUDIO_FORMAT_PCM_32_BIT);
@@ -609,6 +613,9 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                             AUDIO_FORMAT_PCM_16_BIT, MM_FULL_POWER_SAMPLING_RATE);
                 }
 #endif
+                if (is_bootvideo_running()) {
+                    volume = BOOT_VIDEO_FIXED_VOLUME;
+                }
                 /*coverity[missing_lock]*/
                 if (dev == AML_AUDIO_OUT_DEV_TYPE_SPEAKER && adev->volume_ease[OUTPORT_SPEAKER].easing_init && adev->volume_ease[OUTPORT_SPEAKER].ease->do_easing) {
                     apply_volume_16to32(1.0, adev->out_16_buf, adev->out_32_buf, bytes);

@@ -36,6 +36,7 @@ extern unsigned int gSys_log_level;
 #define DD_MUTE_FRAME_SIZE 1536
 #define DDP_MUTE_FRAME_SIZE 6144
 #define MAT_MUTE_FRAME_SIZE 15360
+#define BOOT_VIDEO_FIXED_VOLUME 0.1205f
 
 #define ENUM_TYPE_TO_STR_DEFAULT_STR            "INVALID_ENUM"
 #define ENUM_TYPE_TO_STR_START(prefix)                      \
@@ -184,6 +185,7 @@ bool is_multi_channel_pcm(struct audio_stream_out *stream);
 bool is_multi_channel_48k_pcm(struct audio_stream_out *stream);
 bool is_high_rate_pcm(struct audio_stream_out *stream);
 bool is_disable_ms12_continuous(struct audio_stream_out *stream);
+bool is_bootvideo_running();
 int find_offset_in_file_strstr(char *mystr, char *substr);
 float aml_audio_get_s_gain_by_src(struct aml_audio_device *adev, enum patch_src_assort type);
 int android_dev_convert_to_hal_dev(audio_devices_t android_dev, int *hal_dev_port);
