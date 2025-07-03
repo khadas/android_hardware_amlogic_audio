@@ -2751,6 +2751,7 @@ ssize_t out_write_dtv_stream_for_tunerframework(struct audio_stream_out *stream,
                     dmx_info->main_fmt = main_fmt;
                     AM_LOGI("changed to main_pid %d  main_format %d stream_id %d ",dmx_info->main_pid, dmx_info->main_fmt, current_metadata_unit->stream_id);
                     set_dtv_audio_datasource(dtv_audio_instance);
+                    aml_out->hal_format = aml_fmt_convert_to_android_fmt(dmx_info->main_fmt);
                     val = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_RESET_OUTPUT);
                     dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, val);
                     val = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_START);
