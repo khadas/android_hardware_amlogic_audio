@@ -87,6 +87,15 @@ typedef struct
 
 typedef struct
 {
+    int mi_ieq_enable;//(0,1, def: 0)
+    int mi_dv_enable;//(0,1, def: 0)
+    int mi_de_enable;//(0,1, def: 0)
+    int mi_surround_enable;//(0,1, def: 0)
+    int mi_virtualizer_enable;//(0,1, def: 0)
+}DAPV28MISteering;
+
+typedef struct
+{
     int leveler_enable;//(0,1,2, def: 0)
     int leveler_amount;//(0...10, def: 4)
 }DAPLeveler;

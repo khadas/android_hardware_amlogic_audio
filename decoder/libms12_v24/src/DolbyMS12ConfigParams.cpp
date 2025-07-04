@@ -1693,7 +1693,11 @@ int DolbyMS12ConfigParams::SetDAPContentSwitches(char **ConfigParams, int *row_i
     {
         sprintf(ConfigParams[*row_index], "%s", "-dap_mi_steering");
         (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%d", ContentDAPMISteering.mi_enable);
+        if (mVersion == MS12_VERSION_28) {
+            sprintf(ConfigParams[*row_index], "%d,%d,%d,%d,%d", ContentDAPV28MISteering.mi_ieq_enable, ContentDAPV28MISteering.mi_dv_enable, ContentDAPV28MISteering.mi_de_enable, ContentDAPV28MISteering.mi_surround_enable, ContentDAPV28MISteering.mi_virtualizer_enable);
+        } else {
+            sprintf(ConfigParams[*row_index], "%d", ContentDAPMISteering.mi_enable);
+        }
         (*row_index)++;
     }
     /*leveler_setting: 0:OFF 1:ON 2:AUTO*/
@@ -2175,10 +2179,23 @@ char **DolbyMS12ConfigParams::UpdateDolbyMS12RuntimeConfigParams(int *argc, char
                 ALOGI("-dap_leveler: %d %d", param[0], param[1]);
             }
         } else if (strcmp(opt, "dap_mi_steering") == 0) {
-            val = atoi(mRuntimeConfigParams[index]);
-            if ((val >= 0) && (val <= 1)) {
-                ContentDAPMISteering.mi_enable = val;
-                ALOGI("-dap_mi_steering: %d", val);
+            if (mVersion == MS12_VERSION_28) {
+                int param[5];
+                if (sscanf(mRuntimeConfigParams[index], "%d,%d,%d,%d,%d",
+                    &param[0], &param[1], &param[2], &param[3], &param[4]) == 5) {
+                    ContentDAPV28MISteering.mi_ieq_enable = param[0];
+                    ContentDAPV28MISteering.mi_dv_enable = param[1];
+                    ContentDAPV28MISteering.mi_de_enable = param[2];
+                    ContentDAPV28MISteering.mi_surround_enable = param[3];
+                    ContentDAPV28MISteering.mi_virtualizer_enable = param[4];
+                    ALOGI("-dap_mi_steering: %d %d %d %d %d", param[0], param[1], param[2], param[3], param[4]);
+                }
+            } else {
+                val = atoi(mRuntimeConfigParams[index]);
+                if ((val >= 0) && (val <= 1)) {
+                    ContentDAPMISteering.mi_enable = val;
+                    ALOGI("-dap_mi_steering: %d", val);
+                }
             }
         } else if (strcmp(opt, "dap_surround_virtualizer") == 0) {
             int param[2];

@@ -53,9 +53,12 @@ extern "C" {
 #define MODEL_SUM_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/model/model_sum.ini"
 #define AUDIO_EFFECT_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/audio/AUDIO_EFFECT.ini"
 
+#define MS12_DEV_VERSION_V28 3
+
 #define MAX_BAND_VALUE 20
 //The total number of dolby_dap_profile_params is 7
 #define DAP_DOLBY_PROFILE_NUM_MAX 7
+#define DAP_DOLBY_V28_PROFILE_NUM_MAX 9
 #define DAP_DOLBY_PROFILE_NUM_MIN 0
 
 #define DAP_LEVELER_SETTING_MIN 0
@@ -83,6 +86,8 @@ extern "C" {
 #define DIALOGUE_ENHANCEMENT_HIGH   3
 
 #define AC4_DE_MAX (12)
+
+#define DAP_MI_STEERING_NUM_MAX 5
 
 //Value range of data type char: -128 to +127, 256 in total
 #define CHAR_TOTAL_NUM (256)
@@ -155,6 +160,20 @@ typedef struct dolby_surround_params {
    int postgain;
 } dolby_surround_param_t;
 
+typedef struct dolby_mi_params {
+   int  mi_ieq_enable;
+   int  mi_dv_enable;
+   int  mi_de_enable;
+   int  mi_surround_enable;
+   int  mi_virtualizer_enable;
+} dolby_mi_params_t;
+
+typedef struct dolby_dapv28_params {
+   int active_downmix;
+   int center_spreading_enable;
+   int modeler;
+} dolby_dapv28_params_t;
+
 typedef struct dolby_base_t {
     dolby_bass_enhancer_t dap_bass_enhancer;
     dolby_virtual_surround_t dap_virtual_surround;
@@ -163,6 +182,8 @@ typedef struct dolby_base_t {
     dolby_geq_params_t dap_geq_param;
     dolby_ieq_params_t dap_ieq_param;
     dolby_surround_param_t dap_surround_param;
+    dolby_mi_params_t dap_mi_param;
+    dolby_dapv28_params_t dap_v28_param;
 } dolby_base;
 
 static dolby_base default_dolby_base_movie {
@@ -171,7 +192,7 @@ static dolby_base default_dolby_base_movie {
     {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}},
     {0,10,20,{65,136,224,332,467,634,841,1098,1417,1812,2302,2910,3663,4598,5757,7194,8976,11187,13928,17327}, //ieq
     {157,164,219,218,204,188,192,192,212,214,219,211,197,161,136,96,72,25,-92,-283}},
-    {0,1,0},
+    {0,1,0},{0,0,1,0,0},{1,0,1},
 };
 
 static dolby_base default_dolby_base_music {
@@ -180,7 +201,7 @@ static dolby_base default_dolby_base_music {
     {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}},
     {1,8,20,{65,136,224,332,467,634,841,1098,1417,1812,2302,2910,3663,4598,5757,7194,8976,11187,13928,17327}, //ieq
     {157,164,219,218,204,188,192,192,212,214,219,211,197,161,136,96,72,25,-92,-283}},
-    {0,0,0},
+    {0,0,0},{0,0,1,0,0},{1,1,1},
 };
 
 static dolby_base default_dolby_base_game {
@@ -189,7 +210,7 @@ static dolby_base default_dolby_base_game {
     {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}},
     {0,10,20,{65,136,224,332,467,634,841,1098,1417,1812,2302,2910,3663,4598,5757,7194,8976,11187,13928,17327}, //ieq
     {157,164,219,218,204,188,192,192,212,214,219,211,197,161,136,96,72,25,-92,-283}},
-    {0,1,0},
+    {0,1,0},{0,0,1,0,0},{1,0,1},
 };
 
 static dolby_base default_dolby_base_night {
@@ -198,7 +219,7 @@ static dolby_base default_dolby_base_night {
     {-140,-67,-38,0,0,0,0,0,43,57,57,60,57,48,33,33,27,0,0,0}},
     {0,10,20,{65,136,224,332,467,634,841,1098,1417,1812,2302,2910,3663,4598,5757,7194,8976,11187,13928,17327}, //ieq
     {157,164,219,218,204,188,192,192,212,214,219,211,197,161,136,96,72,25,-92,-283}},
-    {1,1,0},
+    {1,1,0},{0,0,1,0,0},{1,1,0},
 };
 
 static dolby_base default_dolby_base_voice {
@@ -207,7 +228,7 @@ static dolby_base default_dolby_base_voice {
     {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}},
     {0,10,20,{65,136,224,332,467,634,841,1098,1417,1812,2302,2910,3663,4598,5757,7194,8976,11187,13928,17327}, //ieq
     {157,164,219,218,204,188,192,192,212,214,219,211,197,161,136,96,72,25,-92,-283}},
-    {0,0,0},
+    {0,0,0},{0,0,1,0,0},{1,0,0},
 };
 
 static dolby_base default_dolby_base_user {
@@ -216,7 +237,7 @@ static dolby_base default_dolby_base_user {
     {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}},
     {1,8,20,{65,136,224,332,467,634,841,1098,1417,1812,2302,2910,3663,4598,5757,7194,8976,11187,13928,17327}, //ieq
     {157,164,219,218,204,188,192,192,212,214,219,211,197,161,136,96,72,25,-92,-283}},
-    {0,0,0},
+    {0,0,0},{0,0,1,0,0},{1,0,0},
 };
 
 static dolby_base default_dolby_base_off {
@@ -225,7 +246,25 @@ static dolby_base default_dolby_base_off {
     {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}},
     {0,0,20,{65,136,224,332,467,634,841,1098,1417,1812,2302,2910,3663,4598,5757,7194,8976,11187,13928,17327}, //ieq
     {157,164,219,218,204,188,192,192,212,214,219,211,197,161,136,96,72,25,-92,-283}},
-    {0,0,0},
+    {0,0,0},{0,0,1,0,0},{0,0,0},
+};
+
+static dolby_base default_dolby_base_atmos {
+    {0,192,200,16},{0,0},{0,0,0},{1,0},
+    {0,20,{65,136,224,332,467,634,841,1098,1417,1812,2302,2910,3663,4598,5757,7194,8976,11187,13928,17327}, //geq
+    {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}},
+    {0,0,20,{65,136,224,332,467,634,841,1098,1417,1812,2302,2910,3663,4598,5757,7194,8976,11187,13928,17327}, //ieq
+    {157,164,219,218,204,188,192,192,212,214,219,211,197,161,136,96,72,25,-92,-283}},
+    {0,0,0},{0,0,1,0,0},{0,0,0},
+};
+
+static dolby_base default_dolby_base_sports {
+    {0,192,200,16},{0,0},{0,0,0},{0,0},
+    {0,20,{65,136,224,332,467,634,841,1098,1417,1812,2302,2910,3663,4598,5757,7194,8976,11187,13928,17327}, //geq
+    {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}},
+    {0,0,20,{65,136,224,332,467,634,841,1098,1417,1812,2302,2910,3663,4598,5757,7194,8976,11187,13928,17327}, //ieq
+    {157,164,219,218,204,188,192,192,212,214,219,211,197,161,136,96,72,25,-92,-283}},
+    {0,0,0},{0,0,1,0,0},{0,0,0},
 };
 
 typedef enum {
@@ -236,6 +275,8 @@ typedef enum {
     SOUND_EFFECT_DAP_2_4_PROFILE_VOICE,
     SOUND_EFFECT_DAP_2_4_PROFILE_USER_SELECTABLE,
     SOUND_EFFECT_DAP_2_4_PROFILE_OFF,
+    SOUND_EFFECT_DAP_2_8_PROFILE_ATMOS,
+    SOUND_EFFECT_DAP_2_8_PROFILE_SPORTS,
 } dolby_dap_profile_params;
 
 typedef enum {
@@ -246,6 +287,7 @@ typedef enum {
 } auto_volume_control;
 
 typedef struct Ms12data_s {
+    int ms12_dev_version;
     int dap_enabled;
     int de_enable; // dialog enhance
     int de_amount;
@@ -272,10 +314,13 @@ typedef struct Ms12data_s {
     int profile;
     int drcenable;
     int surrounddecoderenable;
-    dolby_base dolby_base_profile[DAP_DOLBY_PROFILE_NUM_MAX];
+    dolby_base dolby_base_profile[DAP_DOLBY_V28_PROFILE_NUM_MAX];
     float bypass_gain;
     int report_dapleveler_mode;
     int content_process;
+    int active_downmix;
+    int center_spreading_enable;
+    int modeler;
 } Ms12data;
 
 typedef struct DAPv2cfg_8bit_a {
@@ -312,6 +357,9 @@ typedef enum {
     DAP_PARAM_DAP_DRC,
     DAP_PARAM_DAP_LEVELER,
     DAP_EFFECT_ENABLE,
+    DAP_PARAM_ACTIVE_DOWNMIX_ENABLE,
+    DAP_PARAM_CENTER_SPREADING_ENABLE,
+    DAP_PARAM_VOLUME_MODE_ENABLE,
 } DAPV2params;
 
 const char *DapV2EnableStr[] = {"Disable", "Enable"};
@@ -531,6 +579,175 @@ error:
     return -1;
 }
 
+int DAPV28_parse_profile(dolby_base *dolby_base_param, const char *buffer)
+{
+    char *Rch = (char *)buffer;
+    /*volume leveler param*/
+    Rch = strtok(Rch, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_vol_leveler.vl_enable = atoi(Rch);
+    //ALOGD("%s: volume leveler enable = %d", __FUNCTION__, dolby_base_param->dap_vol_leveler.vl_enable);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_vol_leveler.vl_amount = atoi(Rch);
+    //ALOGD("%s: volume leveler amount = %d", __FUNCTION__, dolby_base_param->dap_vol_leveler.vl_amount);
+
+    /*virtual_surround param*/
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_virtual_surround.mode = atoi(Rch);
+    //ALOGD("%s: dolby_virtual_surround mode = %d", __FUNCTION__, dolby_base_param->dap_virtual_surround.mode);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_virtual_surround.boost = atoi(Rch);
+    //ALOGD("%s: dolby_virtual_surround boost = %d", __FUNCTION__, dolby_base_param->dap_virtual_surround.boost);
+
+    /* Dialogue Enhancer param*/
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_dialog_enhance.de_enable = atoi(Rch);
+    //ALOGD("%s: dolby_dialog_enhance enable = %d", __FUNCTION__, dolby_base_param->dap_dialog_enhance.de_enable);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_dialog_enhance.de_amount = atoi(Rch);
+    //ALOGD("%s: dolby_dialog_enhance amount = %d", __FUNCTION__, dolby_base_param->dap_dialog_enhance.de_amount);
+
+    /*Bass Enhancer param*/
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_bass_enhancer.enable = atoi(Rch);
+    //ALOGD("%s: dap_bass_enhancer.enable is %d",__FUNCTION__,dolby_base_param->dap_bass_enhancer.enable);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_bass_enhancer.boost = atoi(Rch);
+    //ALOGD("%s: dap_bass_enhancer.boost is %d",__FUNCTION__,dolby_base_param->dap_bass_enhancer.boost);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_bass_enhancer.cutoff = atoi(Rch);
+    //ALOGD("%s: dap_bass_enhancer.cutoff is %d",__FUNCTION__,dolby_base_param->dap_bass_enhancer.cutoff);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_bass_enhancer.width = atoi(Rch);
+    //ALOGD("%s: dap_bass_enhancer.width is %d",__FUNCTION__,dolby_base_param->dap_bass_enhancer.width);
+
+    /*Ieq param */
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_ieq_param.ieq_enable = atoi(Rch);
+    //ALOGD("%s:ieq_enable is %d",__FUNCTION__,dolby_base_param->dap_ieq_param.ieq_enable);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_ieq_param.ieq_amount = atoi(Rch);
+    //ALOGD("%s:ieq_amount is %d",__FUNCTION__,dolby_base_param->dap_ieq_param.ieq_amount);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_ieq_param.ieq_nb_bands = atoi(Rch);
+    //ALOGD("%s:ieq_nb_bands is %d",__FUNCTION__,dolby_base_param->dap_ieq_param.ieq_nb_bands);
+
+    for (int i = 0; i < dolby_base_param->dap_ieq_param.ieq_nb_bands; i++) {
+        Rch = strtok(NULL, ",");
+        if (Rch == NULL)
+            goto error;
+        dolby_base_param->dap_ieq_param.a_ieq_band_center[i] = atoi(Rch);
+    }
+    for (int i = 0; i < dolby_base_param->dap_ieq_param.ieq_nb_bands; i++) {
+        Rch = strtok(NULL, ",");
+        if (Rch == NULL)
+            goto error;
+        dolby_base_param->dap_ieq_param.a_ieq_band_target[i] = atoi(Rch);
+    }
+    /*Geq Param */
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_geq_param.geq_enable = atoi(Rch);
+    //ALOGD("%s:geq_enable is %d",__FUNCTION__,dolby_base_param->dap_geq_param.geq_enable);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_geq_param.geq_nb_bands = atoi(Rch);
+    //ALOGD("%s:geq_bands is %d",__FUNCTION__,dolby_base_param->dap_geq_param.geq_nb_bands);
+    for (int i = 0; i < dolby_base_param->dap_geq_param.geq_nb_bands; i++) {
+        Rch = strtok(NULL, ",");
+        if (Rch == NULL)
+            goto error;
+        dolby_base_param->dap_geq_param.a_geq_band_center[i] = atoi(Rch);
+    }
+    for (int i = 0; i < dolby_base_param->dap_geq_param.geq_nb_bands; i++) {
+        Rch = strtok(NULL, ",");
+        if (Rch == NULL)
+            goto error;
+        dolby_base_param->dap_geq_param.a_geq_band_target[i] = atoi(Rch);
+    }
+
+    /*mi_steering param*/
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_mi_param.mi_ieq_enable = atoi(Rch);
+    //ALOGD("%s: misteering mi_ieq_enable = %d", __FUNCTION__, dolby_base_param->dap_mi_param.mi_ieq_enable);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_mi_param.mi_dv_enable = atoi(Rch);
+    //ALOGD("%s: misteering mi_dv_enable = %d", __FUNCTION__, dolby_base_param->dap_mi_param.mi_dv_enable);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_mi_param.mi_de_enable = atoi(Rch);
+    //ALOGD("%s: misteering mi_de_enable = %d", __FUNCTION__, dolby_base_param->dap_mi_param.mi_de_enable);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_mi_param.mi_surround_enable = atoi(Rch);
+    //ALOGD("%s: misteering mi_surround_enable = %d", __FUNCTION__, dolby_base_param->dap_mi_param.mi_surround_enable);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_mi_param.mi_virtualizer_enable = atoi(Rch);
+    //ALOGD("%s: misteering mi_virtualizer_enable = %d", __FUNCTION__, dolby_base_param->dap_mi_param.mi_virtualizer_enable);
+
+    /*surround param*/
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_surround_param.surround_decoder_enable = atoi(Rch);
+    //ALOGD("%s: surround decoder enable = %d", __FUNCTION__, dolby_base_param->dap_surround_param.surround_decoder_enable);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_v28_param.active_downmix = atoi(Rch);
+    //ALOGD("%s: active_downmix = %d", __FUNCTION__, dolby_base_param->dap_v28_param.active_downmix);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_v28_param.center_spreading_enable = atoi(Rch);
+    //ALOGD("%s: center_spreading_enable = %d", __FUNCTION__, dolby_base_param->dap_v28_param.center_spreading_enable);
+    Rch = strtok(NULL, ",");
+    if (Rch == NULL)
+        goto error;
+    dolby_base_param->dap_v28_param.modeler = atoi(Rch);
+    //ALOGD("%s: modeler = %d", __FUNCTION__, dolby_base_param->dap_v28_param.modeler);
+
+    return 0;
+error:
+    ALOGE("%s: DAPV28 Parse failed", __FUNCTION__);
+    return -1;
+}
+
 int DAPV2_parse_dapleveler(dolby_vol_leveler_t *p_param, const char *buffer)
 {
     char *Rch = (char *)buffer;
@@ -650,6 +867,118 @@ error:
     return result;
 }
 
+int DAPV28_load_ini_file(DAPV2Context *pContext)
+{
+    int result = -1;
+    char ini_name[100] = {0};
+    const char *ini_value = NULL;
+    Ms12data *data = &pContext->gMs12data;
+    IniParser* pIniParser = NULL;
+
+    if (DAPV2_get_ini_file(ini_name, sizeof(ini_name)) < 0)
+        goto error;
+
+    ALOGD("DAPV28_load_ini_file");
+    pIniParser = new IniParser();
+    if (pIniParser->parse((const char *)ini_name) < 0) {
+        ALOGD("%s: %s load failed", __FUNCTION__, ini_name);
+        goto error;
+    }
+    ini_value = pIniParser->GetString("DAPV28", "dap_enable", "1");
+    ALOGD("dap_enable ini_value = %s", ini_value);
+    if (ini_value == NULL) {
+        goto error;
+    }
+    data->dap_enabled = atoi(ini_value);
+    //ALOGD("%s: dap_enable -> %s", __FUNCTION__, ini_value);
+
+    ini_value = pIniParser->GetString("DAPV28", "bypass_gain", "0.0");
+    ALOGD("bypass_gain ini_value = %s", ini_value);
+    if (ini_value == NULL) {
+        goto error;
+    }
+    data->bypass_gain = db_to_ampl(atof(ini_value));
+
+    ini_value = pIniParser->GetString("DAPV28", "movie", "NULL");
+    ALOGD("movie ini_value = %s", ini_value);
+    if (ini_value == NULL) {
+        goto error;
+    }
+    if (DAPV28_parse_profile(&data->dolby_base_profile[0], ini_value) < 0)
+        goto error;
+
+    ini_value = pIniParser->GetString("DAPV28", "music", "NULL");
+    ALOGD("music ini_value = %s", ini_value);
+    if (ini_value == NULL) {
+        goto error;
+    }
+    if (DAPV28_parse_profile(&data->dolby_base_profile[1], ini_value) < 0)
+        goto error;
+
+    ini_value = pIniParser->GetString("DAPV28", "game", "NULL");
+    ALOGD("game ini_value = %s", ini_value);
+    if (ini_value == NULL) {
+        goto error;
+    }
+    if (DAPV28_parse_profile(&data->dolby_base_profile[2], ini_value) < 0)
+        goto error;
+
+    ini_value = pIniParser->GetString("DAPV28", "night", "NULL");
+    ALOGD("night ini_value = %s", ini_value);
+    if (ini_value == NULL) {
+        goto error;
+    }
+    if (DAPV28_parse_profile(&data->dolby_base_profile[3], ini_value) < 0)
+        goto error;
+
+    ini_value = pIniParser->GetString("DAPV28", "voice", "NULL");
+    ALOGD("voice ini_value = %s", ini_value);
+    if (ini_value == NULL) {
+        goto error;
+    }
+    if (DAPV28_parse_profile(&data->dolby_base_profile[4], ini_value) < 0)
+        goto error;
+
+    ini_value = pIniParser->GetString("DAPV28", "user_selectable", "NULL");
+    ALOGD("user_selectable ini_value = %s", ini_value);
+    if (ini_value == NULL) {
+        goto error;
+    }
+    if (DAPV28_parse_profile(&data->dolby_base_profile[5], ini_value) < 0)
+        goto error;
+
+    ini_value = pIniParser->GetString("DAPV28", "off", "NULL");
+    ALOGD("off ini_value = %s", ini_value);
+    if (ini_value == NULL) {
+        goto error;
+    }
+    if (DAPV28_parse_profile(&data->dolby_base_profile[6], ini_value) < 0)
+        goto error;
+
+    ini_value = pIniParser->GetString("DAPV28", "atmos", "NULL");
+    ALOGD("atmos ini_value = %s", ini_value);
+    if (ini_value == NULL) {
+        goto error;
+    }
+    if (DAPV28_parse_profile(&data->dolby_base_profile[7], ini_value) < 0)
+        goto error;
+
+    ini_value = pIniParser->GetString("DAPV28", "sports", "NULL");
+    ALOGD("sports ini_value = %s", ini_value);
+    if (ini_value == NULL) {
+        goto error;
+    }
+    if (DAPV28_parse_profile(&data->dolby_base_profile[8], ini_value) < 0)
+        goto error;
+
+    result = 0;
+error:
+    ALOGD("%s: %s", __FUNCTION__, result == 0 ? "successful" : "failed");
+    delete pIniParser;
+    pIniParser = NULL;
+    return result;
+}
+
 static void setParamsToHal(const String8 &keyValuePairs){
     if (__ANDROID_API__ >= AML_ANDROID_AIDL_START_VERSION) {
         setVendorParameters(keyValuePairs);
@@ -657,6 +986,14 @@ static void setParamsToHal(const String8 &keyValuePairs){
         setParameters(keyValuePairs);
     }
     return;
+}
+
+static String8 getParamsToHal(const String8& keys){
+    if (__ANDROID_API__ >= AML_ANDROID_AIDL_START_VERSION) {
+        return getVendorParameters(keys);
+    }else{
+        return getParameters(keys);
+    }
 }
 
 int DAPV2_init(DAPV2Context *pContext)
@@ -692,6 +1029,9 @@ int DAPV2_init(DAPV2Context *pContext)
     data->misteering = data->dolby_base_profile[SOUND_EFFECT_DAP_2_4_PROFILE_OFF].dap_surround_param.misteering;
     data->postgain = data->dolby_base_profile[SOUND_EFFECT_DAP_2_4_PROFILE_OFF].dap_surround_param.postgain;
     data->surrounddecoderenable = data->dolby_base_profile[SOUND_EFFECT_DAP_2_4_PROFILE_OFF].dap_surround_param.surround_decoder_enable;
+    data->active_downmix = data->dolby_base_profile[SOUND_EFFECT_DAP_2_4_PROFILE_OFF].dap_v28_param.active_downmix;
+    data->center_spreading_enable = data->dolby_base_profile[SOUND_EFFECT_DAP_2_4_PROFILE_OFF].dap_v28_param.center_spreading_enable;
+    data->modeler = data->dolby_base_profile[SOUND_EFFECT_DAP_2_4_PROFILE_OFF].dap_v28_param.modeler;
     data->report_dapleveler_mode = 0;
     data->content_process = 0;
 
@@ -817,6 +1157,33 @@ int DAPV2_getParameter(DAPV2Context *pContext, void *pParam, size_t *pValueSize,
         *(uint32_t *) pValue = value;
         ALOGD("%s: get DAP effect enable: %d", __FUNCTION__, value);
         break;
+    case DAP_PARAM_ACTIVE_DOWNMIX_ENABLE:
+        if (*pValueSize < sizeof(uint32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = (int32_t)data->active_downmix;
+        *(uint32_t *) pValue = value;
+        ALOGD("%s: get active downmix enable: %d", __FUNCTION__, value);
+        break;
+    case DAP_PARAM_CENTER_SPREADING_ENABLE:
+        if (*pValueSize < sizeof(uint32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = (int32_t)data->center_spreading_enable;
+        *(uint32_t *) pValue = value;
+        ALOGD("%s: get center spreading enable: %d", __FUNCTION__, value);
+        break;
+    case DAP_PARAM_VOLUME_MODE_ENABLE:
+        if (*pValueSize < sizeof(uint32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = (int32_t)data->modeler;
+        *(uint32_t *) pValue = value;
+        ALOGD("%s: get volume modeler enable: %d", __FUNCTION__, value);
+        break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
         return -EINVAL;
@@ -839,7 +1206,8 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
     switch (param) {
     case DAP_PARAM_PROFILE:
         value = *(int32_t *)pValue;
-        if (value < DAP_DOLBY_PROFILE_NUM_MIN || value > (DAP_DOLBY_PROFILE_NUM_MAX - 1)) {
+        i = pContext->gMs12data.ms12_dev_version == MS12_DEV_VERSION_V28 ? DAP_DOLBY_V28_PROFILE_NUM_MAX : DAP_DOLBY_PROFILE_NUM_MAX;
+        if (value < DAP_DOLBY_PROFILE_NUM_MIN || value > (i - 1)) {
             ALOGE("%s: incorrect profile value %d", __FUNCTION__, value);
             return -EINVAL;
         }
@@ -859,16 +1227,35 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
                                                                                                  data->dolby_base_profile[value].dap_dialog_enhance.de_amount);
         sprintf(tempbuffer2,"ms12_runtime=-ac4_de %d", data->dolby_base_profile[value].dap_dialog_enhance.ac4_de_amount);
         setParamsToHal(String8(tempbuffer2));
-        sprintf(tempbuf,"ms12_runtime=-dap_mi_steering %d -dap_bass_enhancer %d,%d,%d,%d -dap_dialogue_enhancer %d,%d"
-            " -dap_leveler %d,%d -dap_gains %d -dap_ieq %d,%d,%d",
-            data->dolby_base_profile[value].dap_surround_param.misteering,
-            data->dolby_base_profile[value].dap_bass_enhancer.enable, data->dolby_base_profile[value].dap_bass_enhancer.boost,
-            data->dolby_base_profile[value].dap_bass_enhancer.cutoff, data->dolby_base_profile[value].dap_bass_enhancer.width,
-            data->dolby_base_profile[value].dap_dialog_enhance.de_enable, data->dolby_base_profile[value].dap_dialog_enhance.de_amount,
-            data->dolby_base_profile[value].dap_vol_leveler.vl_enable, data->dolby_base_profile[value].dap_vol_leveler.vl_amount,
-            data->dolby_base_profile[value].dap_surround_param.postgain,
-            data->dolby_base_profile[value].dap_ieq_param.ieq_enable,data->dolby_base_profile[value].dap_ieq_param.ieq_amount,
-            data->dolby_base_profile[value].dap_ieq_param.ieq_nb_bands);
+        if (pContext->gMs12data.ms12_dev_version == MS12_DEV_VERSION_V28) {
+            sprintf(tempbuf,"ms12_runtime=-dap_mi_steering %d,%d,%d,%d,%d -dap_bass_enhancer %d,%d,%d,%d -dap_dialogue_enhancer %d,%d"
+                " -dap_leveler %d,%d -dap_active_downmix %d -dap_center_spreading_enable %d -dap_modeler %d -dap_ieq %d,%d,%d",
+                data->dolby_base_profile[value].dap_mi_param.mi_ieq_enable,
+                data->dolby_base_profile[value].dap_mi_param.mi_dv_enable,
+                data->dolby_base_profile[value].dap_mi_param.mi_de_enable,
+                data->dolby_base_profile[value].dap_mi_param.mi_surround_enable,
+                data->dolby_base_profile[value].dap_mi_param.mi_virtualizer_enable,
+                data->dolby_base_profile[value].dap_bass_enhancer.enable, data->dolby_base_profile[value].dap_bass_enhancer.boost,
+                data->dolby_base_profile[value].dap_bass_enhancer.cutoff, data->dolby_base_profile[value].dap_bass_enhancer.width,
+                data->dolby_base_profile[value].dap_dialog_enhance.de_enable, data->dolby_base_profile[value].dap_dialog_enhance.de_amount,
+                data->dolby_base_profile[value].dap_vol_leveler.vl_enable, data->dolby_base_profile[value].dap_vol_leveler.vl_amount,
+                data->dolby_base_profile[value].dap_v28_param.active_downmix,
+                data->dolby_base_profile[value].dap_v28_param.center_spreading_enable,
+                data->dolby_base_profile[value].dap_v28_param.modeler,
+                data->dolby_base_profile[value].dap_ieq_param.ieq_enable,data->dolby_base_profile[value].dap_ieq_param.ieq_amount,
+                data->dolby_base_profile[value].dap_ieq_param.ieq_nb_bands);
+        } else {
+            sprintf(tempbuf,"ms12_runtime=-dap_mi_steering %d -dap_bass_enhancer %d,%d,%d,%d -dap_dialogue_enhancer %d,%d"
+                " -dap_leveler %d,%d -dap_gains %d -dap_ieq %d,%d,%d",
+                data->dolby_base_profile[value].dap_surround_param.misteering,
+                data->dolby_base_profile[value].dap_bass_enhancer.enable, data->dolby_base_profile[value].dap_bass_enhancer.boost,
+                data->dolby_base_profile[value].dap_bass_enhancer.cutoff, data->dolby_base_profile[value].dap_bass_enhancer.width,
+                data->dolby_base_profile[value].dap_dialog_enhance.de_enable, data->dolby_base_profile[value].dap_dialog_enhance.de_amount,
+                data->dolby_base_profile[value].dap_vol_leveler.vl_enable, data->dolby_base_profile[value].dap_vol_leveler.vl_amount,
+                data->dolby_base_profile[value].dap_surround_param.postgain,
+                data->dolby_base_profile[value].dap_ieq_param.ieq_enable,data->dolby_base_profile[value].dap_ieq_param.ieq_amount,
+                data->dolby_base_profile[value].dap_ieq_param.ieq_nb_bands);
+        }
         tmpParam += String8::format("%s", tempbuf);
         for (i = 0; i < data->dolby_base_profile[value].dap_ieq_param.ieq_nb_bands; i++) {
             sprintf(tempbuf, ",%d", data->dolby_base_profile[value].dap_ieq_param.a_ieq_band_center[i]);
@@ -1078,7 +1465,11 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
     case DAP_PARAM_MI_STEERING:
         value = *(int32_t *)pValue;
         data->misteering = value;
-        sprintf(tempbuf, "ms12_runtime=-dap_mi_steering %d",data->misteering);
+        if (pContext->gMs12data.ms12_dev_version == MS12_DEV_VERSION_V28) {
+            sprintf(tempbuf, "ms12_runtime=-dap_mi_steering %d,%d,%d,%d,%d", data->misteering, data->misteering, data->misteering, data->misteering, data->misteering);
+        } else {
+            sprintf(tempbuf, "ms12_runtime=-dap_mi_steering %d",data->misteering);
+        }
         setParamsToHal(String8(tempbuf));
         ALOGD("set mi steering is %d",value);
         break;
@@ -1113,6 +1504,27 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
         else
             setParamsToHal(String8("Effect_enable=DAP_OFF"));
         ALOGD("%s: DAP effect enable: %d", __FUNCTION__, pContext->dap_effect_enable);
+        break;
+    case DAP_PARAM_ACTIVE_DOWNMIX_ENABLE:
+        value = *(int32_t *)pValue;
+        data->active_downmix = value;
+        sprintf(tempbuf, "ms12_runtime=-dap_active_downmix %d",data->active_downmix);
+        setParamsToHal(String8(tempbuf));
+        ALOGD("set dap active downmix enable is %d",data->active_downmix);
+        break;
+    case DAP_PARAM_CENTER_SPREADING_ENABLE:
+        value = *(int32_t *)pValue;
+        data->center_spreading_enable = value;
+        sprintf(tempbuf, "ms12_runtime=-dap_center_spreading_enable %d",data->center_spreading_enable);
+        setParamsToHal(String8(tempbuf));
+        ALOGD("set dap center spreading enable is %d",data->center_spreading_enable);
+        break;
+    case DAP_PARAM_VOLUME_MODE_ENABLE:
+        value = *(int32_t *)pValue;
+        data->modeler = value;
+        sprintf(tempbuf, "ms12_runtime=-dap_modeler %d",data->modeler);
+        setParamsToHal(String8(tempbuf));
+        ALOGD("set volume modeler enable is %d",data->modeler);
         break;
     default:
         ALOGE("%s: unknown param %08x", __FUNCTION__, param);
@@ -1281,6 +1693,9 @@ int DAPV2_getDescriptor(effect_handle_t self, effect_descriptor_t *pDescriptor)
 
 int DAPV2Lib_Create(const effect_uuid_t *uuid, int32_t sessionId __unused, int32_t ioId __unused, effect_handle_t *pHandle)
 {
+    int result = -1;
+    String8 ms12_dev;
+
     ALOGD("DAP legacy create, android_api_version:%d", __ANDROID_API__);
     if (pHandle == NULL || uuid == NULL) {
         return -EINVAL;
@@ -1295,10 +1710,24 @@ int DAPV2Lib_Create(const effect_uuid_t *uuid, int32_t sessionId __unused, int32
         ALOGE("%s: alloc DAPContext failed", __FUNCTION__);
         return -EINVAL;
     }
+
+    ms12_dev = getParamsToHal(String8("ms12_dev_version"));
+
     memset(pContext, 0, sizeof(DAPV2Context));
     memcpy((void *) & pContext->gMs12data.dolby_base_profile[0], (void *) &default_dolby_base_movie, sizeof(pContext->gMs12data.dolby_base_profile[0]));
 
-    if (DAPV2_load_ini_file(pContext) < 0) {
+    if (ms12_dev.contains("ms12_dev_version=3")) {
+        pContext->gMs12data.ms12_dev_version = MS12_DEV_VERSION_V28;
+        ALOGD("ms12 v28 dap!");
+    }
+
+    if (pContext->gMs12data.ms12_dev_version == MS12_DEV_VERSION_V28) {
+        result = DAPV28_load_ini_file(pContext);
+    } else {
+        result = DAPV2_load_ini_file(pContext);
+    }
+
+    if (result < 0) {
         ALOGE("%s: Load INI File failed, use default param", __FUNCTION__);
         pContext->gMs12data.dap_enabled = 1;
         pContext->gMs12data.bypass_gain = 1.0;
@@ -1308,8 +1737,12 @@ int DAPV2Lib_Create(const effect_uuid_t *uuid, int32_t sessionId __unused, int32
         memcpy((void *) & pContext->gMs12data.dolby_base_profile[4], (void *) &default_dolby_base_voice, sizeof(pContext->gMs12data.dolby_base_profile[4]));
         memcpy((void *) & pContext->gMs12data.dolby_base_profile[5], (void *) &default_dolby_base_user, sizeof(pContext->gMs12data.dolby_base_profile[5]));
         memcpy((void *) & pContext->gMs12data.dolby_base_profile[6], (void *) &default_dolby_base_off, sizeof(pContext->gMs12data.dolby_base_profile[6]));
+        if (pContext->gMs12data.ms12_dev_version == MS12_DEV_VERSION_V28) {
+            memcpy((void *) & pContext->gMs12data.dolby_base_profile[7], (void *) &default_dolby_base_atmos, sizeof(pContext->gMs12data.dolby_base_profile[7]));
+            memcpy((void *) & pContext->gMs12data.dolby_base_profile[8], (void *) &default_dolby_base_sports, sizeof(pContext->gMs12data.dolby_base_profile[8]));
+        }
     }
-
+    aml_audio_config_parser();
     pContext->ms12_audio_config = aml_get_jason_str_value("Dolby_MS12_Audio_Config", "Y");
     ALOGI("%s() line %d ms12_audio_config:%s", __FUNCTION__, __LINE__, pContext->ms12_audio_config);
 

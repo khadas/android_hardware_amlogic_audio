@@ -774,6 +774,14 @@ private:
         .de_amount = 0,
     };
 
+    DAPV28MISteering ContentDAPV28MISteering = {
+        .mi_ieq_enable = 0,
+        .mi_dv_enable = 0,
+        .mi_de_enable = 0,
+        .mi_surround_enable = 0,
+        .mi_virtualizer_enable = 0,
+    };
+
     bool mDAPActiveDownmix = true;
     bool mDAPCenterSpreadEnable = false;
     bool mDAPModeler = false;

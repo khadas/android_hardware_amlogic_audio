@@ -5056,8 +5056,12 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
     } else if (strstr(keys, "aq_tuning")) {
         get_AQ_parameters(dev, temp_buf, keys);
         return strdup(temp_buf);
-    } else if (strstr (keys, "ms12_version") ) {
+    } else if (strstr (keys, "ms12_version")) {
         sprintf(temp_buf, "ms12_version=%d", eDolbyMS12Lib);
+        ALOGD("temp_buf %s", temp_buf);
+        return strdup(temp_buf);
+    } else if (strstr (keys, "ms12_dev_version")) {
+        sprintf(temp_buf, "ms12_dev_version=%d", adev->dev_ms12_version);
         ALOGD("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (strstr (keys, "ac4_active_pres_id")) {
