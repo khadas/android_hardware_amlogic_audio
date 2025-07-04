@@ -6277,6 +6277,10 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         return bytes;
     }
 
+    if (!aml_out->b_migrate_check) {
+        aml_audio_stream_migrate_to_apu(aml_out);
+        aml_out->b_migrate_check = true;
+    }
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
 #if 0
         if (ms12->ms12_main_stream_out && ms12->ms12_main_stream_out->stream_status != STREAM_STANDBY) {
@@ -6289,10 +6293,6 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
             pthread_mutex_unlock(&ms12->ms12_main_stream_out->lock);
         }
 #endif
-        if (!aml_out->b_migrate_check) {
-            aml_audio_stream_migrate_to_apu(aml_out);
-            aml_out->b_migrate_check = true;
-        }
         if (!aml_out->b_priority_check && aml_out->is_netflix_src_stream) {
             if (aml_out->hal_format == AUDIO_FORMAT_E_AC3_JOC) {
                 // Atmos decoder needs more cpu, apply the highest priority in normal schedule class.

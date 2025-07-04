@@ -1594,7 +1594,8 @@ void aml_audio_stream_migrate_to_apu(struct aml_stream_out *aml_out)
     // don't apply on system/deep buffer audio (it will cause sleep time inaccurate,
     // thus mediavol test fail)
     if (aml_out->is_tv_src_stream || aml_out->is_dtv_src_stream || eDolbyMS12Lib != adev->dolby_lib_type) {
-        return;
+        if (!is_dts_format(aml_out->hal_internal_format))
+            return;
     }
     if (aml_out->is_normal_pcm || aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD) {
         return;
