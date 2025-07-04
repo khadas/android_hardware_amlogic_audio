@@ -39,11 +39,18 @@ typedef struct _aml_vm_lock_item {
 
 
 static const char *g_hal_common_so[] = {
+#if ANDROID_PLATFORM_SDK_VERSION > 35
+    // Android 16 audiohal interface is aidl
+    "/vendor/lib/libaudioaidlcommon.so",
+    "/vendor/lib/android.hardware.audio.core-V3-ndk.so",
+    "/vendor/bin/hw/android.hardware.audio.service-aidl.amlogic",
+#else
     "/vendor/lib/hw/android.hardware.audio@7.1-impl.so",
     "/vendor/lib/android.hardware.audio@7.0.so",
     "/vendor/lib/android.hardware.audio@7.0-util.so",
     "/vendor/lib/android.hardware.audio@7.1.so",
     "/vendor/lib/android.hardware.audio@7.1-util.so",
+#endif
 
     "/vendor/lib/hw/audio.primary.amlogic.so",
     "/vendor/lib/libamaudioutils.so",
@@ -299,10 +306,15 @@ static bool enable_mlock_specific_lib(void)
             return true;
         }
     }
+    ALOGI("%s ANDROID_PLATFORM_SDK_VERSION : %d", __func__, ANDROID_PLATFORM_SDK_VERSION);
 
-    // By default mlock all the audiohal library since android S.
+#if ANDROID_PLATFORM_SDK_VERSION > 35
+    return true;
+#else
+    // By default mlock all the audiohal library form android S to U.
     // Not need to mlock specific library if audiohal has mlocked all.
     return false;
+#endif
 }
 
 

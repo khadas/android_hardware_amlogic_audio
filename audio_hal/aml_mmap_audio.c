@@ -141,9 +141,7 @@ static void *outMmapThread(void *pArg) {
      * resulting in mmap audio can not be scheduled in time.
      * So it is necessary to set mmap audio(IO thread) to high priority, avoid scheduling delay too long.
     */
-    if (adev->board_config.cpux_affinity_support) {
-        sched_priority = AUDIO_FIFO_THREAD_HIGH_PRIORITY;
-    }
+    sched_priority = AUDIO_FIFO_THREAD_HIGH_PRIORITY;
 
     prctl(PR_SET_NAME, (unsigned long)"outMmapThread");
     aml_set_thread_sched_priority("outMmapThread", pstThread->threadId, sched_priority);
@@ -342,9 +340,13 @@ static int outMmapGetPosition(const struct audio_stream_out *stream,
     position->time_nanoseconds = pstParam->time_nanoseconds;
     position->position_frames = pstParam->u32FramePosition;
     status = mmap_audio_get_client_status(out->mmap_audio_manager, out->mmap_audio_client_id);
+    if (!out->aaudio_low_latency) {
+        // compensate for schedule delay
+        compensate_frames = 1 * out->hal_rate / 1000;
+    }
 
     // nts llp aaudio threshold is high, let audiohal has more empty room.
-    if (out->dev->is_netflix && out->aaudio_low_latency && (position->position_frames > compensate_frames)) {
+    if (out->is_netflix_src_stream && (position->position_frames > compensate_frames)) {
         position->position_frames -= compensate_frames;
     }
 

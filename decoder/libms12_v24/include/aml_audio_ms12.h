@@ -164,6 +164,8 @@ typedef struct AML_MS12_CodecInfo_s
     int s32EnforceTimeslice;
     int s32HeaacAribMode;
     int s32DapContProc;
+    int s32CodecBufFrames;
+    int reserved[64];
 } AML_MS12_CodecInfo_t;
 
 struct dolby_ms12_desc {

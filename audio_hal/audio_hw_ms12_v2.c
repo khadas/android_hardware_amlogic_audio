@@ -88,8 +88,9 @@
 #define MS12_MAIN_INPUT_BUF_NS_UPTHRESHOLD_AC4 (256000000LL)
 
 
-#define MS12_SYS_INPUT_BUF_NS  (64000000LL)
-#define MS12_DEEP_BUF_INPUT_BUF_NS  (64000000LL)  // 512 * 6 frames
+// netflix dual playback, system audio schedule delay is larger.
+#define MS12_SYS_INPUT_BUF_NS  (84000000LL)
+#define MS12_DEEP_BUF_INPUT_BUF_NS  (84000000LL)  // 512 * 8 frames
 
 #define NANO_SECOND_PER_SECOND 1000000000LL
 #define NANO_SECOND_PER_MILLISECOND 1000000LL
@@ -5647,6 +5648,10 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     codec_info.s32HeaacAribMode = 0;
     codec_info.s32RestrictedAd = 0;
 
+    if (aml_out->is_netflix_src_stream) {
+        codec_info.s32CodecBufFrames = 96 * 48;  // 96ms
+        ALOGI("%s : s32CodecBufFrames %d", __func__, codec_info.s32CodecBufFrames);
+    }
     aml_ms12_main_decoder_open(ms12, aml_out->ms12_dec_handle, &codec_info);
 
     if (hal_internal_format == AUDIO_FORMAT_AC4) {
@@ -5748,9 +5753,6 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
             adev
             , ms12
             , drc_hal_internal_format);
-
-        // fix case : main audio decoder is paused
-        dolby_ms12_main_resume(stream);
     }
 
     AM_LOGI(" -- exit --");
@@ -5838,6 +5840,10 @@ int dolby_ms12_main_pause(struct audio_stream_out *stream)
     struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     int ms12_runtime_update_ret = 0;
 
+    if (ms12_dec == NULL || aml_out->is_ms12_main_decoder_disable) {
+        ALOGE("%s ms12_dec(%p), is_ms12_main_decoder_disable %d", __func__, ms12_dec, aml_out->is_ms12_main_decoder_disable);
+        return -1;
+    }
     pthread_mutex_lock(&ms12_dec->main_lock);
     ms12_runtime_update_ret = aml_ms12_decoder_pause(ms12, aml_out->ms12_dec_handle);
     ms12_dec->is_paused = true;
@@ -5886,6 +5892,11 @@ int dolby_ms12_main_resume(struct audio_stream_out *stream)
     struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     int ms12_runtime_update_ret = 0;
 
+    if (ms12_dec == NULL || aml_out->is_ms12_main_decoder_disable) {
+        ALOGE("%s ms12_dec(%p), is_ms12_main_decoder_disable %d", __func__, ms12_dec, aml_out->is_ms12_main_decoder_disable);
+        return -1;
+    }
+
     /*fly audio of NTS appear freeze ~1.5s fail, as send the resume
     **message to ms12 in flush/close_stream interface when exit stream.
     **here do tsync resume, this lead to video pcr not pause.
@@ -5893,6 +5904,7 @@ int dolby_ms12_main_resume(struct audio_stream_out *stream)
     **In addition, just only do tsync resume from resume interface message.
     */
     /*coverity[missing_lock]*/
+    pthread_mutex_lock(&ms12_dec->main_lock);
     if (aml_out->hw_sync_mode
         && (ms12_dec->resume_state == MS12_RESUME_FROM_RESUME)) {
         aml_hwsync_wrap_set_resume(aml_out->hwsync);
@@ -5902,6 +5914,7 @@ int dolby_ms12_main_resume(struct audio_stream_out *stream)
     dolby_ms12_set_pause_flag(false);
     ms12_runtime_update_ret = aml_ms12_decoder_resume(ms12, aml_out->ms12_dec_handle);
     ms12_dec->is_paused = false;
+    pthread_mutex_unlock(&ms12_dec->main_lock);
     ALOGI("%s  ms12_runtime_update_ret:%d", __func__, ms12_runtime_update_ret);
     return 0;
 }
@@ -5912,6 +5925,11 @@ int dolby_ms12_main_flush(struct audio_stream_out *stream) {
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     aml_out->main_input_ns = 0;
+
+    if (ms12_dec == NULL || aml_out->is_ms12_main_decoder_disable) {
+        ALOGE("%s ms12_dec(%p), is_ms12_main_decoder_disable %d", __func__, ms12_dec, aml_out->is_ms12_main_decoder_disable);
+        return -1;
+    }
     /*coverity[missing_lock]*/
     aml_out->ms12_dec_handle->ms12_main_consume_bytes = 0;
 

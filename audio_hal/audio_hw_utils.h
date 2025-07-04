@@ -110,7 +110,11 @@ typedef enum tv_standards_t
     SBTVD,//-24(LUFS/LKFS)
 } tv_standards_t;
 #define AUDIO_FIFO_THREAD_DEFAULT_PRIORITY 5
-#define AUDIO_FIFO_THREAD_HIGH_PRIORITY    7
+// High priority should be larger than vdec-core(priority 51)
+// to make sure audio high precision timer thread can be scheduled in time.
+#define AUDIO_FIFO_THREAD_HIGH_PRIORITY    70
+
+#define AUDIO_RR_THREAD_DEFAULT_PRIORITY   5
 
 #define NETFLIX_FADEIN_MAX_DETECT_TIME_MS  2000
 
@@ -171,6 +175,7 @@ int halformat_convert_to_arcformat(audio_format_t format, uint32_t ch_mask);
 int alsa_device_get_port_index(alsa_device_t alsa_device);
 int aml_set_thread_priority(char *pName, pthread_t threadId);
 int aml_set_thread_sched_priority(char *pName, pthread_t threadId, int sched_priority);
+int aml_set_thread_rr_sched_priority(char *pName, pthread_t threadId, int sched_priority);
 int aml_set_thread_cpuset_policy(int cpuset_policy);
 
 uint32_t out_get_alsa_latency_frames(const struct audio_stream_out *stream);
@@ -349,6 +354,7 @@ inline bool is_dts_format(audio_format_t format) {
 
 void aml_audio_stream_migrate_to_apu(struct aml_stream_out *aml_out);
 void aml_audio_stream_delete_migrate_flag(struct aml_stream_out *aml_out);
+void aml_audio_stream_priority_upgrade(struct aml_stream_out *aml_out, bool real_time);
 bool is_locale_at_United_Kingdom_device();
 
 bool is_aml_chip_support_feature(const char *path);

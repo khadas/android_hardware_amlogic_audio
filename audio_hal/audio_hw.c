@@ -106,7 +106,6 @@
 #include "tv_private_object.h"
 #include "hdmirx_utils.h"
 #include "aml_audio_enhancement.h"
-#include <sys/resource.h>
 #include "audio_mediasync_wrap.h"
 
 #define ENABLE_NANO_NEW_PATH 1
@@ -1288,14 +1287,12 @@ static int out_pause_new (struct audio_stream_out *stream)
         goto exit;
     }
     if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
-        pthread_mutex_lock(&ms12->lock);
         if ((aml_dev->ms12.dolby_ms12_enable == true) && (aml_out->input_bytes_size != 0) &&
             (aml_out->pause_status == false)) {
             dolby_ms12_main_pause(stream);
         } else {
             ALOGI("%s do nothing\n", __func__);
         }
-        pthread_mutex_unlock(&ms12->lock);
     } else if (eDolbyDcvLib == aml_dev->dolby_lib_type) {
         if (aml_dev->useAudioMixer) {
             struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
@@ -1389,13 +1386,11 @@ static int out_resume_new (struct audio_stream_out *stream)
     }
     if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
         if (aml_out->pause_status) {
-            if (aml_dev->ms12.dolby_ms12_enable == true) {
+            if (aml_dev->ms12.dolby_ms12_enable == true && ms12_dec) {
                 if (audio_is_linear_pcm(aml_out->hal_internal_format)) {
                     /*pcm data case, directly send resume message*/
-                    pthread_mutex_lock(&ms12->lock);
                     ms12_dec->resume_state = MS12_RESUME_FROM_RESUME;
                     dolby_ms12_main_resume(stream);
-                    pthread_mutex_unlock(&ms12->lock);
                 } else {
                     /*About resume, we should separate the control message and data stream.
                     **This solution can avoid gap issue,
@@ -1414,9 +1409,9 @@ static int out_resume_new (struct audio_stream_out *stream)
                 ms12_dec->need_resume = true;
             }
         } else {
-            pthread_mutex_lock(&ms12->lock);
-            dolby_ms12_main_resume(stream);
-            pthread_mutex_unlock(&ms12->lock);
+            if (aml_dev->ms12.dolby_ms12_enable == true) {
+                dolby_ms12_main_resume(stream);
+            }
        }
     } else if (eDolbyDcvLib == aml_dev->dolby_lib_type) {
         if (aml_dev->useAudioMixer) {
@@ -1504,8 +1499,7 @@ static int out_flush_new (struct audio_stream_out *stream)
             out->last_hwsync_header_pts = 0;
         }
         //normal pcm(mixer thread) do not flush dolby ms12 input buffer
-        if (continuous_mode(adev) && (out->flags & AUDIO_OUTPUT_FLAG_DIRECT)) {
-            pthread_mutex_lock(&ms12->lock);
+        if (continuous_mode(adev) && ms12_dec && (out->flags & AUDIO_OUTPUT_FLAG_DIRECT)) {
             if (adev->ms12.dolby_ms12_enable)
                 dolby_ms12_main_flush(stream);
 
@@ -1518,7 +1512,6 @@ static int out_flush_new (struct audio_stream_out *stream)
                 ms12_dec->resume_state = MS12_RESUME_FROM_FLUSH;
                 dolby_ms12_main_resume(stream);
             }
-            pthread_mutex_unlock(&ms12->lock);
         }
     } else if (eDolbyDcvLib == adev->dolby_lib_type) {
         int ret = 0;
@@ -3556,8 +3549,7 @@ static void close_ms12_output_main_stream(struct audio_stream_out *stream) {
     struct dolby_ms12_dec_desc *ms12_dec = out->ms12_dec_handle;
 
     /*main stream is closed, close the ms12 main decoder*/
-    if (out->is_ms12_main_decoder) {
-        pthread_mutex_lock(&adev->ms12.lock);
+    if (out->is_ms12_main_decoder && ms12_dec) {
         /*after ms12 lock, dolby_ms12_enable may be cleared with clean up function*/
         if (adev->ms12.dolby_ms12_enable) {
             audio_format_t hal_internal_format = ms12_get_audio_hal_format(out->hal_internal_format);
@@ -3569,7 +3561,6 @@ static void close_ms12_output_main_stream(struct audio_stream_out *stream) {
             dolby_ms12_main_resume(stream);
         }
         /*coverity[double_unlock]*/
-        pthread_mutex_unlock(&adev->ms12.lock);
 
         /*main stream is closed, wait mesg processed*/
         {
@@ -5756,13 +5747,11 @@ int do_output_standby_l(struct audio_stream *stream)
 
     last_pause_status = out->pause_status;
     out->pause_status = false;//clear pause status
-    pthread_mutex_lock(&ms12->lock);
     // ms12 decoder pause status also should be cleared
-    if (last_pause_status && adev->ms12.dolby_ms12_enable) {
+    if (last_pause_status && adev->ms12.dolby_ms12_enable && ms12_dec) {
         ms12_dec->resume_state = MS12_RESUME_FROM_FLUSH;
         dolby_ms12_main_resume((struct audio_stream_out *)stream);
     }
-    pthread_mutex_unlock(&ms12->lock);
 
 #ifdef ENABLE_AEC_APP
     aec_set_spk_running(adev->aec, false);
@@ -6276,11 +6265,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         }
 #endif
         if (!aml_out->b_priority_check && aml_out->is_netflix_src_stream) {
-            if (aml_out->hal_format == AUDIO_FORMAT_E_AC3_JOC) {
-                // Atmos decoder needs more cpu, apply the highest priority in normal schedule class.
-                const int ANDROID_PRIORITY_HIGHEST = -20;
-                setpriority(PRIO_PROCESS, 0, ANDROID_PRIORITY_HIGHEST);
-            }
+            aml_audio_stream_priority_upgrade(aml_out, false);
             aml_out->b_priority_check = true;
         }
     }
@@ -6450,10 +6435,9 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     }
 
     if (write_bytes > 0) {
-        if ((eDolbyMS12Lib == adev->dolby_lib_type) && continuous_mode(adev) && ms12_dec) {
+        if ((eDolbyMS12Lib == adev->dolby_lib_type) && continuous_mode(adev) && ms12_dec && adev->ms12.dolby_ms12_enable) {
             /*SWPL-11531 resume the timer here, because we have data now*/
             /*resume ms12/hwsync here, as we receive the first data*/
-            pthread_mutex_lock(&ms12->lock);
             if (ms12_dec->need_resume) {
                 dolby_ms12_main_resume_prepare(stream);
                 ALOGI("%s resume the ms12 and hwsync", __func__);
@@ -6468,7 +6452,6 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
                 ms12_dec->need_resync = true;
                 ALOGI("resume ms12 and the timer");
             }
-            pthread_mutex_unlock(&ms12->lock);
         }
     }
 
@@ -7399,7 +7382,10 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         pthread_mutex_unlock(&aml_out->parser_MutexLock);
     }
 
-    aml_audio_trace_int("out_write_new", bytes);
+    char trace_tag[32];
+    memset(trace_tag, 0, sizeof(trace_tag));
+    snprintf(trace_tag, sizeof(trace_tag)-1, "out_write_new.%d", aml_out->io_handle);
+    aml_audio_trace_int(trace_tag, bytes);
     /**
      * deal with the device output changes
      * pthread_mutex_lock(&aml_out->lock);
@@ -7480,7 +7466,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         }
     }
 
-    aml_audio_trace_int("out_write_new", 0);
+    aml_audio_trace_int(trace_tag, 0);
 
     if (ret > 0) {
         aml_out->total_write_size += ret;

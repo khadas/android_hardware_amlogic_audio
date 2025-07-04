@@ -45,6 +45,8 @@
 #include <cutils/sched_policy.h>
 #include <sys/utsname.h>
 #include <string.h>
+#include <sys/resource.h>
+
 
 #define ATRACE_TAG ATRACE_TAG_AUDIO
 #include <cutils/trace.h>
@@ -1634,6 +1636,45 @@ void aml_audio_stream_migrate_to_apu(struct aml_stream_out *aml_out)
     AM_LOGI("cpu_%d successfully", bd_config->cpux_affinity_support);
 }
 
+
+void aml_audio_stream_priority_upgrade(struct aml_stream_out *aml_out, bool real_time)
+{
+    int status = 0;
+    cpu_set_t cpuSet;
+    CPU_ZERO(&cpuSet);
+    struct aml_audio_device *adev = aml_out->dev;
+    struct aml_stream_out *ms12_out = (struct aml_stream_out *)adev->ms12_out;
+
+    // don't apply on system/deep buffer audio (it will cause sleep time inaccurate,
+    // thus mediavol test fail)
+    if (aml_out->is_tv_src_stream || aml_out->is_dtv_src_stream || eDolbyMS12Lib != adev->dolby_lib_type) {
+        return;
+    }
+    if (aml_out->is_normal_pcm || aml_out->hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD) {
+        return;
+    }
+
+    // Currently only netflix has dual/triple playback stress test,
+    // need to upgrade thread priority
+    if (!aml_out->is_netflix_src_stream || aml_out->migrated_on_apu) {
+        return;
+    }
+
+    if (real_time) {
+        status = aml_set_thread_rr_sched_priority("writer", pthread_self(), AUDIO_RR_THREAD_DEFAULT_PRIORITY - 2);
+        if (status != 0) {
+            AM_LOGE("aml_set_thread_sched_priority fail");
+            return;
+        }
+    } else {
+        // dual playback: audiohal require more cpu resource.
+        // so apply the highest priority in normal schedule class.
+        const int ANDROID_PRIORITY_HIGHEST = -20;
+        setpriority(PRIO_PROCESS, 0, ANDROID_PRIORITY_HIGHEST);
+    }
+}
+
+
 void aml_audio_stream_delete_migrate_flag(struct aml_stream_out *aml_out)
 {
     struct aml_audio_device *adev = aml_out->dev;
@@ -2266,6 +2307,23 @@ int aml_set_thread_sched_priority(char *pName, pthread_t threadId, int sched_pri
         __func__, __LINE__, pName, ret, policy, params.sched_priority);
     return ret;
 }
+
+int aml_set_thread_rr_sched_priority(char *pName, pthread_t threadId, int sched_priority)
+{
+    struct sched_param  params = {0};
+    int                 ret = 0;
+    int                 policy = SCHED_RR; /* value:2 [pthread.h] */
+    params.sched_priority = sched_priority;
+    ret = pthread_setschedparam(threadId, SCHED_RR, &params);
+    if (ret != 0) {
+        ALOGW("[%s:%d] set scheduled param error, ret:%#x", __func__, __LINE__, ret);
+    }
+    ret = pthread_getschedparam(threadId, &policy, &params);
+    ALOGD("[%s:%d] thread:%s set priority, ret:%d policy:%d priority:%d",
+        __func__, __LINE__, pName, ret, policy, params.sched_priority);
+    return ret;
+}
+
 
 bool is_multi_channel_pcm(struct audio_stream_out *stream) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
