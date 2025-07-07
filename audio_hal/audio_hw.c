@@ -8272,13 +8272,14 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
     } else if (config->role == AUDIO_PORT_ROLE_SINK) {
         enum OUT_PORT outport = OUTPORT_SPEAKER;
         android_dev_convert_to_hal_dev(config->ext.device.type, (int *)&outport);
+        float pre_sink_gain = aml_dev->sink_gain[outport];
         aml_dev->sink_gain[outport] = DbToAmpl(config->gain.values[0] / 100.0);
         if (outport == OUTPORT_ANLG_DOCK_HEADSET || outport == OUTPORT_HDMI_ARC) {
             aml_dev->sink_gain[outport] = 1.0;
         }
         char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
-        AM_LOGI("set sink_gain[%s]: %f, cur_out_devices:%s", outputPort2Str(outport),
-            aml_dev->sink_gain[outport], aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
+        AM_LOGI("set sink_gain[%s]: %f, pre:%f, cur_out_devices:%s", outputPort2Str(outport),
+            aml_dev->sink_gain[outport], pre_sink_gain, aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
 
         /* for both dev->dev and mixer->dev, start volume ease */
         if (outport == OUTPORT_SPEAKER && aml_dev->last_sink_gain[outport] != aml_dev->sink_gain[outport] &&
@@ -8734,6 +8735,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         adev->sink_gain[i] = 1.0;
     }
     adev->sink_gain[OUTPORT_HEADPHONE] = 0;
+    adev->sink_gain[OUTPORT_USB_HEADSET] = 0;
     adev->continuous_audio_mode_default = 0;
     adev->enable_soundbar_mode = 0;
     adev->dual_spdif_support = property_get_bool("ro.vendor.platform.is.dualspdif", false);
