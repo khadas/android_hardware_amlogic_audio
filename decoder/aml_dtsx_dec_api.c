@@ -1520,6 +1520,10 @@ int dtsx_decoder_release_patch(aml_dec_t *aml_dec)
     DCA_CLEAR_STATUS(adev->dts_x.status, DCA_INITED | DCA_PROCESS_HALF_FRAME);
     adev->dts_x.p_dtsx_dec_inst = NULL;
     adev->dts_x.p_dtsx_pp_inst = NULL;
+    memset(&adev->dts_x.core2_pcm_out_info, 0, sizeof(struct pcm_info));
+    adev->dts_x.stream_type = DTSXDECSTRMTYPE_UNKNOWN;
+    adev->dts_x.is_headphone_x = 0;
+
     aml_dec->frame_cnt = 0;
 
     if (aml_dec->decFunc) {
@@ -1530,6 +1534,19 @@ int dtsx_decoder_release_patch(aml_dec_t *aml_dec)
     dtsx_dec = NULL;
 
     return 1;
+}
+
+static inline void _update_foreground_dtsx_instance(dtsx_dec_t *global_dtsx_inst, dtsx_dec_t *fg_dtsx_inst)
+{
+    ///< Update only relevant parameters that will be used globally.
+    global_dtsx_inst->p_dtsx_dec_inst = fg_dtsx_inst->p_dtsx_dec_inst;
+    global_dtsx_inst->p_dtsx_pp_inst = fg_dtsx_inst->p_dtsx_pp_inst;
+    global_dtsx_inst->dtsxHandle.dec_getparameter = fg_dtsx_inst->dtsxHandle.dec_getparameter;
+    global_dtsx_inst->dtsxHandle.dec_getinfo = fg_dtsx_inst->dtsxHandle.dec_getinfo;
+    global_dtsx_inst->dtsxHandle.postprocess_get_out_info = fg_dtsx_inst->dtsxHandle.postprocess_get_out_info;
+    global_dtsx_inst->dtsxHandle.postprocess_get_out_info2 = fg_dtsx_inst->dtsxHandle.postprocess_get_out_info2;
+    global_dtsx_inst->dtsxHandle.postprocess_dynamic_parameter_set = fg_dtsx_inst->dtsxHandle.postprocess_dynamic_parameter_set;
+    DCA_ADD_STATUS(global_dtsx_inst->status, DCA_INITED);
 }
 
 int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int bytes)
@@ -1562,6 +1579,8 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
         ALOGE("[%s:%d] Invalid parameter %s", __func__, __LINE__, DCA_CHECK_NULL_STR(adev));
         return AML_DEC_RETURN_TYPE_FAIL;
     }
+
+    _update_foreground_dtsx_instance(&adev->dts_x, dtsx_dec);
 
     if (bytes > 0) {
         if (_dtsx_debug.fp_input_raw) {
@@ -1825,22 +1844,12 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
 
 uint32_t dtsx_get_out_chmask_internal(dtsx_dec_t *dtsx_dec)
 {
-    ///< not init yet.
-    if (!dtsx_dec->dtsxHandle.postprocess_get_out_info2 || !dtsx_dec->p_dtsx_pp_inst) {
-        return 0;
-    }
-
     return dtsx_dec->core2_pcm_out_info.channel_mask;
 }
 
 int dtsx_get_out_ch_internal(dtsx_dec_t *dtsx_dec)
 {
-    ///< not init yet.
-    if (!dtsx_dec->dtsxHandle.postprocess_get_out_info || !dtsx_dec->p_dtsx_pp_inst)
-        return 0;
-
     return dtsx_dec->core2_pcm_out_info.channel_num;
-
 }
 
 int dtsx_set_out_ch_internal(dtsx_dec_t *dtsx_dec, int ch_num)
