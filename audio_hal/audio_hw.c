@@ -5277,10 +5277,6 @@ static size_t adev_get_input_buffer_size(const struct audio_hw_device *dev __unu
     AM_LOGD("channel_mask(%#x) rate(%d) format:%s(%#x)", config->channel_mask, config->sample_rate,
         audioFormat2Str(config->format), config->format);
 
-    if (check_input_parameters(config->sample_rate, config->format, channel_count, AUDIO_DEVICE_NONE) != 0) {
-        return -EINVAL;
-    }
-
     /* take resampling into account and return the closest majoring
     multiple of 16 frames, as audioflinger expects audio buffers to
     be a multiple of 16 frames */
