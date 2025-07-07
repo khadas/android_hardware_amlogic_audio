@@ -713,13 +713,27 @@ int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device
         }
         port_info->mute = enable;
         break;
-    case AML_AUDIO_DEVICE_OUT_EXTERNAL_SPEAKER:
-        if (enable) {
-            audio_route_apply_path(mgr->ar, "amp_power_off");
-        } else {
-            audio_route_apply_path(mgr->ar, "amp_power");
+    case AUDIO_DEVICE_OUT_WIRED_HEADPHONE:
+        if (!use_fade) { //mute/un-mute speaker by routing
+            if (enable) {
+                audio_route_apply_path(mgr->ar, "headphone_off");
+            } else {
+                audio_route_apply_path(mgr->ar, "headphone");
+            }
+            audio_route_update_mixer(mgr->ar);
+        } else { //mute/un-mute speaker by fade HW
+            if (enable) {
+                // Need reset fading status, keep alsa mixer and audio route same status.
+                audio_route_apply_path(mgr->ar, "headphone_fadein");
+                audio_route_update_mixer(mgr->ar);
+                audio_route_apply_path(mgr->ar, "headphone_fadeout");
+            } else {
+                audio_route_apply_path(mgr->ar, "headphone_fadein");
+            }
+            audio_route_update_mixer(mgr->ar);
+            port_info->fade_mute = enable;
         }
-        audio_route_update_mixer(mgr->ar);
+        port_info->mute = enable;
         break;
     default:
         ret = -EINVAL;

@@ -6423,6 +6423,9 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
             aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPEAKER, 300 /*ms*/);
         }
+        if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE)) {
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, 300 /*ms*/);
+        }
     }
 
     /* here to check if the audio output routing changed. */
@@ -6734,7 +6737,6 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
                 }
                 set_arc_hdmi_updated(adev, false);
                 adev->a2dp_updated = 0;
-                adev->digital_audio_mode_updated = 0;
                 set_HDMI_reconnected_flag(adev, false);
                 need_reconfig_output = true;
             }
@@ -6911,6 +6913,16 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
             aml_dump_audio_bitstreams("/data/vendor/audiohal/mixerAux.raw", buffer, bytes);
         }
     }
+    if (adev->digital_audio_mode_updated) {
+        if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPEAKER, 300 /*ms*/);
+        }
+        if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE)) {
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, 300 /*ms*/);
+        }
+        adev->digital_audio_mode_updated = false;
+    }
+
     aml_out->input_bytes_size += bytes;
     if (useAudioMixer == false) {
         // out_write_pcm_to_AudioMixer has updated frame_write_sum, don't add twice
