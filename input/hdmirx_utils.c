@@ -338,6 +338,74 @@ static int update_dolby_MAT_decoding_cap_for_dolby_MAT_and_dolby_TRUEHD_sad(
     return ret;
 }
 
+static void update_DTS_decoding_cap_for_dts_and_dtshd_sad(char *target_EDID_array, char *EDID_cur_array, int *target_edid_len)
+{
+    /* Keep the default DTS edid when update to AVR under bypass mode. */
+    char AudioFormatCodes = 0;
+    int available_edid_len = 0;
+    char dts_sad[3] = {0};
+    char dtshd_sad[3] = {0};
+    ///< Get default dts and dts-hd sad.
+    for (int n = 0; n < (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE) / SAD_SIZE; n++) {
+        AudioFormatCodes = (EDID_cur_array[SAD_SIZE * n] >> AUDIO_FORMAT_CODE_BYTE1_BIT3) & 0xF;
+        if (AudioFormatCodes == AML_HDMI_FORMAT_DTS) {
+            dts_sad[0] = EDID_cur_array[SAD_SIZE * n];
+            dts_sad[1] = EDID_cur_array[SAD_SIZE * n + 1];
+            dts_sad[2] = EDID_cur_array[SAD_SIZE * n + 2];
+            continue;
+        }
+        if (AudioFormatCodes == AML_HDMI_FORMAT_DTSHD) {
+            dtshd_sad[0] = EDID_cur_array[SAD_SIZE * n];
+            dtshd_sad[1] = EDID_cur_array[SAD_SIZE * n + 1];
+            dtshd_sad[2] = EDID_cur_array[SAD_SIZE * n + 2];
+            continue;
+        }
+        if (dts_sad[0] && dtshd_sad[0])
+            break;
+    }
+
+    memcpy(EDID_cur_array, target_EDID_array, *target_edid_len + TLV_HEADER_SIZE);
+    ///< Use the TV's dts/dts-hd edid to replace the part in the AVR.
+    for (int n = 0; n < *target_edid_len / SAD_SIZE; n++) {
+        AudioFormatCodes = (EDID_cur_array[TLV_HEADER_SIZE + SAD_SIZE * n] >> AUDIO_FORMAT_CODE_BYTE1_BIT3) & 0xF;
+        if (AudioFormatCodes == AML_HDMI_FORMAT_DTS && dts_sad[0] != 0) {
+            EDID_cur_array[TLV_HEADER_SIZE + SAD_SIZE * n]      = dts_sad[0];
+            EDID_cur_array[TLV_HEADER_SIZE + SAD_SIZE * n + 1]  = dts_sad[1];
+            EDID_cur_array[TLV_HEADER_SIZE + SAD_SIZE * n + 2]  = dts_sad[2];
+            AM_LOGI("update to default dts_sad[%x %x %x]", dts_sad[0], dts_sad[1], dts_sad[2]);
+            dts_sad[0] = dts_sad[1] = dts_sad[2] = 0;
+            continue;
+        }
+        if (AudioFormatCodes == AML_HDMI_FORMAT_DTSHD && dtshd_sad[0] != 0) {
+            EDID_cur_array[TLV_HEADER_SIZE + SAD_SIZE * n]      = dtshd_sad[0];
+            EDID_cur_array[TLV_HEADER_SIZE + SAD_SIZE * n + 1]  = dtshd_sad[1];
+            EDID_cur_array[TLV_HEADER_SIZE + SAD_SIZE * n + 2]  = dtshd_sad[2];
+            AM_LOGI("update to default dtshd_sad[%x %x %x]", dtshd_sad[0], dtshd_sad[1], dtshd_sad[2]);
+            dtshd_sad[0] = dtshd_sad[1] = dtshd_sad[2] = 0;
+            continue;
+        }
+    }
+
+    ///< If there is no DTS/DTS-HD edid in the AVR, append the TV's DTS/DTS-HD edid.
+    available_edid_len = *target_edid_len;
+    if (dts_sad[0] != 0) {
+        memcpy(EDID_cur_array + available_edid_len + TLV_HEADER_SIZE, dts_sad, SAD_SIZE);
+        available_edid_len += SAD_SIZE;
+        AM_LOGI("Append dts sad to AVR edid and prepare to update to hdmirx.");
+    }
+    if (dtshd_sad[0] != 0) {
+        memcpy(EDID_cur_array + available_edid_len + TLV_HEADER_SIZE, dtshd_sad, SAD_SIZE);
+        available_edid_len += SAD_SIZE;
+        AM_LOGI("Append dtshd sad to AVR edid and prepare to update to hdmirx.");
+    }
+
+    unsigned int *ptr = (unsigned int *)EDID_cur_array;
+    ptr[0] = 0;
+    ptr[1] = available_edid_len;
+
+    *target_edid_len = available_edid_len;
+}
+
 static void send_arc_format_info(struct audio_hw_device *dev, uint8_t *descriptor, int length)
 {
     struct aml_audio_device *adev = (struct aml_audio_device *) dev;
@@ -539,9 +607,16 @@ int update_edid_after_edited_audio_sad(struct audio_hw_device *dev)
     }
 
     if (AML_DIGITAL_AUDIO_MODE_BYPASS == adev->digital_audio_mode) {
+        /* get the default EDID audio array */
+        char EDID_cur_array[EDID_ARRAY_MAX_LEN] = {0};
+        const char *default_edid_str = get_default_edid_str(adev);
+        memcpy(EDID_cur_array, default_edid_str, EDID_ARRAY_MAX_LEN);
+        int available_edid_len = hdmi_desc->EDID_length;
+        update_DTS_decoding_cap_for_dts_and_dtshd_sad(hdmi_desc->target_EDID_array, EDID_cur_array, &available_edid_len);
+
         /* update the AVR's EDID */
-        write_new_edid_to_hdmirx(dev, (void *)&hdmi_desc->target_EDID_array[0], hdmi_desc->EDID_length);
-        ALOGI("Bypass mode!, update AVR EDID.");
+        write_new_edid_to_hdmirx(dev, (void *)&EDID_cur_array[0], available_edid_len);
+        AM_LOGI("Bypass mode!, update AVR EDID(Except DTS edid).");
     } else if (AML_DIGITAL_AUDIO_MODE_AUTO == adev->digital_audio_mode) {
         /* get the default EDID audio array */
         char EDID_cur_array[EDID_ARRAY_MAX_LEN] = {0};
