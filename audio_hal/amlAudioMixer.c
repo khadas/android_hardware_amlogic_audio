@@ -854,7 +854,7 @@ static int mixer_update_tstamp(struct amlAudioMixer *audio_mixer)
             //for cts SWPL-216740
             if (in_port->is_hwsync && in_port->bytes_to_insert >= in_port->data_len_bytes) {
                 avail = in_port->last_avail;
-                AM_LOGD("in_port:%p  avail remain unchanged during insert zero data",in_port,avail);
+                AM_LOGD("in_port:%p  avail remain unchanged during insert zero data",in_port);
             }
             in_port->last_avail = avail;
 
