@@ -8304,8 +8304,8 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
     ALOGI("[%s] id:%d, dev:%s, role:%s, device:%s, gain:%d, index:%d", __func__, config->id,
         audioDevType2Str(config->ext.device.type), audioPortRole2Str(config->role),
         audioPortType2Str(config->type), config->gain.values[0], config->gain.index);
-    if (!found) {
-        AM_LOGW("no available patch was found.");
+    if (!found && config->role != AUDIO_PORT_ROLE_SINK) {
+        AM_LOGW("not sink, and no available patch was found, ignore");
         return -EINVAL;
     }
 
