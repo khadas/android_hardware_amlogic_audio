@@ -146,7 +146,7 @@ ndk::ScopedAStatus BalanceSw::getParameterSpecific(const Parameter::Id& id, Para
     auto tag = id.getTag();
     if (tag != Parameter::Id::vendorEffectTag) {
         ALOGD("%s() Parameter::Id not contain vendorEffectTag");
-        return ndk::ScopedAStatus::fromStatus(::android::BAD_VALUE);
+        return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "BalanceUnsupport");
     }
 
     int32_t ret = 0;
@@ -154,8 +154,8 @@ ndk::ScopedAStatus BalanceSw::getParameterSpecific(const Parameter::Id& id, Para
     Parameter outAidlParam;
     ret = mEffectPram->getParametersFromLegacyEffect(inAidlParam, outAidlParam);
     if (ret != 0) {
-        ALOGD("%s() get legacy parameter failed!", __func__);
-        return ndk::ScopedAStatus::fromStatus(::android::BAD_VALUE);
+        ALOGD("%s() Unsupport Parameter: %s", __func__, inAidlParam.toString().c_str());
+        return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "BalanceUnsupport");
     }
 
     *specific = outAidlParam.get<Parameter::Tag::specific>();

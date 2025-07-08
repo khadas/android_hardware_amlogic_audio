@@ -142,11 +142,11 @@ ndk::ScopedAStatus VirtualxSw::setParameterSpecific(const Parameter::Specific& s
 }
 
 ndk::ScopedAStatus VirtualxSw::getParameterSpecific(const Parameter::Id& id, Parameter::Specific* specific) {
-    ALOGD("+%s()", __func__);
+    ALOGV("+%s()", __func__);
     auto tag = id.getTag();
     if (tag != Parameter::Id::vendorEffectTag) {
         ALOGD("%s() Parameter::Id not contain vendorEffectTag");
-        return ndk::ScopedAStatus::fromStatus(::android::BAD_VALUE);
+        return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "Unsupport");
     }
 
     int32_t ret = 0;
@@ -154,13 +154,13 @@ ndk::ScopedAStatus VirtualxSw::getParameterSpecific(const Parameter::Id& id, Par
     Parameter outAidlParam;
     ret = mEffectPram->getParametersFromLegacyEffect(inAidlParam, outAidlParam);
     if (ret != 0) {
-        ALOGD("%s() get legacy parameter failed!", __func__);
-        return ndk::ScopedAStatus::fromStatus(::android::BAD_VALUE);
+        ALOGD("%s() Unsupport Parameter: %s", __func__, inAidlParam.toString().c_str());
+        return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "Unsupport");
     }
 
     *specific = outAidlParam.get<Parameter::Tag::specific>();
 
-    ALOGD("-%s()", __func__);
+    ALOGV("-%s()", __func__);
     return ndk::ScopedAStatus::ok();
 }
 

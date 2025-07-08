@@ -61,7 +61,12 @@
              aidl::android::legacy2aidl_EffectParameterReader_VendorExtension(param));
      Parameter::Id id = UNION_MAKE(Parameter::Id, vendorEffectTag, extId);
      Parameter aidlParam;
-     RETURN_STATUS_IF_ERROR(statusTFromBinderStatus(mEffect->getParameter(id, &aidlParam)));
+     int ret = statusTFromBinderStatus(mEffect->getParameter(id, &aidlParam));
+     if (ret != NO_ERROR) {
+        ALOGE("%s() Line:%d unsupport param %s", __func__, __LINE__, param.toString().c_str());
+        param.setStatus(BAD_VALUE);
+        return BAD_VALUE;
+     }
      // copy the AIDL extension data back to effect_param_t
      return VALUE_OR_RETURN_STATUS(
              ::aidl::android::aidl2legacy_Parameter_EffectParameterWriter(aidlParam, param));
