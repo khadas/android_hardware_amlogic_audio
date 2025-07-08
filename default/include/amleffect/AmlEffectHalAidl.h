@@ -49,8 +49,6 @@ public:
         AML_EFFECT_NUM_MAX = AML_EFFECT_VIRTUALX,
     };
 
-    static std::string gAmlEffectNames[AML_EFFECT_NUM_MAX + 1];
-
     // Can not be constructed directly by clients.
     AmlEffectHalAidl(const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& effect,
                     int32_t sessionId,
@@ -75,7 +73,7 @@ public:
     ::android::status_t process();
 
     //process for external buffer
-    ::android::status_t processForData(void *data, size_t bytes);
+    ::android::status_t processForData(void *data, size_t bytes, int channels);
 
     // Send a command and receive a response to/from effect engine.
     ::android::status_t command(uint32_t cmdCode, uint32_t cmdSize, void* pCmdData, uint32_t* replySize, void* pReplyData);
@@ -123,6 +121,8 @@ private:
     std::string mEffectName;
     int mEffectType;
     int mInsertSeq;
+    int mInputChannel;
+    int mOutputChannel;
 
     ::android::sp<::android::EffectBufferHalInterface> mInBuffer, mOutBuffer;
 

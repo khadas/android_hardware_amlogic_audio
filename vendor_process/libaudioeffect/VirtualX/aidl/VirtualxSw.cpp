@@ -52,6 +52,8 @@ using aidl::android::media::audio::common::AudioUuid;
 using ::android::status_t;
 using ::android::effect::utils::EffectParamReader;
 
+#define  PARAM_CHANNEL_NUM   299
+
 inline AudioUuid stringToUuid(const char* str) {
     AudioUuid uuid{};
     uint32_t tmp[10];
@@ -137,6 +139,42 @@ ndk::ScopedAStatus VirtualxSw::setParameterSpecific(const Parameter::Specific& s
     Parameter aidlParam;
     aidlParam.set<Parameter::specific>(specific);
     int32_t ret = mEffectPram->setParametersToLegacyEffect(aidlParam);
+    if (ret == 0) {
+        uint32_t reqParamSize = sizeof(effect_param_t) + sizeof(int);//Request Param: p(int)
+        std::vector<uint8_t> reqParamBuffer(reqParamSize, 0);
+        effect_param_t* reqParamData = reinterpret_cast<effect_param_t*>(reqParamBuffer.data());
+        reqParamData->psize = sizeof(int);
+        reqParamData->vsize = sizeof(int);
+        reqParamData->status = 0;
+        int32_t *pParamCmd = (int32_t *)reqParamData->data;
+        *pParamCmd = PARAM_CHANNEL_NUM;
+        //int32_t *pParamValue = (int32_t *)((uint8_t*)reqParamData->data + reqParam->psize));
+        int replyParamSize = sizeof(effect_param_t) + sizeof(int) + sizeof(int);
+        std::vector<uint8_t> replyParamBuffer(replyParamSize, 0);
+        effect_param_t* replyParamData = reinterpret_cast<effect_param_t*>(replyParamBuffer.data());
+        replyParamData->psize = sizeof(int);
+        replyParamData->vsize = sizeof(int);
+        replyParamData->status = 0;
+        uint32_t replySize = replyParamSize;
+        int32_t ret = mLcEffectIns->command(EFFECT_CMD_GET_PARAM,
+                                    reqParamSize,
+                                    reqParamData,
+                                    &replySize,
+                                    replyParamData);
+        if (ret == 0) {
+            ret = replyParamData->status;
+            if (ret == 0) {
+                int *pReplyValue = (int*)((uint8_t*)replyParamData->data + replyParamData->psize);
+                int newInputChannels = *pReplyValue;
+                mInputDataChannels = newInputChannels;
+                ALOGD("%s() VX_J_4 get PARAM_CHANNEL_NUM OK, mInputDataChannels:%d", __func__, mInputDataChannels);
+            } else {
+                ALOGW("%s() VX_J_4 get PARAM_CHANNEL_NUM Fail, reply->status:%d", __func__, ret);
+            }
+        } else {
+            ALOGD("%s() VX_J_4 get PARAM_CHANNEL_NUM Fail!, mInputDataChannels:%d", __func__, mInputDataChannels);
+        }
+    }
     ALOGD("-%s() ret:%d", __func__, ret);
     return ndk::ScopedAStatus::ok();
 }
@@ -188,7 +226,7 @@ std::shared_ptr<EffectContext> VirtualxSw::createContext(const Parameter::Common
     }
 
     mEffectPram = std::make_shared<AmlEffectParamConverter>(mLcEffectIns);
-
+    mInputDataChannels = 2;
     LOG(DEBUG) << __func__ << ": Virtualx, ret: " << ret;
     return mContext;
 }
@@ -205,10 +243,12 @@ RetCode VirtualxSw::releaseContext() {
     return RetCode::SUCCESS;
 }
 
+#if 0
 // Processing method running in EffectWorker thread.
 IEffect::Status VirtualxSw::effectProcessImpl(float* in, float* out, int samples) {
     //LOG(DEBUG) << __func__ << " in " << in << " out " << out << " samples " << samples;
-    size_t frameCount = samples / 2/* 2 channels*/;
+    const int outputChannels = 2; /* fixed 2 channels*/
+    size_t frameCount = samples / mInputDataChannels;
     audio_buffer_t inBuffer;
     audio_buffer_t outBuffer;
     inBuffer.frameCount = frameCount;
@@ -218,7 +258,32 @@ IEffect::Status VirtualxSw::effectProcessImpl(float* in, float* out, int samples
 
     mLcEffectIns->process(&inBuffer, &outBuffer);
 
-    return {STATUS_OK, samples, samples};
+    int32_t producedSamples = mInputDataChannels == 2 ? samples : (samples / (mInputDataChannels / outputChannels));
+
+    IEffect::Status retStatus = {STATUS_OK, samples, producedSamples};
+    LOG(DEBUG) << __func__ << ": " << retStatus.toString();
+    return retStatus;
+}
+#endif
+
+IEffect::Status VirtualxSw::effectProcessImpl(float* in, float* out, int samples) {
+    //LOG(DEBUG) << __func__ << " in " << in << " out " << out << " samples " << samples;
+    const int outputChannels = 2; /* fixed 2 channels*/
+    size_t frameCount = samples / mInputDataChannels;
+    audio_buffer_t inBuffer;
+    audio_buffer_t outBuffer;
+    inBuffer.frameCount = frameCount;
+    outBuffer.frameCount = frameCount;
+    inBuffer.raw = (void*) in;
+    outBuffer.raw = (void*) out;
+
+    mLcEffectIns->process(&inBuffer, &outBuffer);
+
+    //int32_t producedSamples = mInputDataChannels == 2 ? samples : (samples / (mInputDataChannels / outputChannels));
+
+    IEffect::Status retStatus = {STATUS_OK, samples, samples};
+    //LOG(DEBUG) << __func__ << ": " << retStatus.toString();
+    return retStatus;
 }
 
 }  // namespace aidl::android::hardware::audio::effect

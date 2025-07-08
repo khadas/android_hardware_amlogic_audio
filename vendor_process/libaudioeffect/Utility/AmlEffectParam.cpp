@@ -54,6 +54,10 @@ public:
 
     effect_param_t* get() const { return mParam; }
 
+    void dupTo(ScopedEffectParam &dest) {
+        memcpy(dest.get(), get() ,sizeof(effect_param_t));
+    }
+
     ScopedEffectParam(const ScopedEffectParam&) = delete;
     ScopedEffectParam& operator=(const ScopedEffectParam&) = delete;
 

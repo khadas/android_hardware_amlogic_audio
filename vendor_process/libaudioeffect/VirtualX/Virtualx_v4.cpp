@@ -2681,6 +2681,9 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
                 pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
+
+            Virtualx_reset(pContext);
+
             set_done = true;
             uint32_t chmask = *(uint32_t *)pValue;
             int inmode = 0;
@@ -3019,7 +3022,7 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
     vxdata *data = &pContext->gvxdata;
     const char *valueStr = NULL;
     int ret = 0;
-
+    ALOGD("%s() Param:%d pValueSize:%d", __func__, param ,*pValueSize);
     if (*pValueSize < sizeof(uint32_t)) {
         *pValueSize = 0;
         return -EINVAL;
@@ -3110,6 +3113,17 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
         *(uint32_t *) pValue = (value == 1 ? 0 : 1);
         ALOGD("%s: Get TruBass Enable:%d", __func__, value);
     break;
+    case PARAM_CHANNEL_NUM:
+        if (!pContext->gVXLibHandler) {
+            *(uint32_t *) pValue = 2;
+            value = 2;
+        } else {
+            *(uint32_t *) pValue = pContext->effect_ch_in;
+            value = pContext->effect_ch_in;
+        }
+        ret = 0;
+        ALOGD("%s: Get Input channels:%d", __func__, value);
+    break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
         ret = -EINVAL;
@@ -3171,14 +3185,16 @@ static int Virtualx_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmd
             *replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + 8 * sizeof(float)) &&
             *replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + 10 * sizeof(float)) &&
             *replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + 6 * sizeof(float)) &&
-            *replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + 3 * sizeof(float))))
+            *replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + 3 * sizeof(float)))) {
+            ALOGW("cmdSize:%d replySize:%d sizeof(effect_param_t):%d", cmdSize, *replySize, sizeof(effect_param_t));
             return -EINVAL;
+        }
         p = (effect_param_t *)pCmdData;
         memcpy(pReplyData, pCmdData, sizeof(effect_param_t) + p->psize);
         p = (effect_param_t *)pReplyData;
 
         voffset = ((p->psize - 1) / sizeof(int32_t) + 1) * sizeof(int32_t);
-
+        ALOGD("%s() voffset:%d",__func__, voffset);
         p->status = Virtualx_getParameter(pContext, p->data, (size_t  *)&p->vsize, p->data + voffset);
         *replySize = sizeof(effect_param_t) + voffset + p->vsize;
         break;
@@ -3240,6 +3256,7 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
     if (pContext == NULL) {
         return -EINVAL;
     }
+
     pthread_mutex_lock(&virtualx_mutex);
     if (inBuffer == NULL || inBuffer->raw == NULL ||
         outBuffer == NULL || outBuffer->raw == NULL ||
@@ -3289,6 +3306,7 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
             *out++ = *in++;
             *out++ = *in++;
         }
+
         pthread_mutex_unlock(&virtualx_mutex);
         return 0;
     }

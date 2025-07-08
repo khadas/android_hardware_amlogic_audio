@@ -111,6 +111,8 @@ protected:
     std::vector<::android::sp<effect::AmlEffectHalAidl>> mSortedEffects;
     std::map<AmlEffectKey, ::android::sp<effect::AmlEffectHalAidl>> mEffectClientsMap;
     ::android::sp<effect::AmlEffectHalAidl> mVirtualxEffect;
+    bool mVxIsRunning;
+    int mVxInputChannels;
     std::mutex mEffectMutex;
 };
 

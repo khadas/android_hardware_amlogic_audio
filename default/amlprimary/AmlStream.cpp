@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+#include "system/audio_effect.h"
+#include <cerrno>
+#include <cstdint>
 #define LOG_TAG "AHAL_AmlStream"
 #include <android-base/logging.h>
 #include <android-base/properties.h>
@@ -75,6 +78,17 @@ AmlEffectCallbacks AmlStream::LegacyEffectCallbacks = {
     .command = &AmlStream::nativeCommand,
     .vxExtProcess = &AmlStream::nativeVxExtProcess,
 };
+
+enum aml_sub_effect_cmd_of_stream_t {
+    SUB_CMD_OF_STREAM_VX_RUNNING = 0x1,
+    SUB_CMD_OF_STREAM_VX_CHANNELS = 0x1 << 1,
+};
+
+enum aml_aidl_cmd_to_object_t {
+    CMD_TO_AIDL_EFFECT = 6,
+    CMD_TO_AIDL_STREAM = 7,
+};
+
 
 AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stream_out_t* HWStreamOut,audio_stream_in_t* HWStreamIn,AmlModule* amlModule)
     : StreamCommonImpl(context, metadata),
@@ -352,7 +366,12 @@ ndk::ScopedAStatus AmlStream::setVendorParameters(
     }
 
     for (const auto& amlEffect : mSortedEffects) {
-        amlEffect->processForData(buffer, bytes);
+        if (amlEffect->getType() == AmlEffectHalAidl::AML_EFFECT_VIRTUALX && (mVxInputChannels == 6 || mVxInputChannels == 8)) {
+            //bypass virtualx multi-channel processing
+            continue;
+        }
+        amlEffect->processForData(buffer, bytes, 2);
+        //ALOGD("%s() owner:%p bytes:%d type:%d mVxInputChannels:%d", __func__, this, bytes, amlEffect->getType(), mVxInputChannels);
     }
     return 0;
 }
@@ -368,8 +387,8 @@ ndk::ScopedAStatus AmlStream::setVendorParameters(
         ALOGW("%s() Warning, Virtualx is NULL!", __func__);
         return 0;
     }
-
-    mVirtualxEffect->processForData(buffer, bytes);
+    //ALOGW("%s() owner:%p bytes:%d channels:%d", __func__, this, bytes, mVxInputChannels);
+    mVirtualxEffect->processForData(buffer, bytes, mVxInputChannels);
     return 0;
 }
 
@@ -381,13 +400,46 @@ ndk::ScopedAStatus AmlStream::setVendorParameters(
                               void* pReplyData) {
 
     std::lock_guard<std::mutex> lock(mEffectMutex);
-    ::android::sp<effect::AmlEffectHalAidl> effectClient = getEffectClient_l(type);
-    if (!effectClient) {
-        ALOGW("%s() Warning! Can't fine EffectClient for type:%d", __func__, type);
-        return -EINVAL;
-    }
+    int ret = 0;
 
-    int ret = effectClient->command(cmdCode, cmdSize, pCmdData, replySize, pReplyData);
+    switch (type) {
+        case CMD_TO_AIDL_EFFECT: {
+            auto effectClient = getEffectClient_l(type);
+            if (!effectClient) {
+                ALOGW("%s: Can't find EffectClient for type: %d", __func__, type);
+                return -EINVAL;
+            }
+            ret = effectClient->command(cmdCode, cmdSize, pCmdData, replySize, pReplyData);
+            ALOGD("%s: VX_J_2 CMD_TO_AIDL_EFFECT, ret: %d", __func__, ret);
+            break;
+        }
+        case CMD_TO_AIDL_STREAM: {
+            constexpr size_t kMinCmdSize = sizeof(effect_param_t) + 2 * sizeof(int32_t);
+            if (cmdSize < kMinCmdSize) {
+                ALOGE("%s: Invalid cmdSize: %zu", __func__, cmdSize);
+                return -EINVAL;
+            }
+            auto* pLcParam = static_cast<effect_param_t*>(pCmdData);
+            int32_t param = *reinterpret_cast<int32_t*>(pLcParam->data);
+            int32_t paramValue = *reinterpret_cast<int32_t*>(static_cast<char*>(pLcParam->data) + pLcParam->psize);
+            switch (param) {
+                case SUB_CMD_OF_STREAM_VX_RUNNING:
+                    mVxIsRunning = true;
+                    break;
+                case SUB_CMD_OF_STREAM_VX_CHANNELS:
+                    mVxInputChannels = paramValue;
+                    break;
+                default:
+                    ALOGW("%s: Unknown Param: %d, ParamValue: %d", __func__, param, paramValue);
+                    break;
+            }
+            ALOGD("%s: VX_J_3 CMD_TO_AIDL_STREAM, Param: %d, ParamValue: %d, mVxInputChannels: %d", __func__, param, paramValue, mVxInputChannels);
+            break;
+        }
+        default:
+            ALOGW("%s: Unsupported Object type: %d", __func__, type);
+            break;
+    }
     return ret;
 }
 
@@ -473,6 +525,7 @@ ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::h
 
     if ((mEffectClientsMap.size() == 0) && (mHWStreamOut != nullptr)) {
         ALOGD("+%s() register post-processing", __func__);
+        mVxInputChannels = 2;
         mHWStreamOut->set_callback(mHWStreamOut, (stream_callback_t)(&LegacyEffectCallbacks), this);
         ALOGD("-%s() register post-processing: %p", __func__, reinterpret_cast<void*>(&AmlStream::nativeCProcess));
     }
@@ -492,7 +545,6 @@ ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::h
 
 ndk::ScopedAStatus AmlStream::removeEffect(const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& effect)
 {
-
     std::lock_guard<std::mutex> lock(mEffectMutex);
     if (effect == nullptr) {
         LOG(ERROR) << __func__ << ": Warning! effect is null, remaining effects:" << mEffectClientsMap.size();

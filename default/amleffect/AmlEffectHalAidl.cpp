@@ -66,7 +66,7 @@ static struct AmlEffectSeqDes gAmlEffectSeqList[] = {
     {
         .type = AmlEffectHalAidl::AML_EFFECT_VIRTUALX,
         .seq = 0, /* insert on the head of Effect chain */
-        .name = "VirtualX",
+        .name = "Virtualx",
     },
     {
         .type = AmlEffectHalAidl::AML_EFFECT_HPEQ,
@@ -105,15 +105,6 @@ static struct AmlEffectSeqDes gAmlEffectSeqList[] = {
     },
 };
 
-std::string AmlEffectHalAidl::gAmlEffectNames[] = {
-    [AmlEffectHalAidl::AML_EFFECT_BALANCE]         = "Balance",
-    [AmlEffectHalAidl::AML_EFFECT_HPEQ]            = "Hpeq",
-    [AmlEffectHalAidl::AML_EFFECT_TREBLE_BASS]     = "TrebleBass",
-    [AmlEffectHalAidl::AML_EFFECT_VIRTUAL_SURROUND]= "Virtualsurround",
-    [AmlEffectHalAidl::AML_EFFECT_DPE]             = "DPE",
-    [AmlEffectHalAidl::AML_EFFECT_DAP]             = "MS12v2 DAP",
-    [AmlEffectHalAidl::AML_EFFECT_VIRTUALX]        = "Virtualx",
-};
 
 AmlEffectHalAidl::AmlEffectHalAidl(const std::shared_ptr<IEffect>& effect,
                                 int32_t sessionId,
@@ -130,6 +121,8 @@ AmlEffectHalAidl::AmlEffectHalAidl(const std::shared_ptr<IEffect>& effect,
     assert(mEffect != nullptr);
     createAidlConversion(effect, sessionId, ioId, desc);
     mEffectType = nameToType(mEffectName);
+    mInputChannel = 2;
+    mOutputChannel = 2;
     ALOGD("%s() mEffectName:%s type:%d", __func__, mEffectName.c_str(), mEffectType);
 }
 
@@ -158,9 +151,14 @@ AmlEffectHalAidl::~AmlEffectHalAidl() {
         ALOGW("%s() GET_CONFIG fail! using default config!", __func__);
     }
 
+    int max_input_channels = 2;
+    if (mEffectType == AmlEffectHalAidl::AML_EFFECT_VIRTUALX) {
+        max_input_channels = 8;
+    }
+
     //allocate and assign input / output buffer
     const int PROCESSING_FRAME_COUNT = std::max(mConfig.inputCfg.buffer.frameCount, mConfig.outputCfg.buffer.frameCount);
-    const int numSamples = PROCESSING_FRAME_COUNT * 2 /* channels */;
+    const int numSamples = PROCESSING_FRAME_COUNT * max_input_channels /* channels */;
     ::android::sp<EffectBufferHalInterface> halInBuffer, halOutBuffer;
     status = this->allocateBuffer(numSamples * sizeof(float), &halInBuffer);
     if (status != 0) {
@@ -211,29 +209,41 @@ status_t AmlEffectHalAidl::createAidlConversion(std::shared_ptr<IEffect> effect,
 }
 
 
-::android::status_t AmlEffectHalAidl::processForData(void *data, size_t bytes)
+::android::status_t AmlEffectHalAidl::processForData(void *data, size_t bytes, int channels)
 {
+    bool isChannelChanged = false;
+    if (mInputChannel != channels) {
+        mInputChannel = channels;
+        isChannelChanged = true;
+    }
+    const size_t channelConvertRatio = mInputChannel / mOutputChannel;
     const size_t maxSendSamples = mInBuffer->audioBuffer()->frameCount;
     const size_t maxSendBytes = maxSendSamples * 2 * sizeof(int32_t);
     size_t leftBytes = bytes;
-    size_t handleSize = 0;
-    size_t handleFrame = 0;
-    uint8_t *readPos = static_cast<uint8_t*>(data);
-    uint8_t *writePos = static_cast<uint8_t*>(data);
-    //ALOGD("+%s() update frames:%d",__func__, frameCount);
+    size_t consumedBytes = 0;
+    size_t consumedFrames = 0;
+    size_t outBytes = 0;
+    uint8_t *sourceData = static_cast<uint8_t*>(data);
+    uint8_t *destData = static_cast<uint8_t*>(data);
+    if (isChannelChanged) ALOGI("+%s() inBytes:%d channelConvertRatio:%d",__func__, bytes, channelConvertRatio);
     do {
-        handleSize = std::min(maxSendBytes, leftBytes);
-        handleFrame = handleSize / (2 * sizeof(int32_t));
-        mInBuffer->setExternalData(readPos);
-        mInBuffer->setFrameCount(handleFrame);
-        mInBuffer->update(handleSize);
+        consumedBytes = std::min(maxSendBytes, leftBytes);
+        consumedFrames = consumedBytes / (2 * sizeof(int32_t));
+        mInBuffer->setExternalData(sourceData);
+        mInBuffer->setFrameCount(consumedFrames);
+        mInBuffer->update(consumedBytes);
+
         process();
-        memcpy(writePos, mInBuffer->audioBuffer()->raw, handleSize);
-        leftBytes -= handleSize;
-        readPos += handleSize;
-        writePos += handleSize;
-    } while( leftBytes > 0 );
-    //ALOGD("-%s() commit frames:%d",__func__, frameCount);
+
+        size_t producedBytes = consumedBytes / channelConvertRatio;
+        memcpy(destData, mInBuffer->audioBuffer()->raw, producedBytes);
+
+        leftBytes -= consumedBytes;
+        sourceData += consumedBytes;
+        destData += producedBytes;
+        outBytes += producedBytes;
+    } while ( leftBytes > 0 );
+    if (isChannelChanged) ALOGI("-%s() leftBytes:%d channelConvertRatio:%d",__func__, bytes, channelConvertRatio);
     return 0;
 }
 
@@ -284,7 +294,7 @@ size_t AmlEffectHalAidl::writeToHalInputFmqAndSignal(const std::shared_ptr<::and
     }
 
     const size_t fmqSpaceSamples = inputQ->availableToWrite();
-    const size_t samplesInBuffer = mInBuffer->audioBuffer()->frameCount * mConversion->getInputChannelCount();
+    const size_t samplesInBuffer = mInBuffer->audioBuffer()->frameCount * 2;
     const size_t samplesToWrite = std::min(fmqSpaceSamples, samplesInBuffer);
     if (samplesToWrite == 0) {
         ALOGV("%s -- not able to write, samplesInBuffer %zu, fmqSpaceSamples %zu mInBuffer.FrameCount %zu channels %zu", mEffectName.c_str(),
@@ -355,7 +365,7 @@ status_t AmlEffectHalAidl::readFromHalOutputFmq(size_t samplesWritten) const {
     }
 
     const size_t fmqProducedSamples = outputQ->availableToRead();
-    const size_t bufferSpaceSamples = mOutBuffer->audioBuffer()->frameCount * mConversion->getOutputChannelCount();
+    const size_t bufferSpaceSamples = mOutBuffer->audioBuffer()->frameCount * mOutputChannel;
     const size_t samplesToRead = std::min(fmqProducedSamples, bufferSpaceSamples);
     if (samplesToRead == 0) {
         ALOGE("%s unable to read, bufferSpace %zu, fmqProduced %zu samplesWritten %zu",

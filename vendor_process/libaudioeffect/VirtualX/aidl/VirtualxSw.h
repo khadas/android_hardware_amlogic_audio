@@ -70,5 +70,6 @@ class VirtualxSw final : public EffectImpl {
 
     std::shared_ptr<AmlEffectParamConverter> mEffectPram;
     std::shared_ptr<AmlLegacyEffect> mLcEffectIns;
+    int mInputDataChannels;
 };
 }  // namespace aidl::android::hardware::audio::effect
