@@ -725,7 +725,7 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
                     int64_t diffms = calc_time_interval_us(&out->pre_insert_zero_timestamp, &current_timestamp);
                     if (diffms > out->insert_zero_data_ms * 1000LL) {
                         out->is_insert_zero_data = false;
-                        AM_LOGD("out->is_insert_zero_data,out->insert_zero_data_ms %d diffms :%d,",out->insert_zero_data_ms,diffms);
+                        AM_LOGD("out->is_insert_zero_data,out->insert_zero_data_ms %d diffms :%" PRId64 ",",out->insert_zero_data_ms,diffms);
                     }
                 }
             }
