@@ -108,6 +108,8 @@
 #include "aml_audio_enhancement.h"
 #include "audio_mediasync_wrap.h"
 #include "audio_mpegh.h"
+#include "atv_tuner_hal_audio_wrapper.h"
+
 
 #define ENABLE_NANO_NEW_PATH 1
 #if ENABLE_NANO_NEW_PATH
@@ -1170,7 +1172,8 @@ bool dtv_tuner_framework(struct audio_stream_out *stream)
     if (out && (out->dev) &&
         (out->flags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) &&
         (out->audioCfg.offload_info.content_id != 0)&&
-        (out->audioCfg.offload_info.sync_id != 0)) {
+        (out->audioCfg.offload_info.sync_id != 0 &&
+        out->audioCfg.offload_info.sync_id != 0xff)) {
         return true;
    }
    return false;
@@ -3739,6 +3742,9 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     }
 #endif
 #endif
+    if (is_atv_tuner_framework_stream(stream)) {
+        disable_atv_patch_for_tuner_framework(stream);
+    }
 
     if (out->spdifenc_init) {
         aml_spdif_encoder_close(out->spdifenc_handle);
@@ -7975,22 +7981,24 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
             aml_out->stream.flush = out_flush_new;
         }
     }
+    aml_out->audioCfg.offload_info.content_id = config->offload_info.content_id;
+    aml_out->audioCfg.offload_info.sync_id = config->offload_info.sync_id;
+    ALOGD("%s: dev:%p, fmt:%d, dmx fmt:%d, content id:%d,sync id %d ",
+        __func__, dev, config->offload_info.format, android_fmt_convert_to_dmx_fmt(config->offload_info.format),
+        config->offload_info.content_id, config->offload_info.sync_id);
 
 #if ENABLE_DVB_PATCH
 #if ANDROID_PLATFORM_SDK_VERSION > 29
-    aml_out->audioCfg.offload_info.content_id = config->offload_info.content_id;
-    aml_out->audioCfg.offload_info.sync_id = config->offload_info.sync_id;
+    /*valid audio_config means enter in tuner framework case, then we need to create&start audio dtv patch*/
     aml_out->report_latency = 0;
     if (dtv_tuner_framework(*stream_out)) {
-        /*valid audio_config means enter in tuner framework case, then we need to create&start audio dtv patch*/
-        ALOGD("%s: dev:%p, fmt:%d, dmx fmt:%d, content id:%d,sync id %d ",
-            __func__, dev, config->offload_info.format, android_fmt_convert_to_dmx_fmt(config->offload_info.format),
-        config->offload_info.content_id, config->offload_info.sync_id);
         enable_dtv_patch_for_tuner_framework_wrapper(config, *stream_out);
     }
 #endif
 #endif
-
+    if (is_atv_tuner_framework_stream(*stream_out)) {
+       enable_atv_patch_for_tuner_framework(*stream_out);
+    }
     aml_out->codec_type = get_codec_type(aml_out->hal_internal_format);
     aml_out->switch_nonms12_check = is_bypass_dolbyms12(*stream_out);
 
