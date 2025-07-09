@@ -1038,18 +1038,15 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
     if (ret >= 0) {
         if (!adev->native_postprocess.audio_enhancment_handle) {
             audio_config_base_t audio_config = {0};
-            int channel_width = 2;
             audio_config.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
             audio_config.sample_rate = 48000;
             if (eDolbyMS12Lib == adev->dolby_lib_type) {
                 /* For ms12 callback, the audio format must 8 channel, float */
                 audio_config.format = AUDIO_FORMAT_PCM_32_BIT;
-                channel_width = 8;
             } else {
                 audio_config.format = get_primary_out_format(adev);
-                channel_width = 2;
             }
-            aml_open_audio_enhancement_module(&adev->native_postprocess, &audio_config, channel_width);
+            aml_open_audio_enhancement_module(&adev->native_postprocess, &audio_config);
         }
         aml_set_audio_enhancement_enable(&adev->native_postprocess, val);
         ALOGI("audio_enhancement: %s\n", (val == 1) ? "enable":"disable");

@@ -5235,8 +5235,9 @@ static int audio_enhancment_process(struct aml_audio_device *adev, Aml_MS12_Proc
 
     audio_buffer_t in_buf;
     audio_buffer_t out_buf;
-    int nChannels = pAudioEnhancementModule->channel_width;
+    int nChannels = Info->s32Channel;
     int frames = Info->u32InBufferSize / sizeof(float) / nChannels;
+    pAudioEnhancementModule->channel_width = nChannels;
     in_buf.frameCount =  out_buf.frameCount = frames;
     in_buf.raw = out_buf.raw = Info->pu8InBuffer;
 

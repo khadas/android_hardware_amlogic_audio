@@ -75,7 +75,7 @@ typedef struct aml_audio_enhancement_module_s {
 
 } aml_audio_enhancement_module_t;
 
-int aml_open_audio_enhancement_module(struct aml_native_postprocess *native_postprocess, audio_config_base_t *audio_config, int channel_width);
+int aml_open_audio_enhancement_module(struct aml_native_postprocess *native_postprocess, audio_config_base_t *audio_config);
 int aml_audio_enhancement_module_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *outBuf);
 int aml_close_audio_enhancement_module(struct aml_native_postprocess *native_postprocess);
 int aml_set_audio_enhancement_enable(struct aml_native_postprocess *native_postprocess, bool enable);

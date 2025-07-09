@@ -34,7 +34,7 @@
 
 #define STEREO_PROCESS_CHANNEL_LAYOUT               (0x3)   // L/R channel
 #define MULTICH_PROCESS_CHANNEL_LAYOUT              (0x4)   // center channel
-#define MAX_AUDIO_ENHANCEMENT_CHANNEL               (8)     // max support channel
+#define MAX_AUDIO_ENHANCEMENT_CHANNEL               (10)    // max support channel
 #define AUDIO_ENHANCEMENT_FRAMECOUNT                (512)   // Unit: frames, 10.667ms
 
 //############ IVA Audio Enhancement library APIs #############//
@@ -175,10 +175,8 @@ static int aml_audio_enhancement_deinit(aml_audio_enhancement_module_t *pAudioEn
     return 0;
 }
 
-int aml_open_audio_enhancement_module(struct aml_native_postprocess *native_postprocess, audio_config_base_t *audio_config, int channel_width)
+int aml_open_audio_enhancement_module(struct aml_native_postprocess *native_postprocess, audio_config_base_t *audio_config)
 {
-    ALOGD("%s, channel_width %d", __func__, channel_width);
-
     /* only support 48K 16 or 32bit audio processing */
     if (!native_postprocess || !audio_config || audio_config->sample_rate != 48000 ||
         (audio_config->format != AUDIO_FORMAT_PCM_32_BIT && audio_config->format != AUDIO_FORMAT_PCM_16_BIT)) {
@@ -255,7 +253,7 @@ int aml_open_audio_enhancement_module(struct aml_native_postprocess *native_post
         goto iva_audio_enhancement_open_exit;
     }
 
-    pAudioEnhancementModule->channel_width = channel_width;
+    pAudioEnhancementModule->channel_width = 2;
     pAudioEnhancementModule->channel_mask = AUDIO_CHANNEL_OUT_STEREO;
     pAudioEnhancementModule->processed_channel_layout = STEREO_PROCESS_CHANNEL_LAYOUT;
     native_postprocess->audio_enhancment_handle = pAudioEnhancementModule;
