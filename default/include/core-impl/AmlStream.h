@@ -128,6 +128,7 @@ class AmlStreamIn final : public StreamIn, public AmlStream, public StreamInHwGa
     ndk::ScopedAStatus getActiveMicrophones(
             std::vector<::aidl::android::media::audio::common::MicrophoneDynamicInfo>* _aidl_return)
             override;
+    binder_status_t dump(int fd, const char** args, uint32_t numArgs) override;
 };
 
 class AmlStreamOut final : public StreamOut,
@@ -152,6 +153,7 @@ class AmlStreamOut final : public StreamOut,
     void updateHwSourceMetadata(const ::aidl::android::hardware::audio::common::SourceMetadata& metadata);
     ndk::ScopedAStatus updateMetadata(
             const ::aidl::android::hardware::audio::common::SourceMetadata& in_sourceMetadata) override;
+    binder_status_t dump(int fd, const char** args, uint32_t numArgs) override;
 };
 
 }  // namespace aidl::android::hardware::audio::core

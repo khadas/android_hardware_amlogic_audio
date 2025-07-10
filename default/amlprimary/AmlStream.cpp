@@ -573,6 +573,11 @@ ndk::ScopedAStatus AmlStreamIn::getActiveMicrophones(
     return ndk::ScopedAStatus::ok();
 }
 
+binder_status_t AmlStreamIn::dump(int fd, const char** args, uint32_t numArgs) {
+    mHWStreamIn->common.dump(&mHWStreamIn->common, fd);
+    return STATUS_OK;
+}
+
 AmlStreamOut::AmlStreamOut(StreamContext&& context, const SourceMetadata& sourceMetadata,
                                    const std::optional<AudioOffloadInfo>& offloadInfo,audio_stream_out_t* HWStreamOut,AmlModule* amlModule)
     : StreamOut(std::move(context), offloadInfo),
@@ -661,6 +666,11 @@ ndk::ScopedAStatus AmlStreamOut::setPlaybackRateParameters(const AudioPlaybackRa
     } else {
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
+}
+
+binder_status_t AmlStreamOut::dump(int fd, const char** args, uint32_t numArgs) {
+    mHWStreamOut->common.dump(&mHWStreamOut->common, fd);
+    return STATUS_OK;
 }
 
 }  // namespace aidl::android::hardware::audio::core
