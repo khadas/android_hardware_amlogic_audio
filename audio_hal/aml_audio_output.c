@@ -492,13 +492,6 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
             out_data_info->audio_format = AUDIO_FORMAT_PCM_32_BIT;
             out_data_info->channel_mask = AUDIO_CHANNEL_OUT_7POINT1;
         } else {
-            int32_t *tmp_buffer = (int32_t *)buffer;
-            if (!aml_out->ms12_vol_ctrl) {
-                float gain_speaker = adev->sink_gain[OUTPORT_SPEAKER];
-                if (aml_out->hw_sync_mode)
-                    gain_speaker *= aml_out->volume_l;
-                apply_volume(gain_speaker, tmp_buffer, sizeof(uint32_t), bytes);
-            }
             *output_buffer = (void *) buffer;
             *output_buffer_bytes = bytes;
             out_data_info->audio_format = AUDIO_FORMAT_PCM_32_BIT;
