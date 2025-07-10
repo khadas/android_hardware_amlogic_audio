@@ -3677,7 +3677,7 @@ int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_i
     }
 
     /*it has dap output, then this will be used for spdif output*/
-    if (is_dolbyms12_dap_enable(aml_out)) {
+    if (is_dolbyms12_dap_enable(aml_out) || ms12->dap_only_enable) {
         if (get_buffer_write_space (&ms12->spdif_ring_buffer) >= (int) size) {
             ring_buffer_write(&ms12->spdif_ring_buffer, buffer, size, UNCOVER_WRITE);
         }
@@ -5014,13 +5014,15 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
 
     if (audio_is_linear_pcm(output_format) && ms12_info) {
         if (ms12_info->pcm_type == MC_LPCM) {
-            audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_MCH, ms12_info);
+            if (!ms12->dap_only_enable)
+                audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_MCH, ms12_info);
             mc_pcm_output(buffer, priv_data, size, ms12_info);
         } else if (ms12_info->pcm_type == DAP_LPCM) {
             if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
                 check_audio_level("ms12_dap_pcm", buffer, size);
             }
-            audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_DAP, ms12_info);
+            if (!ms12->dap_only_enable)
+                audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_DAP, ms12_info);
             if (adev->dev_ms12_version == eDolbyMS12_V282) {
                 // MS12 2.8 remove tv standards drc process, do it is executed by audiohal.
                 pcm_data_do_pre_attenuation(
@@ -5038,7 +5040,8 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
             if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
                 check_audio_level("ms12_stereo_pcm", buffer, size);
             }
-            audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_PCM, ms12_info);
+            if (!ms12->dap_only_enable)
+                audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_PCM, ms12_info);
             if (adev->dev_ms12_version == eDolbyMS12_V282) {
                 // MS12 2.8 remove tv standards drc process, do it is executed by audiohal.
                 pcm_data_do_pre_attenuation(
@@ -5055,16 +5058,20 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
         }
     } else {
         if (output_format == AUDIO_FORMAT_E_AC3) {
-            audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_DDP, ms12_info);
+            if (!ms12->dap_only_enable)
+                audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_DDP, ms12_info);
             bitstream_output(buffer, priv_data, size, AUDIO_FORMAT_E_AC3);
         } else if (output_format == AUDIO_FORMAT_AC3) {
-            audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_DD, ms12_info);
+            if (!ms12->dap_only_enable)
+                audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_DD, ms12_info);
             spdif_bitstream_output(buffer, priv_data, size, AUDIO_FORMAT_AC3);
         } else if (output_format == AUDIO_FORMAT_MAT) {
-            if (correct_the_duration_by_align_the_mat_frame_header(buffer, size)) {
-                audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_MAT_UPPER, ms12_info);
-            } else {
-                audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_MAT_LOWER, ms12_info);
+            if (!ms12->dap_only_enable) {
+                if (correct_the_duration_by_align_the_mat_frame_header(buffer, size)) {
+                    audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_MAT_UPPER, ms12_info);
+                } else {
+                    audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_MAT_LOWER, ms12_info);
+                }
             }
             hbr_bitstream_output(buffer, priv_data, size, AUDIO_FORMAT_MAT);
         } else {
