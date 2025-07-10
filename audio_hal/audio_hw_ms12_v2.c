@@ -5626,7 +5626,6 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
                 ALOGI("hdmi in ddp/dd case, use enforce timeslice");
             }
         }
-        set_start_threshold_for_ms12(aml_out);
     }
 
     //for OTT config X
@@ -5659,6 +5658,8 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     if (hal_internal_format == AUDIO_FORMAT_AAC || hal_internal_format == AUDIO_FORMAT_AAC_LATM) {
         set_ms12_aac_default_dialnorm(stream, adev->loudness_level);
     }
+
+    set_start_threshold_for_ms12(aml_out);
 
     set_ms12_content_volume_leveler(stream, adev->ms12.dap_leveler);
     set_ms12_content_dialogue_enhancer(stream, adev->ms12.dap_dialogue_enhancer);
