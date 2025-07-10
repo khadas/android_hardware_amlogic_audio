@@ -2221,9 +2221,10 @@ static float dtv_patch_get_source_gain_by_address(int address_id)
              gain = dtv_audio_vol[i].gain;
          }
     }
-    if (address_id == DTV_ATF_ADDRESS_ID) {
+    if (address_id == DTV_ATF_ADDRESS_ID || property_get_bool("vendor.dtv.audio.force.source.gain.0db", false)) {
         gain = 1.0;
     }
+
     return gain;
 }
 
