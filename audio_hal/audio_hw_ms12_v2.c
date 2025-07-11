@@ -1648,10 +1648,9 @@ Err_Timer_Create:
 static inline bool is_hdmiin_source_for_audio_patch(struct aml_stream_out *aml_out)
 {
     bool is_hdmiin_input_src = false;
-
     if (aml_out->is_tv_src_stream) {
         struct aml_audio_patch *patch =  aml_out->tv_param.patch;
-        bool is_hdmiin_input_src = (patch && (patch->input_src == AUDIO_DEVICE_IN_HDMI));
+        is_hdmiin_input_src = (patch && (patch->input_src == AUDIO_DEVICE_IN_HDMI));
     }
     return is_hdmiin_input_src;
 }
