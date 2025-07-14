@@ -2092,9 +2092,9 @@ MAIN_INPUT:
                                 __func__, __LINE__, write_size, dolby_ms12_input_bytes);
                         n_bytes_decoder_consumed += dolby_ms12_input_bytes;
                         //let the cpu scheduling
-                        dolby_ms12_get_latency_for_stereo_out(&ms12_codecbuf_delay1);
+                        aml_ms12_decoder_getparameter(ms12, ms12_dec, MS12_CODEC_PARAMETER_CODEC_BUFFER_FRAME, &ms12_codecbuf_delay1, sizeof(int));
                         aml_ms12_main_decoder_process(ms12, ms12_dec);
-                        dolby_ms12_get_latency_for_stereo_out(&ms12_codecbuf_delay2);
+                        aml_ms12_decoder_getparameter(ms12, ms12_dec, MS12_CODEC_PARAMETER_CODEC_BUFFER_FRAME, &ms12_codecbuf_delay2, sizeof(int));
                         if (adev->debug_flag >= 2)
                             ALOGI("%s line %d ms12_codecbuf_delay START %d ms12_codecbuf_delay END %d", __func__, __LINE__, ms12_codecbuf_delay1, ms12_codecbuf_delay2);
                         aml_ms12_decoder_getparameter(ms12, ms12_dec, MS12_CODEC_PARAMETER_MAIN_CONSUMED, &ms12_dec->ms12_main_consume_bytes, sizeof(uint64_t));
@@ -4867,33 +4867,34 @@ Aml_MS12_SyncPolicy_t ms12_hdmi_sync_callback(void *priv_data, unsigned long lon
     return audio_sync_policy;
 }
 
-int dolby_ms12_get_latency(struct dolby_ms12_desc *ms12, audio_format_t output_format)
+int dolby_ms12_get_latency(struct audio_stream_out *stream, audio_format_t output_format)
 {
     int ms12_total_delay_frames = 0;
-    int ms12_codecbuf_delay = 0;
-    audio_format_t hal_internal_format;
+    int codecbuf_delay = 0;
+    audio_format_t stream_internal_format = AUDIO_FORMAT_PCM_16_BIT;
 
-    if (ms12 == NULL) {
-        return 0;
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+
+    if (aml_out && ms12 && aml_out->ms12_dec_handle) {
+        aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_CODEC_BUFFER_FRAME, &codecbuf_delay, sizeof(int));
+        stream_internal_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
     }
 
-    hal_internal_format = ms12->input_config_format;
-    //get Main codecbuf buffer level
-    dolby_ms12_get_latency_for_stereo_out(&ms12_codecbuf_delay);
-
-    if (output_format == AUDIO_FORMAT_AC3 || output_format == AUDIO_FORMAT_E_AC3) {
+    if (stream_internal_format == AUDIO_FORMAT_AC3 || stream_internal_format == AUDIO_FORMAT_E_AC3) {
        ms12_total_delay_frames += 1473; //add udc delay
        ms12_total_delay_frames += 32; //add sys mixer delay
-    } else if (output_format == AUDIO_FORMAT_MAT ||output_format == AUDIO_FORMAT_DOLBY_TRUEHD) {
+    } else if (stream_internal_format == AUDIO_FORMAT_MAT || stream_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD) {
        ms12_total_delay_frames += 40; //add thd delay
        ms12_total_delay_frames += 32; //add sys mixer delay
     }
 
-    ms12_total_delay_frames += ms12_codecbuf_delay; //add codebuf buffer level
+    ms12_total_delay_frames += codecbuf_delay; //add codebuf buffer level
 
     if (output_format == AUDIO_FORMAT_PCM_16_BIT || output_format == AUDIO_FORMAT_PCM_32_BIT) {
         ms12_total_delay_frames += 256; //add pcmr delay
-        //ms12_total_delay_frames += aml_alsa_output_get_delayframe((struct audio_stream_out*)ms12->ms12_main_stream_out->dev->ms12_out); //add alsa delay
+        ms12_total_delay_frames += aml_alsa_output_get_delayframe((struct audio_stream_out*)adev->ms12_out); //add alsa delay
     } else if (output_format == AUDIO_FORMAT_AC3 || output_format == AUDIO_FORMAT_E_AC3) {
         ms12_total_delay_frames += 256; //add pcmr delay
         ms12_total_delay_frames += 3072; //add total enc and output delay
@@ -4902,7 +4903,7 @@ int dolby_ms12_get_latency(struct dolby_ms12_desc *ms12, audio_format_t output_f
         ms12_total_delay_frames += 2048; //add total enc and output delay
     }
 
-    ALOGV("%s line %d error: ms12_codecbuf_delay %d, ms12_total_delay_frames %d, input_format 0x%x, output_format 0x%x", __func__, __LINE__, ms12_codecbuf_delay, ms12_total_delay_frames, hal_internal_format, output_format);
+    ALOGV("%s line %d: codecbuf_delay %d, ms12_total_delay_frames %d, input_format 0x%x, output_format 0x%x", __func__, __LINE__, codecbuf_delay, ms12_total_delay_frames, stream_internal_format, output_format);
     return ms12_total_delay_frames;
 }
 

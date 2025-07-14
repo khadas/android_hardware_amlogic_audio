@@ -476,13 +476,13 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, struct a
         struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
 
         if (aml_dev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
-            ms12_latency_pipeline = dolby_ms12_get_latency(ms12, latency_format);
+            ms12_latency_pipeline = dolby_ms12_get_latency((struct audio_stream_out *)patch->output_stream, latency_format);
         } else if (aml_dev->sink_format == AUDIO_FORMAT_AC3 ||
             aml_dev->sink_format == AUDIO_FORMAT_E_AC3) {
             /* For dd/ddp output of AVR, add more 80ms latency */
-            ms12_latency_pipeline = dolby_ms12_get_latency(ms12, AUDIO_FORMAT_AC3);
+            ms12_latency_pipeline = dolby_ms12_get_latency((struct audio_stream_out *)patch->output_stream, AUDIO_FORMAT_AC3);
         } else if (aml_dev->sink_format == AUDIO_FORMAT_MAT) {
-            ms12_latency_pipeline = dolby_ms12_get_latency(ms12, AUDIO_FORMAT_MAT);
+            ms12_latency_pipeline = dolby_ms12_get_latency((struct audio_stream_out *)patch->output_stream, AUDIO_FORMAT_MAT);
         }
 
         ms12_latency_pipeline = calc_frame_to_latency(ms12_latency_pipeline, latency_format);
