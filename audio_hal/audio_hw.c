@@ -4710,6 +4710,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         ALOGI("%s enable %d adev->enable_soundbar_mode %d\n", __func__, enable, adev->enable_soundbar_mode);
         if (adev->enable_soundbar_mode != enable) {
             adev->enable_soundbar_mode = enable;
+            update_sink_format_after_hotplug(adev);
             //only s7d(S905X5M) soundbar use the conflict alsa device.
             adev->is_alsa_device_conflict = adev->board_config.sbr_spk_ott_hbr_same_tdm;
             ALOGI(" enable_soundbar_mode = %d device status at %s\n", enable, adev->enable_soundbar_mode ? "SBR-Speaker" : "PureOTT-HDMI");
