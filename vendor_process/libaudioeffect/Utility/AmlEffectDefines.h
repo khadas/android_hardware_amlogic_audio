@@ -28,8 +28,9 @@ enum aml_effect_type_e {
     AML_EFFECT_DPE,
     AML_EFFECT_DAP,
     AML_EFFECT_VIRTUALX,
+    AML_EFFECT_DBX,
     AML_EFFECT_NUM_MIN = AML_EFFECT_BALANCE,
-    AML_EFFECT_NUM_MAX = AML_EFFECT_VIRTUALX,
+    AML_EFFECT_NUM_MAX = AML_EFFECT_DBX,
 };
 
 enum effect_stat_e {
@@ -50,4 +51,5 @@ static const String8 effect_type_name[] = {
     String8("effect_dpe"),
     String8("effect_dap"),
     String8("effect_virtualx"),
+    String8("effect_dbx"),
 };

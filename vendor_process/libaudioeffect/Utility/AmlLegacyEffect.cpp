@@ -40,6 +40,7 @@ const char *AmlLegacyEffect::amlEffectLibNames[AML_EFFECT_NUM_MAX + 1] = {
     "libdpe.so",               // AML_EFFECT_DPE (4)
     "libms12v2dapwrapper.so",  // AML_EFFECT_DAP (5)
     "libvirtualx.so",          // AML_EFFECT_VIRTUALX (6)
+    "libdbx.so",               // AML_EFFECT_DBX (7)
 };
 
 const char *AmlLegacyEffect::amlEffectUUids[AML_EFFECT_NUM_MAX + 1] = {
@@ -50,6 +51,7 @@ const char *AmlLegacyEffect::amlEffectUUids[AML_EFFECT_NUM_MAX + 1] = {
     "3f16eef0-7459-11ec-9272-020017000b7b",
     "86cafba6-3ff3-485d-b8df-0de96b34b272",
     "61821587-ce3c-4aac-9122-86d874ea1fb1",
+    "07210842-7432-4624-8b97-35ac8782efa3",
 };
 
 effect_config_t gDefaultConfig = {
@@ -147,6 +149,8 @@ int32_t AmlLegacyEffect::init(aml_effect_type_e type) {
         ALOGE("%s: failed to load library %s", __func__, pathName);
         pthread_mutex_unlock(&mLock);
         return status;
+    } else {
+        ALOGI("%s: successfully loaded library %s", __func__, pathName);
     }
 
     mInitialized = true;
@@ -189,7 +193,7 @@ int32_t AmlLegacyEffect::createEffect(const effect_uuid_t *uuid,
     ALOGI("EffectCreate() create_effect");
     ret = mLibInterface->create_effect(uuid, sessionId, ioId, &itfe);
     if (ret != 0) {
-        ALOGW("EffectCreate() could not create fx");
+        ALOGW("EffectCreate() could not create fx, ret:%d", ret);
         goto exit;
     }
     mHandle = itfe;
@@ -310,7 +314,8 @@ int32_t AmlLegacyEffect::loadLibrary(const char *name) {
     audio_effect_library_t *desc;
     void *hdl = dlopen(name, RTLD_NOW);
     if (hdl == NULL) {
-        ALOGW("loadLibrary() failed to open %s", name);
+        const char* error = dlerror();
+        ALOGW("loadLibrary() failed to open %s, error:%s", name, error);
         goto error;
     }
 

@@ -99,8 +99,8 @@ static struct AmlEffectSeqDes gAmlEffectSeqList[] = {
         .name = "Virtualsurround",
     },
     {
-        .type = 99,
-        .seq = -1,
+        .type = AmlEffectHalAidl::AML_EFFECT_DBX,
+        .seq = 7,
         .name = "DBX",
     },
 };

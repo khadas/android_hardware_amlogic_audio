@@ -172,6 +172,11 @@ struct audio_board_config {
       1: config with X but there are functional differences
     */
    int ott_dolby_ms12_audio_config;
+   /*
+      0: hide DBX UI
+      1: display DBX UI
+    */
+   int effect_DBX_Audio_Config;
 
    /*
       Flag for AAudio enable hwmixer flow or not

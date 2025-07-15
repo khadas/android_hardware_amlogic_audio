@@ -45,8 +45,9 @@ public:
         AML_EFFECT_DPE,
         AML_EFFECT_DAP,
         AML_EFFECT_VIRTUALX,
+        AML_EFFECT_DBX,
         AML_EFFECT_NUM_MIN = AML_EFFECT_BALANCE,
-        AML_EFFECT_NUM_MAX = AML_EFFECT_VIRTUALX,
+        AML_EFFECT_NUM_MAX = AML_EFFECT_DBX,
     };
 
     // Can not be constructed directly by clients.

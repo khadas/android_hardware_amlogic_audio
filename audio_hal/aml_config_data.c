@@ -106,6 +106,7 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         config->sbr_spk_ott_hbr_same_tdm = aml_get_jason_int_value("SBR_Speaker_OTT_HBR_Same_TDM", 0);
         config->global_Mic_Device_Type = aml_get_jason_int_value("Global_Mic_Device_Type_Config", 0);
         config->vad_Switch_Audio_Config = aml_get_jason_int_value("VAD_Switch_Audio_Config", 0);
+        config->effect_DBX_Audio_Config = aml_get_jason_int_value("Effect_DBX_Audio_Config", 0);
         /* End: Audio Setting UI/Core relevant configurations */
 
         /* get config of alsa device id for builtinmic, default -1 for using pdm device */
@@ -120,7 +121,6 @@ void aml_audio_board_config_init(struct audio_board_config *config)
 char * get_parameters_from_json_config(struct audio_board_config *board_config, const char *keys)
 {
     char temp_buf[AUDIO_HAL_CHAR_MAX_LEN] = {0};
-
     if (!strcmp(keys, "Dolby_MS12_Audio_Config")) {
         sprintf(temp_buf, "Dolby_MS12_Audio_Config=%s",
             (board_config->dolby_ms12_audio_config == 2 ? "Z" :\
@@ -216,6 +216,10 @@ char * get_parameters_from_json_config(struct audio_board_config *board_config, 
     } else if (!strcmp(keys, "builtinmic_alsa_dev_id_Config")) {
         sprintf(temp_buf, "builtinmic_alsa_dev_id_Config=%s",
              (board_config->builtinmic_alsa_dev_id != -1 ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Effect_DBX_Audio_Config")) {
+        sprintf(temp_buf, "Effect_DBX_Audio_Config=%s",
+            (board_config->effect_DBX_Audio_Config == 1 ? "1" : "0"));
         return strdup(temp_buf);
     }
 

@@ -320,10 +320,9 @@ ndk::ScopedAStatus AmlStream::getVendorParameters(
                 effectType = AmlEffectHalAidl::AML_EFFECT_DAP;
             } else if (id.find("VirtualX")!= std::string::npos) {
                 effectType = AmlEffectHalAidl::AML_EFFECT_VIRTUALX;
+            } else if (id.find("DBX")!= std::string::npos) {
+                effectType = AmlEffectHalAidl::AML_EFFECT_DBX;
             }
-            // else if (id.find("DBX")!= std::string::npos) {
-            //    effectType = AmlEffectHalAidl::AML_EFFECT_DBX;
-            //}
             if (effectType != AmlEffectHalAidl::AML_EFFECT_UNKNOWN) {
                 isQueryEffect = true;
                 ALOGD("id:%s, effectType:%d",id.c_str(),effectType);

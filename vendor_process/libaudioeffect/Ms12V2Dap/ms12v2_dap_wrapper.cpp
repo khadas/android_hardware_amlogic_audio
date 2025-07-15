@@ -970,11 +970,13 @@ error:
 }
 
 static void setParamsToHal(const String8 &keyValuePairs){
+    ALOGD("+ setParamsToHal, keyValuePairs = %s", keyValuePairs.c_str());
     if (__ANDROID_API__ >= AML_ANDROID_AIDL_START_VERSION) {
         setVendorParameters(keyValuePairs);
     }else{
         setParameters(keyValuePairs);
     }
+    ALOGD("- setParamsToHal, keyValuePairs = %s", keyValuePairs.c_str());
     return;
 }
 
@@ -1420,6 +1422,7 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
         }
         memcpy(tempbuf, tmpParam.c_str(), strlen(tmpParam.c_str()));
         setParamsToHal(String8(tempbuf));
+        ALOGD("set GEQ done");
         break;
     case DAP_PARAM_IEQ:
         ptmp = (int32_t *)pValue;
@@ -1442,6 +1445,7 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
         }
         memcpy(tempbuf, tmpParam.c_str(), strlen(tmpParam.c_str()));
         setParamsToHal(String8(tempbuf));
+        ALOGD("set IEQ done");
         break;
     case DAP_PARAM_POST_GAIN:
         value = *(int32_t *)pValue;
@@ -1577,7 +1581,7 @@ int DAPV2_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
         return -EINVAL;
     }
 
-    ALOGD("%s: cmd = %u", __FUNCTION__, cmdCode);
+    ALOGD("+ %s: cmd = %u", __FUNCTION__, cmdCode);
     switch (cmdCode) {
     case EFFECT_CMD_INIT:
         if (pReplyData == NULL || replySize == NULL || *replySize != sizeof(int)) {
@@ -1661,6 +1665,8 @@ int DAPV2_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
         ALOGE("%s: invalid command %d", __FUNCTION__, cmdCode);
         return -EINVAL;
     }
+
+    ALOGD("- %s: cmd = %u", __FUNCTION__, cmdCode);
 
     return 0;
 }
