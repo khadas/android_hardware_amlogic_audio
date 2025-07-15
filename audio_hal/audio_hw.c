@@ -3763,6 +3763,13 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
             }
         }
         ALOGI("%s restore dolby lib =%d", __func__, adev->dolby_lib_type);
+
+#ifdef SUPPORT_KARAOKE
+        /* restore ms12 output to keep continuous output when karaoke is on */
+        if (karaoke_get_on(&adev->usb_audio.karaoke) || karaoke_get_on(&adev->linein_karaoke)) {
+            aml_stream_restore_ms12_output(adev);
+        }
+#endif
     }
 
     if (fabs(out->output_speed - 1.0f) > 1e-2) {

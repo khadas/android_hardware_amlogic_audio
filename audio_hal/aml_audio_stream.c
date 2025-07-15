@@ -1966,3 +1966,38 @@ void aml_stream_delete_timer(struct aml_audio_device *adev, struct aml_stream_ou
         }
     }
 }
+
+/* get active primary output stream */
+static struct aml_stream_out *get_active_primary_stream_out(struct aml_audio_device *adev)
+{
+    int i = 0;
+    struct aml_stream_out *out = NULL;
+    pthread_mutex_lock(&adev->lock);
+    for (i = 0; i < STREAM_TYPE_MAX; i++) {
+        out = adev->active_outputs[i];
+        if (out && (out->flags & AUDIO_OUTPUT_FLAG_PRIMARY)) {
+            goto exit;
+        }
+    }
+    out = NULL; // do not find active primary stream
+exit:
+    pthread_mutex_unlock(&adev->lock);
+    return out;
+}
+
+/* restore ms12 output for cases like global mic */
+void aml_stream_restore_ms12_output(struct aml_audio_device *adev)
+{
+    if (!adev) {
+        return;
+    }
+    /* config_output only when dolby type = eDolbyMS12Lib and dolby_ms12_enable = false */
+    if (eDolbyMS12Lib == adev->dolby_lib_type && !adev->ms12.dolby_ms12_enable) {
+        struct aml_stream_out *primary_stream = get_active_primary_stream_out(adev);
+        if (primary_stream) {
+            config_output((struct audio_stream_out *)primary_stream, true);
+        } else {
+            AM_LOGE("no active primary out stream to config output");
+        }
+    }
+}
