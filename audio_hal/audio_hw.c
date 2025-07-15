@@ -3176,6 +3176,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     struct amlAudioMixer *audio_mixer = adev->mixerData;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     aml_stream_speed_info_t *speed_info = NULL;
+    int is_support_multi_ch_pcm = (is_earc_connected(adev) && adev->digital_audio_mode != AML_DIGITAL_AUDIO_MODE_PCM);
 
     out = (struct aml_stream_out *)aml_audio_calloc(1, sizeof(struct aml_stream_out));
     AM_LOGI("io %d: out:%p dev:%s(%#x) addr:%s", handle, out, audioDevType2Str(devices), devices, address);
@@ -3496,8 +3497,12 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     if (out->is_dtv_src_stream) {
         out->hwsync =  aml_audio_calloc(1, sizeof(audio_hwsync_t));
         aml_audio_hwsync_init(out->hwsync, out);
-    }
 
+        if (is_support_multi_ch_pcm) {
+            //AAC MPEG audio decoded by FAAD or mad needs to enable multi-channel output according to the backend output device.
+            subMixingEnableMultiChOutput(adev, true);
+        }
+    }
     //aml_audio_buffer_t
     if (aml_init_audio_buffer(out) < 0) {
         AM_LOGE("_init_audio_buffer out %p fail !", out);
@@ -6284,7 +6289,6 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         if (adev->ms12_out) {
             adev->ms12_out->standby = false;
         }
-
         if (adev->is_netflix && eDolbyDcvLib == adev->dolby_lib_type) {
             if (!audio_is_linear_pcm(aml_out->hal_format) && aml_out->total_write_size) {
                 uint64_t curr_time_ms = aml_audio_get_systime() / 1000;

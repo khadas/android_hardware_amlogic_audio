@@ -1104,7 +1104,7 @@ int aml_decoder_config_prepare(struct audio_stream_out *stream, audio_format_t f
     dec_config->dts_lib_type = adev->dts_lib_type;
     dec_config->dolby_lib_type = adev->dolby_lib_type;
     dec_config->output_format = get_primary_out_format(adev);
-
+    dec_config->is_support_multi_ch_pcm = (is_earc_connected(adev) && adev->digital_audio_mode != AML_DIGITAL_AUDIO_MODE_PCM);
     switch ((uint32_t)format) {
     case AUDIO_FORMAT_AC3:
     case AUDIO_FORMAT_E_AC3: {

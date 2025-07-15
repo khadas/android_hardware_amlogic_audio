@@ -231,7 +231,7 @@ int aml_decoder_init(aml_dec_t **ppaml_dec, audio_format_t format, aml_dec_confi
     aml_dec_handle->decFunc = dec_fun;
     aml_dec_handle->output_format = aml_decoder_get_output_format(dec_config->output_format);
     aml_dec_handle->dolby_lib_type = dec_config->dolby_lib_type;
-
+    aml_dec_handle->is_support_multi_ch_pcm = dec_config->is_support_multi_ch_pcm;
     if (get_debug_value(AML_DEBUG_AUDIOHAL_SYNCPTS)) {
         aml_dec_handle->debug_synced_frame_pts_flag = true;
     } else {

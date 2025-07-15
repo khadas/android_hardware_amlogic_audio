@@ -56,6 +56,7 @@ typedef struct faad_decoder_operations {
     int lfepresent;
     int output_format;
     int dolby_lib_type;
+    int is_support_multi_ch_pcm;
 }faad_decoder_operations_t;
 
 struct aac_dec_t {
@@ -363,6 +364,7 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
     dec_data_info_t * ad_dec_pcm_data = &aml_dec->ad_dec_pcm_data;
     faad_op->output_format = aml_dec->output_format;
     faad_op->dolby_lib_type = aml_dec->dolby_lib_type;
+    faad_op->is_support_multi_ch_pcm = aml_dec->is_support_multi_ch_pcm;
 
     int used_size = 0;
     int used_size_return = 0;

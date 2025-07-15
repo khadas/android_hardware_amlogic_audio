@@ -178,6 +178,7 @@ typedef struct aml_dec {
     void *decFunc;
     int dolby_drc_mode;
     int dolby_lib_type;
+    int is_support_multi_ch_pcm;
 } aml_dec_t;
 
 typedef struct aml_dcv_config {
@@ -293,6 +294,7 @@ typedef struct aml_dec_config {
     int dts_lib_type;   // #eDTSLibType_t
     int dolby_lib_type;
     int output_format;
+    bool is_support_multi_ch_pcm;
 } aml_dec_config_t;
 
 
