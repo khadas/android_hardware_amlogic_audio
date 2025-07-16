@@ -713,6 +713,14 @@ int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device
         }
         port_info->mute = enable;
         break;
+    case AML_AUDIO_DEVICE_OUT_EXTERNAL_SPEAKER:
+        if (enable) {
+            audio_route_apply_path(mgr->ar, "amp_power_off");
+        } else {
+            audio_route_apply_path(mgr->ar, "amp_power");
+        }
+        audio_route_update_mixer(mgr->ar);
+        break;
     case AUDIO_DEVICE_OUT_WIRED_HEADPHONE:
         if (!use_fade) { //mute/un-mute speaker by routing
             if (enable) {
