@@ -204,7 +204,8 @@ enum audio_hal_format {
     TYPE_DTSX = 23,
     TYPE_MPEGH = 24,
     TYPE_MPEGH_ASI_UPDATE = 25,
-    TYPE_NOT_SUPPORT = 26,
+    TYPE_MPEGH_CLOSE = 26,
+    TYPE_NOT_SUPPORT = 27,
 };
 #define FRAMESIZE_16BIT_STEREO 4
 #define FRAMESIZE_32BIT_STEREO 8
@@ -664,6 +665,9 @@ struct aml_audio_device {
     void *zero_data_detect_list;
     void *ms12_post_mixer;
     void *aml_command_worker;
+    void *mpegh_ui_persistencemem;
+    int mpegh_ui_persistencememsize;
+    void *mpegh_base64_encode_mem;
     char first_preferred_lang[4];
     char second_preferred_lang2[4];
     pcm_record_delay_t aml_pcm_record_delay;
@@ -896,7 +900,7 @@ struct aml_stream_out {
     aml_dec_t *aml_dec;                        /*store the decoder handle*/
     int ad_substream_supported;
     aml_audio_resample_t *resample_handle;
-
+    void * mpegh_uimanager_handle;
     /*spdif output related info start*/
     audio_format_t optical_format;
     audio_format_t sink_format;

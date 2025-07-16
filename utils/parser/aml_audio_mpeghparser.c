@@ -26,6 +26,7 @@
 #include <cutils/log.h>
 #include <inttypes.h>
 #include <aml_dump_debug.h>
+#include <cutils/properties.h>
 #include "aml_audio_bitsparser.h"
 #include "aml_audio_mpeghparser.h"
 #include "aml_malloc_debug.h"
@@ -243,6 +244,9 @@ static void mpegh_reset_parser (aml_mpegh_parser *parser)
     parser->is_sub_parser = is_sub_parser;
     parser->is_dtv_src_flag = is_dtv_src_flag;
     parser->current_state = STATE_FINDING_SYNC;//STATE_READING_HEADER;
+    if (property_get_bool("vendor.media.audiohal.bypass.mpeghparser", false)) {
+        parser->current_state = STATE_READING_HEADER;
+    }
     return;
 }
 
@@ -295,6 +299,36 @@ int aml_mpegh_parser_internal (aml_mpegh_parser *parser, const void *input, int3
     *output_len = 0;
     int debug   = parser->debug_enable;
     AM_LOGV("enter");
+
+    /*for local play,new data input need cache into working buffer first.*/
+    if (parser->need_input) {
+        if (0 != parser->working_start) {
+            if (debug) {
+                AM_LOGI("start:%d, pos:%d, size:%d", parser->working_start, parser->working_pos, parser->working_end);
+            }
+            working_remain = parser->working_end - parser->working_start;
+            memmove(parser->working_buf, parser->working_buf + parser->working_start, working_remain);
+            parser->working_pos  -= parser->working_start;
+            parser->working_start = 0;
+            parser->working_end   = working_remain;
+        }
+
+        if (MAX_MPEGH_FRAME_LENGTH < (input_len + parser->working_end)) {
+            if (debug) {
+                AM_LOGI("working_buf overflow, input_len:%d + working_end:%d > %d, drop lens:%d!", input_len, parser->working_end, MAX_MPEGH_FRAME_LENGTH, input_len);
+            }
+            processed = input_len;
+            mpegh_reset_parser(parser);
+            ret = -1;
+            goto finish;
+        }
+        memcpy((parser->working_buf + parser->working_end), input, input_len);
+        parser->working_end += input_len;
+        parser->need_input = 0;
+        if (debug) {
+            AM_LOGI("start:%d, pos:%d, size:%d", parser->working_start, parser->working_pos, parser->working_end);
+        }
+    }
 
     // State machine processing loop‌
     while (processed < input_len) {
@@ -425,6 +459,9 @@ int aml_mpegh_parser_open(void **parser_handle, void *pParserConfig)
     }
 
     phandle->current_state = STATE_FINDING_SYNC;//STATE_READING_HEADER;
+    if (property_get_bool("vendor.media.audiohal.bypass.mpeghparser", false)) {
+        phandle->current_state = STATE_READING_HEADER;
+    }
     phandle->working_end   = 0;
     phandle->working_pos   = 0;
     phandle->header_size   = 0;
@@ -469,6 +506,9 @@ int aml_mpegh_parser_reset(void *parser_handle)
 
     if (phandle) {
         phandle->current_state = STATE_FINDING_SYNC;//STATE_READING_HEADER;
+        if (property_get_bool("vendor.media.audiohal.bypass.mpeghparser", false)) {
+            phandle->current_state = STATE_READING_HEADER;
+        }
         phandle->working_end   = 0;
         phandle->working_pos   = 0;
         phandle->working_start = 0;

@@ -62,5 +62,6 @@ void aml_stream_check_preempt(struct aml_stream_out *amlStream);
 
 void aml_init_stream_manager(struct aml_audio_device *adev);
 void aml_destroy_stream_manager(struct aml_audio_device *adev);
+bool aml_get_is_exist_active_mpegh_stream(void);
 bool is_tv_active_stream(void);
 #endif //end of _AML_STREAM_MANAGER_H_
