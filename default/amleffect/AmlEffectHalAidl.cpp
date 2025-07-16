@@ -36,6 +36,8 @@
 #include "amleffect/AmlAidlEffectBuffer.h"
 #include "amleffect/AmlEffectUtils.h"
 
+#define MAX_WAIT_TIMES 10
+#define MAX_WAIT_PERIOD_NS 2000000 // 2ms
 
 using ::aidl::android::hardware::audio::effect::CommandId;
 using ::aidl::android::hardware::audio::effect::Descriptor;
@@ -49,6 +51,7 @@ using ::aidl::android::hardware::audio::effect::State;
 using ::android::status_t;
 using ::android::sp;
 using ::android::EffectBufferHalInterface;
+using ::ndk::ScopedAStatus;
 
 namespace aidl::android::hardware::audio::effect {
 
@@ -245,8 +248,28 @@ status_t AmlEffectHalAidl::waitHalStatusFmq(size_t samplesWritten) const {
     }
 
     IEffect::Status retStatus{};
-    if (!statusQ->readBlocking(&retStatus, 1)) {
-        ALOGE("%s read status from status FMQ failed", mEffectName.c_str());
+    int32_t currWaitTimes = 0;
+    bool readRet = false;
+    for (currWaitTimes = 0; currWaitTimes < MAX_WAIT_TIMES; currWaitTimes++) {
+        readRet = statusQ->readBlocking(&retStatus, 1, MAX_WAIT_PERIOD_NS);
+        if (!readRet) {
+            State state = State::INIT;
+            status_t ret = 0;
+            ScopedAStatus status = mEffect->getState(&state);
+            if (!status.isOk() || (state != State::PROCESSING && state != State::DRAINING)) {
+                ALOGE("%s waitHalStatusFmq() statusQ read times:%d, invalid state:%d", mEffectName.c_str(), currWaitTimes,
+                      state);
+                break;
+            }
+        } else {
+            // ALOGI("%s waitHalStatusFmq() success, read times:%d", mEffectName.c_str(), i);
+            break;
+        }
+    }
+    if (!readRet) {
+        if (currWaitTimes == MAX_WAIT_TIMES) {
+            ALOGE("%s waitHalStatusFmq() statusQ read times:%d exceeded", mEffectName.c_str(), currWaitTimes);
+        }
         return ::android::INVALID_OPERATION;
     }
     if (retStatus.status != 0 || (size_t)retStatus.fmqConsumed != samplesWritten ||
