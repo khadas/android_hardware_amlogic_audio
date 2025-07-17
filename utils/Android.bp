@@ -141,6 +141,7 @@ cc_library_shared {
         "aml_reverb.c",
         "aml_audio_uevent.c",
         "pid_controller/pid_controller.c",
+        "aml_audio_ease.c",
     ],
 
     shared_libs: [

@@ -34,8 +34,8 @@
 #include "aml_config_parser.h"
 #include "aml_android_utils.h"
 
-#define USB_DEFAULT_PERIOD_SIZE      512
-#define USB_DEFAULT_PERIOD_COUNT     4
+#define USB_DEFAULT_PERIOD_SIZE      256
+#define USB_DEFAULT_PERIOD_COUNT     8
 
 #define LINEIN_DEFAULT_SAMPLE_RATE   48000
 #define LINEIN_DEFAULT_CHANNEL       2
@@ -196,7 +196,7 @@ static ssize_t mic_data_input(struct kara_manager *kara, size_t frames)
             break;
     }
 
-    if (in->debug) {
+    if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) || in->debug) {
         AM_LOGD("input type =%d, ret = %d, real_frames = %zu, num_read_buff_bytes = %zu",
                  kara->kara_input_type, ret, real_frames, num_read_buff_bytes);
         // for calculating karaoke delay
@@ -208,7 +208,7 @@ static ssize_t mic_data_input(struct kara_manager *kara, size_t frames)
             pcm = in->pcm_handle;
         }
         if (pcm != NULL) {
-            pcm_ioctl(in->proxy.pcm, SNDRV_PCM_IOCTL_DELAY, &kara_delay_frames);
+            pcm_ioctl(pcm, SNDRV_PCM_IOCTL_DELAY, &kara_delay_frames);
             AM_LOGD("[delay] mic input delay frames = %d", (int)kara_delay_frames);
         }
     }
@@ -252,14 +252,8 @@ static ssize_t mic_data_process(struct kara_manager *kara, size_t in_frames, siz
     if (kara->kara_mic_mute) {
         memset(kara->buf, 0, original_size); // mute mic data
     } else {
-        float volume = DbToAmpl(kara->kara_mic_gain); // source gain
-        if (KARA_OUTPUT_TYPE_HW_MIX == kara->kara_output_type) {
-            /* Volume need decrease to keep same level with main stream to speaker */
-            float vol_output = aml_get_output_volume_by_dev_type(AML_AUDIO_OUT_DEV_TYPE_SPEAKER); // sink gain
-            if (vol_output >= 0)
-                volume *= vol_output;
-        }
-        /* both sw&hw mixer use software volume process */
+        /* do source gain process and ignore sink gain both of hw/sw mixer */
+        float volume = DbToAmpl(kara->kara_mic_gain);
         apply_volume(volume, kara->buf, in_sample_size, original_size);
     }
     if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) || in->debug) {
@@ -453,8 +447,8 @@ static ssize_t mic_data_output(struct kara_manager *kara, void *main_buffer, siz
     /* HW Mix Process Start */
     if (KARA_OUTPUT_TYPE_HW_MIX == kara->kara_output_type) {
         /* all preprocess are handled by hal api of hw mixer */
-        if (aml_audio_mixer_write(&kara->hw_mixer, (void *)read_buff, original_size)) {
-            AM_LOGE("aml_audio_mixer_write error!");
+        if (aml_hwmixer_handle_write(&kara->hw_mixer, (void *)read_buff, original_size)) {
+            AM_LOGE("aml_hwmixer_write error!");
             return -1;
         }
         if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) || in->debug) {
@@ -582,14 +576,9 @@ static int kara_init_hw_mixer(struct kara_manager *kara)
         return 0;
     }
 
-    /* init hw mixer */
-    // step1:init mixer type
-    kara->hw_mixer.mixer_type = AML_MIXER_TYPE_HW;
-    // step2:init original data config
-    memcpy(&kara->hw_mixer.sub_data.orig_cfg, &kara->in.cfg, sizeof(kara->in.cfg));
-    // step3:call aml_audio_mixer_init
-    if (aml_audio_mixer_init(&kara->hw_mixer)) {
-        AM_LOGE("aml_audio_mixer_init error!");
+    /* init hwmixer */
+    if (aml_hwmixer_handle_init(&kara->hw_mixer, &kara->in.cfg)) {
+        AM_LOGE("aml_hwmixer_handle_init error!");
         return -1;
     }
 
@@ -609,8 +598,8 @@ static int kara_deinit_hw_mixer(struct kara_manager *kara)
         return 0;
     }
 
-    if (aml_audio_mixer_deinit(&kara->hw_mixer)) {
-        AM_LOGE("aml_audio_mixer_deinit error!");
+    if (aml_hwmixer_handle_deinit(&kara->hw_mixer)) {
+        AM_LOGE("aml_hwmixer_handle_deinit error!");
         return -1;
     }
 

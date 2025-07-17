@@ -78,6 +78,8 @@
 #include "../automotive/bus_stream_out.h"
 #endif
 
+#include "aml_hwmixer_manager.h"
+
 /* number of frames per period */
 /*
  * change DEFAULT_PERIOD_SIZE from 1024 to 512 for passing CTS
@@ -655,6 +657,7 @@ struct aml_audio_device {
     char first_preferred_lang[4];
     char second_preferred_lang2[4];
     pcm_record_delay_t aml_pcm_record_delay;
+    struct hwmixer_manager hwmixer_mgr; // hwmixer manager
 };
 
 

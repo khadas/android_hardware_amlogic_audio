@@ -38,6 +38,7 @@
 #include <cutils/str_parms.h>
 #include <cutils/properties.h>
 #include <aml_android_utils.h>
+#include <math.h>
 
 /*
  * Android Property
@@ -250,4 +251,13 @@ unsigned int aml_usb_reconfig_period_size(unsigned int base_period_size, unsigne
         num_sample_frames = base_period_size;
     }
      return round_to_16_mult(num_sample_frames);
+}
+
+/*
+ * compare float value with fabs
+ */
+bool is_float_equal(float a, float b)
+{
+    const float PRECISION = 1e-06;
+    return (fabs(a - b) < PRECISION);
 }

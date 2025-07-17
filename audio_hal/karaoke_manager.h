@@ -25,7 +25,7 @@
 #include <audio_data_process.h>
 #include <hardware/audio.h>
 #include "aml_audio_resample_manager.h"
-#include "aml_audio_mixer.h"
+#include "aml_hwmixer_handle.h"
 #include "aml_audio_types_def.h"
 
 struct audioCfg;
@@ -104,7 +104,7 @@ struct kara_manager {
     ring_buffer_t resample_buffer;
     int resample_wait_count;
     /* hardware mixer */
-    struct aml_audio_mixer hw_mixer;
+    struct aml_hwmixer_handle hw_mixer;
 };
 
 void put_echo_reference(struct kara_manager *kara,

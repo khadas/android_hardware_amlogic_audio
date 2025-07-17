@@ -3934,12 +3934,6 @@ char *aml_strlower(char *str)
     return new;
 }
 
-bool is_float_equal(float a, float b)
-{
-    const float PRECISION = 1e-06;
-    return (fabs(a - b) < PRECISION);
-}
-
 bool is_aml_chip_support_feature(const char *path)
 {
     char buf[4096] = {0};

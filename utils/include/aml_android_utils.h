@@ -52,6 +52,11 @@ uint64_t aml_get_systime_us(void);
 #define USB_DEFAULT_PERIOD_US                (10 * 1000)
 unsigned int aml_usb_reconfig_period_size(unsigned int base_period_size, unsigned int sample_rate);
 
+/*
+ * compare float value with fabs
+ */
+bool is_float_equal(float a, float b);
+
 #ifdef __cplusplus
 }
 #endif

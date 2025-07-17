@@ -44,6 +44,7 @@
 #include "audio_hw_resource_mgr.h"
 #include "aml_audio_device_manager.h"
 #include "aml_audio_enhancement.h"
+#include "aml_hwmixer_manager.h"
 
 #ifdef ENABLE_AEC_APP
 #include "audio_aec.h"
@@ -1133,10 +1134,24 @@ static ssize_t output_port_write_alsa(output_port *port, void *buffer, int bytes
         mixer_reset_virtual_buf(port->audio_mixer, true);
     }
 
+    /* hwmixer switch output device if need */
+    if (hwmixer_mgr_get_switch_outdev_status()) {          // 1.get status if need switch output device
+        hwmixer_mgr_set_main_ready(false);                 // 2.set main status false to notice sub stream stop
+        if (hwmixer_mgr_get_sub_stop()) {                  // 3.get sub stream if stop or not
+            pcm_stop(port->pcm_handle);                    // 4.stop main stream
+            hwmixer_mgr_switch_outdev();                   // 5.switch output device
+        }
+    }
+
     do {
         int written = 0;
         AM_LOGV("");
         ret = pcm_write(port->pcm_handle, (void *)buffer, bytes);
+
+        /* hwmixer set main ready to notice sub stream */
+        if (!hwmixer_mgr_get_main_ready() && !hwmixer_mgr_get_switch_outdev_status()) {
+            hwmixer_mgr_set_main_ready(true); // 6.set main stream ready
+        }
 #ifdef ENABLE_AEC_APP
         if (ret >= 0) {
             struct aec_info info;

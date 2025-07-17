@@ -12,7 +12,7 @@ cc_library_shared {
     vendor: true,
     proprietary: true,
     srcs: [
-        "aml_audio_mixer.c",
+        "aml_hwmixer_handle.c",
         "aml_fast_mixer.c",
     ],
 
@@ -32,7 +32,7 @@ cc_library_shared {
         "liblog",
         "libutils",
         "libamlresampler",
-        "libtinyalsa",
+        "libamltinyalsa",
     ],
 
     include_dirs: [

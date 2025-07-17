@@ -41,7 +41,6 @@ typedef enum AML_FAST_MIXER_CONFIG_TYPE {
     AML_FAST_MIXER_CFG_TYPE_MAX
 } aml_fast_mixer_cfg_type_t;
 
-
 /*
  * Low-latency/post-process mixer :
  * Input port buffer level is low, should add pause/flush/resume status?
@@ -65,6 +64,29 @@ typedef struct aml_fast_mixer_inport_param {
     void *callback_data;
 } aml_fast_mixer_inport_param_st;
 
+/* pcm func type for hwmixer */
+typedef enum AML_FAST_MIXER_PCM_FUNC {
+    // just return without config data
+    AML_FAST_MIXER_PCM_GET_POLL_FD = 0,
+    AML_FAST_MIXER_PCM_GET_BUFFER_SIZE,
+
+    // with config data
+    AML_FAST_MIXER_PCM_MMAP_BEGIN,
+    AML_FAST_MIXER_PCM_MMAP_COMMIT,
+    AML_FAST_MIXER_PCM_MMAP_GET_HW_PTR,
+    AML_FAST_MIXER_PCM_FRAMES_TO_BYTES,
+
+    AML_FAST_MIXER_PCM_FUNC_MAX
+} aml_fast_mixer_pcm_func_t;
+
+/* pcm data for hwmixer */
+typedef struct aml_fast_mixer_pcm_data {
+    void *pcm_areas;
+    unsigned int pcm_offset;
+    unsigned int frames;
+    struct timespec tstamp;
+} aml_fast_mixer_pcm_data_st;
+
 
 /* alloc new fast mixer */
 void* aml_fast_mixer_new();
@@ -84,6 +106,15 @@ void aml_fast_mixer_inport_set_state(void *fast_mixer, int port_id, aml_fast_mix
 /* get input port position and timespec */
 int aml_fast_mixer_inport_get_position(void *fast_mixer, int port_id, uint64_t *frames, struct timespec *timestamp);
 
+/* get pcm info when use_hw_mixer */
+int aml_fast_mixer_inport_get_pcm_info(void *fast_mixer, int port_id,
+                                       struct pcm *pcm, struct pcm_config *pcm_cfg);
+
+/* pcm operation for hwmixer or other alsa card */
+int aml_fast_mixer_inport_pcm_func(void *fast_mixer, int port_id,
+                                  aml_fast_mixer_pcm_func_t pcm_func,
+                                  aml_fast_mixer_pcm_data_st *pcm_data);
+
 /* get input port avail frames */
 int aml_fast_mixer_inport_avail_frames(void *fast_mixer, int port_id);
 
@@ -98,5 +129,9 @@ int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes, const struc
 
 /* fast mixer config */
 int aml_fast_mixer_config(void *fast_mixer, aml_fast_mixer_cfg_type_t cfg_type, void* value);
+
+void aml_fast_mixer_inport_set_mute(void *fast_mixer, int port_id, bool mute);
+
+void aml_fast_mixer_inport_set_volume(void *fast_mixer, int port_id, float volume);
 
 #endif /* __AML_FAST_MIXER_H__ */

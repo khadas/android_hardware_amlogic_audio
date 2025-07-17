@@ -3894,6 +3894,10 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
     if (enable && (device == AUDIO_DEVICE_OUT_HDMI_ARC)) {
         update_sink_format_after_hotplug(adev);
     }
+
+    // send info to hwmixer mgr for switching lane source
+    hwmixer_mgr_set_device_enable(device, enable);
+
     return 0;
 }
 
@@ -8322,6 +8326,8 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
             }
             aml_dev->last_sink_gain[outport] = aml_dev->sink_gain[outport];
         }
+        // sync volume to hwmixer
+        hwmixer_mgr_sync_volume_by_port(outport);
     }
 
     if (config->role == AUDIO_PORT_ROLE_SOURCE && eDolbyMS12Lib == aml_dev->dolby_lib_type && is_TV(aml_dev)) {
@@ -8885,6 +8891,10 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     /* karaoke config init by json and do other init */
     karaoke_project_init(adev);
 #endif
+
+    /* init hwmixer manager */
+    hwmixer_mgr_init(&adev->hwmixer_mgr);
+
     /*set audio hal process bitwidth*/
     adev_config_process_bitwidth(adev);
 

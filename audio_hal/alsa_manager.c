@@ -40,6 +40,7 @@
 #include "audio_hal_debug.h"
 #include "audio_hw_resource_mgr.h"
 #include "aml_audio_device_manager.h"
+#include "aml_hwmixer_manager.h"
 
 #define AML_ZERO_ADD_MIN_SIZE 1024
 
@@ -499,6 +500,15 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
         goto write;
     }
 
+    /* hwmixer switch output device if need */
+    if (hwmixer_mgr_get_switch_outdev_status()) {          // 1.get status if need switch output device
+        hwmixer_mgr_set_main_ready(false);                 // 2.set main status false to notice sub stream stop
+        if (hwmixer_mgr_get_sub_stop()) {                  // 3.get sub stream if stop or not
+            pcm_stop(aml_out->pcm);                        // 4.stop main stream
+            hwmixer_mgr_switch_outdev();                   // 5.switch output device
+        }
+    }
+
 #if 0
     // avsync inside 100ms, start
     if (abs(av_diff) < 100 * 90) {
@@ -657,6 +667,11 @@ write:
         /* if pcm is in suspend status, we should prepare then write */
         if (strstr(err_str, "pipe") > 0)
             pcm_ioctl(aml_out->pcm, SNDRV_PCM_IOCTL_PREPARE);
+    }
+
+    /* hwmix set main stream ready to notice sub stream */
+    if (!hwmixer_mgr_get_main_ready() && !hwmixer_mgr_get_switch_outdev_status()) {
+        hwmixer_mgr_set_main_ready(true); // 6.set main stream ready
     }
 
     return ret;

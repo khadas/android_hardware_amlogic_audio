@@ -215,6 +215,7 @@ typedef enum AML_MIXER_CTRL_ID {
     AML_MIXER_ID_AED_LCH_VOLUME,
     AML_MIXER_ID_AED_RCH_VOLUME,
     AML_MIXER_ID_HW_MIXER_VOLUME,
+    AML_MIXER_ID_HW_MIXER_LANE_SOURCE,
     AML_MIXER_ID_TDMOUT_B_GAIN,
     AML_MIXER_ID_AUDIO_LOCKER_DURATION,
     AML_MIXER_ID_AUDIO_LOCKER_ENABLE,
@@ -323,6 +324,15 @@ enum AML_SRC_TO_HDMITX {
     AML_INVALID_TO_HDMITX,
 };
 
+/*
+ *tinymix "MIXER LANE SOURCE SELECT" list
+ */
+typedef enum AML_HWMIX_LANE_SOURCE {
+    AML_HWMIX_LANE_SRC_0 = 0, //speaker
+    AML_HWMIX_LANE_SRC_1 = 1, //spdif
+    AML_HWMIX_LANE_SRC_2 = 2, //headphone
+    AML_HWMIX_LANE_SRC_3 = 3, //others
+} eMixerHwmix_Lane_Source;
 
 struct aml_mixer_list {
     int  id;

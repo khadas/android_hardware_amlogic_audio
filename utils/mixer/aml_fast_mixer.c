@@ -36,7 +36,8 @@
 #include "audio_data_process.h"
 #include "aml_android_utils.h"
 #include "aml_fast_mixer.h"
-
+#include "aml_hwmixer_handle.h"
+#include "aml_audio_ease.h"
 
 /*****************************************************************
  * Private struct or define, do not move to header file.
@@ -63,9 +64,14 @@ typedef struct aml_fast_mixer_inport {
     uint64_t last_frames_position;
     struct timespec lasttimestamp;
     pthread_mutex_t apts_lock;
+    aml_audio_ease_t *vol_ease;
+
     int64_t write_time_us;
+    float volume;
     bool use_hw_mixer;
     bool first_read;
+    bool mute;
+    struct aml_hwmixer_handle hwmixer_hdl;
 } aml_fast_mixer_inport_st;
 
 typedef struct aml_fast_mixer {
@@ -141,16 +147,33 @@ static bool aml_fast_mixer_init_buffer(aml_fast_mixer_inport_st *input_port, aml
     }
     mix_buffer = &input_port->buffer;
 
-    if (param->mixer_type == AML_FAST_MIX_TYPE_HW || param->mixer_type == AML_FAST_MIX_TYPE_HW_NOIRQ) {
-        // to do
-
+    if (param->mixer_type == AML_FAST_MIX_TYPE_SW) {
+        input_port->use_hw_mixer = false;
+        use_sw_mixer = true;
+    } else if (param->mixer_type == AML_FAST_MIX_TYPE_HW) {
         input_port->use_hw_mixer = true;
         use_sw_mixer = false;
+        input_port->hwmixer_hdl.param.mmap_type = AML_HWMIXER_MMAP_NONE; //normal type
+    } else if (param->mixer_type == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+        input_port->use_hw_mixer = true;
+        use_sw_mixer = false;
+        input_port->hwmixer_hdl.param.mmap_type = AML_HWMIXER_MMAP_NOIRQ; //mmap noirq type
     }
 
-    // currently hw mixer does not support
-    use_sw_mixer = true;
+    // init hwmixer handle if use hw mixer
+    if (input_port->use_hw_mixer) {
+        ret = aml_hwmixer_handle_init(&input_port->hwmixer_hdl, &input_port->param.config);
+        if (0 != ret) {
+            AM_LOGD("aml_hwmixer_handle_init fail and back to AML_FAST_MIX_TYPE_SW");
+            param->mixer_type == AML_FAST_MIX_TYPE_SW;
+            use_sw_mixer = true;
+        } else {
+            input_port->use_hw_mixer = true;
+            use_sw_mixer = false;
+        }
+    }
 
+    // init ringbuffer if use sw mixer
     if (use_sw_mixer) {
         rbuffer_size = param->buffer_frame_count * param->config.frame_size;
         ret = ring_buffer_init(&mix_buffer->rbuffer, rbuffer_size);
@@ -158,7 +181,6 @@ static bool aml_fast_mixer_init_buffer(aml_fast_mixer_inport_st *input_port, aml
             AM_LOGE("ring_buffer_init failed");
             return false;
         }
-        input_port->use_hw_mixer = false;
     }
 
     return true;
@@ -172,22 +194,24 @@ static void aml_fast_mixer_deinit_buffer(aml_fast_mixer_inport_st *input_port)
     }
     mix_buffer = &input_port->buffer;
 
+    /* deinit resource of hw mixer */
     if (input_port->use_hw_mixer) {
-        // to do
-
+        if (aml_hwmixer_handle_deinit(&input_port->hwmixer_hdl)) {
+            AM_LOGE("aml_hwmixer_handle_deinit error!");
+        }
+    /* deinit resource of sw mixer */
     } else {
         ring_buffer_release(&mix_buffer->rbuffer);
-    }
-
-    memset(&mix_buffer->resample_config, 0, sizeof(mix_buffer->resample_config));
-    if (mix_buffer->resample_handle) {
-        aml_audio_resample_close(mix_buffer->resample_handle);
-        mix_buffer->resample_handle = NULL;
-    }
-    if (mix_buffer->downmixer) {
-        deinit_aml_pcm_downmix(mix_buffer->downmixer);
-        aml_audio_free(mix_buffer->downmixer);
-        mix_buffer->downmixer = NULL;
+        memset(&mix_buffer->resample_config, 0, sizeof(mix_buffer->resample_config));
+        if (mix_buffer->resample_handle) {
+            aml_audio_resample_close(mix_buffer->resample_handle);
+            mix_buffer->resample_handle = NULL;
+        }
+        if (mix_buffer->downmixer) {
+            deinit_aml_pcm_downmix(mix_buffer->downmixer);
+            aml_audio_free(mix_buffer->downmixer);
+            mix_buffer->downmixer = NULL;
+        }
     }
 }
 
@@ -201,12 +225,21 @@ static void aml_fast_mixer_logParameters(const aml_fast_mixer_inport_param_st *p
     ALOGI("config : sampleRate = %6d, channelCnt = %d, channelMask = %#x, format = 0x%x, frame_size = %d",
           param->config.sampleRate, param->config.channelCnt, param->config.channelMask,
           param->config.format, param->config.frame_size);
-    // to do
-    ALOGI("hw_mixer_config :");
 
     ALOGI("mixer_type = %d, estimate_buffer_level = %d, start_threshold_frame = %d, buffer_frame_count = %d",
           param->mixer_type, param->estimate_buffer_level, param->start_threshold_frame,
           param->buffer_frame_count);
+
+    /* info of hwmixer */
+    if (param->mixer_type == AML_FAST_MIX_TYPE_HW ||
+        param->mixer_type == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+        ALOGI("hw_mixer_config : sampleRate = %d, channelCnt = %d, format = %d",
+               param->hw_mixer_config.rate, param->hw_mixer_config.channels, param->hw_mixer_config.format);
+        ALOGI("hw_mixer_config : period_size = %d, period_count = %d, start_threshold = %lu, stop_threshold = %lu",
+               param->hw_mixer_config.period_size, param->hw_mixer_config.period_count,
+               param->hw_mixer_config.start_threshold, param->hw_mixer_config.stop_threshold);
+        }
+
     ALOGI("read_callback = %p, callback_data = %p", param->read_callback, param->callback_data);
 }
 
@@ -222,7 +255,8 @@ int aml_fast_mixer_inport_add(void *fast_mixer, aml_fast_mixer_inport_param_st *
         AM_LOGE("mixer %p or not initialized, param %p", mixer, param);
         return -1;
     }
-    if (!param->read_callback && param->buffer_frame_count <= 0) {
+    if (!param->read_callback && param->buffer_frame_count <= 0
+        && param->mixer_type != AML_FAST_MIX_TYPE_HW_NOIRQ) {
         AM_LOGE("invalid param : read_callback is NULL, bufferFrameCount %d", param->buffer_frame_count);
         return -1;
     }
@@ -266,17 +300,35 @@ int aml_fast_mixer_inport_add(void *fast_mixer, aml_fast_mixer_inport_param_st *
     pthread_mutex_init(&new_port->apts_lock, NULL);
     pthread_mutex_unlock(&mixer->lock);
 
+    if (aml_audio_ease_init(&new_port->vol_ease) != 0) {
+        ALOGE("%s init vol_ease fail !", __func__);
+        goto error_init_vol_ease;
+    }
+    new_port->volume = 1.0f;
+    new_port->mute = false;
+    new_port->vol_ease->start_volume = 1.0f;
+    new_port->vol_ease->current_volume = 1.0f;
+    new_port->vol_ease->target_volume = 1.0f;
+    new_port->vol_ease->do_easing = false;
+
     if (!aml_fast_mixer_init_buffer(new_port, param)) {
-        pthread_mutex_lock(&mixer->lock);
-        aml_audio_free(new_port);
-        mixer->inports[port_id] = NULL;
-        pthread_mutex_unlock(&mixer->lock);
-        return -1;
+        ALOGE("%s aml_fast_mixer_init_buffer fail !", __func__);
+        goto error_init_buffer;
     }
     new_port->first_read = true;
     new_port->state = AML_FAST_MIXER_INPORT_ACTIVE;
     AM_LOGI("port_id %d success !", port_id);
     return port_id;
+
+error_init_buffer:
+    aml_audio_ease_close(new_port->vol_ease);
+    new_port->vol_ease = NULL;
+error_init_vol_ease:
+    pthread_mutex_lock(&mixer->lock);
+    aml_audio_free(new_port);
+    mixer->inports[port_id] = NULL;
+    pthread_mutex_unlock(&mixer->lock);
+    return -1;
 }
 
 
@@ -303,6 +355,8 @@ int aml_fast_mixer_inport_remove(void *fast_mixer, int port_id)
     mixer->inports[port_id] = NULL;
     pthread_mutex_unlock(&mixer->lock);
 
+    aml_audio_ease_close(input_port->vol_ease);
+    input_port->vol_ease = NULL;
     aml_fast_mixer_deinit_buffer(input_port);
     aml_audio_free(input_port);
     AM_LOGI("port_id %d ok !", port_id);
@@ -340,7 +394,93 @@ void aml_fast_mixer_inport_set_state(void *fast_mixer, int port_id, aml_fast_mix
          && (last_state == AML_FAST_MIXER_INPORT_IDLE || last_state == AML_FAST_MIXER_INPORT_STOP)) {
         input_port->first_read = true;
     }
+
+    // set hw mixer state by pcm api
+    if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+        int ret = -1;
+        if (state == AML_FAST_MIXER_INPORT_ACTIVE) {
+            ret = aml_hwmixer_pcm_start(&input_port->hwmixer_hdl);
+        } else if (state == AML_FAST_MIXER_INPORT_STOP) {
+            ret = aml_hwmixer_pcm_stop(&input_port->hwmixer_hdl);
+        }
+        if (ret) {
+            AM_LOGE("set hwmixer state error!");
+            return;
+        }
+    }
+
     AM_LOGI("port_id %d, state %d", port_id, state);
+}
+
+void aml_fast_mixer_inport_set_mute(void *fast_mixer, int port_id, bool mute)
+{
+    aml_fast_mixer_inport_st *input_port = NULL;
+    aml_fast_mixer_st *mixer = fast_mixer;
+
+    if (mixer == NULL || !mixer->initialized) {
+        AM_LOGE("mixer is NULL or not initialized");
+        return;
+    }
+    if (port_id < 0 || port_id >= AML_FAST_MIXER_INPORT_NUM) {
+        AM_LOGE("invalid port_id %d", port_id);
+        return;
+    }
+
+    input_port = mixer->inports[port_id];
+    if (input_port == NULL) {
+        AM_LOGE("port_id %d, input port is NULL", port_id);
+        return;
+    }
+    input_port->mute = mute;
+
+    // set hw mixer state by pcm api
+    if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+        float src_vol = 0;
+        if (mute) {
+            src_vol = 0;
+        } else {
+            src_vol = input_port->volume;
+        }
+        // set src volume to hwmixer handle
+        aml_hwmixer_handle_config(&input_port->hwmixer_hdl, AML_HWMIXER_CFG_TYPE_SRC_VOLUME, &src_vol);
+    }
+    AM_LOGI("port_id %d, mute %d", port_id, mute);
+}
+
+
+void aml_fast_mixer_inport_set_volume(void *fast_mixer, int port_id, float volume)
+{
+    aml_fast_mixer_inport_st *input_port = NULL;
+    aml_fast_mixer_st *mixer = fast_mixer;
+
+    if (mixer == NULL || !mixer->initialized) {
+        AM_LOGE("mixer is NULL or not initialized");
+        return;
+    }
+    if (port_id < 0 || port_id >= AML_FAST_MIXER_INPORT_NUM) {
+        AM_LOGE("invalid port_id %d", port_id);
+        return;
+    }
+
+    input_port = mixer->inports[port_id];
+    if (input_port == NULL) {
+        AM_LOGE("port_id %d, input port is NULL", port_id);
+        return;
+    }
+    input_port->volume = volume;
+
+    // set hw mixer state by pcm api
+    if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+        float src_vol = 0;
+        if (input_port->mute) {
+            src_vol = 0;
+        } else {
+            src_vol = volume;
+        }
+        // set src volume to hwmixer handle
+        aml_hwmixer_handle_config(&input_port->hwmixer_hdl, AML_HWMIXER_CFG_TYPE_SRC_VOLUME, &src_vol);
+    }
+    AM_LOGI("port_id %d, volume %f", port_id, volume);
 }
 
 
@@ -348,6 +488,7 @@ int aml_fast_mixer_inport_get_position(void *fast_mixer, int port_id, uint64_t *
 {
     aml_fast_mixer_inport_st *input_port = NULL;
     aml_fast_mixer_st *mixer = fast_mixer;
+
 
     if (mixer == NULL || !mixer->initialized) {
         AM_LOGE("mixer is NULL or not initialized");
@@ -364,12 +505,136 @@ int aml_fast_mixer_inport_get_position(void *fast_mixer, int port_id, uint64_t *
         return -1;
     }
 
-    pthread_mutex_lock(&input_port->apts_lock);
-    *frames = input_port->last_frames_position + input_port->drop_frames;
-    *timestamp = input_port->lasttimestamp;
-    pthread_mutex_unlock(&input_port->apts_lock);
+    /* HW noirq get position and timestamp from alsa */
+    if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+        int ret = 0;
+        unsigned int hw_ptr = 0;
+        struct timespec hw_timestamp = {0, 0};
+        /* get hw ptr from pcm_mmap_get_hw_ptr */
+        ret = aml_hwmixer_pcm_mmap_get_hw_ptr(&input_port->hwmixer_hdl, &hw_ptr, &hw_timestamp);
+        if (ret < 0) {
+            AM_LOGE("pcm_mmap_get_hw_ptr err");
+            return ret;
+        }
+        pthread_mutex_lock(&input_port->apts_lock);
+        *frames = (uint64_t)hw_ptr;
+        *timestamp = hw_timestamp;
+        pthread_mutex_unlock(&input_port->apts_lock);
+    } else {
+        /* SW and HW with irq get position and timestamp info from input port */
+        pthread_mutex_lock(&input_port->apts_lock);
+        *frames = input_port->last_frames_position + input_port->drop_frames;
+        *timestamp = input_port->lasttimestamp;
+        pthread_mutex_unlock(&input_port->apts_lock);
+    }
     return 0;
 }
+
+/* get pcm info when use hw mixer */
+int aml_fast_mixer_inport_get_pcm_info(void *fast_mixer, int port_id,
+                                       struct pcm *pcm, struct pcm_config *pcm_cfg)
+{
+    int ret = -1;
+    aml_fast_mixer_st *mixer = fast_mixer;
+    struct pcm *temp_pcm = NULL;
+    struct pcm_config *temp_cfg = NULL;
+
+    if (mixer == NULL || !mixer->initialized) {
+        AM_LOGE("mixer is NULL or not initialized");
+        return -1;
+    }
+    if (port_id < 0 || port_id >= AML_FAST_MIXER_INPORT_NUM) {
+        AM_LOGE("invalid parameter");
+        return -1;
+    }
+
+    aml_fast_mixer_inport_st *input_port = mixer->inports[port_id];
+    if (input_port == NULL) {
+        AM_LOGE("input_port is NULL");
+        return -1;
+    }
+
+    if (input_port->use_hw_mixer) {
+        temp_pcm = input_port->hwmixer_hdl.param.pcm_handle;
+        temp_cfg = &input_port->hwmixer_hdl.param.mixer_pcm_config;
+        memcpy(pcm_cfg, temp_cfg, sizeof(struct pcm_config));
+        pcm = temp_pcm;
+        ret = 0;
+    }
+
+    return ret;
+}
+
+/* pcm operations for hwmixer or other alsa card */
+int aml_fast_mixer_inport_pcm_func(void *fast_mixer, int port_id,
+                                   aml_fast_mixer_pcm_func_t pcm_func,
+                                   aml_fast_mixer_pcm_data_st *pcm_data)
+{
+    int ret = -1;
+    aml_fast_mixer_st *mixer = fast_mixer;
+    struct pcm *temp_pcm = NULL;
+    struct pcm_config *temp_cfg = NULL;
+
+    if (mixer == NULL || !mixer->initialized) {
+        AM_LOGE("mixer is NULL or not initialized");
+        return -1;
+    }
+    if (port_id < 0 || port_id >= AML_FAST_MIXER_INPORT_NUM) {
+        AM_LOGE("invalid parameter");
+        return -1;
+    }
+    aml_fast_mixer_inport_st *input_port = mixer->inports[port_id];
+    if (input_port == NULL) {
+        AM_LOGE("input_port is NULL");
+        return -1;
+    }
+    /* only for hw mxier case */
+    if (!input_port->use_hw_mixer) {
+        ret = -1;
+    }
+
+    AM_LOGD("port_id = %d, pcm_func = %d", port_id, pcm_func);
+
+    /* pcm func without data */
+    switch (pcm_func) {
+        case AML_FAST_MIXER_PCM_GET_POLL_FD:
+            ret = aml_hwmixer_pcm_get_poll_fd(&input_port->hwmixer_hdl);
+            goto exit;
+        case AML_FAST_MIXER_PCM_GET_BUFFER_SIZE:
+            ret = aml_hwmixer_pcm_get_buffer_size(&input_port->hwmixer_hdl);
+            goto exit;
+        default:
+            ret = -1;
+    }
+
+    /* pcm func with data */
+    if (!pcm_data) {
+        AM_LOGE("pcm_data is NULL");
+        return -1;
+    }
+    switch (pcm_func) {
+        case AML_FAST_MIXER_PCM_MMAP_BEGIN:
+            ret = aml_hwmixer_pcm_mmap_begin(&input_port->hwmixer_hdl, &pcm_data->pcm_areas,
+                                             &pcm_data->pcm_offset, &pcm_data->frames);
+            break;
+        case AML_FAST_MIXER_PCM_MMAP_COMMIT:
+            ret = aml_hwmixer_pcm_mmap_commit(&input_port->hwmixer_hdl, pcm_data->frames);
+            break;
+        case AML_FAST_MIXER_PCM_MMAP_GET_HW_PTR:
+            ret = aml_hwmixer_pcm_mmap_get_hw_ptr(&input_port->hwmixer_hdl, &pcm_data->pcm_offset, &pcm_data->tstamp);
+            break;
+        case AML_FAST_MIXER_PCM_FRAMES_TO_BYTES:
+            ret = aml_hwmixer_pcm_frames_to_bytes(&input_port->hwmixer_hdl, pcm_data->frames);
+            break;
+        default:
+            AM_LOGD("not supported id %d", pcm_func);
+            ret = -1;
+    }
+
+exit:
+    return ret;
+}
+
 
 int aml_fast_mixer_inport_avail_frames(void *fast_mixer, int port_id)
 {
@@ -391,7 +656,14 @@ int aml_fast_mixer_inport_avail_frames(void *fast_mixer, int port_id)
         AM_LOGE("input_port is NULL");
         return -1;
     }
-    avail_frames = get_buffer_read_space(&input_port->buffer.rbuffer) / input_port->param.config.frame_size;
+
+    if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_SW) {
+        avail_frames = get_buffer_read_space(&input_port->buffer.rbuffer) / input_port->param.config.frame_size;
+    } else if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_HW ||
+               input_port->param.mixer_type == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+        avail_frames = aml_hwmixer_get_avail_frames(&input_port->hwmixer_hdl);
+    }
+
     return avail_frames;
 }
 
@@ -444,9 +716,24 @@ int aml_fast_mixer_inport_write(void *fast_mixer, int port_id, void *buffer, int
     if (input_port->param.read_callback) {
         // nothing to do ?
 
-    } else {
+    } else if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_SW) {
+        // write data to ring buffer
         ring_buffer_write(&input_port->buffer.rbuffer, buffer, bytes, COVER_WRITE);
+    } else if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_HW) {
+        // write data to hwmixer and do process inside
+        if (aml_hwmixer_handle_write(&input_port->hwmixer_hdl, (void *)buffer, bytes)) {
+            AM_LOGE("aml_hwmixer_handle_write error!");
+            ret = -1;
+        }
+        // update position and timestamp
+        pthread_mutex_lock(&input_port->apts_lock);
+        input_port->last_frames_position += bytes/frame_size;
+        clock_gettime(CLOCK_MONOTONIC, &input_port->lasttimestamp);
+        pthread_mutex_unlock(&input_port->apts_lock);
+    } else if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+        // nothing to do
     }
+
     return ret;
 }
 
@@ -466,20 +753,29 @@ static int _aml_fast_mixer_inport_reset(aml_fast_mixer_inport_st *input_port)
     memset(&input_port->lasttimestamp, 0, sizeof(input_port->lasttimestamp));
     pthread_mutex_unlock(&input_port->apts_lock);
 
-    avail_frames = get_buffer_read_space(&mix_buffer->rbuffer) / input_port->param.config.frame_size;
-    ALOGI("%s : drop %d frames", __func__, avail_frames);
+    if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_SW) {
+        avail_frames = get_buffer_read_space(&mix_buffer->rbuffer) / input_port->param.config.frame_size;
+        ALOGI("%s : drop %d frames", __func__, avail_frames);
 
-    ring_buffer_reset(&mix_buffer->rbuffer);
-    memset(&mix_buffer->resample_config, 0, sizeof(mix_buffer->resample_config));
-    if (mix_buffer->resample_handle) {
-        aml_audio_resample_close(mix_buffer->resample_handle);
-        mix_buffer->resample_handle = NULL;
+        ring_buffer_reset(&mix_buffer->rbuffer);
+        memset(&mix_buffer->resample_config, 0, sizeof(mix_buffer->resample_config));
+        if (mix_buffer->resample_handle) {
+            aml_audio_resample_close(mix_buffer->resample_handle);
+            mix_buffer->resample_handle = NULL;
+        }
+        if (mix_buffer->downmixer) {
+            deinit_aml_pcm_downmix(mix_buffer->downmixer);
+            aml_audio_free(mix_buffer->downmixer);
+            mix_buffer->downmixer = NULL;
+        }
+    } else if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_HW) {
+        if (aml_hwmixer_handle_reset(&input_port->hwmixer_hdl)) {
+            AM_LOGE("aml_hwmixer_handle_reset error");
+        }
+    } else if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+        // nothing todo
     }
-    if (mix_buffer->downmixer) {
-        deinit_aml_pcm_downmix(mix_buffer->downmixer);
-        aml_audio_free(mix_buffer->downmixer);
-        mix_buffer->downmixer = NULL;
-    }
+
     input_port->state = AML_FAST_MIXER_INPORT_IDLE;
     input_port->first_read = true;
     return 0;
@@ -556,6 +852,65 @@ static int aml_fast_mixer_inport_resample(aml_fast_mixer_buffer_st *mix_buffer,
 }
 
 
+static int _mixer_inport_volume_mute_process(aml_fast_mixer_inport_st *input_port, void *buffer, int bytes, struct audioCfg *data_cfg)
+{
+    float next_volume = 1.0f;
+    float current_volume = 1.0f;
+    float target_volume = 1.0f;
+    ease_setting_t ease_setting;
+    aml_data_format_t data_format;
+    aml_audio_ease_t *p_volume_ease = NULL;
+    int debug_value = get_debug_value(AML_DEBUG_AUDIOHAL_FAST_MIXER);
+
+    if (input_port == NULL || buffer == NULL || bytes <= 0 || data_cfg == NULL) {
+        ALOGE("%s invalid, input_port(%p) buffer(%p) bytes(%d) data_cfg(%p)", __func__, input_port, buffer, bytes, data_cfg);
+        return -1;
+    }
+    p_volume_ease = input_port->vol_ease;
+    next_volume = input_port->volume;
+    if (input_port->mute) {
+        next_volume = 0;
+    }
+    current_volume = p_volume_ease->current_volume;
+    target_volume = p_volume_ease->target_volume;
+
+    if (!is_float_equal(target_volume, next_volume) || !p_volume_ease->do_easing) {
+        memset(&ease_setting, 0, sizeof(ease_setting));
+        ease_setting.ease_type = EaseLinear;
+        ease_setting.ease_frames = 384;
+        ease_setting.start_volume = current_volume;
+        ease_setting.target_volume = next_volume;
+
+        data_format.format = data_cfg->format;
+        data_format.sr = data_cfg->sampleRate;
+        data_format.ch = data_cfg->channelCnt;
+        data_format.endian = 0;
+        aml_audio_ease_config_frame(p_volume_ease, &ease_setting, &data_format);
+    }
+
+    bool skip_easing = false;
+    if (is_float_equal(p_volume_ease->start_volume, p_volume_ease->target_volume) || aml_audio_ease_done(p_volume_ease)) {
+        if (is_float_equal(p_volume_ease->target_volume, 1.0f)) {
+            skip_easing = true;
+            if (debug_value) {
+                ALOGD("%s port %d volume is 1.0f, skip easing !", __func__, input_port->port_id);
+            }
+        } else if (is_float_equal(p_volume_ease->target_volume, 0.0f)) {
+            skip_easing = true;
+            memset(buffer, 0, bytes);
+        }
+    }
+
+    if (skip_easing) {
+        p_volume_ease->ease_frames_elapsed = p_volume_ease->ease_frames;
+        p_volume_ease->do_easing = false;
+    } else {
+        aml_audio_ease_process(input_port->vol_ease, buffer, bytes, true);
+    }
+    return 0;
+}
+
+
 static int aml_fast_mixer_inport_read(aml_fast_mixer_st *mixer, int port_id, int req_frames,
                     void **ptr_out_buffer, int *ptr_out_bytes, struct audioCfg *out_cfg, const struct audioCfg *mix_cfg)
 {
@@ -595,7 +950,7 @@ static int aml_fast_mixer_inport_read(aml_fast_mixer_st *mixer, int port_id, int
     // read data
     if (input_param->read_callback) {
         read_bytes = input_param->read_callback(input_param->callback_data, mixer->temp_buf, request_bytes);
-    } else {
+    } else if (input_param->mixer_type == AML_FAST_MIX_TYPE_SW) {
         if (input_port->first_read) {
             avail_frames = get_buffer_read_space(&mix_buffer->rbuffer) / input_cfg->frame_size;
             if (input_port->param.estimate_buffer_level && avail_frames > 0) {
@@ -628,11 +983,19 @@ static int aml_fast_mixer_inport_read(aml_fast_mixer_st *mixer, int port_id, int
         }
 
         read_bytes = ring_buffer_read(&mix_buffer->rbuffer, mixer->temp_buf, request_bytes);
+    // HW Mixer do not need read because data already write to hwmixer in aml_fast_mixer_inport_write
+    } else if (input_param->mixer_type == AML_FAST_MIX_TYPE_HW ||
+               input_param->mixer_type == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+        read_frames = 0;
+        goto read_end;
     }
+
     read_frames = read_bytes / input_cfg->frame_size;
     *ptr_out_buffer = mixer->temp_buf;
     *ptr_out_bytes = read_bytes;
      memcpy(out_cfg, input_cfg, sizeof(*out_cfg));
+
+    _mixer_inport_volume_mute_process(input_port, *ptr_out_buffer, *ptr_out_bytes, out_cfg);
 
     // do downmix
     if (out_cfg->channelCnt > 2 && out_cfg->channelCnt > mix_cfg->channelCnt) {
@@ -711,11 +1074,8 @@ int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes, const struc
             continue;
         }
 
-        // mixing data ...
-        if (input_port->use_hw_mixer) {
-            // to do
-
-        } else {
+        // mixing data when type is SW
+        if (!input_port->use_hw_mixer) {
             do_mixing_multi_ch(&mixer->sw_mixer, read_buf, read_frames, &read_cfg);
         }
     }

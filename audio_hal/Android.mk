@@ -98,7 +98,6 @@ include $(BUILD_PREBUILT)
         audio_port.c \
         aml_audio_timer.c \
         audio_virtual_buf.c \
-        aml_audio_ease.c \
         aml_mmap_audio.c \
         aml_audio_ms12_bypass.c \
         aml_audio_delay.c \
@@ -125,7 +124,8 @@ include $(BUILD_PREBUILT)
         aml_parser_manager.c \
         aml_audio_device_manager.cpp \
         audio_ms12_continuous_standby.c \
-        aml_volume_shaper.c
+        aml_volume_shaper.c \
+        aml_hwmixer_manager.c
 
     LOCAL_C_INCLUDES += \
         system/media/audio_utils/include \
