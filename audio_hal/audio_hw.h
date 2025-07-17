@@ -427,6 +427,11 @@ struct aml_audio_device {
     audio_format_t optical_format;
     audio_format_t sink_capability;
     audio_format_t last_sink_capability;
+    /* Dynamical config sink dolby/dts capability by hal_param cmd. */
+    bool auto_test_debug_flag;
+    audio_format_t sink_configured_dolby_capability; /* Option: mat/ddp/dd/pcm  */
+    audio_format_t sink_configured_dts_capability;   /* Option: dtshd/dts/pcm */
+
 
     bool dual_spdifenc_inited;
 

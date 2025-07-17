@@ -1163,7 +1163,7 @@ size_t aml_alsa_output_write_new(void *handle, const void *buffer, size_t bytes)
             snprintf(audio_type, 32, "%s", "ddp");
         } else if (alsa_handle->format == AUDIO_FORMAT_MAT) {
             snprintf(audio_type, 32, "%s", "mat");
-        } else if (alsa_handle->format == AUDIO_FORMAT_DTS) {
+        } else if ((alsa_handle->format == AUDIO_FORMAT_DTS) || (alsa_handle->format == AUDIO_FORMAT_DTS_HD)) {
             snprintf(audio_type, 32, "%s", "dts");
         } else if(alsa_handle->format == AUDIO_FORMAT_MPEGH) {
             snprintf(audio_type, 32, "%s", "mpegh");

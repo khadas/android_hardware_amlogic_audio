@@ -186,6 +186,30 @@ static audio_format_t get_sink_capability (struct aml_audio_device *adev)
 static audio_format_t get_sink_dts_capability (struct aml_audio_device *adev)
 {
     struct aml_arc_hdmi_desc *hdmi_desc = get_arc_hdmi_cap(adev);
+    if (adev->auto_test_debug_flag) {
+        audio_format_t configed_sink_capability = AUDIO_FORMAT_PCM_16_BIT;
+        if (AUDIO_FORMAT_PCM_16_BIT == adev->sink_configured_dts_capability) {
+            hdmi_desc->dts_fmt.is_support = false;
+            hdmi_desc->dtshd_fmt.is_support = false;
+        } else if (AUDIO_FORMAT_DTS == adev->sink_configured_dts_capability) {
+            hdmi_desc->dts_fmt.is_support = true;
+            hdmi_desc->dtshd_fmt.is_support = false;
+        } else if (AUDIO_FORMAT_DTS_HD == adev->sink_configured_dts_capability) {
+            hdmi_desc->dts_fmt.is_support = true;
+            hdmi_desc->dtshd_fmt.is_support = true;
+        } else {
+            AM_LOGV("Using max capability of sink device.");
+        }
+        if (!is_TV(adev)) {
+            if (hdmi_desc->dtshd_fmt.is_support) {
+                configed_sink_capability = AUDIO_FORMAT_DTS_HD;
+            } else if (hdmi_desc->dts_fmt.is_support) {
+                configed_sink_capability = AUDIO_FORMAT_DTS;
+            }
+            AM_LOGI("STB configed_sink_capability: %#x)", configed_sink_capability);
+            return configed_sink_capability;
+        }
+    }
 
     bool dts_is_support = hdmi_desc->dts_fmt.is_support;
     bool dtshd_is_support = hdmi_desc->dtshd_fmt.is_support;
@@ -426,12 +450,16 @@ void get_sink_format(struct audio_stream_out *stream)
     /*set default value for sink_audio_format/optical_audio_format*/
     audio_format_t sink_audio_format = AUDIO_FORMAT_PCM_16_BIT;
     audio_format_t optical_audio_format = AUDIO_FORMAT_PCM_16_BIT;
+    get_sink_pcm_capability(adev);
     audio_format_t sink_capability = get_sink_capability(adev);
-    audio_format_t sink_dts_capability = get_sink_dts_capability(adev);
+    if (adev->auto_test_debug_flag) {
+        sink_capability = MIN(sink_capability , adev->sink_configured_dolby_capability);
+    }
     audio_format_t sink_mpegh_capability = get_sink_mpegh_capability(adev);
+    audio_format_t sink_dts_capability = get_sink_dts_capability(adev);
     audio_format_t source_format = aml_out->hal_internal_format;
     bool b_reset_encoder = 0;
-    get_sink_pcm_capability(adev);
+
 
     adev->bDVEnable = get_sink_dv_capability();
 

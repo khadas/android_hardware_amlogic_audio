@@ -4222,6 +4222,27 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
+    ret = str_parms_get_str(parms, "hal_param_digital_sink_config_dts_capability", value, sizeof(value));
+    if (ret >= 0) {
+        adev->auto_test_debug_flag = true;
+        if (strcmp(value, "dtshd") == 0) {
+            adev->sink_configured_dts_capability = AUDIO_FORMAT_DTS_HD;
+            //dtsx_set_sink_dev_type(DTSX_SINK_SUPPORTS_MA | DTSX_SINK_SUPPORTS_P1 | DTSX_SINK_SUPPORTS_P2);
+            AM_LOGI("sink_configured_dts_capability is dtshd.");
+        } else if (strcmp(value, "dts") == 0) {
+            adev->sink_configured_dts_capability = AUDIO_FORMAT_DTS;
+            //dtsx_set_sink_dev_type(DTSX_SINK_SUPPORTS_CA);
+            AM_LOGI("sink_configured_dts_capability is dts.");
+        } else if (strcmp(value, "pcm") == 0) {
+            adev->sink_configured_dts_capability = AUDIO_FORMAT_PCM_16_BIT;
+            AM_LOGI("sink_configured_dts_capability is pcm.");
+        } else {
+            AM_LOGI("unknown kvpairs");
+            goto exit;
+        }
+        goto exit;
+    }
+
     ret = str_parms_get_int(parms, "hal_param_earctx_earc_mode", &val);
     if (ret >= 0) {
         aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_EARC_TX_EARC_MODE, val);
@@ -4282,7 +4303,31 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     ret = str_parms_get_int (parms, "spdif_format", &val);
     if (ret >= 0 ) {
         adev->spdif_format = val;
-        ALOGI ("SPDIF format: %d\n", adev->spdif_format);
+        AM_LOGI("S/PDIF format: %d", adev->spdif_format);
+        goto exit;
+    }
+
+    ret = str_parms_get_str(parms, "hal_param_digital_sink_config_dolby_capability", value, sizeof(value));
+    if (ret >= 0) {
+        adev->auto_test_debug_flag = true;
+        if (strcmp(value, "truehd") == 0) {
+            adev->sink_configured_dolby_capability = AUDIO_FORMAT_DOLBY_TRUEHD;
+        }else if (strcmp(value, "mat") == 0) {
+            adev->sink_configured_dolby_capability = AUDIO_FORMAT_MAT;
+            AM_LOGI("sink_configured_dolby_capability is MAT.");
+        } else if (strcmp(value, "ddp") == 0) {
+            adev->sink_configured_dolby_capability = AUDIO_FORMAT_E_AC3;
+            AM_LOGI("sink_configured_dolby_capability is DDP.");
+        } else if (strcmp(value, "dd") == 0) {
+            adev->sink_configured_dolby_capability = AUDIO_FORMAT_AC3;
+            AM_LOGI("sink_configured_dolby_capability is DD.");
+        } else if (strcmp(value, "pcm") == 0) {
+            adev->sink_configured_dolby_capability = AUDIO_FORMAT_PCM_16_BIT;
+            AM_LOGI("sink_configured_dolby_capability is PCM.");
+        } else {
+            AM_LOGI("unknown kvpairs");
+            goto exit;
+        }
         goto exit;
     }
 
@@ -8735,6 +8780,9 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->ms12.last_scheduler_state = MS12_SCHEDULER_NONE;
     adev->audio_patch_2_af_stream = false;
     adev->foreground_stream_type = FG_STREAM_TYPE_NONE;
+    adev->auto_test_debug_flag = false;
+    adev->sink_configured_dolby_capability = AUDIO_FORMAT_INVALID;
+    adev->sink_configured_dts_capability = AUDIO_FORMAT_INVALID;
     card = alsa_device_get_card_index();
     if ((card < 0) || (card > 7)) {
         ALOGE("error to get audio card");
