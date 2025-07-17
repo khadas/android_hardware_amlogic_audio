@@ -675,7 +675,6 @@ mEsDataInfo* AmHwMultiDemuxWrapper::dequeueEsData(List<mEsDataInfo*>& mEsDataQue
         if (ret == TIMED_OUT) {
             ALOGV("dequeueEsData timeout !!!");
         }
-        pthread_mutex_unlock(&EsDataQueueMutex);
     } else {
         mEsData = *mEsDataQueue.begin();
         mEsDataQueue.erase(mEsDataQueue.begin());

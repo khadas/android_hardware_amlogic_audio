@@ -745,6 +745,10 @@ void *audio_dtv_patch_input_threadloop(void *data)
     dtv_package_list_init(list);
     while (!dtv_audio_instance->input_thread_exit) {
         int nRet = 0;
+        if (dtv_audio_instance->source_release_flag) {
+            usleep(2000);
+            continue;
+        }
         pthread_mutex_lock(&dtv_audio_instance->dtv_input_mutex);
         demux_handle = dtv_audio_instance->demux_handle;
         dtv_audio_info = &dtv_audio_instance->dtv_audio_info;
@@ -1508,6 +1512,7 @@ static void set_dtv_audio_datasource(aml_dtv_audio_instance_t *instance)
     void *demux_handle = instance->demux_handle;
     aml_dtv_audiopara_t *dtv_audio_info = &instance->dtv_audio_info;
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
+    instance->source_release_flag = false;
     pthread_mutex_lock(&instance->dtv_input_mutex);
     if (is_dtv_multi_demux(aml_dev)) {
         Open_Dmx_Audio(&demux_handle,dtv_audio_info->demux_id, dtv_audio_info->security_mem_level);
@@ -1551,6 +1556,7 @@ static void unset_dtv_audio_datasource(aml_dtv_audio_instance_t *instance)
     void *demux_handle = instance->demux_handle;
     aml_dtv_audiopara_t *dtv_audio_info = &instance->dtv_audio_info;
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
+    instance->source_release_flag = true;
     pthread_mutex_lock(&instance->dtv_input_mutex);
     if (is_dtv_multi_demux(aml_dev)) {
         if (demux_handle) {

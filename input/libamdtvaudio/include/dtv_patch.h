@@ -122,6 +122,7 @@ typedef struct aml_dtv_audio_instance {
     struct aml_stream_out *cbs_stream_out;
     struct timespec last_timestamp;
     int64_t last_queue_es_apts;
+    bool source_release_flag;
 } aml_dtv_audio_instance_t;
 typedef struct aml_dtv_vol {
      int address_id;
