@@ -150,7 +150,7 @@ using ::aidl::android::hardware::bluetooth::audio::SessionType;
 class BluetoothAudioPortAidl : public BluetoothAudioPort {
  public:
   BluetoothAudioPortAidl();
-  ~BluetoothAudioPortAidl();
+  virtual ~BluetoothAudioPortAidl();
 
   bool SetUp(audio_devices_t devices) override;
 

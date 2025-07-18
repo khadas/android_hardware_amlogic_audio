@@ -77,7 +77,8 @@ static const char *btDev2Str(audio_devices_t device) {
 
 class AmlBluetoothAudioHal : public BluetoothAudioPortAidl {
 public:
-     AmlBluetoothAudioHal(struct aml_audio_device *dev, audio_devices_t device);
+    AmlBluetoothAudioHal(struct aml_audio_device *dev, audio_devices_t device);
+    ~AmlBluetoothAudioHal();
     int open();
     int close();
     ssize_t write(struct audio_config_base *config, const void* buffer, size_t bytes);
@@ -123,7 +124,17 @@ AmlBluetoothAudioHal::AmlBluetoothAudioHal(
         adev(dev), mDevice(device), mBtCapabilityCfg{}, mpResample(nullptr), mLastWriteTimeUs(0),
         mpBuffConvert(nullptr), mBuffSizeConvert(0), mBtState(BluetoothStreamState::UNKNOWN),
         mLatencyNs(BT_LATENCY_INVALID_NS), mIsSendingData(false), mExitMonitorThread(false), mIsOpended(false) {
-    mMonitorThread = thread(&AmlBluetoothAudioHal::monitorThread, this);
+}
+
+AmlBluetoothAudioHal::~AmlBluetoothAudioHal() {
+    if (mpResample) {
+        aml_audio_resample_close(mpResample);
+        mpResample = nullptr;
+    }
+    if (mpBuffConvert) {
+        aml_audio_free(mpBuffConvert);
+        mpBuffConvert = nullptr;
+    }
 }
 
 bool AmlBluetoothAudioHal::waitStatus(const char *caller) {
@@ -229,6 +240,7 @@ int32_t AmlBluetoothAudioHal::open() {
     if (!LoadAudioConfig(&mBtCapabilityCfg)) {
         AM_LOGE("%s LoadAudioConfig fail", btDev2Str(mDevice));
     }
+    mMonitorThread = thread(&AmlBluetoothAudioHal::monitorThread, this);
     AM_LOGI("%s Rx param rate:%d, format:%s, ch:%d", btDev2Str(mDevice), mBtCapabilityCfg.sample_rate,
         audioFormat2Str(mBtCapabilityCfg.format), audio_channel_count_from_out_mask(mBtCapabilityCfg.channel_mask));
     mIsOpended = true;
@@ -250,13 +262,6 @@ int32_t AmlBluetoothAudioHal::close() {
     AM_LOGI("%s", btDev2Str(mDevice));
     Stop();
     TearDown();
-    if (mpResample) {
-        aml_audio_resample_close(mpResample);
-        mpResample = NULL;
-    }
-    if (mpBuffConvert) {
-        aml_audio_free(mpBuffConvert);
-    }
     mIsOpended = false;
     return 0;
 }
