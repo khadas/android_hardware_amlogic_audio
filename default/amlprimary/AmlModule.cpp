@@ -163,6 +163,29 @@ void AmlModule::loadConfigService() {
     }
 }
 
+void AmlModule::loadModuleConfigInfo() {
+        auto& ports = getConfig().ports;
+        auto findAudioPortidByflags = [&ports](AudioIoFlags audioioflags,bool isDynamic){
+            auto newportIt = std::find_if(ports.begin(), ports.end(),
+                                [&audioioflags,isDynamic](auto& port) { return port.flags == audioioflags && hasDynamicProfilesOnly(port.profiles) == isDynamic; });
+            return  newportIt == ports.end() ? -1 : newportIt->id;
+        };
+        AudioIoFlags tunnel_direct_flag =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask({AudioOutputFlags::DIRECT,AudioOutputFlags::HW_AV_SYNC}));
+        AudioIoFlags direct_flag =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::DIRECT));
+        mHdmiTunnelDirectOutputPortid = findAudioPortidByflags(tunnel_direct_flag,true);
+        mHdmiDirectOutputPortid = findAudioPortidByflags(direct_flag,true);
+        auto BuiltInMicDeviceAudioPortIt = std::find_if(ports.begin(), ports.end(),
+                                [](AudioPort& port) { return port.ext.getTag() == AudioPortExt::Tag::device &&
+                                                                     port.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_MICROPHONE; });
+        if (BuiltInMicDeviceAudioPortIt != ports.end()) {
+            std::vector<AudioRoute*> routesToMixPorts = getAudioRoutesForAudioPortImpl(BuiltInMicDeviceAudioPortIt->id);
+            std::set<int32_t> routableMixPortIds = getRoutableAudioPortIds(BuiltInMicDeviceAudioPortIt->id, &routesToMixPorts);
+            if (routableMixPortIds.size() == 1) mBuiltInMicMixPortid = *routableMixPortIds.begin();
+        }
+
+        LOG(DEBUG) << "mHdmiTunnelDirectOutputPortid:" << mHdmiTunnelDirectOutputPortid  << "mHdmiDirectOutputPortid:" << mHdmiDirectOutputPortid
+                   << "mBuiltInMicMixPortid:"<< mBuiltInMicMixPortid;
+}
 
 ndk::ScopedAStatus AmlModule::getTelephony(std::shared_ptr<ITelephony>* _aidl_return) {
     if (!mTelephony) {
@@ -707,7 +730,7 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
             LOG(ERROR) << __func__ << ": requested port config points to non-existent portId " << in_requested.portId;
             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
         }
-        if (("built-in mic") == portIt->name) {
+        if (mBuiltInMicMixPortid != -1 && mBuiltInMicMixPortid == portIt->id) {
             String8 builtinmic_alsa_dev_id_Config("builtinmic_alsa_dev_id_Config");
             char* halkeyValues = mHWDevice->get_parameters(mHWDevice, builtinmic_alsa_dev_id_Config.c_str());
             if (halkeyValues != NULL) {
@@ -741,8 +764,16 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
         }
         if (mRetryportIds.find(in_requested.portId) != mRetryportIds.end()) {
             mRetryportIds.erase(in_requested.portId);
+            AudioIoFlags tunnel_direct_flag =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask({AudioOutputFlags::DIRECT,AudioOutputFlags::HW_AV_SYNC}));
+            AudioIoFlags direct_flag =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::DIRECT));
+            if (in_requested.flags == tunnel_direct_flag && mHdmiTunnelDirectOutputPortid != -1) {
+                aml_suggested.portId = mHdmiTunnelDirectOutputPortid;
+            }
+            if (in_requested.flags == direct_flag && mHdmiDirectOutputPortid != -1) {
+                aml_suggested.portId = mHdmiDirectOutputPortid;
+            }
             auto& ports = getConfig().ports;
-            auto portIt = findById<AudioPort>(ports, in_requested.portId);
+            auto portIt = findById<AudioPort>(ports, aml_suggested.portId);
             if (portIt == ports.end()) {
                 LOG(ERROR) << __func__ << ": requested port config points to non-existent portId " << in_requested.portId;
                 return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);

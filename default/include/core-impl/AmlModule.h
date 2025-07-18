@@ -35,7 +35,8 @@ class AmlModule final : public Module  {
     AmlModule(std::unique_ptr<Configuration>&& config)
         : Module(Type::DEFAULT, std::move(config)), mIsPrimaryOutputExists(false) {
                 loadAmlAudiohal();
-                loadConfigService();}
+                loadConfigService();
+                loadModuleConfigInfo();}
     void closeOutputStream(audio_stream_out_t* stream,int ioHandle);
     void closeInputStream(audio_stream_in_t* stream,int ioHandle);
     void setPrimaryStreamOutExists(bool exist) {
@@ -134,6 +135,11 @@ class AmlModule final : public Module  {
     int loadAudioInterface(const char* if_name, audio_hw_device_t** dev);
     void loadConfigService();
     size_t getInputBufferSizeFrames(audio_config_t config);
+
+    void loadModuleConfigInfo();
+    int mHdmiTunnelDirectOutputPortid = -1;
+    int mHdmiDirectOutputPortid = -1;
+    int mBuiltInMicMixPortid = -1;
 };
 
 
