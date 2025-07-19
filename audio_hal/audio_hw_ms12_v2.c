@@ -2887,9 +2887,11 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
                         break;
                     }
                     if (wait_cnt > 10) {
+                        pthread_mutex_lock(&adev->bitstream_lock);
                         ALOGI("%s wait bitstream closed timeout, and close spdif directly", __func__);
                         aml_audio_spdifout_close(bitstream_out->spdifout_handle);
                         bitstream_out->spdifout_handle = NULL;
+                        pthread_mutex_unlock(&adev->bitstream_lock);
                         return 0;
                     }
                     no_bitstream_ready = ((bitstream_out->spdifout_handle != NULL) && (bitstream_out->is_bypass_ms12 == 0));
