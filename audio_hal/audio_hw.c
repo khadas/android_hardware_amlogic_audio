@@ -343,7 +343,7 @@ static void select_devices (struct aml_audio_device *adev)
     int headphone_on;
     int speaker_on;
     int hdmi_on;
-    int earpiece;
+    int fm_on;
     int mic_in;
     int headset_mic;
     int anlg_dock_headset_on;
@@ -351,12 +351,12 @@ static void select_devices (struct aml_audio_device *adev)
     headphone_on = aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_WIRED_HEADPHONE);
     speaker_on = aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_SPEAKER);
     hdmi_on = aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_AUX_DIGITAL);
-    earpiece =  aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_EARPIECE);
+    fm_on =  aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_FM);
     mic_in = adev->in_device & (AUDIO_DEVICE_IN_BUILTIN_MIC | AUDIO_DEVICE_IN_BACK_MIC);
     headset_mic = adev->in_device & AUDIO_DEVICE_IN_WIRED_HEADSET;
     anlg_dock_headset_on = aml_audio_device_contains(adev->out_device, AUDIO_DEVICE_OUT_ANLG_DOCK_HEADSET);
-    ALOGD ("%s : hs=%d , hp=%d, sp=%d, hdmi=0x%x,earpiece=0x%x", __func__,
-             headset_on, headphone_on, speaker_on, hdmi_on, earpiece);
+    ALOGD ("%s : hs=%d , hp=%d, sp=%d, hdmi=0x%x, fm=0x%x", __func__,
+             headset_on, headphone_on, speaker_on, hdmi_on, fm_on);
     ALOGD ("%s : in_device(%#x), mic_in(%#x), headset_mic(%#x)", __func__,
              adev->in_device, mic_in, headset_mic);
     if (hdmi_on) {
@@ -365,7 +365,7 @@ static void select_devices (struct aml_audio_device *adev)
     if (headphone_on || headset_on || anlg_dock_headset_on) {
         do_output_device_routing(adev, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, true);
     }
-    if (speaker_on || earpiece) {
+    if (speaker_on || fm_on) {
         do_output_device_routing(adev, AUDIO_DEVICE_OUT_SPEAKER, true);
     }
     if (mic_in) {
@@ -7596,7 +7596,7 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
             address);
     ALOGD("%s: enter", __func__);
     /* These streamout build for device effect */
-    if (((devices & AUDIO_DEVICE_OUT_EARPIECE) != 0) && (flags == AUDIO_OUTPUT_FLAG_NONE)) {
+    if (((devices & AUDIO_DEVICE_OUT_FM) != 0) && (flags == AUDIO_OUTPUT_FLAG_DEEP_BUFFER)) {
         ret = adev_open_dummy_output_stream(dev,
                                     handle,
                                     devices,

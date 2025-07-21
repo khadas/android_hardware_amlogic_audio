@@ -26,7 +26,7 @@
 #define STUB_INPUT_BUFFER_MILLISECONDS  20
 #define STUB_INPUT_DEFAULT_CHANNEL_MASK AUDIO_CHANNEL_IN_STEREO
 
-#define STUB_OUTPUT_BUFFER_MILLISECONDS  10
+#define STUB_OUTPUT_BUFFER_MILLISECONDS  20
 #define STUB_OUTPUT_DEFAULT_CHANNEL_MASK AUDIO_CHANNEL_OUT_STEREO
 
 
@@ -39,6 +39,8 @@ struct dummy_stream_out {
     audio_channel_mask_t channel_mask;
     audio_format_t format;
     size_t frame_count;
+    uint64_t total_write_frames;
+    struct timespec last_write_ts;
 };
 
 
@@ -165,15 +167,45 @@ static ssize_t out_write(struct audio_stream_out *stream, const void* buffer,
     // the mixer. This is subtracted from the sleep estimate based on frames,
     // thereby accounting for drain in the alsa buffer during mixing.
     // This is a crude approximation; we don't handle underruns precisely.
+    out->total_write_frames += bytes / audio_stream_out_frame_size(stream);
+    out->last_write_ts = t;
     return bytes;
+}
+
+static int out_get_presentation_position(const struct audio_stream_out *stream,
+                               uint64_t *frames, struct timespec *timestamp)
+{
+    struct dummy_stream_out *out = (struct dummy_stream_out *) stream;
+    struct aml_audio_device *adev = out->adev;
+    *timestamp = out->last_write_ts;
+    *frames = out->total_write_frames;
+    return 0;
 }
 
 static int out_get_render_position(const struct audio_stream_out *stream,
                                    uint32_t *dsp_frames)
 {
+    int ret = 0;
+    uint64_t  dsp_frame_uint64 = 0;
+    struct timespec timestamp = {0};
+    struct aml_stream_out *out = (struct aml_stream_out *) stream;
+    struct aml_audio_device *adev = out->dev;
     *dsp_frames = 0;
-    ALOGV("out_get_render_position: stream:%p dsp_frames: %p",stream, dsp_frames);
-    return -EINVAL;
+
+    //unified this position interface.
+    ret = out_get_presentation_position(stream, &dsp_frame_uint64,&timestamp);
+
+    if (ret == 0)
+    {
+        *dsp_frames = (uint32_t)(dsp_frame_uint64 & 0xffffffff);
+    } else {
+        ret = -ENOSYS;
+    }
+
+    if (adev->debug_flag) {
+        ALOGD("io %d: out:%p pos %d ret: %d", out->io_handle, out, *dsp_frames, ret);
+    }
+    return ret;
 }
 
 static int out_add_audio_effect(const struct audio_stream *stream, effect_handle_t effect)
@@ -214,7 +246,7 @@ static int out_get_next_write_timestamp(const struct audio_stream_out *stream,
 {
     *timestamp = 0;
     ALOGV("out_get_next_write_timestamp: stream:%p,  time:%ld", stream, (long int)(*timestamp));
-    return -EINVAL;
+    return ESRCH;
 }
 
 static size_t samples_per_milliseconds(size_t milliseconds,
@@ -222,6 +254,24 @@ static size_t samples_per_milliseconds(size_t milliseconds,
                                        size_t channel_count)
 {
     return milliseconds * sample_rate * channel_count / 1000;
+}
+
+static void out_update_source_metadata_v7 (struct audio_stream_out *stream,
+                                        const struct source_metadata_v7* source_metadata)
+{
+}
+
+static int out_pause_new (struct audio_stream_out *stream)
+{
+    return 0;
+}
+static int out_resume_new (struct audio_stream_out *stream)
+{
+    return 0;
+}
+static int out_flush_new (struct audio_stream_out *stream)
+{
+    return 0;
 }
 
 int adev_open_dummy_output_stream(struct audio_hw_device *dev,
@@ -254,6 +304,11 @@ int adev_open_dummy_output_stream(struct audio_hw_device *dev,
     out->stream.set_volume = out_set_volume;
     out->stream.write = out_write;
     out->stream.get_render_position = out_get_render_position;
+    out->stream.get_presentation_position = out_get_presentation_position;
+    out->stream.update_source_metadata_v7 = out_update_source_metadata_v7;
+    out->stream.resume = out_resume_new;
+    out->stream.pause = out_pause_new;
+    out->stream.flush = out_flush_new;
     out->stream.get_next_write_timestamp = out_get_next_write_timestamp;
     out->sample_rate = config->sample_rate;
     if (out->sample_rate == 0)
@@ -273,6 +328,8 @@ int adev_open_dummy_output_stream(struct audio_hw_device *dev,
           " frames: %zu", out->sample_rate, out->channel_mask, out->format,
           out->frame_count);
     *stream_out = &out->stream;
+    out->total_write_frames = 0;
+    clock_gettime(CLOCK_MONOTONIC, &out->last_write_ts);
     return 0;
 }
 
