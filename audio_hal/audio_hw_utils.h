@@ -19,6 +19,7 @@
 #ifndef  _AUDIO_HW_UTILS_H_
 #define _AUDIO_HW_UTILS_H_
 #include <system/audio.h>
+#include <cutils/properties.h>
 #include "audio_hw.h"
 #include "aml_audio_types_def.h"
 #include "aml_audio_stream.h"
@@ -347,6 +348,15 @@ inline bool is_dts_format(audio_format_t format) {
     default:
         return false;
     }
+}
+
+inline bool aml_get_bootvideo_exit_flag(void)
+{
+    /*
+     * get value of vendor.bootvideo.exit.
+     * 1 stands for bootvideo exit and 0 stands for bootvideo playing.
+     */
+    return property_get_bool("vendor.bootvideo.exit", true);
 }
 
 void aml_audio_stream_migrate_to_apu(struct aml_stream_out *aml_out);
