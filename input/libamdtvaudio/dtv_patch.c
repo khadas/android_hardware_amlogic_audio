@@ -1989,11 +1989,11 @@ int create_dtv_patch_l(struct aml_audio_patch **audio_patch, audio_devices_t inp
         goto err;
     }
 
-    if (aml_dev->dev2mix_patch) {
+    if (is_dtv_dev2mix_patch(aml_dev)) {
         create_tvin_buffer(&dtv_audio_instance->audio_patch_base);
     }
 
-    if (!is_dtv_multi_demux(aml_dev) && aml_dev->singleDmxNonTunnelMode) {
+    if (!is_dtv_multi_demux(aml_dev) && is_dtv_singledmx_nontunnel(aml_dev)) {
         int PServerInsId = 12;
         ptsserver_alloc_para mAllocPara;
         dtv_audio_instance->PServerDev = PtsServ_open();
@@ -2028,7 +2028,7 @@ int release_dtv_patch_l(struct aml_dtv_audio_instance *dtv_audio_instance)
         return 0;
     }
 
-    if (!is_dtv_multi_demux(aml_dev) && aml_dev->singleDmxNonTunnelMode) {
+    if (!is_dtv_multi_demux(aml_dev) && is_dtv_singledmx_nontunnel(aml_dev)) {
         int success = PtsServ_close(dtv_audio_instance->PServerDev);
         AM_LOGI("PtsServ_close %d\n",success);
     }
@@ -2082,8 +2082,6 @@ int release_dtv_patch_l(struct aml_dtv_audio_instance *dtv_audio_instance)
 int create_dtv_patch(struct aml_audio_patch **audio_patch, audio_devices_t input,
                      audio_devices_t output)
 {
-    struct aml_audio_device *aml_dev = aml_adev_get_handle();
-    aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);
     int ret = create_dtv_patch_l(audio_patch, input, output);
     return ret;
 }

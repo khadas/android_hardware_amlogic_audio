@@ -990,7 +990,6 @@ int patch_mgr_create_patch(struct aml_audio_device *aml_dev,
 
     patch_set = register_audio_patch(dev, num_sources, sources, num_sinks, sinks, handle);
     R_CHECK_POINTER_LEGAL(-ENOMEM, patch_set, "create patch fail");
-
     AM_LOGI("Patch %d: %s->%s, num_src:%d num_sink:%d patch_src:%s", *handle, audioPortType2Str(src_config->type),
         audioPortType2Str(sink_config->type), num_sources, num_sinks, patchSrc2Str(get_dev_patch_src(aml_dev)));
     if (sink_config->type == AUDIO_PORT_TYPE_DEVICE) /* sink config categorization -1 */

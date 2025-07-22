@@ -616,7 +616,6 @@ struct aml_audio_device {
     /* index for submix ringbuffer */
     int port_index;
     pthread_mutex_t bitstream_lock;
-    bool singleDmxNonTunnelMode;
 
     /* if no data write, donot open pcm device and write,
        otherwise bootvideo can't open pcm device and play failed.*/

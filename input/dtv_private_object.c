@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <errno.h>
 #include <cutils/log.h>
+#include <sys/utsname.h>
 
 #include "dtv_private_object.h"
 #include "device_patch_mgr.h"
@@ -62,6 +63,30 @@ bool is_dtv_multi_demux(struct aml_audio_device *adev __unused)
     struct dtv_private_object *dtv_obj = get_dtv_object();
     return dtv_obj->is_multi_demux;
 }
+void enable_singledmx_nontunnel(struct aml_audio_device *adev __unused, int enable)
+{
+    struct dtv_private_object *dtv_obj = get_dtv_object();
+    dtv_obj->singledmx_nontunnel = enable;
+}
+
+bool is_dtv_singledmx_nontunnel(struct aml_audio_device *adev __unused)
+{
+    struct dtv_private_object *dtv_obj = get_dtv_object();
+    return dtv_obj->singledmx_nontunnel;
+}
+
+void enable_dtv_dev2mix_patch(struct aml_audio_device *adev __unused, int enable)
+{
+    struct dtv_private_object *dtv_obj = get_dtv_object();
+    dtv_obj->dev2mix_patch = enable;
+}
+
+bool is_dtv_dev2mix_patch(struct aml_audio_device *adev __unused)
+{
+    struct dtv_private_object *dtv_obj = get_dtv_object();
+    return dtv_obj->dev2mix_patch;
+}
+
 void acquire_dtv_mutex_lock(struct aml_audio_device *adev __unused)
 {
     struct dtv_private_object *dtv_obj = get_dtv_object();
@@ -97,6 +122,54 @@ static bool is_multi_demux()
     return true;
 }
 
+/*****************************************************************************
+*   Function Name: support_mediasync
+*   Description: T5D, U215 and TXHD2 support mediasync in kernel versions higher than 5.4.
+*   Return value:  true or false .
+******************************************************************************/
+
+static bool support_mediasync() {
+    struct utsname kernel_msg;
+    int major, minor;
+    uname(&kernel_msg);
+    if (uname(&kernel_msg) != 0) {
+        return false;
+    } else {
+        char *copy = strdup(kernel_msg.release);
+        ALOGI("copy  %s", kernel_msg.release);
+        if (!copy) return false;
+
+        char *dot = strchr(copy, '.');
+        if (!dot) {
+            free(copy);
+            return false;
+        }
+        *dot = '\0';
+        major = atoi(copy);
+        ALOGI("major %d copy %s", major, copy);
+
+        char *dash = strchr(dot + 1, '-');
+        char *next_dot = strchr(dot + 1, '.');
+        char *end = dash ? dash : (next_dot ? next_dot : (dot + 1) + strlen(dot + 1));
+        char save = *end;
+        *end = '\0';
+        minor = atoi(dot + 1);
+        ALOGI("minor %d %s", minor, dot + 1);
+        *end = save;
+        free(copy);
+
+        if ((major > 5) || (major == 5 && minor >= 4)) {
+            ALOGI("true major %d minor %d", major, minor);
+            return true;
+        } else {
+            ALOGI("false major %d minor %d", major, minor);
+            return false;
+
+        }
+
+    }
+}
+
 int init_dtv_object(struct aml_audio_device *adev __unused)
 {
     int ret = 0;
@@ -107,6 +180,7 @@ int init_dtv_object(struct aml_audio_device *adev __unused)
     }
 
     enable_dtv_multi_demux(adev, is_multi_demux());
+    enable_singledmx_nontunnel(adev, support_mediasync());
 
 #if ENABLE_DVB_PATCH
     dtv_obj->aml_dtv_audio_context = aml_audio_calloc(1, sizeof(aml_dtv_audio_context_t));
@@ -138,7 +212,6 @@ int init_dtv_object(struct aml_audio_device *adev __unused)
 
     pthread_mutex_init(&dtv_obj->dtv_lock, NULL);
 #endif
-
     return ret;
 }
 
@@ -258,6 +331,8 @@ int release_dtv_patch_wrapper(void *audio_patch)
 }
 int create_dtv_patch_wrapper(void **audio_patch, int input, int output)
 {
+    struct aml_audio_device *aml_dev = aml_adev_get_handle();
+    enable_dtv_dev2mix_patch(aml_dev, aml_dev->dev2mix_patch);
     return get_dtv_audio_op()->create_dtv_patch(audio_patch, input, output);
 }
 int dtv_patch_set_source_gain_by_address_wrapper(float gain, const char *address)

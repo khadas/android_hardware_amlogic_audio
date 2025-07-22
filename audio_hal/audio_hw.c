@@ -8728,10 +8728,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->dev_ms12_version = adev->dolby_lib_version->eDevVersion;
     ALOGI("%s(), dolby_lib_type: %d, dev_ms12_version: %d", __func__,
         adev->dolby_lib_type, adev->dev_ms12_version);
-#if ANDROID_PLATFORM_SDK_VERSION >= 30
-    /*T5D, U215 and TXHD2 support mediasync in kernel versions higher than 5.4.*/
-    adev->singleDmxNonTunnelMode = (int)support_mediasync();
-#endif
 
     adev->dolby_decode_enable = dolby_lib_decode_enable(adev->dolby_lib_type_last);
     adev->dts_lib_type = detect_dts_lib_type();

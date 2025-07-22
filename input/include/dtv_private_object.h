@@ -24,13 +24,15 @@
 #include "dtv_audio_wrapper.h"
 struct dtv_private_object {
     void *aml_dtv_audio_context;
-	struct dtv_audio_operations *dtv_audio_op;
+    struct dtv_audio_operations *dtv_audio_op;
     pthread_mutex_t dtv_lock;
     /*
       AudioHalWrapper set volume , dtv_volume range [0, 1]
       set process: TsPlayer::SetAudioVolume(volume) -> dtv_volume
     */
     bool is_multi_demux;
+    bool singledmx_nontunnel;
+    bool dev2mix_patch;
 };
 
 struct aml_audio_device;
@@ -39,6 +41,11 @@ struct aml_dtv_audio_context *get_dtv_audio_context(struct aml_audio_device *ade
 
 void enable_dtv_multi_demux(struct aml_audio_device *adev, int enable);
 bool is_dtv_multi_demux(struct aml_audio_device *adev);
+
+void enable_singledmx_nontunnel(struct aml_audio_device *adev __unused, int enable);
+
+bool is_dtv_singledmx_nontunnel(struct aml_audio_device *adev __unused);
+bool is_dtv_dev2mix_patch(struct aml_audio_device *adev __unused);
 
 //lock & unlock
 void acquire_dtv_mutex_lock(struct aml_audio_device *adev);
