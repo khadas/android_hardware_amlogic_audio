@@ -1326,20 +1326,18 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
         if (eDolbyMS12Lib == aml_dev->dolby_lib_type_last) {
             if (!instance->dtv_stream_out.stream_out->is_decoder_muted) {
                 set_ms12_decoder_mute(&instance->dtv_stream_out.stream_out->stream, true, 0);
-                //clock_gettime(CLOCK_MONOTONIC, &instance->package_mute_ts);
-                instance->mute_start_apts = p_package->pts;
             }
-            instance->do_pre_mute_flag = true;
+        } else {
+            set_stream_out_mute(instance->dtv_stream_out.stream_out, true);
         }
+        instance->mute_start_apts = p_package->pts;
+        instance->do_pre_mute_flag = true;
     }
     /*to avoid data arrvie jitter and  data pts jump back triggered one by one,
      * do premute 40ms then do fade in.
      */
     if (!dtv_audio_info->tv_mute && instance->do_pre_mute_flag) {
         int64_t time_mute_ms = 0;
-        //struct timespec current_ts;
-        //clock_gettime(CLOCK_MONOTONIC, &current_ts);
-        //time_mute_ms = calc_time_interval_us(&instance->package_mute_ts, &current_ts) / 1000;
         if (p_package->pts != DTVSYNC_INVALID_PTS) {
             if (p_package->pts > instance->mute_start_apts) {
                 time_mute_ms = (p_package->pts - instance->mute_start_apts) / 90;
@@ -1352,6 +1350,9 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
         if (time_mute_ms > DTV_AUDIO_REPLAY_PREMUTE_MS) {
             instance->do_pre_mute_flag = false;
             tv_set_ease(instance->dtv_stream_out.stream_out, EaseIn);
+            if (eDolbyMS12Lib != aml_dev->dolby_lib_type_last) {
+                set_stream_out_mute(instance->dtv_stream_out.stream_out, false);
+            }
         }
     }
 

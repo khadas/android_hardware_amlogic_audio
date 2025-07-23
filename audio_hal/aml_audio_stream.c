@@ -1415,6 +1415,13 @@ bool is_tv_stream_out(struct aml_stream_out *aml_out)
    return is_tv_source;
 }
 
+int set_stream_out_mute(struct aml_stream_out *aml_out, bool mute_flag)
+{
+   struct aml_audio_device *adev = aml_out->dev;
+   ALOGI("%s mute %d",__FUNCTION__, mute_flag);
+   return mixer_set_inport_mute(adev->mixerData, aml_out->inputPortID, mute_flag);
+}
+
 uint32_t tv_in_write(struct audio_stream_out *stream, const void* buffer, size_t bytes)
 {
     R_CHECK_POINTER_LEGAL(bytes, stream, "");

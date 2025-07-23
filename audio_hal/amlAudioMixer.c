@@ -361,7 +361,14 @@ int mixer_read_inport(struct amlAudioMixer *audio_mixer, uint8_t port_index, voi
 {
     input_port *in_port = audio_mixer->in_ports[port_index];
     R_CHECK_POINTER_LEGAL(-EINVAL, in_port, "port_index:%d", port_index);
-    return in_port->read(in_port, buffer, bytes);
+    int ret = in_port->read(in_port, buffer, bytes);
+    if (ret > 0) {
+       if (in_port->mute_flag) {
+            memset(buffer, 0 , ret);
+       }
+    }
+
+    return ret;
 }
 
 int mixer_set_inport_state(struct amlAudioMixer *audio_mixer, uint8_t port_index, port_state state)
@@ -369,6 +376,14 @@ int mixer_set_inport_state(struct amlAudioMixer *audio_mixer, uint8_t port_index
     input_port *in_port = audio_mixer->in_ports[port_index];
     R_CHECK_POINTER_LEGAL(-EINVAL, in_port, "port_index:%d", port_index);
     return set_inport_state(in_port, state);
+}
+
+int mixer_set_inport_mute(struct amlAudioMixer *audio_mixer, uint8_t port_index, bool mute)
+{
+    input_port *in_port = audio_mixer->in_ports[port_index];
+    R_CHECK_POINTER_LEGAL(-EINVAL, in_port, "port_index:%d", port_index);
+    in_port->mute_flag = mute;
+    return 0;
 }
 
 int mixer_set_inport_start_threshold(struct amlAudioMixer *audio_mixer, uint8_t port_index, int start_threshold)

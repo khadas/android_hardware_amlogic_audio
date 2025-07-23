@@ -148,6 +148,7 @@ typedef struct INPUT_PORT {
     uint32_t mux_channels;
     unsigned int last_avail;
     port_speed_info speed;
+    bool mute_flag;
 } input_port;
 
 typedef enum {

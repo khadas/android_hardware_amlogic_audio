@@ -606,6 +606,7 @@ multi_aaudio_init:
     port->consumed_bytes = 0;
     port->volume = volume;
     port->last_avail = 0;
+    port->mute_flag = false;
     inport_reset_speed_info(port);
     list_init(&port->msg_list);
     //TODO

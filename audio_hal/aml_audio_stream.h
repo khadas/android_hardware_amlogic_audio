@@ -613,6 +613,7 @@ void aml_stream_clear_speed_aux_info(struct aml_stream_out *aml_out);
 ssize_t mixer_aux_buffer_write_wrap(struct audio_stream_out *stream, void *abuffer);
 bool aml_stream_wait_callback_finish(struct aml_audio_device *adev, struct aml_stream_out *out);
 void aml_stream_delete_timer(struct aml_audio_device *adev, struct aml_stream_out *out);
+int set_stream_out_mute(struct aml_stream_out *aml_out, bool mute_flag);
 
 /* restore ms12 output for cases like global mic */
 void aml_stream_restore_ms12_output(struct aml_audio_device *adev);
