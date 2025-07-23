@@ -183,11 +183,11 @@ int32_t aml_vad_resume(struct aml_mixer_handle *mixer) {
         AM_LOGW("already vadThread running");
         return -1;
     }
+    aml_mixer_ctrl_set_int(mixer, AML_MIXER_ID_VAD_ENABLE, 0);
     g_pst_vad_wakeup->exit_run = true;
     g_pst_vad_wakeup->p_thread->join();
     delete g_pst_vad_wakeup->p_thread;
     g_pst_vad_wakeup->p_thread = nullptr;
-    aml_mixer_ctrl_set_int(mixer, AML_MIXER_ID_VAD_ENABLE, 0);
     aml_audio_free(g_pst_vad_wakeup);
     g_pst_vad_wakeup = NULL;
     return true;
