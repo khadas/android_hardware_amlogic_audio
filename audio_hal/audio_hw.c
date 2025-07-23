@@ -3631,8 +3631,8 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     aml_audio_speed_init_start_ts(&out->speed_info.start_ts);
     aml_stream_clear_speed_aux_info(out);
     aml_audio_speed_init_post_delay(&speed_info->post_delay, 48000);
-    aml_audio_data_handle_init((struct audio_stream_out *)out);
     pthread_mutex_init(&out->volume_easing.ease_lock, NULL);
+    aml_audio_data_handle_init(&out->data_handle_info);
 
     out->current_digital_audio_format = adev->digital_audio_mode;
 
@@ -3901,11 +3901,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         aml_audio_free(out->input_cache_rbuffer);
         out->input_cache_rbuffer = NULL;
     }
-    if (out->data_handle_info.pcm16_buf) {
-        aml_audio_free(out->data_handle_info.pcm16_buf);
-        out->data_handle_info.pcm16_buf = NULL;
-        out->data_handle_info.pcm16_buf_size = 0;
-    }
+    aml_audio_data_handle_deinit(&out->data_handle_info);
     pthread_mutex_destroy(&out->volume_easing.ease_lock);
 
     /*the dolby lib is changed, so we need restore it*/
@@ -6795,7 +6791,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         if (adev->is_netflix) {
             fadein_detect_time_ms = NETFLIX_FADEIN_MAX_DETECT_TIME_MS;
         }
-        aml_audio_data_handle_init(stream);
+        aml_audio_data_handle_init(&aml_out->data_handle_info);
         set_ms12_fadein_max_detect_time_ms(fadein_detect_time_ms);
 
         aml_out->standby = false;
@@ -7153,6 +7149,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
     int fadein_detect_time_ms = adev->is_netflix ? NETFLIX_FADEIN_MAX_DETECT_TIME_MS : 0;
     void *expand_mixer = aml_out->ms12_expand_mixer;
     int mixer_port_id = aml_out->ms12_expand_mixer_port_id;
+    aml_data_format_t data_format;
 
     if (eDolbyMS12Lib == adev->dolby_lib_type && continuous_mode(adev)) {
         enter_ns = aml_audio_get_systime_ns();
@@ -7196,8 +7193,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
             get_sink_format (stream);
         }
         patch_mgr_check_sink_and_routing_by_stream(adev, aml_out);
-        aml_audio_data_handle_init(stream);
-
+        aml_audio_data_handle_init(&aml_out->data_handle_info);
         aml_out->standby = false;
 #ifndef AUDIO_HAL_DISABLE_MS12
         // only system stream, here set use PCM-Line mode
@@ -7330,7 +7326,8 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
             /* audio zero data detect, and do fade in */
             if (adev->is_netflix && (STREAM_PCM_NORMAL == aml_out->streamType || STREAM_PCM_DEEP_BUF == aml_out->streamType)) {
                 aml_out->data_handle_info.max_detect_time_ms = fadein_detect_time_ms;
-                aml_audio_data_handle(stream, buffer, bytes);
+                aml_audio_data_handle_get_info(aml_out, &data_format);
+                aml_audio_data_handle(&aml_out->data_handle_info, &data_format, buffer, bytes);
             }
 
             const void *source = buffer;
@@ -7554,6 +7551,7 @@ ssize_t process_buffer_write(struct audio_stream_out *stream,
     struct aml_audio_device *adev = aml_out->dev;
     audio_data_info_t data_info = { 0 };
     int fadein_detect_time_ms = adev->is_netflix ? NETFLIX_FADEIN_MAX_DETECT_TIME_MS : 0;
+    aml_data_format_t data_format;
 
     if (!aml_audio_device_equal(adev->cur_out_devices, aml_out->out_device)) {
         char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
@@ -7571,7 +7569,7 @@ ssize_t process_buffer_write(struct audio_stream_out *stream,
     if (aml_out->standby) {
         AM_LOGI("io %d: out:%p streamType:%s standby to unstandby", aml_out->io_handle,
             aml_out, streamType2Str(aml_out->streamType));
-        aml_audio_data_handle_init(stream);
+        aml_audio_data_handle_init(&aml_out->data_handle_info);
         aml_out->standby = false;
     }
 
@@ -7595,7 +7593,8 @@ ssize_t process_buffer_write(struct audio_stream_out *stream,
 
     if ((eDolbyMS12Lib != adev->dolby_lib_type) && (STREAM_PCM_NORMAL == aml_out->streamType)) {
         aml_out->data_handle_info.max_detect_time_ms = fadein_detect_time_ms;
-        aml_audio_data_handle(stream, buffer, bytes);
+        aml_audio_data_handle_get_info(aml_out, &data_format);
+        aml_audio_data_handle(&aml_out->data_handle_info, &data_format, buffer, bytes);
     }
 
     data_info.audio_format = aml_out->hal_internal_format;

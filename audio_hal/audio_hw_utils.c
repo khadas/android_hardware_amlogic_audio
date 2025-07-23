@@ -1991,30 +1991,64 @@ bool aml_audio_data_detect(int16_t *buf, size_t bytes, int detect_value)
     return ret;
 }
 
-static int mixer_aux_start_ease_in(struct aml_stream_out *aml_out, aml_data_format_t *p_data_format) {
+static int mixer_aux_start_ease_in(aml_audio_ease_t *stream_ease, aml_data_format_t *p_data_format)
+{
     /*start ease in the audio*/
     ease_setting_t ease_setting;
-    memcpy(&aml_out->audio_stream_ease->data_format, p_data_format, sizeof(aml_data_format_t));
-    aml_out->audio_stream_ease->ease_type = EaseLinear;
-    memset(&ease_setting, 0, sizeof(ease_setting));
-    if (audio_is_linear_pcm(aml_out->hal_format)) {
-        ease_setting.duration = 32;
-    } else {
-        ease_setting.duration = 24;
+    if (stream_ease == NULL || p_data_format == NULL) {
+        ALOGE("%s fail, stream_ease %p, p_data_format %p", __func__, stream_ease, p_data_format);
+        return -1;
     }
+    memcpy(&stream_ease->data_format, p_data_format, sizeof(aml_data_format_t));
+    stream_ease->ease_type = EaseLinear;
+    memset(&ease_setting, 0, sizeof(ease_setting));
+    ease_setting.duration = 32;
     ease_setting.start_volume = 0.0;
     ease_setting.target_volume = 1.0;
-    aml_audio_ease_config(aml_out->audio_stream_ease, &ease_setting);
+    aml_audio_ease_config(stream_ease, &ease_setting);
 
     ALOGV("%s ", __func__);
     return 0;
 }
 
-void aml_memcpy_to_i16_from_i32(int16_t *dst, const int32_t *src, size_t count)
+int aml_audio_data_handle_get_info(struct aml_stream_out *aml_out, aml_data_format_t *pdata_info)
 {
-    for (; count > 0; --count) {
-        *dst++ = *src++ >> 16;
+    if (aml_out == NULL || pdata_info == NULL) {
+        ALOGE("%s fail, aml_out %p, pdata_info %p", __func__, aml_out, pdata_info);
+        return -1;
     }
+
+    if (!audio_is_linear_pcm(aml_out->hal_format)) {
+        if (aml_out->aml_dec == NULL) {
+            AM_LOGE("not support audio format 0x%x (without decoded)", aml_out->hal_format);
+            memset(pdata_info, 0, sizeof(*pdata_info));
+            return -1;
+        } else {
+            dec_data_info_t *p_dec_info = &aml_out->aml_dec->dec_pcm_data;
+            if (p_dec_info == NULL) {
+                AM_LOGE("p_dec_info is NULL");
+                memset(pdata_info, 0, sizeof(*pdata_info));
+                return -1;
+            }
+            pdata_info->format = p_dec_info->data_format;
+            pdata_info->sr = p_dec_info->data_sr;
+            pdata_info->ch = p_dec_info->data_ch;
+            pdata_info->frame_size = audio_bytes_per_frame(pdata_info->ch, pdata_info->format);
+        }
+    } else {
+        pdata_info->format = aml_out->hal_format;
+        pdata_info->sr = aml_out->hal_rate;
+        pdata_info->ch = aml_out->hal_ch;
+        pdata_info->frame_size = aml_out->hal_frame_size;
+    }
+    pdata_info->endian = 0;
+
+    if (aml_out->is_normal_pcm) {
+        // primary output format, may be changed from float to int32; should use hal_internal_format
+        pdata_info->format = aml_out->hal_internal_format;
+        pdata_info->frame_size = audio_bytes_per_frame(pdata_info->ch, pdata_info->format);
+    }
+    return 0;
 }
 
 void aml_memcpy_to_i16_from_float(int16_t *dst, const float *src, size_t count)
@@ -2034,7 +2068,7 @@ void aml_memcpy_to_i16_from_float(int16_t *dst, const float *src, size_t count)
 *                   size_t: the buffer length.
 *   Return value:   true if buf value is zero, or false.
 ******************************************************************************/
-int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, size_t bytes)
+int aml_audio_data_handle(audio_data_handle_info_st *phandle_info, aml_data_format_t *pdata_info, const void* buffer, size_t bytes)
 {
 // 8ms audio data
 #define DETECT_AUDIO_TIME_UNIT (8)
@@ -2043,66 +2077,51 @@ int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, s
 */
 #define AML_DETECT_VALUE (2000)
 
-    struct aml_stream_out *out = (struct aml_stream_out *)stream;
-    struct aml_audio_device *adev = out->dev;
     bool ret = false;
     int unit_size = 0;
     int detected_size = 0;
     size_t remaining_size = bytes;
     int detect_data_unit = 0;
-    aml_data_format_t data_format;
-    unsigned int hal_rate = out->hal_rate;
-    unsigned int hal_ch = out->hal_ch;
-    unsigned int hal_frame_size = out->hal_frame_size;
-    audio_format_t hal_format = out->hal_format;
-    audio_data_handle_info_st *p_handle_info = &out->data_handle_info;
+    unsigned int sample_rate = pdata_info->sr;
+    unsigned int channels = pdata_info->ch;
+    unsigned int frame_size = pdata_info->frame_size;
+    audio_format_t format = pdata_info->format;
 
     int8_t *curr_detect_ptr = NULL;
     uint64_t had_detected_time_ms = 0;
 
-    if (out->is_normal_pcm) {
-        // primary output format, may be changed from float to int32; should use hal_internal_format
-        hal_format = out->hal_internal_format;
-        hal_frame_size = audio_bytes_per_frame(hal_ch, hal_format);
+
+    if (format != AUDIO_FORMAT_PCM_16_BIT && format != AUDIO_FORMAT_PCM_32_BIT && format != AUDIO_FORMAT_PCM_FLOAT) {
+        AM_LOGE("not support pcm format 0x%x", format);
+        return -1;
+    }
+    if (sample_rate == 0 || frame_size == 0 || channels == 0) {
+        AM_LOGE("invalid sample_rate %u, frame_size %u, channels %u", sample_rate, frame_size, channels);
+        return -1;
     }
 
-    if (!audio_is_linear_pcm(hal_format)) {
-        if (out->aml_dec == NULL) {
-            AM_LOGE("not support audio format 0x%x (without decode)", hal_format);
-            return -1;
-        } else {
-            dec_data_info_t *p_dec_info = &out->aml_dec->dec_pcm_data;
-            if (p_dec_info == NULL) {
-                AM_LOGE("p_dec_info is NULL");
-                return -1;
-            }
-            hal_rate = p_dec_info->data_sr;
-            hal_ch = p_dec_info->data_ch;
-            hal_format = p_dec_info->data_format;
-            hal_frame_size = audio_bytes_per_frame(hal_ch, hal_format);
+    if ((phandle_info->state <= AUDIO_DATA_HANDLE_NONE) || (phandle_info->state >= AUDIO_DATA_HANDLE_MAX)) {
+        AM_LOGE("invalid audio_data_handle_state %d", phandle_info->state);
+        return -1;
+    }
+    detect_data_unit = (DETECT_AUDIO_TIME_UNIT * frame_size * sample_rate / 1000);
+
+    AM_LOGV("phandle_info %p, format:%#x channels:%u --> frame_size:%u, sample_rate:%u, detect_data_unit:%u, bytes:%zu",
+          phandle_info, format, channels, frame_size, sample_rate, detect_data_unit, bytes);
+
+    while (phandle_info->state < AUDIO_DATA_HANDLE_FINISHED && remaining_size) {
+        if ((phandle_info->state != AUDIO_DATA_HANDLE_DETECT)
+            || (phandle_info->run_count <= 10 || (phandle_info->run_count % 10 == 0))) {
+            // reduce detect logcat
+            AM_LOGD("remaining_size:%zu,  audio_data_handle_status %d", remaining_size, phandle_info->state);
         }
-    }
+        phandle_info->run_count++;
 
-    if (hal_format != AUDIO_FORMAT_PCM_16_BIT && hal_format != AUDIO_FORMAT_PCM_32_BIT && hal_format != AUDIO_FORMAT_PCM_FLOAT) {
-        AM_LOGE("not support pcm format 0x%x", hal_format);
-        return -1;
-    }
-    if ((p_handle_info->state == AUDIO_DATA_HANDLE_NONE) || (p_handle_info->state == AUDIO_DATA_HANDLE_MAX)) {
-        AM_LOGE("invalid audio_data_handle_state %d", p_handle_info->state);
-        return -1;
-    }
-    detect_data_unit = (DETECT_AUDIO_TIME_UNIT * hal_frame_size * hal_rate / 1000);
-
-    AM_LOGV("out_stream type:%d-->%s, hal_format:%#x hal_ch:%u --> hal_frame_size:%u, hal_rate:%u, DETECT_AUDIO_DATA_UNIT:%u, bytes:%zu",
-          out->streamType, streamType2Str(out->streamType), hal_format, hal_ch, hal_frame_size, hal_rate, detect_data_unit, bytes);
-
-    while (p_handle_info->state < AUDIO_DATA_HANDLE_FINISHED && remaining_size) {
-        AM_LOGD("remaining_size:%zu,  audio_data_handle_status %d", remaining_size, p_handle_info->state);
-        switch (p_handle_info->state) {
+        switch (phandle_info->state) {
             case AUDIO_DATA_HANDLE_START:
                 FALLTHROUGH_INTENDED; /* [[fallthrough]] */
             case AUDIO_DATA_HANDLE_DETECT:
-                p_handle_info->state = AUDIO_DATA_HANDLE_DETECT;
+                phandle_info->state = AUDIO_DATA_HANDLE_DETECT;
                 while (remaining_size > 0) {
                     if (remaining_size > detect_data_unit) {
                         unit_size = detect_data_unit;
@@ -2111,19 +2130,18 @@ int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, s
                     }
                     curr_detect_ptr = ((int8_t *)buffer + detected_size);
 
-                    if (hal_format == AUDIO_FORMAT_PCM_32_BIT || hal_format == AUDIO_FORMAT_PCM_FLOAT) {
+                    if (format == AUDIO_FORMAT_PCM_32_BIT || format == AUDIO_FORMAT_PCM_FLOAT) {
                         int req_buf_size = unit_size/2;
-                        ret = aml_audio_check_and_realloc((void **)&p_handle_info->pcm16_buf, &p_handle_info->pcm16_buf_size, req_buf_size);
-                        if ((ret != 0) || (p_handle_info->pcm16_buf == NULL)) {
+                        pthread_mutex_lock(&phandle_info->lock);
+                        ret = aml_audio_check_and_realloc((void **)&phandle_info->pcm16_buf, &phandle_info->pcm16_buf_size, req_buf_size);
+                        if ((ret != 0) || (phandle_info->pcm16_buf == NULL)) {
+                            pthread_mutex_unlock(&phandle_info->lock);
                             AM_LOGE("allocate format_buf(%d bytes) failed", req_buf_size);
                             break;
                         }
-                        if (hal_format == AUDIO_FORMAT_PCM_FLOAT) {
-                            aml_memcpy_to_i16_from_float(p_handle_info->pcm16_buf, (float *)curr_detect_ptr, unit_size/4);
-                        } else {
-                            aml_memcpy_to_i16_from_i32(p_handle_info->pcm16_buf, (int32_t *)curr_detect_ptr, unit_size/4);
-                        }
-                        ret = aml_audio_data_detect(p_handle_info->pcm16_buf, req_buf_size , AML_DETECT_VALUE);
+                        memcpy_by_audio_format(phandle_info->pcm16_buf, AUDIO_FORMAT_PCM_16_BIT, (int32_t *)curr_detect_ptr, format, unit_size/4);
+                        ret = aml_audio_data_detect(phandle_info->pcm16_buf, req_buf_size , AML_DETECT_VALUE);
+                        pthread_mutex_unlock(&phandle_info->lock);
                     } else {
                         ret = aml_audio_data_detect((int16_t *)curr_detect_ptr, unit_size , AML_DETECT_VALUE);
                     }
@@ -2134,51 +2152,51 @@ int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, s
                     memset((int8_t *)buffer + detected_size, 0, unit_size);
                     remaining_size -= unit_size;
                     detected_size += unit_size;
-                    p_handle_info->has_detected_bytes += unit_size;
+                    phandle_info->has_detected_bytes += unit_size;
                     if (false == ret) {
-                        p_handle_info->state = AUDIO_DATA_HANDLE_DETECTED;
+                        phandle_info->state = AUDIO_DATA_HANDLE_DETECTED;
                         ALOGD("%s  detected the nonzero data, remaining_size:%zu  detected_size:%u", __func__, remaining_size, detected_size);
                         break;
                     }
                     // If data detected time is too long, it will affect NTS avsync test cases first tone's waveform,
                     // causing slope exceed 0.03 and failure.
-                    had_detected_time_ms = (p_handle_info->has_detected_bytes / hal_frame_size) *1000 / hal_rate;
-                    if (p_handle_info->max_detect_time_ms > 0 && had_detected_time_ms >= p_handle_info->max_detect_time_ms) {
+                    had_detected_time_ms = (phandle_info->has_detected_bytes / frame_size) *1000 / sample_rate;
+                    if (phandle_info->max_detect_time_ms > 0 && had_detected_time_ms >= phandle_info->max_detect_time_ms) {
                         AM_LOGD("had detected too much time (%"PRIu64" ms), skip data handle", had_detected_time_ms);
-                        p_handle_info->state = AUDIO_DATA_HANDLE_FINISHED;
+                        phandle_info->state = AUDIO_DATA_HANDLE_FINISHED;
                         break;
                     }
                 }
                 break;
             // detect finished, then do fade in.
             case AUDIO_DATA_HANDLE_DETECTED:
-                p_handle_info->state = AUDIO_DATA_HANDLE_EASE_CONFIG;
+                phandle_info->state = AUDIO_DATA_HANDLE_EASE_CONFIG;
                 break;
             case AUDIO_DATA_HANDLE_EASE_CONFIG:
-                memset(&data_format, 0, sizeof(data_format));
-                data_format.ch = hal_ch;
-                data_format.sr = hal_rate;
-                data_format.format = hal_format;
-                mixer_aux_start_ease_in(out, &data_format);
-                p_handle_info->easing_time = 0;
-                p_handle_info->state = AUDIO_DATA_HANDLE_EASING;
+                if (phandle_info->stream_ease == NULL) {
+                    aml_audio_ease_init(&phandle_info->stream_ease);
+                    if (phandle_info->stream_ease == NULL) {
+                        AM_LOGE("aml_audio_ease_init stream_ease fail !");
+                        return -1;
+                    }
+                }
+                mixer_aux_start_ease_in(phandle_info->stream_ease, pdata_info);
+                phandle_info->easing_time = 0;
+                phandle_info->state = AUDIO_DATA_HANDLE_EASING;
                 break;
             case AUDIO_DATA_HANDLE_EASING:
-                aml_audio_ease_process(out->audio_stream_ease, (void *)((uint8_t *)buffer + detected_size), remaining_size, false);
-                p_handle_info->easing_time += remaining_size/(hal_frame_size * hal_rate / 1000);
-                ALOGD("%s  easing_time:%u, audio_stream_ease->ease_time:%u", __func__, p_handle_info->easing_time, out->audio_stream_ease->ease_time);
+                aml_audio_ease_process(phandle_info->stream_ease, (void *)((uint8_t *)buffer + detected_size), remaining_size, false);
+                phandle_info->easing_time += remaining_size/(frame_size * sample_rate / 1000);
+                ALOGD("%s  easing_time:%u, audio_stream_ease->ease_time:%u", __func__, phandle_info->easing_time, phandle_info->stream_ease->ease_time);
                 remaining_size = 0;
-                if (p_handle_info->easing_time >=  out->audio_stream_ease->ease_time) {
-                    p_handle_info->state = AUDIO_DATA_HANDLE_FINISHED;
+                if (phandle_info->easing_time >=  phandle_info->stream_ease->ease_time) {
+                    phandle_info->state = AUDIO_DATA_HANDLE_FINISHED;
                 }
                 break;
             case AUDIO_DATA_HANDLE_FINISHED:
-                if (p_handle_info->pcm16_buf) {
-                    aml_audio_free(p_handle_info->pcm16_buf);
-                    p_handle_info->pcm16_buf = NULL;
-                    p_handle_info->pcm16_buf_size = 0;
-                }
-                p_handle_info->state = AUDIO_DATA_HANDLE_FINISHED;
+                aml_audio_data_handle_deinit(phandle_info);
+                phandle_info->state = AUDIO_DATA_HANDLE_FINISHED;
+                phandle_info->run_count = 0;
                 ALOGD("%s  handle finished", __func__);
                 break;
             default :
@@ -2186,30 +2204,47 @@ int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, s
         };
     }
 
-    if ((p_handle_info->state == AUDIO_DATA_HANDLE_FINISHED) && (p_handle_info->pcm16_buf != NULL)) {
-        aml_audio_free(p_handle_info->pcm16_buf);
-        p_handle_info->pcm16_buf = NULL;
-        p_handle_info->pcm16_buf_size = 0;
+    if (phandle_info->state == AUDIO_DATA_HANDLE_FINISHED) {
+        aml_audio_data_handle_deinit(phandle_info);
     }
     return 0;
 }
 
 
-void aml_audio_data_handle_init(struct audio_stream_out *stream)
+void aml_audio_data_handle_init(audio_data_handle_info_st *phandle_info)
 {
-    struct aml_stream_out *out = (struct aml_stream_out *)stream;
-    if (out == NULL) {
-        AM_LOGE("stream is NULL");
+    if (phandle_info == NULL) {
+        AM_LOGE("phandle_info is NULL");
         return;
     }
-    audio_data_handle_info_st *p_handle_info = &out->data_handle_info;
+    pthread_mutex_init(&phandle_info->lock, NULL);
 
-    p_handle_info->state = AUDIO_DATA_HANDLE_START;
-    p_handle_info->has_detected_bytes = 0;
-    p_handle_info->max_detect_time_ms = 0;
-    p_handle_info->easing_time = 0;
+    phandle_info->state = AUDIO_DATA_HANDLE_START;
+    phandle_info->has_detected_bytes = 0;
+    phandle_info->max_detect_time_ms = 0;
+    phandle_info->easing_time = 0;
+    phandle_info->run_count = 0;
 }
 
+void aml_audio_data_handle_deinit(audio_data_handle_info_st *phandle_info)
+{
+    if (phandle_info == NULL) {
+        AM_LOGE("phandle_info is NULL");
+        return;
+    }
+
+    pthread_mutex_lock(&phandle_info->lock);
+    if (phandle_info->pcm16_buf != NULL) {
+        aml_audio_free(phandle_info->pcm16_buf);
+        phandle_info->pcm16_buf = NULL;
+        phandle_info->pcm16_buf_size = 0;
+    }
+    if (phandle_info->stream_ease != NULL) {
+        aml_audio_ease_close(phandle_info->stream_ease);
+        phandle_info->stream_ease = NULL;
+    }
+    pthread_mutex_unlock(&phandle_info->lock);
+}
 
 int aml_audio_compensate_video_delay( int enable) {
     int video_delay = 0;

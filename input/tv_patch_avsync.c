@@ -821,6 +821,7 @@ int aml_dev_try_avsync(struct aml_audio_patch *patch)
                 tune_val, vltcy, altcy);
 
         aml_dev_avsync_reset(patch);
+        hdmi_fadein_process_init(patch);
     }
     return 0;
 }

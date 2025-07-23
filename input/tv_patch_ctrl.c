@@ -65,6 +65,7 @@
 #define PERIOD_SIZE_OF_HW_MIXER        128
 #define PLAYBACK_PERIOD_COUNT_OF_HW_MIXER          6
 #define MUTE_COUNT_MAX 20  /* The time cost for every loop of ms12 continuous thread is 5ms. The 20 loops represent 100ms. */
+#define HDMIIN_FADEIN_MAX_DETECT_TIME_MS 2000
 
 typedef enum AML_INPUT_STREAM_CONFIG_TYPE {
     AML_INPUT_STREAM_CONFIG_TYPE_CHANNELS   = 0,
@@ -1336,5 +1337,15 @@ void check_status_of_pcpd_monitor(struct aml_audio_device *adev, struct aml_audi
         patch->param_config.is_pcpd_monitor_enabled = false;
     }
 
+}
+
+void hdmi_fadein_process_init(struct aml_audio_patch *patch)
+{
+    struct aml_stream_out *aml_out = patch->output_stream;
+
+    if (aml_out) {
+        aml_audio_data_handle_init(&aml_out->data_handle_info);
+        aml_out->data_handle_info.max_detect_time_ms = HDMIIN_FADEIN_MAX_DETECT_TIME_MS;
+    }
 }
 

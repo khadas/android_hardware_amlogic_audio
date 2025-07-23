@@ -24,6 +24,7 @@ typedef struct aml_data_format {
     int sr ;   /**  samplerate*/
     int ch ;   /**  channels*/
     int endian;   /*refer to sample_endian*/
+    int frame_size;
 } aml_data_format_t;
 
 typedef enum ease_type{

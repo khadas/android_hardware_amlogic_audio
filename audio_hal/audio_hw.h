@@ -682,12 +682,15 @@ typedef enum audio_data_handle_state {
 } audio_data_handle_state_t;
 
 typedef struct audio_data_handle_info {
+    aml_audio_ease_t *stream_ease;
     audio_data_handle_state_t state;
     uint64_t has_detected_bytes;
     int max_detect_time_ms;
     int easing_time;
     int16_t *pcm16_buf;
     size_t pcm16_buf_size;
+    int run_count;
+    pthread_mutex_t lock;
 } audio_data_handle_info_st;
 
 enum {

@@ -142,12 +142,15 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
     size_t written_total = 0, frame_size = 4;
     uint32_t latency_frames = 0;
     struct timespec ts;
+    aml_data_format_t data_format;
 
     if (adev->is_netflix && (STREAM_PCM_NORMAL == out->usecase
         || STREAM_PCM_HWSYNC == out->usecase
         || (STREAM_RAW_HWSYNC == out->usecase && adev->dolby_decode_enable)
         || (STREAM_RAW_DIRECT == out->usecase && adev->dolby_decode_enable))) {
-        aml_audio_data_handle(stream, buffer, bytes);
+        out->data_handle_info.max_detect_time_ms = NETFLIX_FADEIN_MAX_DETECT_TIME_MS;
+        aml_audio_data_handle_get_info(out, &data_format);
+        aml_audio_data_handle(&out->data_handle_info, &data_format, buffer, bytes);
     }
 
     do {

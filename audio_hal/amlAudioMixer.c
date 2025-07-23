@@ -1315,7 +1315,7 @@ static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
                     if (adev && adev->is_netflix) {
                         // prepare for the next writing.
                         in_port->first_read = true;
-                        aml_audio_data_handle_init((struct audio_stream_out *)out);
+                        aml_audio_data_handle_init(&out->data_handle_info);
                     }
                     if (drop_bytes > 0 && in_port->cfg.frame_size > 0) {
                         // mix_consumed_frames should contain drop_frames
@@ -2807,6 +2807,7 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
     uint32_t latency_frames = 0;
     struct timespec ts;
     input_port *in_port = NULL;
+    aml_data_format_t data_format;
 
     if (audioBuffer) {
         buffer = audioBuffer->pData;
@@ -2840,7 +2841,8 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
         || (STREAM_RAW_HWSYNC == out->streamType && adev->dolby_decode_enable)
         || (STREAM_RAW_DIRECT == out->streamType && adev->dolby_decode_enable))) {
         out->data_handle_info.max_detect_time_ms = NETFLIX_FADEIN_MAX_DETECT_TIME_MS;
-        aml_audio_data_handle(stream, buffer, bytes);
+        aml_audio_data_handle_get_info(out, &data_format);
+        aml_audio_data_handle(&out->data_handle_info, &data_format, buffer, bytes);
     }
 
     do {
@@ -2922,7 +2924,7 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
     if (out->audiomixer_standby) {
         start_active = true;
         out->audiomixer_standby = false;
-        aml_audio_data_handle_init((struct audio_stream_out *)out);
+        aml_audio_data_handle_init(&out->data_handle_info);
     }
     if (sample_rate <= 0) {
         sample_rate = 48000;  // default value

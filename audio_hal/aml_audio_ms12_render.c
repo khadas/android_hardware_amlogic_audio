@@ -198,6 +198,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
     bool bypass_aml_dec = false;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     bool dtv_stream_flag = is_dtv_stream_out(stream);
+    aml_data_format_t data_format;
 
     /*
      * define the bypass_aml_dec by audio format
@@ -215,7 +216,8 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
         && audio_is_linear_pcm(aml_out->hal_format)
         && (aml_out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC)) {
         aml_out->data_handle_info.max_detect_time_ms = NETFLIX_FADEIN_MAX_DETECT_TIME_MS;
-        aml_audio_data_handle(stream, buffer, bytes);
+        aml_audio_data_handle_get_info(aml_out, &data_format);
+        aml_audio_data_handle(&aml_out->data_handle_info, &data_format, buffer, bytes);
     }
 
     if (bypass_aml_dec) {

@@ -179,8 +179,10 @@ void aml_audio_set_cpu_affinity(bool APU);
 void * aml_audio_get_muteframe(audio_format_t output_format, int * frame_size, int bAtmos);
 void aml_audio_switch_output_mode(void *in, size_t bytes, audio_format_t format, AM_AOUT_OutputMode_t mode);
 bool aml_audio_data_detect(int16_t *buf, size_t bytes, int detect_value);
-int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, size_t bytes);
-void aml_audio_data_handle_init(struct audio_stream_out *stream);
+int aml_audio_data_handle(audio_data_handle_info_st *phandle_info, aml_data_format_t *pdata_info, const void* buffer, size_t bytes);
+void aml_audio_data_handle_init(audio_data_handle_info_st *phandle_info);
+void aml_audio_data_handle_deinit(audio_data_handle_info_st *phandle_info);
+int aml_audio_data_handle_get_info(struct aml_stream_out *aml_out, aml_data_format_t *data_info);
 int aml_audio_compensate_video_delay( int enable);
 int aml_audio_get_ms12_timestamp_offset(void);
 int aml_audio_delay_timestamp(struct timespec *timestamp, int delay_time_us);
@@ -407,6 +409,9 @@ int get_the_final_value(char *prop_name, int latency_ms, bool is_show_tuning_inf
 int aml_audio_get_avsync_tune_property_status(const struct audio_stream_out * stream);
 
 int dtv_tuner_type_2_loudness_level(int dtv_tuner_type);
+// define on "system/media/audio_utils/format.c"
+extern void memcpy_by_audio_format(void *dst, audio_format_t dst_format,
+          const void *src, audio_format_t src_format, size_t count);
 
 /**
  * @brief parse real speaker mask by layout config string

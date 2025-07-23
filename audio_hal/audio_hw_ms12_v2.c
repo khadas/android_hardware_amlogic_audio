@@ -220,6 +220,7 @@ typedef struct Aml_MS12_TempoInfo_s {
 static int ms12_update_decoded_info_process(struct audio_stream_out *stream, void *input_buffer, size_t input_bytes, int *ddp_1st_frame_size, int *ddp_1st_numblks);
 static int ms12_decoder_volume_process(struct aml_stream_out *aml_out, Aml_MS12_ProcessInfo_t *pstProcessInfo);
 static int ms12_decoder_sound_mode_process(struct aml_stream_out *aml_out, Aml_MS12_ProcessInfo_t *pstProcessInfo);
+static int ms12_decoder_fadein_process_for_tv(struct aml_stream_out *aml_out, Aml_MS12_ProcessInfo_t *pstProcessInfo);
 static void ms12_stream_config_apts_gap_easing(struct aml_stream_out *aml_out);
 static int acmod_convert_to_channel_mask(AML_DOLBY_ACMOD acmod, int lfeon);
 static int ms12_decoder_tv_tuning_process(struct aml_stream_out *aml_out, Aml_MS12_TvTuningInfo_t *pstTvTuningInfo);
@@ -5587,6 +5588,7 @@ int ms12_process_callback(void *priv_data, void *info) {
 
     ms12_decoder_volume_process(aml_out, pstProcessInfo);
     ms12_decoder_sound_mode_process(aml_out, pstProcessInfo);
+    ms12_decoder_fadein_process_for_tv(aml_out, pstProcessInfo);
 
     pstProcessInfo->s32OutFrameType = pstProcessInfo->s32InFrameType;
     pstProcessInfo->pu8OutBuffer = pstProcessInfo->pu8InBuffer;
@@ -8065,6 +8067,61 @@ static int ms12_decoder_sound_mode_process(struct aml_stream_out *aml_out, Aml_M
     }
     return 0;
 }
+
+static int ms12_decoder_fadein_process_for_tv(struct aml_stream_out *aml_out, Aml_MS12_ProcessInfo_t *pstProcessInfo)
+{
+    if (aml_out == NULL || pstProcessInfo == NULL || pstProcessInfo->s32Channel <= 0) {
+        return -1;
+    }
+
+    int sample_size = 2;
+    int data_size = 0;
+    aml_data_format_t data_format;
+    char *buffer = NULL;
+
+    memset(&data_format, 0, sizeof(data_format));
+    data_format.sr = pstProcessInfo->s32SampleRate;
+    data_format.ch = pstProcessInfo->s32Channel;
+    data_format.endian = 0;
+
+    switch (pstProcessInfo->s32InFrameType) {
+        case PCM_INT16:
+            sample_size = 2;
+            data_format.format = AUDIO_FORMAT_PCM_16_BIT;
+            break;
+        case PCM_INT32:
+            sample_size = 4;
+            data_format.format = AUDIO_FORMAT_PCM_32_BIT;
+            break;
+        case PCM_FLOAT32:
+            sample_size = 4;
+            data_format.format = AUDIO_FORMAT_PCM_FLOAT;
+            break;
+        default:
+            sample_size = 2;
+            data_format.format = AUDIO_FORMAT_PCM_16_BIT;
+            break;
+    }
+
+    if (aml_out->is_tv_src_stream) {
+        data_size = pstProcessInfo->u32InBufferSize;
+        buffer = pstProcessInfo->pu8InBuffer;
+        data_format.frame_size = pstProcessInfo->s32Channel * sample_size;
+
+        if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+            aml_dump_audio_bitstreams("/data/vendor/audiohal/before_tv_fadein_process.raw", buffer, data_size);
+        }
+
+        aml_audio_data_handle(&aml_out->data_handle_info, &data_format, buffer, data_size);
+
+        if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+            aml_dump_audio_bitstreams("/data/vendor/audiohal/after_tv_fadein_process.raw", buffer, data_size);
+        }
+    }
+
+    return 0;
+}
+
 
 static void ms12_stream_config_apts_gap_easing(struct aml_stream_out *aml_out)
 {
