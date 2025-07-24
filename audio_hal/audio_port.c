@@ -958,8 +958,9 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
                     aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_spk_processed.raw", vol_buf, src_frame_size * frames);
                 }
             } else if (dev == AML_AUDIO_OUT_DEV_TYPE_SPDIF) {
-                vol *= port->eq_data->p_gain.spdif_arc;
-                need_ease = false;
+                vol *= port->eq_data->p_gain.spdif_arc * port->sink_gain[OUTPORT_SPDIF];
+                need_ease = true;
+                output_port = OUTPORT_SPDIF;
             } else if (dev == AML_AUDIO_OUT_DEV_TYPE_HEADPHONE) {
                 vol *= port->eq_data->p_gain.headphone * port->sink_gain[OUTPORT_HEADPHONE];
                 need_ease = true;
