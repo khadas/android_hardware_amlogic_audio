@@ -292,7 +292,6 @@ bool hwmixer_mgr_get_main_ready()
 /*set status of main stream */
 int hwmixer_mgr_set_main_ready(bool status)
 {
-    AM_LOGI("status %d", status);
     if (!g_hwmix_mgr || !get_device_exist()) {
         return -1;
     }
