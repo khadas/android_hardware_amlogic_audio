@@ -310,7 +310,7 @@ static int stdev_load_sound_model(const struct sound_trigger_hw_device *dev,
     char *data = (char *)sound_model + sound_model->data_offset;
     ALOGI("%s data size %d data %d - %d", __func__,
           sound_model->data_size, data[0], data[sound_model->data_size - 1]);
-    model_context->model_uuid = sound_model->uuid;
+    model_context->model_uuid = hw_properties_extended.base.uuid;
     model_context->model_callback = callback;
     model_context->model_cookie = cookie;
     model_context->config = NULL;
@@ -443,8 +443,8 @@ static int stdev_start_recognition(const struct sound_trigger_hw_device *dev,
     /* If other models running with callbacks, don't start trigger thread */
     bool other_callbacks_found = recognition_callback_exists(stdev);
     int ret = 0;
-
-    set_sound_trigger_cmd(SOUND_TRIGGER_DEFAULT);
+    if (get_sound_trigger_cmd() != SOUND_TRIGGER_WAKEUP_KEYWORD)
+        set_sound_trigger_cmd(SOUND_TRIGGER_DEFAULT);
     stdev->root_model_context = get_model_context(stdev, handle);
     if (!stdev->root_model_context) {
         ALOGW("Can't find sound model handle %d in registered list", handle);
@@ -742,3 +742,4 @@ struct sound_trigger_module HAL_MODULE_INFO_SYM = {
         .methods = &sound_trigger_hal_module_methods,
     },
 };
+
