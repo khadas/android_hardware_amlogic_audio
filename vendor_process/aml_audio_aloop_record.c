@@ -31,6 +31,8 @@
 #include "aml_malloc_debug.h"
 #include "audio_hw_utils.h"
 
+#define AUDIO_ALOOP_DUMP_OUTPUT   "/data/vendor/audiohal/audio_aloop_write.pcm"
+
 int aml_audio_aloop_open(pcm_record_delay_t *aml_pcm_record_delay) {
     struct pcm *pcm = aml_pcm_record_delay->aloop_pcm;
     int card = 0, device = 0;
@@ -129,10 +131,10 @@ int aml_audio_aloop_write(pcm_record_delay_t *aml_pcm_record_delay, void *buffer
 
     /* always convert the audio data format to int16 */
     if (aml_pcm_record_delay->format == AUDIO_FORMAT_PCM_FLOAT) {
-        memcpy_to_i16_from_float(out_buffer, out_buffer, bytes);
+        memcpy_to_i16_from_float(out_buffer, out_buffer, bytes/sizeof(float));
         write_bytes /= 2;
     } else if (aml_pcm_record_delay->format == AUDIO_FORMAT_PCM_32_BIT) {
-        memcpy_to_i16_from_i32(out_buffer, out_buffer, bytes);
+        memcpy_to_i16_from_i32(out_buffer, out_buffer, bytes/sizeof(int32_t));
         write_bytes /= 2;
     }
 
@@ -146,8 +148,8 @@ int aml_audio_aloop_write(pcm_record_delay_t *aml_pcm_record_delay, void *buffer
             int frames = write_bytes / sizeof(int16_t) / channels;
             int16_t *buf = (int16_t *)out_buffer;
             for (int i = 0; i < frames; i++) {
-                buf[2 * i] = buf[channels * i + 3];
-                buf[2 * i + 1] = buf[channels * i + 3];
+                buf[2 * i] = buf[channels * i + 2];
+                buf[2 * i + 1] = buf[channels * i + 2];
             }
         }
         write_bytes /= (channels >> 1);
@@ -158,6 +160,10 @@ int aml_audio_aloop_write(pcm_record_delay_t *aml_pcm_record_delay, void *buffer
     if (ret < 0) {
         const char *err_str = pcm_get_error(aloop_pcm);
         ALOGE("pcm_write ALoop failed ret = %d, pcm_get_error(port->pcm):%s", ret, err_str);
+    }
+
+    if (get_debug_value(AML_DUMP_AUDIOHAL_AIAUDIO)) {
+        aml_dump_audio_bitstreams(AUDIO_ALOOP_DUMP_OUTPUT, out_buffer, write_bytes);
     }
     pthread_mutex_unlock(&aml_pcm_record_delay->pcm_record_lock);
     return 0;
