@@ -55,6 +55,13 @@ cc_defaults {
     ],
 }
 
+filegroup {
+    name: "soundtriggerFiles",
+    srcs: [
+        "soundtrigger/SoundTriggerHwAidl.cpp",
+    ],
+}
+
 cc_library {
     name: "libaudioserviceamlogicimpl",
     defaults: [
@@ -64,10 +71,13 @@ cc_library {
         "latest_android_hardware_audio_core_ndk_shared",
         "latest_android_hardware_audio_core_sounddose_ndk_shared",
         "latest_android_hardware_bluetooth_audio_ndk_shared",
+        "latest_android_hardware_soundtrigger3_ndk_shared",
+        "latest_android_media_soundtrigger_types_ndk_shared",
     ],
     export_include_dirs: ["include"],
     srcs: [
         ":effectClientFiles",
+        ":soundtriggerFiles",
         "amlprimary/AmlAidlConversion.cpp",
         "amlprimary/AmlStream.cpp",
         "amlprimary/AmlModule.cpp",
@@ -115,6 +125,41 @@ cc_library {
     ],
 }
 
+soong_config_module_type_import {
+    from: "device/amlogic/common/soong_config/Android.bp",
+    module_types: ["amlogic_vendorconfig_cc_defaults"],
+}
+
+amlogic_vendorconfig_cc_defaults {
+    name: "lowpower_hotword_defaults_aidl",
+
+    soong_config_variables: {
+        enable_lowpower_hotword: {
+            cflags: ["-DPRODUCT_ENABLE_LOWPOWER_HOTWORD"],
+        },
+    },
+}
+
+bootstrap_go_package {
+    name: "soong-soundtriggeraidl",
+    pkgPath: "android/soong/hardware/amlogic/audio/default",
+    deps: [
+        "blueprint",
+        "blueprint-pathtools",
+        "soong",
+        "soong-android",
+        "soong-cc",
+        "soong-genrule",
+    ],
+    srcs: [
+        "soundtriggeraidl.go",
+    ],
+    pluginFor: ["soong_build"],
+}
+soundtriggeraidl_go_defaults {
+    name: "soundtriggeraidl_go_defaults",
+}
+
 cc_binary {
     name: "android.hardware.audio.service-aidl.amlogic",
     relative_install_path: "hw",
@@ -127,6 +172,9 @@ cc_binary {
         "latest_android_hardware_audio_core_ndk_shared",
         "latest_android_hardware_bluetooth_audio_ndk_shared",
         "latest_android_media_audio_common_types_ndk_shared",
+        "latest_android_hardware_soundtrigger3_ndk_shared",
+        "lowpower_hotword_defaults_aidl",
+        "soundtriggeraidl_go_defaults",
     ],
     static_libs: [
         "libaudioserviceexampleimpl",

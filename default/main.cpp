@@ -32,13 +32,14 @@
 #include "core-impl/Config.h"
 #include "core-impl/Module.h"
 #include "core-impl/AmlModule.h"
-
+#include "soundtrigger/SoundTriggerHwAidl.h"
 
 using aidl::android::hardware::audio::core::ChildInterface;
 using aidl::android::hardware::audio::core::Config;
 using aidl::android::hardware::audio::core::Module;
 using aidl::android::hardware::audio::core::AmlModule;
 using aidl::android::hardware::audio::core::internal::AudioPolicyConfigXmlConverter;
+using aidl::android::hardware::soundtrigger3::SoundTriggerHwAidl;
 
 namespace {
 
@@ -102,6 +103,24 @@ int main() {
         }
     }
 
+    LOG(DEBUG) << "register service for SoundTrigger start";
+#ifdef PRODUCT_ENABLE_LOWPOWER_HOTWORD
+    //make SoundTrigger
+    const std::string SoundTriggerFqn =
+                std::string().append(SoundTriggerHwAidl::descriptor).append("/default");
+    auto mSoundTriggerHwAidl = ndk::SharedRefBase::make<SoundTriggerHwAidl>();
+    if (mSoundTriggerHwAidl != nullptr) {
+        binder_status_t status =
+                AServiceManager_addService(mSoundTriggerHwAidl->asBinder().get(), SoundTriggerFqn.c_str());
+        if (status != STATUS_OK) {
+            LOG(ERROR) << "failed to register service for " << SoundTriggerFqn;
+        }
+        LOG(DEBUG) << "succeed to register service for " << SoundTriggerFqn;
+    } else {
+        LOG(ERROR) << "SoundTriggerHwAidl is null,failed to register service for " << SoundTriggerFqn;
+    }
+#endif
+    LOG(DEBUG) << "register service for SoundTrigger end";
     ABinderProcess_joinThreadPool();
     return EXIT_FAILURE;  // should not reach
 }
