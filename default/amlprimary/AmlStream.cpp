@@ -48,6 +48,7 @@ using aidl::android::hardware::audio::common::hasMmapFlag;
 using aidl::android::media::audio::common::AudioIoFlags;
 using aidl::android::media::audio::common::AudioOutputFlags;
 using aidl::android::media::audio::common::AudioPlaybackRate;
+using aidl::android::media::audio::common::AudioDualMonoMode;
 using android::base::GetBoolProperty;
 
 using ::android::String8;
@@ -663,6 +664,47 @@ ndk::ScopedAStatus AmlStreamOut::setPlaybackRateParameters(const AudioPlaybackRa
     if (mHWStreamOut->set_playback_rate_parameters != nullptr) {
         ::android::status_t halstatus = mHWStreamOut->set_playback_rate_parameters(mHWStreamOut, &rate);
         return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->set_playback_rate_parameters",halstatus, {ENOSYS});
+    } else {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+    }
+}
+
+ndk::ScopedAStatus AmlStreamOut::getAudioDescriptionMixLevel(float* _aidl_return) {
+    if (mHWStreamOut->get_audio_description_mix_level  != nullptr) {
+        ::android::status_t halstatus = mHWStreamOut->get_audio_description_mix_level (mHWStreamOut, _aidl_return);
+        return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->get_audio_description_mix_level ",halstatus, {ENOSYS});
+    } else {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+    }
+}
+
+ndk::ScopedAStatus AmlStreamOut::setAudioDescriptionMixLevel(float in_leveldB) {
+    LOG(DEBUG) << __func__ << ": description mix level " << in_leveldB;
+    if (mHWStreamOut->set_audio_description_mix_level != nullptr) {
+        ::android::status_t halstatus = mHWStreamOut->set_audio_description_mix_level(mHWStreamOut, in_leveldB);
+        return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->set_audio_description_mix_level",halstatus, {ENOSYS});
+    } else {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+    }
+}
+
+ndk::ScopedAStatus AmlStreamOut::getDualMonoMode(AudioDualMonoMode* _aidl_return) {
+    if (mHWStreamOut->get_dual_mono_mode != nullptr) {
+        audio_dual_mono_mode_t legacymode = AUDIO_DUAL_MONO_MODE_OFF;
+        ::android::status_t halstatus = mHWStreamOut->get_dual_mono_mode (mHWStreamOut, &legacymode);
+        *_aidl_return = legacy2aidl_audio_dual_mono_mode_t_AudioDualMonoMode(legacymode).value();
+        return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->get_dual_mono_mode ",halstatus, {ENOSYS});
+    } else {
+        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
+    }
+}
+
+ndk::ScopedAStatus AmlStreamOut::setDualMonoMode(AudioDualMonoMode in_mode) {
+    LOG(DEBUG) << __func__ << ": dual mono mode " << toString(in_mode);
+    if (mHWStreamOut->set_dual_mono_mode != nullptr) {
+        audio_dual_mono_mode_t legacymode = aidl2legacy_AudioDualMonoMode_audio_dual_mono_mode_t(in_mode).value();
+        ::android::status_t halstatus = mHWStreamOut->set_dual_mono_mode(mHWStreamOut, legacymode);
+        return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->set_dual_mono_mode",halstatus, {ENOSYS});
     } else {
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }

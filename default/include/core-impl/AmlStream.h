@@ -153,6 +153,12 @@ class AmlStreamOut final : public StreamOut,
     void updateHwSourceMetadata(const ::aidl::android::hardware::audio::common::SourceMetadata& metadata);
     ndk::ScopedAStatus updateMetadata(
             const ::aidl::android::hardware::audio::common::SourceMetadata& in_sourceMetadata) override;
+    ndk::ScopedAStatus getAudioDescriptionMixLevel(float* _aidl_return) override;
+    ndk::ScopedAStatus setAudioDescriptionMixLevel(float in_leveldB) override;
+    ndk::ScopedAStatus getDualMonoMode(
+            ::aidl::android::media::audio::common::AudioDualMonoMode* _aidl_return) override;
+    ndk::ScopedAStatus setDualMonoMode(
+            ::aidl::android::media::audio::common::AudioDualMonoMode in_mode) override;
     binder_status_t dump(int fd, const char** args, uint32_t numArgs) override;
 };
 
