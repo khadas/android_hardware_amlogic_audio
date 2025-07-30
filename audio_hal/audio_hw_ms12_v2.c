@@ -2816,6 +2816,7 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
     aml_audio_buffer_info_t *pBuffer = (aml_audio_buffer_info_t *)aml_out->audio_buffer;
     aml_audio_buffer_t *audioBuffer = pBuffer->inBuffer;
 
+    bool is_show_tuning_info = aml_out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
     if (!buffer) {
         ALOGE("%s buffer is null ", __func__);
         return -1;
@@ -2961,7 +2962,7 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
             aml_dtvsync_t *aml_dtvsync =(aml_dtvsync_t *)aml_out->hwsync->mediasync;
             int alsa_bitstream_delay_ms = out_get_ms12_bitstream_latency_ms(stream);
             int64_t alsa_latency = (alsa_bitstream_delay_ms >= 0) ? (alsa_bitstream_delay_ms * MILLISECOND_2_PTS) : 0;
-            int64_t ms12_bypass_tuning_pts = dtv_get_ms12_bypass_latency_offset()/*ms*/ * MILLISECOND_2_PTS;
+            int64_t ms12_bypass_tuning_pts = dtv_get_ms12_bypass_latency_offset(is_show_tuning_info)/*ms*/ * MILLISECOND_2_PTS;
             if (aml_dtvsync && audioBuffer && ( audioBuffer->apts != DTVSYNC_INVALID_PTS)) {
                 /* Fixme: if there are multi frames in the dolby raw data, how to update the pts? */
                 if ((aml_dtvsync->out_end_apts >  audioBuffer->apts)
@@ -4615,6 +4616,8 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
     aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_MAIN_PCMOUT_FRAME, &decoded_frame, sizeof(uint64_t));
     int debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_HW_SYNC);
     unsigned int ms12_delay_frame = stDelay.u32DelayFrame * speed_info->speed;
+
+    bool is_show_tuning_info = aml_out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
     /* In the jira SWPL-199641, position and timestamp is used to be as the flag of unmute in the ATF audio only case,
      * therefore, update_ms12_position will update the true timestamp and position to audio track in the dual path logic.
      */
@@ -4703,7 +4706,7 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
 
             }
             if (new_apts) {
-                int ms12_tuning_delay_pts = aml_audio_dtv_get_ms12_latency(stream_out) * 1000 * MILLISECOND_2_PTS / 48000;
+                int ms12_tuning_delay_pts = aml_audio_dtv_get_ms12_latency(stream_out,is_show_tuning_info) * 1000 * MILLISECOND_2_PTS / 48000;
                 int force_setting_delay_pts = 0;
                 if (is_HDMI_connected(adev)) {
                     force_setting_delay_pts = aml_getprop_int(PROPERTY_LOCAL_PASSTHROUGH_LATENCY)  * MILLISECOND_2_PTS;

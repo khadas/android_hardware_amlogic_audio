@@ -2048,6 +2048,7 @@ void ms12_output_update_audio_pts(struct audio_stream_out *stream, aml_ms12_dec_
     unsigned int main_apts_low32b = (ms12_info) ? ms12_info->main_apts_low32b : 0;
     unsigned int main1_apts_high32b = (ms12_info) ? ms12_info->main1_apts_high32b : 0;
     unsigned int main1_apts_low32b = (ms12_info) ? ms12_info->main1_apts_low32b : 0;
+    bool is_show_tuning_info = out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
 
     if (ms12_info && adev->debug_flag) {
         if (main_apts_high32b || main_apts_low32b) {
@@ -2074,7 +2075,7 @@ void ms12_output_update_audio_pts(struct audio_stream_out *stream, aml_ms12_dec_
         uint64_t ms12_total_delay_pts = (uint64_t)dolby_ms12_get_latency(output_format, ms12_info->pcm_type) * 1000 * MILLISECOND_2_PTS / sample_rate;
 
         /* ms12 tuning latency which is determined by different input-format/output-format/end-port */
-        int ms12_tuning_delay_pts = aml_audio_dtv_get_ms12_latency(stream) * 1000 * MILLISECOND_2_PTS / sample_rate;
+        int ms12_tuning_delay_pts = aml_audio_dtv_get_ms12_latency(stream,is_show_tuning_info) * 1000 * MILLISECOND_2_PTS / sample_rate;
         int force_setting_delay_pts = 0;
         if (is_arc_connected(adev)) {
            force_setting_delay_pts = aml_getprop_int(PROPERTY_LOCAL_PASSTHROUGH_LATENCY)  * MILLISECOND_2_PTS;

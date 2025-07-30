@@ -34,8 +34,6 @@
 #include "audio_hw_resource_mgr.h"
 #include "aml_audio_device_manager.h"
 
-#define TUNE_AVSYNC_FILTER 0x1
-
 #define MS12_OUTPUT_5_1_DDP "vendor.media.audio.ms12.output.5_1_ddp"
 //Table 4: Delay in number of samples for each node at 48 kHz
 //MS12 version v2.4
@@ -1601,9 +1599,7 @@ int aml_audio_ms12_update_presentation_position(struct audio_stream_out *stream)
     return 0;
 }
 
-static int dtv_get_ms12_input_latency(audio_format_t input_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int dtv_get_ms12_input_latency(audio_format_t input_format, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (input_format) {
@@ -1648,20 +1644,13 @@ static int dtv_get_ms12_input_latency(audio_format_t input_format) {
         break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
 
-static int dtv_get_ms12_output_latency(audio_format_t output_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int dtv_get_ms12_output_latency(audio_format_t output_format, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (output_format) {
@@ -1689,23 +1678,15 @@ static int dtv_get_ms12_output_latency(audio_format_t output_format) {
     default:
         break;
     }
-
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
     ALOGV("%s output format =0x%x latency ms =%d", __func__, output_format, latency_ms);
     return latency_ms;
 }
 
-int dtv_get_ms12_port_latency(struct audio_stream_out *stream, enum OUT_PORT port, audio_format_t output_format)
+int dtv_get_ms12_port_latency(struct audio_stream_out *stream, enum OUT_PORT port, audio_format_t output_format, bool is_show_tuning_info)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = aml_out->dev;
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
     int latency_ms = 0;
     char *prop_name = NULL;
 
@@ -1783,13 +1764,7 @@ int dtv_get_ms12_port_latency(struct audio_stream_out *stream, enum OUT_PORT por
             break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
-
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
     return latency_ms;
 }
 
@@ -1798,7 +1773,7 @@ static int dtv_get_ms12_latency_offset(
     , enum OUT_PORT port
     , audio_format_t input_format
     , audio_format_t output_format
-    )
+    , bool is_show_tuning_info)
 {
     int latency_ms = 0;
     int input_latency_ms = 0;
@@ -1808,9 +1783,9 @@ static int dtv_get_ms12_latency_offset(
 
     //ALOGD("%s  prot:%d, is_netflix:%d, input_format:0x%x, output_format:0x%x", __func__,
     //            port, is_netflix, input_format, output_format);
-    input_latency_ms  = dtv_get_ms12_input_latency(input_format);
-    output_latency_ms = dtv_get_ms12_output_latency(output_format);
-    port_latency_ms   = dtv_get_ms12_port_latency(stream, port, output_format);
+    input_latency_ms  = dtv_get_ms12_input_latency(input_format,is_show_tuning_info);
+    output_latency_ms = dtv_get_ms12_output_latency(output_format,is_show_tuning_info);
+    port_latency_ms   = dtv_get_ms12_port_latency(stream, port, output_format,is_show_tuning_info);
 
     latency_ms = input_latency_ms + output_latency_ms + port_latency_ms;
     ALOGV("%s total latency %d(ms) input %d(ms) out %d(ms) port %d(ms)",
@@ -1818,25 +1793,20 @@ static int dtv_get_ms12_latency_offset(
     return latency_ms;
 }
 
-int dtv_get_ms12_bypass_latency_offset(void)
+int dtv_get_ms12_bypass_latency_offset(bool is_show_tuning_info)
 {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
     int latency_ms = 0;
     char *prop_name = NULL;
 
     prop_name = AVSYNC_MS12_DTV_BYPASS_LATENCY_PROPERTY;
     latency_ms = AVSYNC_MS12_DTV_BYPASS_LATENCY;
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
-    ret = property_get(prop_name, buf, NULL);
-    if (ret > 0) {
-        latency_ms = atoi(buf);
-    }
     return latency_ms;
 }
 
 
-int aml_audio_dtv_get_ms12_latency(struct audio_stream_out *stream)
+int aml_audio_dtv_get_ms12_latency(struct audio_stream_out *stream,bool is_show_tuning_info)
 {
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
@@ -1845,20 +1815,19 @@ int aml_audio_dtv_get_ms12_latency(struct audio_stream_out *stream)
     int32_t tuning_frame_delay = 0;
 
     tuning_frame_delay = 48 * dtv_get_ms12_latency_offset(
-        stream, aml_audio_device_get_single_device(adev->cur_out_devices), out->hal_internal_format, adev->ms12.sink_format);
+        stream, aml_audio_device_get_single_device(adev->cur_out_devices), out->hal_internal_format, adev->ms12.sink_format,is_show_tuning_info);
 
     latency_frames = tuning_frame_delay;
     if (is_TV(adev)) {
         latency_frames += get_media_video_delay(&adev->alsa_mixer) * out->hal_rate / 1000;
     }
+    out->flag_print_done = true;
 
     ALOGV("latency frames =%d tuning delay=%d ms", latency_frames, tuning_frame_delay / 48);
     return latency_frames;
 }
 
-static int dtv_get_nonms12_input_latency(audio_format_t input_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int dtv_get_nonms12_input_latency(audio_format_t input_format, bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (input_format) {
@@ -1894,20 +1863,13 @@ static int dtv_get_nonms12_input_latency(audio_format_t input_format) {
         break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
 
 
-static int dtv_get_nonms12_output_latency(audio_format_t output_format) {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
+static int dtv_get_nonms12_output_latency(audio_format_t output_format,bool is_show_tuning_info) {
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (output_format) {
@@ -1930,24 +1892,16 @@ static int dtv_get_nonms12_output_latency(audio_format_t output_format) {
     default:
         break;
     }
-
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
     ALOGV("%s output format =0x%x latency ms =%d", __func__, output_format, latency_ms);
     return latency_ms;
 }
 
-int dtv_get_nonms12_port_latency(struct audio_stream_out * stream, enum OUT_PORT port, audio_format_t output_format, bool is_earc)
+int dtv_get_nonms12_port_latency(struct audio_stream_out * stream, enum OUT_PORT port, audio_format_t output_format, bool is_earc, bool is_show_tuning_info)
 {
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
     int attend_type, earc_latency;
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
     int latency_ms = 0;
     char *prop_name = NULL;
     switch (port) {
@@ -2010,12 +1964,7 @@ int dtv_get_nonms12_port_latency(struct audio_stream_out * stream, enum OUT_PORT
             break;
     }
 
-    if (prop_name) {
-        ret = property_get(prop_name, buf, NULL);
-        if (ret > 0) {
-            latency_ms = atoi(buf);
-        }
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
 
     return latency_ms;
 }
@@ -2026,7 +1975,7 @@ static int dtv_get_nonms12_latency_offset(
     ,enum OUT_PORT port
     , audio_format_t input_format
     , audio_format_t output_format
-    )
+    , bool is_show_tuning_info)
 {
     int latency_ms = 0;
     int input_latency_ms = 0;
@@ -2038,9 +1987,9 @@ static int dtv_get_nonms12_latency_offset(
     bool is_earc = is_earc_connected(adev);
     //ALOGD("%s  prot:%d, is_netflix:%d, input_format:0x%x, output_format:0x%x", __func__,
     //            port, is_netflix, input_format, output_format);
-    input_latency_ms  = dtv_get_nonms12_input_latency(input_format);
-    output_latency_ms = dtv_get_nonms12_output_latency(output_format);
-    port_latency_ms   = dtv_get_nonms12_port_latency(stream, port, output_format, is_earc);
+    input_latency_ms  = dtv_get_nonms12_input_latency(input_format,is_show_tuning_info);
+    output_latency_ms = dtv_get_nonms12_output_latency(output_format,is_show_tuning_info);
+    port_latency_ms   = dtv_get_nonms12_port_latency(stream, port, output_format, is_earc,is_show_tuning_info);
 
     latency_ms = input_latency_ms + output_latency_ms + port_latency_ms;
     ALOGV("%s total latency %d ms input %d ms output %d ms port %d ms",
@@ -2048,7 +1997,7 @@ static int dtv_get_nonms12_latency_offset(
     return latency_ms;
 }
 
-int aml_audio_dtv_get_nonms12_latency(struct audio_stream_out * stream)
+int aml_audio_dtv_get_nonms12_latency(struct audio_stream_out * stream,bool is_show_tuning_info)
 {
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
@@ -2056,41 +2005,17 @@ int aml_audio_dtv_get_nonms12_latency(struct audio_stream_out * stream)
     int latency_frames = 0;
 
     tuning_delay = 48 * dtv_get_nonms12_latency_offset(stream,
-        aml_audio_device_get_single_device(adev->cur_out_devices), out->hal_internal_format, adev->sink_format);
+        aml_audio_device_get_single_device(adev->cur_out_devices), out->hal_internal_format, adev->sink_format, is_show_tuning_info);
 
     latency_frames = tuning_delay;
     if (is_TV(adev)) {
         latency_frames += get_media_video_delay(&adev->alsa_mixer) * out->hal_rate / 1000;
         latency_frames += property_get_int32(AVSYNC_DTV_TV_MODE_LATENCY_PROPERTY, AVSYNC_DTV_TV_MODE_LATENCY) * out->hal_rate / 1000;
     }
+    out->flag_print_done = true;
 
     ALOGV("latency frames =%d tuning delay=%d ms", latency_frames, tuning_delay / 48);
 
     return latency_frames;
-}
-
-int aml_audio_get_avsync_tune_property_status(const struct audio_stream_out * stream)
-{
-    struct aml_stream_out *out = (struct aml_stream_out *) stream;
-    struct aml_audio_device *adev = out->dev;
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = -1;
-    char *prop_name = NULL;
-
-    // Get the debug trigger property value
-    ret = property_get("vendor.media.audio.debug.trigger",
-                                  buf,
-                                  NULL);
-
-    if (ret > 0) {
-        if (strcmp(buf, "avsync") == 0) {
-            out->audio_dbg_trigger = TUNE_AVSYNC_FILTER;
-            out->flag_print_done = false;
-            ALOGI("%s getprop of vendor.media.audio.debug.trigger: %s audio_dbg_trigger %d",
-                __func__, buf, out->audio_dbg_trigger);
-        }
-    }
-
-    return 0;
 }
 

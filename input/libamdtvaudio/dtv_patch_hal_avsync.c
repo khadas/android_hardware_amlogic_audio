@@ -223,6 +223,7 @@ dtvsync_process_res dtv_audio_sync_non_ms12_process(struct audio_stream_out *str
     int duration = 0;
     bool speed_enabled = false;
     aml_dec_t *aml_dec = aml_out->aml_dec;
+    bool is_show_tuning_info = aml_out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
 
     if (outPcmBuffer->bufFormat.channelCount != 0)
         duration =  (outPcmBuffer->size * 1000) / (2 * outPcmBuffer->bufFormat.channelCount * aml_out->config.rate);
@@ -233,7 +234,7 @@ dtvsync_process_res dtv_audio_sync_non_ms12_process(struct audio_stream_out *str
 
     if (dtvsync) {
         int alsa_latency = 90 *(out_get_alsa_latency_frames(stream)  * 1000) / aml_out->config.rate;
-        int ddp_tuning_latency = 90 * aml_audio_dtv_get_nonms12_latency(stream) / 48;
+        int ddp_tuning_latency = 90 * aml_audio_dtv_get_nonms12_latency(stream, is_show_tuning_info) / 48;
         int force_setting_delay = 0;
         if (is_arc_connected(adev)) {
             force_setting_delay = 90 * aml_getprop_int(PROPERTY_LOCAL_PASSTHROUGH_LATENCY);

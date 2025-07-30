@@ -633,6 +633,7 @@ free_package:
     return ret;
 
 }
+
 static ssize_t dtv_stream_out_write(struct audio_stream_out *stream_out,
                                      void *buffer,
                                       size_t bytes)
@@ -684,6 +685,22 @@ static ssize_t dtv_stream_out_write(struct audio_stream_out *stream_out,
     pthread_mutex_unlock(&adev->lock);
     if (aml_out->write) {
         ret = aml_out->write(stream_out, audioBuffer);
+    }
+    if (get_debug_value(AML_DEBUG_AUDIOHAL_FORCE_REALTIME)) {
+        //get the flag for printing the tune property
+        aml_audio_get_avsync_tune_property_status(stream_out);
+
+        if (aml_out->audio_dbg_trigger && aml_out->flag_print_done) {
+            /* Set property value to "done" to prevent debug information from continuously flooding the logs */
+            int ret = property_set("vendor.media.audio.debug.trigger", "done");
+
+            if (ret < 0) {
+                ALOGE("Failed to set vendor.media.audio.debug.trigger to 'done': %d", ret);
+            }
+            aml_out->audio_dbg_trigger = false;
+
+            ALOGI("Successfully set vendor.media.audio.debug.trigger to 'done'");
+        }
     }
 
     return ret;

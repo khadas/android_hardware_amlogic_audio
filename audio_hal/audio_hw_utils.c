@@ -89,7 +89,6 @@
 #define DRC_HIGH_CUT_BIT 3
 #define DRC_LOW_BST_BIT 16
 
-
 #define WRITE_TIME_PRINT_THRESHOLD (100) // milliseconds
 
 //add array of chip name,index is chip id
@@ -917,6 +916,32 @@ int aml_audio_get_earc_latency_offset(int aformat)
         latency_ms = atoi(buf);
     }
     return latency_ms;
+}
+
+int aml_audio_get_avsync_tune_property_status(const struct audio_stream_out * stream)
+{
+    struct aml_stream_out *out = (struct aml_stream_out *) stream;
+    struct aml_audio_device *adev = out->dev;
+    char buf[PROPERTY_VALUE_MAX] = {'\0'};
+    int ret = -1;
+    char *prop_name = NULL;
+
+    // Get the debug trigger property value
+    ret = property_get("vendor.media.audio.debug.trigger",
+                                  buf,
+                                  NULL);
+
+    if (ret > 0) {
+        // Check if the property value equals "avsync"
+        if (strcmp(buf, "avsync") == 0) {
+            out->audio_dbg_trigger = TUNE_AVSYNC_FILTER;
+            out->flag_print_done = false;
+            ALOGI("%s getprop of vendor.media.audio.debug.trigger: %s audio_dbg_trigger %d",
+                __func__, buf, out->audio_dbg_trigger);
+        }
+    }
+
+    return 0;
 }
 
 

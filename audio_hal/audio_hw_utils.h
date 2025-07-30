@@ -283,6 +283,7 @@ static inline char *show_audio_config(audio_config_base_t *p, char *s, size_t n)
     return s;
 }
 
+#define TUNE_AVSYNC_FILTER 0x1
 #define AUDIO_OUTPUT_FLAG_STR_LEN   256
 /**
  * @brief show audio output flag to string
@@ -382,5 +383,6 @@ void aml_check_buffer_zero_data(const char *name, const void *buffer, size_t byt
 void aml_audio_lock_so_memory(void);
 
 int get_the_final_value(char *prop_name, int latency_ms, bool is_show_tuning_info);
+int aml_audio_get_avsync_tune_property_status(const struct audio_stream_out * stream);
 
 #endif
