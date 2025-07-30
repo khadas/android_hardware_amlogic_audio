@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#define LOG_TAG "AmlAudioHalTest"
 #include <system/audio.h>
 #include <system/audio_config.h>
 #include <utils/Log.h>
@@ -40,6 +41,7 @@ enum audio_format {
     FORMAT_OGG,
     FORMAT_FLAC,
     FORMAT_DTS = 10,
+    FORMAT_PCMFLOAT,
     FORMAT_MAX
 };
 
@@ -55,7 +57,8 @@ static const char *format_str[] = {
     "AAC",
     "OGG",
     "FLAC",
-    "DTS"
+    "DTS",
+    "PCM_FLOAT"
 };
 
 static audio_format_t format_tab[] = {
@@ -69,7 +72,8 @@ static audio_format_t format_tab[] = {
     AUDIO_FORMAT_AAC,
     AUDIO_FORMAT_VORBIS,
     AUDIO_FORMAT_FLAC,
-    AUDIO_FORMAT_DTS
+    AUDIO_FORMAT_DTS,
+    AUDIO_FORMAT_PCM_FLOAT
 };
 
 
@@ -169,9 +173,9 @@ int ObtainInputPara(int argc, char** argv,uint32_t &sampleRate,audio_channel_mas
         printf("-f,			sample format\n");
         printf("-c,			channels\n");
         printf("-r,			sample rate\n");
-        printf("Recognized sample formats are: 0:PCM16 1:PCM32 2:DD 3:MAT 4:IEC61937 5:AC4 6:MP3 7:AAC 8:OGG 9:FLAC\n");
+        printf("Recognized sample formats are: 0:PCM16 1:PCM32 2:DD 3:MAT 4:IEC61937 5:AC4 6:MP3 7:AAC 8:OGG 9:FLAC 10:DTS 11:PCM_FLOAT \n");
         printf("Some of these may not be available on selected format\n");
-        printf("the available params for PCM16 and PCM32 are:\n");
+        printf("the * params for PCM16 and PCM32 are:\n");
         printf("-c 1,2,6,8\n");
         printf("-r 32000,44100,48000\n");
         return 1;
@@ -225,24 +229,6 @@ int ObtainInputPara(int argc, char** argv,uint32_t &sampleRate,audio_channel_mas
 }
 
 int CreateAudioPatch(){
-    // audio_patch_handle_t patch = 0;
-
-    // const struct audio_port_config sources = { .id = 1,
-    //     .role = AUDIO_PORT_ROLE_SOURCE,
-    //     .type = AUDIO_PORT_TYPE_DEVICE,
-    //     .ext = {.device =
-    //              {.type = AUDIO_DEVICE_IN_TV_TUNER}
-    //         }
-    //      };
-
-    // const struct audio_port_config sinks = { .id = 2,
-    //     .role = AUDIO_PORT_ROLE_SINK,
-    //     .type = AUDIO_PORT_TYPE_DEVICE,
-    //     .ext = {.device =
-    //             {.type = AUDIO_DEVICE_OUT_HDMI}
-    //         }
-    //      };
-    // audioDevice->hwDevice()-> createAudioPatch(1,&sources,1,&sinks, &patch);
     return 0;
 }
 
@@ -286,8 +272,8 @@ int main(int argc, char** argv) {
 
     audio_io_handle_t handle = 0;
     uint32_t sampleRate = 0;
-    audio_channel_mask_t channelMask = AUDIO_CHANNEL_OUT_5POINT1;
-    audio_format_t audio_format = AUDIO_FORMAT_AC3;
+    audio_channel_mask_t channelMask = AUDIO_CHANNEL_OUT_STEREO;
+    audio_format_t audio_format = AUDIO_FORMAT_PCM_16_BIT;
     int status = ObtainInputPara(argc,argv,sampleRate,channelMask,audio_format);//获取输入参数
     if (status == 1) {
         return 0;
@@ -297,7 +283,12 @@ int main(int argc, char** argv) {
     }
 
     audio_output_flags_t flags = AUDIO_OUTPUT_FLAG_DIRECT;
-    audio_devices_t  deviceType = AUDIO_DEVICE_OUT_AUX_DIGITAL;
+    if (audio_format != AUDIO_FORMAT_PCM_16_BIT) {
+        ALOGD("add AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD flag for audio format: %#x",audio_format);
+        flags = (audio_output_flags_t)(flags | AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD);
+    }
+
+    audio_devices_t  deviceType = AUDIO_DEVICE_OUT_SPEAKER;
     struct audio_config halConfig = AUDIO_CONFIG_INITIALIZER;
     halConfig.sample_rate = sampleRate;
     halConfig.channel_mask = channelMask;
