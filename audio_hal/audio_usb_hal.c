@@ -1014,8 +1014,16 @@ ssize_t usb_out_write(struct usb_out *out, const void *buffer, size_t bytes)
                                        fr * bytes_per_frame(&out->proxy_config));
 
         size_t sz = audio_bytes_per_sample(audio_format_from_pcm_format(st_cfg->format));
-        // shift 2 int16_t to pick 2,3 ch instead of 0,1 ch
-        adjust_channels((void *)((char *)wr_buf + 2 * sz), st_cfg->channels, /* src*/
+        /* adjust_channels select data from first channel of in_buffer
+           channels of source data could be 2 or 8 when audio hal call usb_out_write
+           when source data is 2ch: select 0/1 channels with (void *)buffer
+           when source data is 8ch: select 2/3 channels (spdif) with (void *)((char *)buffer + 2 * sz)
+        */
+        void *ch_start_temp = (void *)wr_buf; /* select from No.0 channel because src is 2ch currently */
+        if (8 == st_cfg->channels) {
+            ch_start_temp = (void *)((char *)buffer + 2 * sz); /* select from No.2 channel when src is 8ch */
+        }
+        adjust_channels(ch_start_temp, st_cfg->channels, /* src*/
                         out->mid_buffer[i], out->proxy_config.channels, /* dst*/
                         sz, bytes);
 
@@ -1026,6 +1034,9 @@ ssize_t usb_out_write(struct usb_out *out, const void *buffer, size_t bytes)
         wr_buf = out->mid_buffer[i];
         bytes = out->mid_buffer_size[i];
         st_cfg->channels = out->proxy_config.channels;
+        if (get_debug_value(AML_DUMP_AUDIOHAL_USB)) {
+            aml_dump_audio_bitstreams("/data/audio/usb_adjust_channels.raw", wr_buf, bytes);
+        }
         i++;
     }
 
