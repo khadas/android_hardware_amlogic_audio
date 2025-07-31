@@ -5193,6 +5193,12 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
     } else if (strstr(keys, "audio_enhancement_enable")) {
         sprintf(temp_buf, "audio_enhancement_enable=%d", aml_get_audio_enhancement_enable(&adev->native_postprocess));
         return  strdup(temp_buf);
+    } else if (strstr(keys, "bt_wbs")) {
+        if (adev->bt_wbs) {
+            return strdup ("bt_wbs=on");
+        } else {
+            return strdup ("bt_wbs=off");
+        }
     }
 
     if (eDTSXLib == adev->dts_lib_type) {

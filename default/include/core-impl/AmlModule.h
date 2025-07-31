@@ -140,6 +140,7 @@ class AmlModule final : public Module  {
     int mHdmiTunnelDirectOutputPortid = -1;
     int mHdmiDirectOutputPortid = -1;
     int mBuiltInMicMixPortid = -1;
+    int mBtScoMicMixPortid = -1;
 };
 
 

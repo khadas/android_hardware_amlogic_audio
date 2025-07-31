@@ -183,8 +183,18 @@ void AmlModule::loadModuleConfigInfo() {
             if (routableMixPortIds.size() == 1) mBuiltInMicMixPortid = *routableMixPortIds.begin();
         }
 
+        auto BtScoMicDeviceAudioPortIt = std::find_if(ports.begin(), ports.end(),
+                                [](AudioPort& port) { return port.ext.getTag() == AudioPortExt::Tag::device &&
+                                                             port.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_HEADSET &&
+                                                             port.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_BT_SCO; });
+        if (BtScoMicDeviceAudioPortIt != ports.end()) {
+            std::vector<AudioRoute*> routesToMixPorts = getAudioRoutesForAudioPortImpl(BtScoMicDeviceAudioPortIt->id);
+            std::set<int32_t> routableMixPortIds = getRoutableAudioPortIds(BtScoMicDeviceAudioPortIt->id, &routesToMixPorts);
+            if (routableMixPortIds.size() == 1) mBtScoMicMixPortid = *routableMixPortIds.begin();
+        }
+
         LOG(DEBUG) << "mHdmiTunnelDirectOutputPortid:" << mHdmiTunnelDirectOutputPortid  << "mHdmiDirectOutputPortid:" << mHdmiDirectOutputPortid
-                   << "mBuiltInMicMixPortid:"<< mBuiltInMicMixPortid;
+                   << "mBuiltInMicMixPortid:"<< mBuiltInMicMixPortid << "mBtScoMicMixPortid:" << mBtScoMicMixPortid;
 }
 
 ndk::ScopedAStatus AmlModule::getTelephony(std::shared_ptr<ITelephony>* _aidl_return) {
@@ -717,9 +727,9 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
 
     AudioPortConfig aml_suggested = in_requested;
     LOG(DEBUG) << __func__ << " in_requested AudioPortConfig :" << in_requested.toString();
-
+    const bool isInput = in_requested.flags->getTag() == AudioIoFlags::Tag::input;
     if (in_requested.format.has_value() && in_requested.channelMask.has_value()
-        && in_requested.sampleRate.has_value() && in_requested.ext.getTag() == AudioPortExt::Tag::mix) {
+        && in_requested.sampleRate.has_value() && in_requested.ext.getTag() == AudioPortExt::Tag::mix && isInput) {
         if (in_requested.portId == 0) {
             LOG(ERROR) << __func__ << ": requested port config does not specify portId";
             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
@@ -749,6 +759,32 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
                     out_suggested->sampleRate = Int{.value = 48000};
                     *_aidl_return = false;
                     LOG(DEBUG) << __func__ << ": built-in mic is not support request profile,use out_suggested config:" << out_suggested->toString();
+                    return ndk::ScopedAStatus::ok();
+                }
+            }
+        }
+
+        if (mBtScoMicMixPortid != -1 && mBtScoMicMixPortid == portIt->id) {
+            char* halkeyValues = mHWDevice->get_parameters(mHWDevice, AudioParameter::keyBtScoWb);
+            if (halkeyValues != NULL) {
+                String8 keyvalues(halkeyValues);
+                free(halkeyValues);
+                AudioParameter Parakeyvalues(keyvalues);
+                String8 bt_wbs_value;
+                Parakeyvalues.get(String8(AudioParameter::keyBtScoWb),bt_wbs_value);
+                LOG(DEBUG) << __func__ << ":bt_wbs=" << bt_wbs_value;
+                if (bt_wbs_value == "on" && in_requested.sampleRate.value().value != 16000) {
+                    *out_suggested = in_requested;
+                    out_suggested->sampleRate = Int{.value = 16000};
+                    *_aidl_return = false;
+                    LOG(DEBUG) << __func__ << ":bt_wbs=on use out_suggested config:" << out_suggested->toString();
+                    return ndk::ScopedAStatus::ok();
+                }
+                if (bt_wbs_value =="off" && in_requested.sampleRate.value().value != 8000) {
+                    *out_suggested = in_requested;
+                    out_suggested->sampleRate = Int{.value = 8000};
+                    *_aidl_return = false;
+                    LOG(DEBUG) << __func__ << ":bt_wbs=off use out_suggested config:" << out_suggested->toString();
                     return ndk::ScopedAStatus::ok();
                 }
             }
