@@ -176,6 +176,12 @@ cc_binary {
         "lowpower_hotword_defaults_aidl",
         "soundtriggeraidl_go_defaults",
     ],
+    required: [
+        "libiamf-ahal",
+        "audio.primary.amlogic",
+        "libfaad",
+        "libmad",
+    ],
     static_libs: [
         "libaudioserviceexampleimpl",
         "libaudioserviceamlogicimpl",
@@ -188,7 +194,6 @@ cc_binary {
         "libmedia_helper",
         "libstagefright_foundation",
         "libhardware",
-        "libiamf-ahal",
     ],
     srcs: ["main.cpp"],
     cflags: [
@@ -238,6 +243,22 @@ cc_binary {
     init_rc: ["android.hardware.audio.effect.service-aidl.amlogic.rc"],
     vintf_fragments: ["android.hardware.audio.effect.service-aidl.xml"],
     defaults: ["aidlaudioeffectservice_defaults_aml"],
+    required: [
+        "libbalance",
+        "libhpeqwrapper",
+        "libms12v2dapwrapper",
+        "libvirtualsurround",
+        "libdpe",
+        "libtreblebasswrapper",
+        "libvirtualx",
+        "libbalanceaidl",
+        "libhpeqwrapperaidl",
+        "libms12v2dapwrapperaidl",
+        "libvirtualsurroundaidl",
+        "libdpeaidl",
+        "libtreblebassaidl",
+        "libvirtualxaidl",
+    ],
     shared_libs: [
         "libapexsupport",
         "libtinyxml2",
