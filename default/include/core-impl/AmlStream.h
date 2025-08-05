@@ -159,6 +159,9 @@ class AmlStreamOut final : public StreamOut,
             ::aidl::android::media::audio::common::AudioDualMonoMode* _aidl_return) override;
     ndk::ScopedAStatus setDualMonoMode(
             ::aidl::android::media::audio::common::AudioDualMonoMode in_mode) override;
+    void setEventAndLatencyModeCallback();
+    static int outEventCallback(stream_event_callback_type_t event, void* param, void* cookie);
+    static void latencyModeCallback(audio_latency_mode_t* modes, size_t num_modes, void* cookie);
     binder_status_t dump(int fd, const char** args, uint32_t numArgs) override;
 };
 

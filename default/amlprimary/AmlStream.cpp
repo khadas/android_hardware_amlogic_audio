@@ -25,6 +25,7 @@
 #include <media/AidlConversionCppNdk.h>
 #include <amlprimary/AmlAidlConversion.h>
 #include <hardware/audio.h>
+#include <audio_utils/Metadata.h>
 
 #include <media/audiohal/EffectBufferHalInterface.h>
 #include <media/AidlConversionEffect.h>
@@ -49,6 +50,7 @@ using aidl::android::media::audio::common::AudioIoFlags;
 using aidl::android::media::audio::common::AudioOutputFlags;
 using aidl::android::media::audio::common::AudioPlaybackRate;
 using aidl::android::media::audio::common::AudioDualMonoMode;
+using aidl::android::media::audio::common::AudioLatencyMode;
 using android::base::GetBoolProperty;
 
 using ::android::String8;
@@ -585,7 +587,52 @@ AmlStreamOut::AmlStreamOut(StreamContext&& context, const SourceMetadata& source
       AmlStream(&mContextInstance, sourceMetadata,HWStreamOut,nullptr,amlModule),
       StreamOutHwVolumeHelper(&mContextInstance){
     updateHwSourceMetadata(sourceMetadata);
+    setEventAndLatencyModeCallback();
 }
+
+void AmlStreamOut::setEventAndLatencyModeCallback() {
+    if (mHWStreamOut->set_event_callback != nullptr) {
+        int result = mHWStreamOut->set_event_callback(mHWStreamOut, AmlStreamOut::outEventCallback, this);
+    }
+    if (mHWStreamOut->set_latency_mode_callback != nullptr) {
+        int result = mHWStreamOut->set_latency_mode_callback(mHWStreamOut, AmlStreamOut::latencyModeCallback, this);
+    }
+}
+
+// static
+int AmlStreamOut::outEventCallback(stream_event_callback_type_t event, void* param, void* cookie) {
+    AmlStreamOut* stream = static_cast<AmlStreamOut*>(cookie);
+    std::shared_ptr<IStreamOutEventCallback> mOutEventCallback = stream->getContext().getOutEventCallback();
+    if (mOutEventCallback == nullptr) return 0;
+    switch (event) {
+        case STREAM_EVENT_CBK_TYPE_CODEC_FORMAT_CHANGED: {
+            size_t size =  ::android::audio_utils::metadata::dataByteStringLen((const uint8_t*)param);
+            std::vector<uint8_t> metadataBs((uint8_t*)param, (uint8_t*)param + size);
+            mOutEventCallback->onCodecFormatChanged(metadataBs);
+        } break;
+        default:
+            ALOGW("%s unknown event %d", __func__, event);
+            break;
+    }
+    return 0;
+}
+
+// static
+void AmlStreamOut::latencyModeCallback(audio_latency_mode_t* modes, size_t num_modes, void* cookie) {
+    AmlStreamOut* stream = static_cast<AmlStreamOut*>(cookie);
+    std::shared_ptr<IStreamOutEventCallback> mOutEventCallback = stream->getContext().getOutEventCallback();
+    if (mOutEventCallback == nullptr) return;
+    if (num_modes == 0 || num_modes > AUDIO_LATENCY_MODE_CNT) {
+        ALOGW("%s invalid number of modes returned: %zu", __func__, num_modes);
+        return;
+    }
+     std::vector<AudioLatencyMode> aidlModes(num_modes);
+    for (size_t i = 0; i < num_modes; ++i) {
+        aidlModes[i] = ::aidl::android::legacy2aidl_audio_latency_mode_t_AudioLatencyMode(modes[i]).value();
+    }
+    mOutEventCallback->onRecommendedLatencyModeChanged(aidlModes);
+}
+
 
 ndk::ScopedAStatus AmlStreamOut::getHwVolume(std::vector<float>* _aidl_return) {
     return getHwVolumeImpl(_aidl_return);
