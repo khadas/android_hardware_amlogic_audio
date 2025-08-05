@@ -1749,10 +1749,6 @@ void * aml_audio_get_muteframe(audio_format_t output_format, int * frame_size, i
     }
 }
 
-static inline float clamp_float(float value) {
-    return fmin(fmax(value, -1.f), 1.f);
-}
-
 /**
  * @brief Switch audio output mode with support for 16-bit, 32-bit integer and 32-bit float formats
  * @param in Input audio buffer

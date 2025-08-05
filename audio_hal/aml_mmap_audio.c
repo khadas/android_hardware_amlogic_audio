@@ -1184,18 +1184,20 @@ int mmap_audio_merge_data(void *pstManager, const struct audioCfg *pstMergeCfg, 
             return -1;
         }
     }
-    memset(pstMultichMixer->mixed_buf, 0, pstMultichMixer->mixed_buf_size);
 
+    pcm_mixer_mix_start(pstMultichMixer);
     for (client_id = 0; client_id < AML_MMAP_AUDIO_CLIENT_MAX_NUM; client_id++) {
         pstMmapClient = pstMmapManager->pstClientList[client_id];
         if (pstMmapClient && pstMmapClient->u32FramesAvail) {
 
-            do_mixing_multi_ch(pstMultichMixer, pstMmapClient->pu8TempBuf, \
+            pcm_mixer_add_data(pstMultichMixer, pstMmapClient->pu8TempBuf, \
                         pstMmapClient->u32FramesAvail, &pstMmapClient->stCfg);
             pstMmapClient->u32FramesAvail = 0;
             pstMmapClient->u32BytesAvail = 0;
         }
     }
+    pcm_mixer_mix_end(pstMultichMixer);
+
     pstMmapManager->u32ProcessFrames = 0;
     mixed_data_ptr = pstMultichMixer->mixed_buf;
     mixed_data_size = u32ProcessFrames * pstMergeCfg->frame_size;

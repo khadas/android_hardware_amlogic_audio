@@ -18,6 +18,7 @@ Description:
 
 #include "aml_malloc_debug.h"
 #include "audio_data_process.h"
+#include "aml_audio_limiter.h"
 
 
 #ifndef AM_LOGV
@@ -39,9 +40,6 @@ Description:
 #define MINUS_3_DB_IN_FLOAT 0.70710678f // -3dB = 0.70710678f
 #define MINUS_6_DB_IN_FLOAT 0.5f        // -6dB = 0.5f
 
-
-extern void memcpy_by_audio_format(void *dst, audio_format_t dst_format,
-          const void *src, audio_format_t src_format, size_t count);
 
 static inline float clamp_float(float value) {
     return fmin(fmax(value, -1.f), 1.f);
@@ -458,13 +456,30 @@ int init_aml_pcm_mixer(aml_pcm_mixing_st *p_mixer, const struct audioCfg *p_mixe
         AM_LOGE("allocate mixed_buf no memory");
         return -1;
     }
+    p_mixer->limiter = NULL;
+    p_mixer->limiter_enable = false;
+    p_mixer->pre_gain = 1.0f;
     memcpy(&p_mixer->cfg, p_mixer_cfg, sizeof(p_mixer->cfg));
+    AM_LOGI("channelCnt %d, format %d, mixed_frames %d, mixed_buf_size %d",
+        p_mixer_cfg->channelCnt, p_mixer_cfg->format, mixed_frames, p_mixer->mixed_buf_size);
+
     return 0;
 }
 
 
 void deinit_aml_pcm_mixer(aml_pcm_mixing_st *p_mixer)
 {
+    if (p_mixer == NULL) {
+        return;
+    }
+    if (p_mixer->limiter) {
+        aml_audio_limiter_free(p_mixer->limiter);
+        p_mixer->limiter = NULL;
+    }
+    if (p_mixer->limiter_buf) {
+        aml_audio_free(p_mixer->limiter_buf);
+        p_mixer->limiter_buf = NULL;
+    }
     if (p_mixer->mixed_buf && !p_mixer->mixed_buf_is_static) {
         aml_audio_free(p_mixer->mixed_buf);
     }
@@ -477,39 +492,194 @@ void deinit_aml_pcm_mixer(aml_pcm_mixing_st *p_mixer)
     memset(p_mixer, 0, sizeof(*p_mixer));
 }
 
-/*
- * Reduce unnecessary memory usage and mixing.
- *
- * "static_pcm_mix_end" should be called after "static_pcm_mix_start"
-*/
-void static_pcm_mix_start(aml_pcm_mixing_st *p_mixer, const struct audioCfg *p_data_cfg, void *p_in_data, size_t data_bytes)
+int pcm_mixer_enable_limiter(aml_pcm_mixing_st *p_mixer, bool enable)
 {
-    p_mixer->mixed_frame_size = p_data_cfg->channelCnt * audio_bytes_per_sample(p_data_cfg->format);
-    p_mixer->mixed_buf_size = data_bytes;
-    p_mixer->mixed_frames = data_bytes/p_mixer->mixed_frame_size;
-    p_mixer->mixed_buf = p_in_data;
-    p_mixer->mixed_buf_is_static = 1;
-    memcpy(&p_mixer->cfg, p_data_cfg, sizeof(p_mixer->cfg));
-}
+    int ret = 0;
 
-void static_pcm_mix_end(aml_pcm_mixing_st *p_mixer)
-{
-    if (p_mixer->mixed_buf_is_static) {
-        p_mixer->mixed_frame_size = 0;
-        p_mixer->mixed_buf_size = 0;
-        p_mixer->mixed_frames = 0;
-        p_mixer->mixed_buf = NULL;
-        p_mixer->mixed_buf_is_static = 0;
+    if (p_mixer == NULL) {
+        ALOGE("%s fail, p_mixer is NULL", __func__);
+        return -1;
     }
+    if (enable == p_mixer->limiter_enable) {
+        ALOGV("%s enable status %d does NOT change", __func__, enable);
+        return -1;
+    }
+
+    if (enable && p_mixer->limiter == NULL) {
+        ALOGE("%s : pcm_mixer_set_limiter first !", __func__);
+        return -1;
+    }
+
+    ret = aml_audio_limiter_enable(p_mixer->limiter, enable);
+    if (ret != 0) {
+        ALOGE("%s : aml_audio_limiter_enable fail", __func__);
+    } else {
+        ALOGI("%s mixer %p, enable %d, ok", __func__, (void *)p_mixer, enable);
+    }
+    p_mixer->limiter_enable = enable;
+    return ret;
 }
 
-int do_mixing_multi_ch(aml_pcm_mixing_st *p_mixer, void *p_in_data, size_t in_frames, struct audioCfg *p_in_cfg)
+int pcm_mixer_set_limiter(aml_pcm_mixing_st *p_mixer, float peak_level, int proc_frames, int release_time_ms, audio_format_t format)
+{
+    int ret = 0;
+    if (p_mixer == NULL) {
+        ALOGE("%s fail, p_mixer is NULL", __func__);
+        return -1;
+    }
+
+    /*
+     * mixer will attenuate data first, then limiter boost back after process.
+     * If source data precision is low, then the final data precision is awful.
+    */
+    if (format != AUDIO_FORMAT_PCM_FLOAT && format != AUDIO_FORMAT_PCM_32_BIT) {
+        ALOGE("%s : not support format %d", __func__, format);
+        return -1;
+    }
+
+    if (peak_level <= 0 || peak_level >= 1.0) {
+        ALOGE("%s : invalid peak_level %f", __func__, peak_level);
+        return -1;
+    }
+    if (proc_frames <= 0) {
+        ALOGE("%s : invalid proc_frames %d", __func__, proc_frames);
+        return -1;
+    }
+
+    if (p_mixer->limiter == NULL) {
+        p_mixer->limiter = aml_audio_limiter_new(format);
+        if (p_mixer->limiter == NULL) {
+            ALOGE("%s : aml_audio_limiter_new fail", __func__);
+            return -1;
+        }
+    }
+    ret = aml_audio_limiter_set(p_mixer->limiter, peak_level, 1, release_time_ms, proc_frames);
+    if (ret != 0) {
+        ALOGE("%s : aml_audio_limiter_set fail", __func__);
+        aml_audio_limiter_free(p_mixer->limiter);
+        p_mixer->limiter = NULL;
+        p_mixer->pre_gain = 1.0f;
+        return -1;
+    }
+
+    p_mixer->limiter_format = format;
+    p_mixer->pre_gain = peak_level;
+    return ret;
+}
+
+static int pcm_mixer_check_limiter_buffer(aml_pcm_mixing_st *p_mixer)
+{
+    int ret = 0;
+    int channels = p_mixer->cfg.channelCnt;
+    int frame_num = p_mixer->mixed_frames;
+    audio_format_t format = p_mixer->limiter_format;
+    size_t req_buf_size = frame_num * channels * audio_bytes_per_sample(format);
+
+    ret = aml_audio_check_and_realloc(&p_mixer->limiter_buf, &p_mixer->limiter_buf_size, req_buf_size);
+    if ((ret != 0) || (p_mixer->limiter_buf == NULL)) {
+        AM_LOGE("allocate limiter_buf(%d bytes) failed", req_buf_size);
+    }
+    return ret;
+}
+
+int pcm_mixer_mix_start(aml_pcm_mixing_st *p_mixer)
+{
+    if (p_mixer == NULL) {
+        return -1;
+    }
+    p_mixer->first_mix = true;
+    return 0;
+}
+
+int pcm_mixer_mix_end(aml_pcm_mixing_st *p_mixer)
+{
+    int ret = 0;
+    if (p_mixer == NULL) {
+        return -1;
+    }
+
+    if (p_mixer->limiter_enable) {
+        void *dst_buf = p_mixer->mixed_buf;
+        void *src_buf = p_mixer->limiter_buf;
+        audio_format_t dst_format = p_mixer->cfg.format;
+        audio_format_t src_format = p_mixer->limiter_format;
+        int channels = p_mixer->cfg.channelCnt;
+        int frame_num = p_mixer->mixed_frames;
+
+        ret = pcm_mixer_check_limiter_buffer(p_mixer);
+        if (ret != 0) {
+            return ret;
+        }
+        src_buf = p_mixer->limiter_buf;
+
+        if (p_mixer->first_mix && p_mixer->limiter_buf) {
+            memset(p_mixer->limiter_buf, 0, p_mixer->limiter_buf_size);
+        }
+        aml_audio_limiter_process(p_mixer->limiter, dst_buf, dst_format, src_buf, src_format, channels, frame_num);
+    } else {
+        if (p_mixer->first_mix && p_mixer->mixed_buf) {
+            memset(p_mixer->mixed_buf, 0, p_mixer->mixed_buf_size);
+        }
+    }
+    p_mixer->first_mix = false;
+    return ret;
+}
+
+static int pcm_mixer_first_mix(aml_pcm_mixing_st *p_mixer,
+    const void *src_buf, const int in_samples, const audio_format_t format)
+{
+    int i = 0;
+    int ret = 0;
+    int sample_size = audio_bytes_per_sample(format);
+    int req_samples = p_mixer->mixed_frames * p_mixer->cfg.channelCnt;
+    uint8_t *p_zero_buf = NULL;
+
+    if (p_mixer->limiter_enable) {
+        if (format == AUDIO_FORMAT_PCM_32_BIT) {
+            const int32_t *in = src_buf;
+            int32_t *out = p_mixer->limiter_buf;
+            for (i = 0; i < in_samples; i++) {
+                *out++ = (*in++) * p_mixer->pre_gain;
+            }
+        } else if (format == AUDIO_FORMAT_PCM_FLOAT) {
+            const float *in = src_buf;
+            float *out = p_mixer->limiter_buf;
+            for (i = 0; i < in_samples; i++) {
+                *out++ = (*in++) * p_mixer->pre_gain;
+            }
+        } else {
+            ret = -1;
+        }
+        p_zero_buf = (uint8_t *)p_mixer->limiter_buf + in_samples * sample_size;
+    } else {
+        if (format == AUDIO_FORMAT_PCM_16_BIT
+            || format == AUDIO_FORMAT_PCM_32_BIT
+            || format == AUDIO_FORMAT_PCM_FLOAT) {
+            memcpy(p_mixer->mixed_buf, src_buf, in_samples * sample_size);
+        } else {
+            ret = -1;
+        }
+        p_zero_buf = (uint8_t *)p_mixer->mixed_buf + in_samples * sample_size;
+    }
+
+    if (ret == 0 && in_samples < req_samples) {
+        memset(p_zero_buf, 0, (req_samples - in_samples) * sample_size);
+    }
+
+    if (ret != 0) {
+        AM_LOGE("not support format:0x%x", format);
+    }
+    return ret;
+}
+
+int pcm_mixer_add_data(aml_pcm_mixing_st *p_mixer, void *p_in_data, size_t in_frames, const struct audioCfg *p_in_cfg)
 {
     int i = 0;
     int ret = 0;
     size_t req_buf_size = 0;
     void *data_src = p_in_data;
     void *mixer_src = p_in_data;
+    bool limiter_enable = p_mixer->limiter_enable;
 
     audio_format_t in_format = p_in_cfg->format;
     uint32_t in_channelCnt = p_in_cfg->channelCnt;
@@ -521,6 +691,18 @@ int do_mixing_multi_ch(aml_pcm_mixing_st *p_mixer, void *p_in_data, size_t in_fr
     if (in_frames > p_mixer->mixed_frames) {
         AM_LOGE("in_frames(%d > %d) is too large !", in_frames, p_mixer->mixed_frames);
         return -1;
+    }
+    if (out_channelCnt == 0 || in_channelCnt == 0) {
+        AM_LOGE("invalid : out_channelCnt(%d) in_channelCnt(%d) !", out_channelCnt, in_channelCnt);
+        return -1;
+    }
+
+    if (limiter_enable) {
+        out_format = p_mixer->limiter_format;
+        ret = pcm_mixer_check_limiter_buffer(p_mixer);
+        if (ret != 0) {
+            return ret;
+        }
     }
 
     if (out_format != in_format) {
@@ -548,35 +730,159 @@ int do_mixing_multi_ch(aml_pcm_mixing_st *p_mixer, void *p_in_data, size_t in_fr
         memcpy_by_channel_mask(mixer_src, out_channelMask, data_src, in_channelMask, out_sample_size, in_frames);
     }
 
-    if (out_format == AUDIO_FORMAT_PCM_16_BIT) {
-        int16_t *in = mixer_src;
-        int16_t *out = p_mixer->mixed_buf;
-        int64_t tmp = 0;
-        for (i = 0; i < in_frames * out_channelCnt; i++) {
-            tmp = (int64_t)*out + (int64_t)*in++;
-            *out++ = CLIPSHORT(tmp);
-        }
-    } else if (out_format == AUDIO_FORMAT_PCM_32_BIT) {
-        int32_t *in = mixer_src;
-        int32_t *out = p_mixer->mixed_buf;
-        int64_t tmp = 0;
-        for (i = 0; i < in_frames * out_channelCnt; i++) {
-            tmp = (int64_t)*out + (int64_t)*in++;
-            *out++ = CLIPINT(tmp);
-        }
-    } else if (out_format == AUDIO_FORMAT_PCM_FLOAT) {
-        float *in = mixer_src;
-        float *out = p_mixer->mixed_buf;
-        for (i = 0; i < in_frames * out_channelCnt; i++) {
-            *out = clamp_float(*out + *in);
-            out++;
-            in++;
+    if (p_mixer->first_mix) {
+        pcm_mixer_first_mix(p_mixer, mixer_src, in_frames * out_channelCnt, out_format);
+        p_mixer->first_mix = false;
+        return in_frames;
+    }
+
+    if (limiter_enable) {
+        if (out_format == AUDIO_FORMAT_PCM_32_BIT) {
+            int32_t *in = mixer_src;
+            int32_t *out = p_mixer->limiter_buf;
+            int64_t tmp = 0;
+            for (i = 0; i < in_frames * out_channelCnt; i++) {
+                tmp = (int64_t)*out + ((int64_t)*in++) * p_mixer->pre_gain;
+                *out++ = CLIPINT(tmp);
+            }
+        } else if (out_format == AUDIO_FORMAT_PCM_FLOAT) {
+            float *in = mixer_src;
+            float *out = p_mixer->limiter_buf;
+            for (i = 0; i < in_frames * out_channelCnt; i++) {
+                *out = clamp_float(*out + (*in++) * p_mixer->pre_gain);
+                out++;
+            }
+        } else {
+            AM_LOGE("not support limiter format:0x%x", out_format);
+            return -1;
         }
     } else {
-        AM_LOGE("not support p_mixer format:0x%x", out_format);
-        return -1;
+        if (out_format == AUDIO_FORMAT_PCM_16_BIT) {
+            int16_t *in = mixer_src;
+            int16_t *out = p_mixer->mixed_buf;
+            int64_t tmp = 0;
+            for (i = 0; i < in_frames * out_channelCnt; i++) {
+                tmp = (int64_t)*out + (int64_t)*in++;
+                *out++ = CLIPSHORT(tmp);
+            }
+        } else if (out_format == AUDIO_FORMAT_PCM_32_BIT) {
+            int32_t *in = mixer_src;
+            int32_t *out = p_mixer->mixed_buf;
+            int64_t tmp = 0;
+            for (i = 0; i < in_frames * out_channelCnt; i++) {
+                tmp = (int64_t)*out + (int64_t)*in++;
+                *out++ = CLIPINT(tmp);
+            }
+        } else if (out_format == AUDIO_FORMAT_PCM_FLOAT) {
+            float *in = mixer_src;
+            float *out = p_mixer->mixed_buf;
+            for (i = 0; i < in_frames * out_channelCnt; i++) {
+                *out = clamp_float(*out + *in);
+                out++;
+                in++;
+            }
+        } else {
+            AM_LOGE("not support p_mixer format:0x%x", out_format);
+            return -1;
+        }
     }
     return in_frames;
+}
+
+/*
+ * Reduce unnecessary memory usage and mixing.
+ *
+ * "static_pcm_mix_end" should be called after "static_pcm_mix_start"
+*/
+void static_pcm_mixer_start(aml_pcm_mixing_st *p_mixer, const struct audioCfg *p_data_cfg, void *p_in_data, size_t data_bytes)
+{
+    if (p_mixer == NULL || p_data_cfg == NULL || p_in_data == NULL) {
+        return;
+    }
+    p_mixer->mixed_frame_size = p_data_cfg->channelCnt * audio_bytes_per_sample(p_data_cfg->format);
+    p_mixer->mixed_buf_size = data_bytes;
+    p_mixer->mixed_frames = data_bytes/p_mixer->mixed_frame_size;
+    p_mixer->mixed_buf = p_in_data;
+    p_mixer->mixed_buf_is_static = 1;
+
+    // If limiter enabled, should flush limiter internal delay buffer when channel count changed.
+    if (p_data_cfg->channelCnt != p_mixer->cfg.channelCnt && p_mixer->limiter_enable) {
+        AM_LOGI("channelCnt change from %d to %d, limiter_enable, should flush mixer", \
+            p_mixer->cfg.channelCnt, p_data_cfg->channelCnt);
+        pcm_mixer_flush(p_mixer);
+    }
+    memcpy(&p_mixer->cfg, p_data_cfg, sizeof(p_mixer->cfg));
+
+    if (p_mixer->limiter_enable) {
+        p_mixer->first_mix = true;
+        pcm_mixer_add_data(p_mixer, p_mixer->mixed_buf, p_mixer->mixed_frames, p_data_cfg);
+    } else {
+        p_mixer->first_mix = false;
+    }
+}
+
+void static_pcm_mixer_end(aml_pcm_mixing_st *p_mixer)
+{
+    if (p_mixer && p_mixer->mixed_buf_is_static) {
+        if (p_mixer->limiter_enable) {
+            void *dst_buf = p_mixer->mixed_buf;
+            void *src_buf = p_mixer->limiter_buf;
+            audio_format_t dst_format = p_mixer->cfg.format;
+            audio_format_t src_format = p_mixer->limiter_format;
+            int channels = p_mixer->cfg.channelCnt;
+            int frame_num = p_mixer->mixed_frames;
+
+            aml_audio_limiter_process(p_mixer->limiter, dst_buf, dst_format, src_buf, src_format, channels, frame_num);
+        }
+        p_mixer->mixed_frame_size = 0;
+        p_mixer->mixed_buf_size = 0;
+        p_mixer->mixed_frames = 0;
+        p_mixer->mixed_buf = NULL;
+        p_mixer->mixed_buf_is_static = 0;
+        p_mixer->first_mix = false;
+    }
+}
+
+// return value unit : frame
+int pcm_mixer_get_delay(aml_pcm_mixing_st *p_mixer)
+{
+    if (p_mixer == NULL) {
+        return 0;
+    }
+    return aml_audio_limiter_get_delay(p_mixer->limiter);
+}
+
+// return true  : limiter is enabled
+// return false : limiter is disabled
+bool pcm_mixer_get_limiter_status(aml_pcm_mixing_st *p_mixer)
+{
+    if (p_mixer == NULL) {
+        return false;
+    }
+    return p_mixer->limiter_enable;
+}
+
+int pcm_mixer_flush(aml_pcm_mixing_st *p_mixer)
+{
+    if (p_mixer == NULL) {
+        return -1;
+    }
+
+    if (p_mixer->limiter && p_mixer->limiter_enable) {
+        aml_audio_limiter_flush(p_mixer->limiter);
+    }
+
+    if (p_mixer->channel_buf && p_mixer->channel_buf_size > 0) {
+        memset(p_mixer->channel_buf, 0, p_mixer->channel_buf_size);
+    }
+    if (p_mixer->format_buf && p_mixer->format_buf_size > 0) {
+        memset(p_mixer->format_buf, 0, p_mixer->format_buf_size);
+    }
+    if (p_mixer->limiter_buf && p_mixer->limiter_buf_size > 0) {
+        memset(p_mixer->limiter_buf, 0, p_mixer->limiter_buf_size);
+    }
+    ALOGI("%s ok", __func__);
+    return 0;
 }
 
 

@@ -22,6 +22,17 @@
 
 #define MAX_MAIN_CHANNEL_COUNT 8
 
+
+#define AML_NORMAL_MIXER_HEADROOM           2
+#define AML_NORMAL_MIXER_PROC_FRAMES        128
+#define AML_NORMAL_MIXER_RELEASE_TIME_MS    100
+
+
+#define AML_FAST_MIXER_HEADROOM             1
+#define AML_FAST_MIXER_PROC_FRAMES          64
+#define AML_FAST_MIXER_RELEASE_TIME_MS      100
+
+
 struct audioCfg {
     int card;
     int device;
@@ -43,12 +54,20 @@ typedef struct _aml_pcm_mixing_st {
     int mixed_buf_is_static;
     int mixed_frame_size;
     int mixed_frames;
+    bool first_mix;
+
+    void *limiter;
+    bool limiter_enable;
+    audio_format_t limiter_format;
+    float pre_gain;
 
     // allocate memory when needed
     void *channel_buf;
     size_t channel_buf_size;
     void *format_buf;
     size_t format_buf_size;
+    void *limiter_buf;
+    size_t limiter_buf_size;
     // for channel mux mixer
     uint32_t main_channel_table[MAX_MAIN_CHANNEL_COUNT];
 } aml_pcm_mixing_st;
@@ -83,7 +102,8 @@ typedef struct _aml_pcm_downmix_st {
     size_t output_buf_size;
 }aml_pcm_downmix_st;
 
-
+extern void memcpy_by_audio_format(void *dst, audio_format_t dst_format,
+          const void *src, audio_format_t src_format, size_t count);
 
 int processing_and_convert(void *data_mixed,
         void *data_sys, size_t frames, struct audioCfg inCfg, struct audioCfg mixerCfg);
@@ -115,9 +135,17 @@ void downmix_channel_layout_swap(void * data, int channels,int out_frame, audio_
 
 int init_aml_pcm_mixer(aml_pcm_mixing_st *p_mixer, const struct audioCfg *p_mixer_cfg, int mixed_frames);
 void deinit_aml_pcm_mixer(aml_pcm_mixing_st *p_mixer);
-void static_pcm_mix_start(aml_pcm_mixing_st *p_mixer, const struct audioCfg *p_data_cfg, void *p_in_data, size_t data_bytes);
-void static_pcm_mix_end(aml_pcm_mixing_st *p_mixer);
-int do_mixing_multi_ch(aml_pcm_mixing_st *p_mixer, void *data_in, size_t in_frames, struct audioCfg *p_in_cfg);
+void static_pcm_mixer_start(aml_pcm_mixing_st *p_mixer, const struct audioCfg *p_data_cfg, void *p_in_data, size_t data_bytes);
+void static_pcm_mixer_end(aml_pcm_mixing_st *p_mixer);
+int pcm_mixer_mix_start(aml_pcm_mixing_st *p_mixer);
+int pcm_mixer_mix_end(aml_pcm_mixing_st *p_mixer);
+int pcm_mixer_add_data(aml_pcm_mixing_st *p_mixer, void *data_in, size_t in_frames, const struct audioCfg *p_in_cfg);
+int pcm_mixer_enable_limiter(aml_pcm_mixing_st *p_mixer, bool enable);
+int pcm_mixer_set_limiter(aml_pcm_mixing_st *p_mixer, float peak_level, int proc_frames, int release_time_ms, audio_format_t format);
+int pcm_mixer_get_delay(aml_pcm_mixing_st *p_mixer);
+bool pcm_mixer_get_limiter_status(aml_pcm_mixing_st *p_mixer);
+int pcm_mixer_flush(aml_pcm_mixing_st *p_mixer);
+
 
 void init_aml_pcm_downmix(aml_pcm_downmix_st *p_downmix);
 void deinit_aml_pcm_downmix(aml_pcm_downmix_st *p_downmix);

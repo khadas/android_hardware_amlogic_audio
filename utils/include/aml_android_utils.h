@@ -21,6 +21,8 @@
 extern "C" {
 #endif
 
+#include <math.h>
+
 typedef enum AML_BOOLEAN_DEFINE {
 	eAML_BOOL_FALSE = 0,
 	eAML_BOOL_TRUE  = 1,
@@ -56,6 +58,11 @@ unsigned int aml_usb_reconfig_period_size(unsigned int base_period_size, unsigne
  * compare float value with fabs
  */
 bool is_float_equal(float a, float b);
+
+
+static inline float clamp_float(float value) {
+    return fmin(fmax(value, -1.f), 1.f);
+}
 
 #ifdef __cplusplus
 }

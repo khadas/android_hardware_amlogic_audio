@@ -758,42 +758,66 @@ int init_stereo_mixer_buffer(struct amlAudioMixer *audio_mixer, struct audioCfg 
 {
     R_CHECK_POINTER_LEGAL(-1, audio_mixer, "");
     R_CHECK_POINTER_LEGAL(-1, p_mixer_cfg, "");
+    const float limiter_peak = 1.0f / (1 << AML_NORMAL_MIXER_HEADROOM);
+    const int proc_frames = AML_NORMAL_MIXER_PROC_FRAMES;
+    const int release_time_ms = AML_NORMAL_MIXER_RELEASE_TIME_MS;
+    audio_format_t limiter_format = AUDIO_FORMAT_PCM_32_BIT;
 
+    AM_LOGI("enter");
     if (init_aml_pcm_mixer(&audio_mixer->stereo_mixer, p_mixer_cfg, mixed_frames) != 0) {
+        AM_LOGI("leave, init_aml_pcm_mixer fail");
         return -1;
     }
     init_aml_pcm_downmix(&audio_mixer->pcm_downmix);
+    pcm_mixer_set_limiter(&audio_mixer->stereo_mixer, limiter_peak, proc_frames, release_time_ms, limiter_format);
+    pcm_mixer_enable_limiter(&audio_mixer->stereo_mixer, true);
+    AM_LOGI("leave");
     return 0;
 }
 
 void deinit_stereo_mixer_buffer(struct amlAudioMixer *audio_mixer)
 {
+    AM_LOGI("enter");
     if (audio_mixer == NULL) {
         AM_LOGV("audio_mixer = NULL");
         return;
     }
+    pcm_mixer_enable_limiter(&audio_mixer->stereo_mixer, false);
     deinit_aml_pcm_mixer(&audio_mixer->stereo_mixer);
     deinit_aml_pcm_downmix(&audio_mixer->pcm_downmix);
+    AM_LOGI("leave");
 }
 
 int init_multich_mixer_buffer(struct amlAudioMixer *audio_mixer, struct audioCfg *p_mixer_cfg, int mixed_frames)
 {
     R_CHECK_POINTER_LEGAL(-1, audio_mixer, "");
     R_CHECK_POINTER_LEGAL(-1, p_mixer_cfg, "");
+    const float limiter_peak = 1.0f / (1 << AML_NORMAL_MIXER_HEADROOM);
+    const int proc_frames = AML_NORMAL_MIXER_PROC_FRAMES;
+    const int release_time_ms = AML_NORMAL_MIXER_RELEASE_TIME_MS;
+    audio_format_t limiter_format = AUDIO_FORMAT_PCM_32_BIT;
 
+    AM_LOGI("enter");
     if (init_aml_pcm_mixer(&audio_mixer->multich_mixer, p_mixer_cfg, mixed_frames) != 0) {
+        AM_LOGI("leave, init_aml_pcm_mixer fail");
         return -1;
     }
+    pcm_mixer_set_limiter(&audio_mixer->multich_mixer, limiter_peak, proc_frames, release_time_ms, limiter_format);
+    pcm_mixer_enable_limiter(&audio_mixer->multich_mixer, true);
+    AM_LOGI("leave");
     return 0;
 }
 
 void deinit_multich_mixer_buffer(struct amlAudioMixer *audio_mixer)
 {
+    AM_LOGI("enter");
     if (audio_mixer == NULL) {
         AM_LOGV("audio_mixer = NULL");
         return;
     }
+    pcm_mixer_enable_limiter(&audio_mixer->multich_mixer, false);
     deinit_aml_pcm_mixer(&audio_mixer->multich_mixer);
+    AM_LOGI("leave");
 }
 
 #define DEFAULT_KERNEL_FRAMES (DEFAULT_PLAYBACK_PERIOD_SIZE*DEFAULT_PLAYBACK_PERIOD_CNT)
@@ -1226,6 +1250,7 @@ static int mixer_add_mixing_data(struct amlAudioMixer *audio_mixer, void *input,
     aml_pcm_mixing_st  *p_2ch_mixer = &audio_mixer->stereo_mixer;
     aml_pcm_mixing_st  *p_multich_mixer = &audio_mixer->multich_mixer;
     audio_format_t mixing_2ch_out_format = p_2ch_mixer->cfg.format;
+    struct audioCfg downmix_2ch_cfg;
 
     if (in_port->data_buf_frame_cnt < MIXER_FRAME_COUNT) {
         AM_LOGE("input port type:%s buf frames:%zu too small",
@@ -1238,9 +1263,13 @@ static int mixer_add_mixing_data(struct amlAudioMixer *audio_mixer, void *input,
         // 2ch pcm output is always exist.
         if (in_port->cfg.channelCnt != 2) {
             do_downmix_to_2ch(p_downmix, input, MIXER_FRAME_COUNT, &in_port->cfg);
-            do_mixing_2ch(p_2ch_mixer->mixed_buf, p_downmix->output_buf, MIXER_FRAME_COUNT, in_port->cfg.format, mixing_2ch_out_format);
+
+            memcpy(&downmix_2ch_cfg, &in_port->cfg, sizeof(in_port->cfg));
+            downmix_2ch_cfg.channelCnt = 2;
+            downmix_2ch_cfg.channelMask = AUDIO_CHANNEL_OUT_STEREO;
+            pcm_mixer_add_data(p_2ch_mixer, p_downmix->output_buf, MIXER_FRAME_COUNT, &downmix_2ch_cfg);
         } else {
-            do_mixing_2ch(p_2ch_mixer->mixed_buf, input, MIXER_FRAME_COUNT, in_port->cfg.format, mixing_2ch_out_format);
+            pcm_mixer_add_data(p_2ch_mixer, input, MIXER_FRAME_COUNT, &in_port->cfg);
         }
     } else if (audio_mixer->type == SUB_MIXER_CH_MUX) {
         aml_pcm_mixing_st *p_ch_mux_mixer = &audio_mixer->ch_mux_mixer;
@@ -1251,7 +1280,7 @@ static int mixer_add_mixing_data(struct amlAudioMixer *audio_mixer, void *input,
 
     // multich pcm
     if (audio_mixer->mc_out_enable && audio_mixer->mc_out_status != STOPPED) {
-        do_mixing_multi_ch(p_multich_mixer, input, MIXER_FRAME_COUNT, &in_port->cfg);
+        pcm_mixer_add_data(p_multich_mixer, input, MIXER_FRAME_COUNT, &in_port->cfg);
     }
 
     in_port->data_valid = 0;
@@ -1445,12 +1474,9 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
     if (p_ch_mux_mixer->mixed_buf) {
          memset(p_ch_mux_mixer->mixed_buf, 0, p_ch_mux_mixer->mixed_buf_size);
     }
-    if (p_2ch_mixer->mixed_buf) {
-        memset(p_2ch_mixer->mixed_buf, 0, p_2ch_mixer->mixed_buf_size);
-    }
-    if (p_multich_mixer->mixed_buf) {
-        memset(p_multich_mixer->mixed_buf, 0, p_multich_mixer->mixed_buf_size);
-    }
+
+    pcm_mixer_mix_start(p_2ch_mixer);
+    pcm_mixer_mix_start(p_multich_mixer);
 
     masks = audio_mixer->inportsMasks;
     while (masks) {
@@ -1484,6 +1510,9 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
         mixer_add_mixing_data(audio_mixer, in_port->data, in_port, out_port);
         pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
     }
+
+    pcm_mixer_mix_end(p_2ch_mixer);
+    pcm_mixer_mix_end(p_multich_mixer);
 
     static uint32_t no_data_cnt = 0;
     if (!is_data_valid) {
@@ -2407,6 +2436,7 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
     aml_stream_speed_info_t *speed_info = &aml_out->speed_info;
     aml_audio_speed_post_delay_t *p_post_delay = &speed_info->post_delay;
     int post_delay_ms = 0;
+    int mixer_delay_ms = 0;
 
     if (audioBuffer) {
         cur_pts = audioBuffer->apts;
@@ -2421,7 +2451,8 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
     }
     tuning_latency_ms = aml_audio_get_nonms12_tunnel_latency(stream, adev->sink_format)/48;
     video_delay_ms = get_media_video_delay(&adev->alsa_mixer);
-    post_delay_ms = inport_latency_ms + alsa_latency_ms;
+    mixer_delay_ms = pcm_mixer_get_delay(&audio_mixer->stereo_mixer)/48;
+    post_delay_ms = inport_latency_ms + alsa_latency_ms + mixer_delay_ms;
 
     if (speed_info->speed_handle) {
         int post_delay_frame = post_delay_ms * 48;

@@ -1037,6 +1037,25 @@ read_end:
     return read_frames;
 }
 
+static void _fast_mixer_enable_limiter(aml_fast_mixer_st *mixer, audio_format_t format)
+{
+    const float limiter_peak = 1.0f / (1 << AML_FAST_MIXER_HEADROOM);
+    const int proc_frames = AML_FAST_MIXER_PROC_FRAMES;
+    const int release_time_ms = AML_FAST_MIXER_RELEASE_TIME_MS;
+    audio_format_t limiter_format = AUDIO_FORMAT_PCM_32_BIT;
+
+    if (pcm_mixer_get_limiter_status(&mixer->sw_mixer)) {
+        // limiter is enabled, nothing to do.
+        return;
+    }
+
+    if (format == AUDIO_FORMAT_PCM_FLOAT) {
+        limiter_format = AUDIO_FORMAT_PCM_FLOAT;
+    }
+    pcm_mixer_set_limiter(&mixer->sw_mixer, limiter_peak, proc_frames, release_time_ms, limiter_format);
+    pcm_mixer_enable_limiter(&mixer->sw_mixer, true);
+}
+
 int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes, const struct audioCfg *mix_config)
 {
     int ret = 0;
@@ -1059,8 +1078,10 @@ int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes, const struc
     }
     mix_frames = bytes / mix_config->frame_size;
 
+    _fast_mixer_enable_limiter(mixer, mix_config->format);
+
     pthread_mutex_lock(&mixer->lock);
-    static_pcm_mix_start(&mixer->sw_mixer, mix_config, buffer, bytes);
+    static_pcm_mixer_start(&mixer->sw_mixer, mix_config, buffer, bytes);
 
     for (index = 0; index < AML_FAST_MIXER_INPORT_NUM; index++) {
         input_port = mixer->inports[index];
@@ -1076,11 +1097,11 @@ int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes, const struc
 
         // mixing data when type is SW
         if (!input_port->use_hw_mixer) {
-            do_mixing_multi_ch(&mixer->sw_mixer, read_buf, read_frames, &read_cfg);
+            pcm_mixer_add_data(&mixer->sw_mixer, read_buf, read_frames, &read_cfg);
         }
     }
 
-    static_pcm_mix_end(&mixer->sw_mixer);
+    static_pcm_mixer_end(&mixer->sw_mixer);
     pthread_mutex_unlock(&mixer->lock);
 
     return 0;

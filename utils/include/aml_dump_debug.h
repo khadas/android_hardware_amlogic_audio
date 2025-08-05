@@ -42,6 +42,7 @@ typedef enum AML_DUMP_DEBUG_INFO {
     AML_DEBUG_AUDIOHAL_DETECT_ZERO_DATA,
     AML_DEBUG_AUDIOHAL_FAST_MIXER,
     AML_DEBUG_AUDIOHAL_FORCE_REALTIME,
+    AML_DEBUG_AUDIOHAL_LIMITER,
 
     /*dump enum items*/
     AML_DUMP_AUDIOHAL_IN,
@@ -113,6 +114,7 @@ void DoDumpData(const void *data_buf, int size, int aud_src_type);
 #define AML_DEBUG_AUDIOHAL_DETECT_ZERO_DATA_PROPERTY  "vendor.media.audiohal.detect_zero_data"
 #define AML_DEBUG_AUDIOHAL_FAST_MIXER_PROPERTY      "vendor.media.audiohal.fast_mixer"
 #define AML_DEBUG_AUDIOHAL_FORCE_REALTIME_PROPERTY  "vendor.media.audiohal.force_realtime"
+#define AML_DEBUG_AUDIOHAL_LIMITER_PROPERTY         "vendor.media.audiohal.limiter"
 
 /*define dump enum string*/
 #define AML_DUMP_AUDIOHAL_IN_PROPERTY               "vendor.media.audiohal.in.dump"
