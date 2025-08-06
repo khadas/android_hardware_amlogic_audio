@@ -588,7 +588,7 @@ int do_output_device_routing(struct aml_audio_device *adev, audio_devices_t out_
             }
 
             if (enable) {
-                aml_audio_command_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_HDMI_ARC, 400 /*ms*/);
+                aml_audio_command_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_HDMI_ARC, 1400 /*ms*/);
             } else {
                 /*FIXME: this code should improve with audio_route_apply_path later*/
                 if (extern_arc) {
