@@ -619,5 +619,5 @@ int set_stream_out_mute(struct aml_stream_out *aml_out, bool mute_flag);
 
 /* restore ms12 output for cases like global mic */
 void aml_stream_restore_ms12_output(struct aml_audio_device *adev);
-
+int aml_dev_dump_edid_info(struct aml_audio_device *aml_dev, int fd);
 #endif /* _AML_AUDIO_STREAM_H_ */

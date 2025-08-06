@@ -127,6 +127,24 @@ struct aml_arc_hdmi_desc {
     struct format_desc mpegh_fmt;
 };
 
+//assign it to hw_resource_manager or patch_manager
+typedef struct hdmi_capability_manager {
+    /* The HDMI ARC capability info currently set. */
+    struct aml_arc_hdmi_desc hdmi_descs;
+    /* Save the HDMI ARC actual capability info. */
+    struct aml_arc_hdmi_desc hdmi_arc_capability_desc;
+    /*it is used to save the string of last set_arc_hdmi and to check whether ARC or EARC status has changed*/
+    char last_arc_hdmi_array[EDID_ARRAY_MAX_LEN];
+    /* HDMIRX default EDID */
+    char default_EDID_array[EDID_ARRAY_MAX_LEN];
+    char license_based_EDID_array[EDID_ARRAY_MAX_LEN];
+    bool need_to_update_arc_status;
+    int arc_hdmi_updated;
+    int license_based_edid_length;
+
+    pthread_mutex_t lock;
+} hdmi_capability_manager;
+
 struct aml_arc_hdmi_desc *get_arc_hdmi_cap(struct aml_audio_device *adev);
 
 void clear_arc_cached_edid(struct aml_audio_device *adev);
@@ -166,5 +184,6 @@ struct hdmi_capability_manager *get_hdmi_capability_manager(struct aml_audio_dev
 int init_hdmi_capability_manager(struct aml_audio_device *adev);
 
 void destroy_hdmi_capability_manager(struct aml_audio_device *adev);
+void update_edid_information(struct aml_audio_device *adev);
 #endif /* _HDMIRX_UTILS_H_ */
 

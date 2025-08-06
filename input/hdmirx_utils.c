@@ -59,6 +59,12 @@
 #include <earc_utils.h>
 #include "audio_hw_resource_mgr.h"
 
+#define EDID_LENGTH_OF_MS12 9
+#define EDID_LENGTH_OF_DTS 6
+#define EDID_LENGTH_OF_DDP_LICENSE 6
+#define EDID_LENGTH_OF_NULL 3
+#define EDID_LENGTH_OF_MPEGH 3
+
 char sad_str_default[5][5] = {
      {2, 0, 0, 0, 0},
      {7, 0, 0, 0, 0},
@@ -67,21 +73,14 @@ char sad_str_default[5][5] = {
      {12, 0, 0, 0, 0},
 };
 
-//assign it to hw_resource_manager or patch_manager
-typedef struct hdmi_capability_manager {
-    /* The HDMI ARC capability info currently set. */
-    struct aml_arc_hdmi_desc hdmi_descs;
-    /* Save the HDMI ARC actual capability info. */
-    struct aml_arc_hdmi_desc hdmi_arc_capability_desc;
-    /*it is used to save the string of last set_arc_hdmi and to check whether ARC or EARC status has changed*/
-    char last_arc_hdmi_array[EDID_ARRAY_MAX_LEN]; //
-    /* HDMIRX default EDID */
-    char default_EDID_array[EDID_ARRAY_MAX_LEN]; //
-    bool need_to_update_arc_status;
-    int arc_hdmi_updated;
-
-    pthread_mutex_t lock;
-} hdmi_capability_manager;
+static char edid_of_ms12_config_Y[EDID_LENGTH_OF_MS12] = {0x15, 0x07, 0x50, 0x57, 0x06, 0x00, 0x67, 0x04, 0x00};
+static char edid_of_ms12_config_X[EDID_LENGTH_OF_MS12] = {0x15, 0x07, 0x50, 0x57, 0x06, 0x00, 0x67, 0x04, 0x00};
+static char edid_of_ms12_config_Z[EDID_LENGTH_OF_MS12] = {0x15, 0x07, 0x50, 0x57, 0x06, 0x01, 0x67, 0x04, 0x03};
+static char edid_of_ddp_license[EDID_LENGTH_OF_DDP_LICENSE] = {0x15, 0x07, 0x50, 0x57, 0x06, 0x00};
+static char edid_of_dts_m6[EDID_LENGTH_OF_DTS] = {0x3e, 0x1e, 0xc0, 0x5f, 0x7e, 0x01};
+static char edid_of_dtsx[EDID_LENGTH_OF_DTS] = {0x3e, 0x1e, 0xc0, 0x5f, 0x7e, 0x07};
+static char edid_of_mpegh[EDID_LENGTH_OF_MPEGH] = {0x7B, 0x04, 0x58};
+static char edid_of_null[EDID_LENGTH_OF_NULL] = {0x00, 0x00, 0x00};
 
 struct audio_format_code_list {
     AML_HDMI_FORMAT_E  id;
@@ -202,15 +201,21 @@ static void write_default_edid_to_hdmirx(struct audio_hw_device *dev, int length
     struct hdmi_capability_manager *mgr = get_hdmi_capability_manager(adev);
     struct aml_arc_hdmi_desc *hdmi_desc = &mgr->hdmi_descs;
     int edid_dbg = get_debug_value(AML_DEBUG_AUDIOHAL_EDID);
-    char *edid_string = mgr->default_EDID_array;
+    char *edid_string = mgr->license_based_EDID_array;
+    int edid_length = mgr->license_based_edid_length;
+    int suitable_edid_len;
+    length = edid_length;
+
+
     if (edid_dbg) {
         for (int n = 0; n < length + TLV_HEADER_SIZE ; n++) {
             ALOGI("%s line %d SAD_array(%d) [%#x]\n", __func__, __LINE__, n, edid_string[n]);
         }
     }
 
+    suitable_edid_len = (edid_length <= (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE)) ? (edid_length) : (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE);
     aml_mixer_ctrl_set_array(&adev->alsa_mixer, AML_MIXER_ID_HDMIIN_AUDIO_EDID,
-            edid_string, TLV_HEADER_SIZE);
+            edid_string, (suitable_edid_len + TLV_HEADER_SIZE));
 
     hdmi_desc->default_edid = true;
 }
@@ -997,3 +1002,71 @@ void destroy_hdmi_capability_manager(struct aml_audio_device *adev)
     adev->hdmi_cap_mgr = NULL;
     ALOGI("%s() done!", __func__);
 }
+
+void update_edid_information(struct aml_audio_device *adev)
+{
+    struct hdmi_capability_manager *mgr = get_hdmi_capability_manager(adev);
+    char *edid_string = mgr->license_based_EDID_array;
+    char edid_array[EDID_ARRAY_MAX_LEN] = {0};
+    char *sad = NULL;
+    sad = (char *)edid_array;
+    int i = 0, edid_length = 0, suitable_edid_len;
+    int edid_dbg = get_debug_value(AML_DEBUG_AUDIOHAL_EDID);
+
+
+    if (eDolbyMS12Lib == adev->dolby_lib_type) {
+        if (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_Y) {
+            memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_ms12_config_Y, EDID_LENGTH_OF_MS12);
+            i += EDID_LENGTH_OF_MS12;
+        } else if (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_X) {
+            memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_ms12_config_X, EDID_LENGTH_OF_MS12);
+            i += EDID_LENGTH_OF_MS12;
+        } else if (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_Z) {
+            memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_ms12_config_Z, EDID_LENGTH_OF_MS12);
+            i += EDID_LENGTH_OF_MS12;
+        }
+    } else if ((eDolbyDcvLib == adev->dolby_lib_type) && (adev->dolby_decode_enable == 1)) {
+            memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_ddp_license, EDID_LENGTH_OF_DDP_LICENSE);
+            i += EDID_LENGTH_OF_DDP_LICENSE;
+    }
+
+    if (adev->dts_decode_enable == 1) {
+        if (adev->dts_lib_type == eDTSXLib) {
+            memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_dtsx, EDID_LENGTH_OF_DTS);
+            i += EDID_LENGTH_OF_DTS;
+        } else if (adev->dts_lib_type == eDTSHDLib) {
+            memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_dts_m6, EDID_LENGTH_OF_DTS);
+            i += EDID_LENGTH_OF_DTS;
+        }
+    }
+
+    if (adev->mpegh_decode_enable == 1) {
+        memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_mpegh, EDID_LENGTH_OF_MPEGH);
+        i += EDID_LENGTH_OF_MPEGH;
+    }
+
+    /* If there is no supported licence, the default edid should only support pcm stream. */
+    /* Use zero value to clear edid information that updated by hdmirx on kernel side when boot the TV device. */
+    /* If do this process, the kernel will update the edid again and only support pcm stream. */
+    if (i == 0) {
+        memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_null, EDID_LENGTH_OF_NULL);
+        i += EDID_LENGTH_OF_NULL;
+    }
+
+    edid_length = i;
+
+    memcpy(edid_string, edid_array, edid_length + TLV_HEADER_SIZE);
+    mgr->license_based_edid_length = edid_length;
+
+    if (edid_dbg) {
+        for (int n = 0; n < edid_length + TLV_HEADER_SIZE ; n++) {
+            ALOGI("%s line %d SAD_array(%d) [%#x]\n", __func__, __LINE__, n, edid_array[n]);
+        }
+    }
+
+    suitable_edid_len = (edid_length <= (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE)) ? (edid_length) : (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE);
+    aml_mixer_ctrl_set_array(&adev->alsa_mixer, AML_MIXER_ID_HDMIIN_AUDIO_EDID,
+            edid_array, (suitable_edid_len + TLV_HEADER_SIZE));
+
+}
+

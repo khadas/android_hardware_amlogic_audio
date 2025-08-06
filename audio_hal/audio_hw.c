@@ -8078,6 +8078,9 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
 
     aml_bluetooth_audio_dump(fd);
 
+    if (is_TV(aml_dev))
+        aml_dev_dump_edid_info(aml_dev, fd);
+
     if (profile_is_valid(&aml_dev->usb_audio.in_profile)) {
         dprintf(fd, "\n-----------[AML_HAL] USB input device Capability-----------\n");
         profile_dump(&aml_dev->usb_audio.in_profile, fd);
@@ -9077,6 +9080,8 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     //adev_open_sys_resource_mgr(adev);
 
     aml_audio_uevent_open(adev_uevent_callback);
+    if (is_TV(adev))
+        update_edid_information(adev);
 
     AM_LOGI("exit ------");
     return 0;

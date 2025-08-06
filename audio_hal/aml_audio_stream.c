@@ -43,6 +43,7 @@
 #include "aml_audio_ms12_sync.h"
 #include "aml_audio_device_manager.h"
 #include "aml_mmap_audio.h"
+#include "hdmirx_utils.h"
 
 #ifdef MS12_V24_ENABLE
 #include "audio_hw_ms12_v2.h"
@@ -915,6 +916,42 @@ void aml_decoder_info_dump(struct aml_audio_device *adev, int fd)
     dprintf(fd, "[AML_HAL]    DTS library size:\n");
     dprintf(fd, "             \t-lib32: %d\n", get_file_size("/odm/lib/libHwAudio_dtshd.so"));
     dprintf(fd, "             \t-lib64: %d\n", get_file_size("/odm/lib64/libHwAudio_dtshd.so"));
+}
+
+#define PCM_EDID_LENGTH 3
+char pcm_edid_info[PCM_EDID_LENGTH] = {0x09, 0x7f, 0x07};
+int aml_dev_dump_edid_info(struct aml_audio_device *aml_dev, int fd)
+{
+    struct hdmi_capability_manager *mgr = get_hdmi_capability_manager(aml_dev);
+    char *edid_string = mgr->license_based_EDID_array;
+    char EDID_audio_array[EDID_ARRAY_MAX_LEN] = {0};
+    int ret = -1;
+
+    memcpy(EDID_audio_array, edid_string, EDID_ARRAY_MAX_LEN);
+    memmove(EDID_audio_array + TLV_HEADER_SIZE + PCM_EDID_LENGTH, EDID_audio_array + TLV_HEADER_SIZE,
+            EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE - PCM_EDID_LENGTH);
+    memcpy(EDID_audio_array + TLV_HEADER_SIZE, pcm_edid_info, PCM_EDID_LENGTH);
+
+    dprintf(fd, "\n-------------[AML_HAL] hdmirx edid info-----------------------\n");
+    dprintf(fd, "\n Default edid array : ");
+
+    for (int i = 0; i < (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE); i++) {
+        dprintf(fd, "%02x  ", EDID_audio_array[i + TLV_HEADER_SIZE]);
+    }
+    dprintf(fd, "\n");
+
+    memset(EDID_audio_array, 0, EDID_ARRAY_MAX_LEN);
+    ret = aml_mixer_ctrl_get_array(&aml_dev->alsa_mixer, AML_MIXER_ID_HDMIIN_AUDIO_EDID,
+        EDID_audio_array, EDID_ARRAY_MAX_LEN);
+
+    dprintf(fd, "\n Current edid array : ");
+
+    for (int i = 0; i < (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE); i++) {
+        dprintf(fd, "%02x  ", EDID_audio_array[i + TLV_HEADER_SIZE]);
+    }
+    dprintf(fd, "\n");
+
+    return 0;
 }
 
 static void print_enum(struct mixer_ctl *ctl, int fd)

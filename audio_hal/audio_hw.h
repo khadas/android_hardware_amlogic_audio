@@ -453,6 +453,7 @@ struct aml_audio_device {
     int dts_lib_type;
     int dts_decode_enable;
     int dev_ms12_version;
+    int mpegh_decode_enable;
 
     /*used for dtshd decoder*/
     struct dca_dts_dec dts_hd;
