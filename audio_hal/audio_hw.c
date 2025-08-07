@@ -1304,9 +1304,8 @@ static int out_pause_new (struct audio_stream_out *stream)
         // If output stream is standby or paused,
         // we should return Result::INVALID_STATE (3),
         // thus we can pass VTS test.
-        ALOGE ("%s: stream in wrong status. standby(%d) or paused(%d)",
+        ALOGD("%s: stream in standby(%d) or paused(%d) status return ok",
                 __func__, aml_out->standby, aml_out->pause_status);
-        ret = INVALID_STATE;
         goto exit;
     }
     if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
@@ -1381,8 +1380,7 @@ exit:
     }
 
     if (is_standby) {
-        ALOGD("%s(), stream(%p) already in standby, return INVALID_STATE", __func__, stream);
-        ret = INVALID_STATE;
+        ALOGD("%s(), stream(%p) already in standby, return ok", __func__, stream);
     }
     aml_out->position_update = 0;
 
