@@ -1634,6 +1634,7 @@ void tv_do_ease(struct aml_stream_out *out, void *write_buf, size_t write_bytes)
                     //set_ms12_decoder_mute(&, true, out->ease_config.duration_ms);
                 } else if (out->ease_config.ease_mode == EaseIn) {
                     set_ms12_decoder_mute(&out->stream, false, out->ease_config.duration_ms);
+                    set_ms12_decoder_continuous_mute(&out->stream, false);
                 }
             } else {
                 if (out->ease_config.ease_mode == EaseOut) {
