@@ -131,6 +131,19 @@ class AmlModule final : public Module  {
     std::shared_ptr<::aidl::android::hardware::audio::core::IConfig> mConfig;
     std::unique_ptr<::aidl::android::hardware::audio::core::SurroundSoundConfig> mSurroundSoundConfig;
 
+    /* Workaroud:
+     * 1. It will create AudioPatch multiple times to audio_hal in the checkOutputsForDevice
+     * function when connecting an output device, creating AudioPatch will cause audio output device
+     * routing to currently connected device. (eg: BT > HDMI ARC, when BT is playing and an ARC
+     * device plugged in, the BT speaker will glitch.)
+     * 2. So, It sets a parameter "1" to audio_hal before calling checkOutputsForDevice, sets a
+     * parameter "0" to audio_hal after connecting failed.
+     * 1). set <hal_param_connecting_output_device=1>
+     * 2). do not routing in audio_hal
+     * 3). set <hal_param_connecting_output_device=0> / get <supEncapsulationMetadataTypes>
+     */
+    bool mIsConnectingOutputDevice = false;
+
     void loadAmlAudiohal();
     int loadAudioInterface(const char* if_name, audio_hw_device_t** dev);
     void loadConfigService();

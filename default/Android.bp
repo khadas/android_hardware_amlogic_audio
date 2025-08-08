@@ -99,6 +99,9 @@ cc_library {
         "libaudio_aidl_conversion_core_ndk",
         "libaudio_aidl_conversion_effect_ndk",
     ],
+    include_dirs: [
+        "hardware/amlogic/audio/utils/include",
+    ],
     header_libs: [
         "libaudio_aidl_conversion_common_util_cpp",
         "libutils_headers",

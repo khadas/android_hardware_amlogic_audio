@@ -31,6 +31,8 @@
 #include <android/binder_ibinder.h>
 #include <android/binder_manager.h>
 
+#include <aml_android_utils.h>
+
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;
 using aidl::android::media::audio::common::AudioOffloadInfo;
@@ -688,11 +690,16 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
             }
         }
         audio_patch_handle_t halPatchHandle = _aidl_return->id;
-        LOG(DEBUG) << __func__ << ":  mHWDevice->create_audio_patch" << "patch id:" << halPatchHandle;
-        ::android::status_t halstatus = mHWDevice->create_audio_patch(mHWDevice, sources.size(), &halSources[0], sinks.size(), &halSinks[0], &halPatchHandle);
-        if (halstatus != 0) {
-            LOG(ERROR) << __func__ << ": mHWDevice->create_audio_patchl fail halstatus: Module::resetAudioPatch _aidl_return->id" << _aidl_return->id;
-            Module::resetAudioPatch(_aidl_return->id);
+        ::android::status_t halstatus = 0;
+        if (mIsConnectingOutputDevice) {
+            halPatchHandle = AML_HAL_INVALID_PATCH_HANDLE;
+        } else {
+            LOG(DEBUG) << __func__ << ":  mHWDevice->create_audio_patch" << "patch id:" << halPatchHandle;
+            halstatus = mHWDevice->create_audio_patch(mHWDevice, sources.size(), &halSources[0], sinks.size(), &halSinks[0], &halPatchHandle);
+            if (halstatus != 0) {
+                LOG(ERROR) << __func__ << ": mHWDevice->create_audio_patchl fail halstatus: Module::resetAudioPatch _aidl_return->id" << _aidl_return->id;
+                Module::resetAudioPatch(_aidl_return->id);
+            }
         }
         if (halPatchHandle == AML_HAL_INVALID_PATCH_HANDLE) {
             LOG(DEBUG) << __func__ << ":  mHWDevice->create_audio_patch" << "patch id:" << halPatchHandle << "_aidl_return->id:" << _aidl_return->id;
@@ -706,7 +713,7 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
             }
         }
 
-        return AmlAidlConversion::analyzeScopedAStatus("mHWDevice","create_audio_patch",halstatus);
+        return AmlAidlConversion::analyzeScopedAStatus("mHWDevice","create_audio_patch", halstatus);
     }
     return result;
 }
@@ -718,6 +725,7 @@ ndk::ScopedAStatus AmlModule::resetAudioPatch(int32_t in_patchId) {
         if (mHalBypassPatchIds.find(in_patchId) != mHalBypassPatchIds.end()) {
             mHalBypassPatchIds.erase(in_patchId);
             in_patchId = AML_HAL_INVALID_PATCH_HANDLE;
+            return ndk::ScopedAStatus::ok();
         }
         ::android::status_t halstatus = mHWDevice->release_audio_patch(mHWDevice, static_cast<audio_patch_handle_t>(in_patchId));
         if (halstatus == -ENOSYS) {
@@ -725,7 +733,7 @@ ndk::ScopedAStatus AmlModule::resetAudioPatch(int32_t in_patchId) {
              LOG(DEBUG) << __func__ << ":hal already  release_audio_patch return ok";
             return ndk::ScopedAStatus::ok();
         }
-        return AmlAidlConversion::analyzeScopedAStatus("mHWDevice","release_audio_patch",halstatus);
+        return AmlAidlConversion::analyzeScopedAStatus("mHWDevice","release_audio_patch", halstatus);
     }
     return result;
 }
@@ -1227,6 +1235,9 @@ ndk::ScopedAStatus AmlModule::getVendorParameters(const std::vector<std::string>
     AudioParameter halKeys;
     for (const auto& id : in_ids) {
          halKeys.addKey(String8(id.c_str()));
+        if (id == AUDIO_PARAMETER_DEVICE_SUP_ENCAPSULATION_METADATA_TYPES) {
+           mIsConnectingOutputDevice = false;
+        }
     }
     LOG(DEBUG) << __func__ << "halKeys: " << halKeys.keysToString();
     String8 paramsAndValues;
@@ -1265,6 +1276,10 @@ ndk::ScopedAStatus AmlModule::setVendorParameters(const std::vector<VendorParame
         if (p.ext.getParcelable(&VendorParamvalue) != ::android::OK || !VendorParamvalue.has_value()) {
             LOG(ERROR) << __func__ << ":getParcelable ERROR : " << (p.ext.getParcelable(&VendorParamvalue) != ::android::OK) << " ,VendorParamvalue no value " << (!VendorParamvalue.has_value());
             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+        if (p.id == HAL_PARAM_CONNECTING_OUTPUT_DEVICE) {
+            mIsConnectingOutputDevice = (VendorParamvalue->id == "1");
+            return ndk::ScopedAStatus::ok();
         }
         param.add(String8(p.id.c_str()),String8(VendorParamvalue->id.c_str()));
     }

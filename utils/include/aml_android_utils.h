@@ -23,6 +23,8 @@ extern "C" {
 
 #include <math.h>
 
+#define HAL_PARAM_CONNECTING_OUTPUT_DEVICE                          "hal_param_connecting_output_device"
+
 typedef enum AML_BOOLEAN_DEFINE {
 	eAML_BOOL_FALSE = 0,
 	eAML_BOOL_TRUE  = 1,
