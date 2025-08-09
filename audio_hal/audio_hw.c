@@ -1892,7 +1892,8 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
                                                         out->hal_internal_format,
                                                         adev->sink_format,
                                                         adev->ms12.dolby_ms12_enable,
-                                                        is_earc);
+                                                        is_earc,
+                                                        stream);
 
         frame_latency = timems_latency * (int)out->hal_rate / 1000;
         /* SWPL-88828

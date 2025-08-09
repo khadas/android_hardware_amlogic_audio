@@ -139,7 +139,7 @@ bool aml_is_audio_samesource_enable(void);
 int aml_audio_get_debug_flag();
 int aml_audio_get_default_alsa_output_ch();
 int aml_audio_debug_set_optical_format();
-int aml_audio_get_arc_latency_offset(int format);
+int aml_audio_get_arc_latency_offset(int format, bool is_show_tuning_info);
 int aml_audio_get_ddp_latency_offset(int aformat,  bool dual_spdif);
 int aml_audio_get_pcm_latency_offset(int format, bool is_netflix);
 int aml_audio_get_hwsync_latency_offset(bool b_raw);
@@ -156,9 +156,9 @@ void ts_wait_time_us(struct timespec *ts, uint32_t time_us);
 int cpy_16bit_data_with_gain(int16_t *dst, int16_t *src, int size_in_bytes, float vol);
 uint64_t get_systime_ns(void);
 int aml_audio_get_hdmi_latency_offset(audio_format_t source_format,
-                                    audio_format_t sink_format,int ms12_enable);
+                                    audio_format_t sink_format,int ms12_enable, bool is_show_tuning_info);
 int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
-                                    audio_format_t sink_format,int ms12_enable, int is_eARC);
+                                    audio_format_t sink_format,int ms12_enable, int is_eARC, const struct audio_stream_out *stream);
 uint32_t tspec_diff_to_us(struct timespec tval_old,
         struct timespec tval_new);
 int aml_audio_get_dolby_drc_mode(struct dolby_ms12_desc *ms12, int *drc_mode, int *drc_cut, int *drc_boost);

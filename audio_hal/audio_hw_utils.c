@@ -901,20 +901,17 @@ int aml_audio_debug_set_optical_format()
 }
 
 //Tune the eRAC with non-tunnel for earc-ddp
-int aml_audio_get_earc_latency_offset(int aformat)
+int aml_audio_get_earc_latency_offset(int aformat, bool is_show_tuning_info)
 {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = 0;
     int latency_ms = 0;
     char *prop_name = NULL;
     (void)aformat;
 
     prop_name = AVSYNC_NONMS12_AUDIO_HAL_EARC_LATENCY_DDP_PROPERTY;
     latency_ms = AVSYNC_NONMS12_AUDIO_HAL_EARC_LATENCY_DDP;
-    ret = property_get(prop_name, buf, NULL);
-    if (ret > 0) {
-        latency_ms = atoi(buf);
-    }
+
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
+
     return latency_ms;
 }
 
@@ -1024,20 +1021,16 @@ int aml_audio_get_netflix_port_latency(enum OUT_PORT port, audio_format_t output
 
 
 //Tune the eRAC with non-tunnel for arc-ddp
-int aml_audio_get_arc_latency_offset(int aformat)
+int aml_audio_get_arc_latency_offset(int aformat, bool is_show_tuning_info)
 {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
-    int ret = 0;
     int latency_ms = 0;
     char *prop_name = NULL;
     (void)aformat;
 
     prop_name = AVSYNC_NONMS12_AUDIO_HAL_ARC_LATENCY_DDP_PROPERTY;
     latency_ms = AVSYNC_NONMS12_AUDIO_HAL_ARC_LATENCY_DDP;
-    ret = property_get(prop_name, buf, NULL);
-    if (ret > 0) {
-        latency_ms = atoi(buf);
-    }
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
+
     return latency_ms;
 }
 
@@ -1404,11 +1397,9 @@ uint64_t get_systime_ns(void)
 }
 
 int aml_audio_get_hdmi_latency_offset(audio_format_t source_format,
-                                      audio_format_t sink_format,int ms12_enable)
+                                      audio_format_t sink_format,int ms12_enable, bool is_show_tuning_info)
 {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
     char *prop_name = NULL;
-    int ret = 0;
     int latency_ms = 0;
 
     if (source_format == AUDIO_FORMAT_PCM_16_BIT || source_format == AUDIO_FORMAT_PCM_32_BIT) {
@@ -1465,20 +1456,16 @@ int aml_audio_get_hdmi_latency_offset(audio_format_t source_format,
              }
         }
     }
-    ret = property_get(prop_name, buf, NULL);
-    if (ret > 0)
-    {
-        latency_ms = atoi(buf);
-    }
+
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
+
     return latency_ms;
 }
 
 
-int aml_audio_get_speaker_latency_offset(int aformat ,int ms12_enable)
+int aml_audio_get_speaker_latency_offset(int aformat, int ms12_enable, bool is_show_tuning_info)
 {
-    char buf[PROPERTY_VALUE_MAX] = {'\0'};
     char *prop_name = NULL;
-    int ret = 0;
     int latency_ms = 0;
 
     (void)aformat;
@@ -1493,36 +1480,37 @@ int aml_audio_get_speaker_latency_offset(int aformat ,int ms12_enable)
         prop_name = "vendor.media.audio.hal.speaker_latency.raw";
         latency_ms = 130;
     }
-    ret = property_get(prop_name, buf, NULL);
-    if (ret > 0)
-    {
-        latency_ms = atoi(buf);
-    }
 
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
     return latency_ms;
 }
 
 int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
-                                      audio_format_t sink_format, int ms12_enable, int is_eARC)
+                                      audio_format_t sink_format, int ms12_enable, int is_eARC, const struct audio_stream_out *stream)
 {
     int latency_ms = 0;
     struct aml_audio_device *adev = adev_get_handle();
+    struct aml_stream_out *out = (struct aml_stream_out *) stream;
+    bool is_show_tuning_info = out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
 
     if (!ms12_enable && adev->is_netflix) {
-        return aml_audio_get_netflix_port_latency(aml_audio_device_get_single_device(devices), source_format, false /* todo later */);
+        return aml_audio_get_netflix_port_latency(aml_audio_device_get_single_device(devices), source_format, is_show_tuning_info);
     }
     if (aml_audio_device_contains_out_arc(devices)) {
         if (is_eARC) {
-            latency_ms = aml_audio_get_earc_latency_offset(source_format);
+            latency_ms = aml_audio_get_earc_latency_offset(source_format, is_show_tuning_info);
         } else {
-            latency_ms = aml_audio_get_arc_latency_offset(source_format);
+            latency_ms = aml_audio_get_arc_latency_offset(source_format, is_show_tuning_info);
         }
     } else if (aml_audio_device_contains(devices, AUDIO_DEVICE_OUT_HDMI)) {
-        latency_ms = aml_audio_get_hdmi_latency_offset(source_format,sink_format,ms12_enable);
+        latency_ms = aml_audio_get_hdmi_latency_offset(source_format, sink_format, ms12_enable, is_show_tuning_info);
     } else if (aml_audio_device_contains(devices, AUDIO_DEVICE_OUT_SPEAKER) ||
                 aml_audio_device_contains(devices, AUDIO_DEVICE_OUT_LINE)) {
-        latency_ms = aml_audio_get_speaker_latency_offset(source_format,ms12_enable);
+        latency_ms = aml_audio_get_speaker_latency_offset(source_format, ms12_enable, is_show_tuning_info);
     }
+
+    out->flag_print_done = true;
+
     return latency_ms;
 }
 
