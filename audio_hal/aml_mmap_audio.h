@@ -31,6 +31,7 @@ typedef struct AML_MMAP_THREAD_PARAM {
     pthread_condattr_t      condAttr;
     pthread_mutex_t         mutex;
     pthread_cond_t          cond;
+    int64_t                 s64StopTimeUs;
 } aml_mmap_thread_param_st;
 
 typedef struct AML_MMAP_AUDIO_PARAM {
@@ -73,12 +74,13 @@ int mmap_audio_stop_client_complete(void *pstManager, int client_id);
 int mmap_audio_process_data(void *pstManager, int frames);
 int mmap_audio_prepare_merge(void *pstManager, struct audioCfg *pstMergeCfg, bool is_netflix);
 int mmap_audio_merge_data(void *pstManager, const struct audioCfg *pstMergeCfg, uint8_t *pu8DataBuf, uint32_t u32DataBytes);
-int mmap_audio_get_burst_info(void *pstManager, int32_t *ps32WriteSizeFrame, int32_t *ps32BufferBurstNum);
+int mmap_audio_get_burst_info(void *pstManager, int32_t *ps32WriteSizeFrame, int32_t *ps32DefaultBufferNum);
 int mmap_audio_enable_post_mix(void *pstManager, int client_id, void *post_mixer, bool enable);
 
 
 bool mmap_audio_has_active_client(void *pstManager);
 int mmap_audio_max_client_num();
 void mmap_audio_set_netflix_stream_mute(void *pstManager, bool mute);
+void mmap_stream_wait_stop_complete(struct aml_stream_out *out);
 
 #endif

@@ -150,6 +150,23 @@ static void *outMmapThread(void *pArg) {
     while (false == pstThread->bExitThread) {
         if (mmap_audio_has_active_client(pstManager)) {
             if (true == pstThread->bStopPlay) {
+                int64_t s64StartTimeUs = aml_gettime();
+                int delay_ms = 0;
+                int sleep_ms = 0;
+
+                if (pstThread->s64StopTimeUs > 0 && s64StartTimeUs > pstThread->s64StopTimeUs) {
+                    delay_ms = (s64StartTimeUs - pstThread->s64StopTimeUs) / 1000;
+                    if (delay_ms < 0) {
+                        delay_ms = 0;
+                    }
+                }
+                if (delay_ms < 26) {
+                    sleep_ms = 26 - delay_ms;
+                    AM_LOGI("sleep %d ms to wait ms12 app buffer underrun", sleep_ms);
+                    aml_audio_sleep(delay_ms * 1000);
+                }
+                pstThread->s64StopTimeUs = 0;
+
                 if (pstVirtualBuffer) {
                     audio_virtual_buf_reset(pstVirtualBuffer);
                     audio_virtual_buf_process((void *)pstVirtualBuffer, u64BufferFrameNs);
@@ -200,6 +217,7 @@ static void *outMmapThread(void *pArg) {
             audio_virtual_buf_process((void *)pstVirtualBuffer, pstManager->u64WritePeriodTimeNano);
         } else {
             struct timespec tv;
+            pstThread->s64StopTimeUs = aml_gettime();
             clock_gettime(CLOCK_MONOTONIC, &tv);
             // The suspend time set to 30 sec, reduce cpu power consumption.
             // And waiting time can be awakened by out_start func.
@@ -208,7 +226,9 @@ static void *outMmapThread(void *pArg) {
             memset(&stCurrCfg, 0, sizeof(stCurrCfg));
             pthread_mutex_lock(&pstThread->mutex);
             /* coverity[dead_wait] */
-            pthread_cond_timedwait(&pstThread->cond, &pstThread->mutex, &tv);
+            if (!mmap_audio_has_active_client(pstManager)) {
+                pthread_cond_timedwait(&pstThread->cond, &pstThread->mutex, &tv);
+            }
             pthread_mutex_unlock(&pstThread->mutex);
         }
     }
@@ -299,6 +319,153 @@ static int outMmapStop(const struct audio_stream_out *stream)
     return 0;
 }
 
+static int ion_buffer_allocate_new (aml_mmap_audio_param_st *pstParam)
+{
+    int ret  = 0;
+    int num_heaps = 0;
+    unsigned int heap_mask = 0;
+
+    AM_LOGI("enter");
+
+    ret = ion_query_heap_cnt(pstParam->s32IonFd, &num_heaps);
+    if (ret < 0) {
+        AM_LOGE("ion_query_heap_cnt fail! no ion heaps for alloc!!! ret:%#x", ret);
+        return -ENOMEM;
+    }
+    struct ion_heap_data * const heaps = (struct ion_heap_data *) aml_audio_calloc (1, num_heaps * sizeof(struct ion_heap_data));
+    if (num_heaps <= 0 || heaps == NULL) {
+        AM_LOGE("heaps is NULL or no heaps, num_heaps:%d", num_heaps);
+        aml_audio_free(heaps);
+        return -ENOMEM;
+    }
+
+    ret = ion_query_get_heaps(pstParam->s32IonFd, num_heaps, heaps);
+    if (ret < 0) {
+        AM_LOGE("ion_query_get_heaps fail! no ion heaps for alloc!!! ret:%#x", ret);
+        aml_audio_free(heaps);
+        return -ENOMEM;
+    }
+    for (int i = 0; i != num_heaps; ++i) {
+        if ((1 << heaps[i].type) == ION_HEAP_SYSTEM_MASK) {
+            heap_mask = 1 << heaps[i].heap_id;
+            break;
+        }
+    }
+    aml_audio_free(heaps);
+    if (heap_mask == 0) {
+        AM_LOGE("don't find match heap!!!");
+        return -ENOMEM;
+    }
+
+    ret = ion_alloc_fd(pstParam->s32IonFd, pstParam->u32BufferSize, 0, heap_mask, 0, &pstParam->s32IonShareFd);
+    if (ret < 0) {
+       AM_LOGE("ion_alloc_fd failed, u32BufferSize:%d, ret:%#x, errno:%d", pstParam->u32BufferSize, ret, errno);
+       return -ENOMEM;
+    }
+
+    pstParam->pu8MmapAddr = mmap(NULL, pstParam->u32BufferSize,  PROT_WRITE | PROT_READ,
+                                   MAP_SHARED, pstParam->s32IonShareFd, 0);
+    AM_LOGI("s32IonFd:%d, s32IonShareFd:%d, b_size:%d, frame size:%d, add:%p",
+        pstParam->s32IonFd, pstParam->s32IonShareFd, pstParam->u32BufferSize, pstParam->u32FrameSize, pstParam->pu8MmapAddr);
+
+    if (pstParam->pu8MmapAddr == MAP_FAILED) {
+        AM_LOGE("mmap fail, close ion buffer");
+        close(pstParam->s32IonShareFd);
+        ion_close(pstParam->s32IonFd);
+        pstParam->s32IonShareFd = -1;
+        pstParam->s32IonFd = -1;
+        return -ENOMEM;
+    }
+    return 0;
+}
+
+static int ion_buffer_allocate_legacy(aml_mmap_audio_param_st *pstParam)
+{
+    int ret = 0;
+    AM_LOGI("enter");
+
+    ret = ion_alloc(pstParam->s32IonFd, pstParam->u32BufferSize, 32, ION_HEAP_SYSTEM_MASK, 0,
+                        &pstParam->hIonHandle);
+    if (ret < 0) {
+        ALOGE("[%s:%d] ion_alloc fail ret:%#x", __func__, __LINE__, ret);
+        return -1;
+    }
+    ret = ion_share(pstParam->s32IonFd, pstParam->hIonHandle, &pstParam->s32IonShareFd);
+    if (ret < 0) {
+        ALOGE("[%s:%d] ion_share fail ret:%#x", __func__, __LINE__, ret);
+        return -1;
+    }
+
+    pstParam->pu8MmapAddr = mmap(NULL, pstParam->u32BufferSize,  PROT_WRITE | PROT_READ,
+                                   MAP_SHARED, pstParam->s32IonShareFd, 0);
+    ALOGI("[%s:%d] s32IonFd:%d, s32IonShareFd:%d, pu8MmapAddr:%p", __func__, __LINE__,
+        pstParam->s32IonFd, pstParam->s32IonShareFd, pstParam->pu8MmapAddr);
+
+    if (pstParam->pu8MmapAddr == MAP_FAILED) {
+        AM_LOGE("mmap fail, close ion buffer");
+        close(pstParam->s32IonShareFd);
+        ion_free(pstParam->s32IonFd, pstParam->hIonHandle);
+        ion_close(pstParam->s32IonFd);
+        pstParam->s32IonShareFd = -1;
+        pstParam->s32IonFd = -1;
+        pstParam->hIonHandle = 0;
+        return -1;
+    }
+    return 0;
+}
+
+
+static int dma_buffer_allocate(aml_mmap_audio_param_st *pstParam)
+{
+    int ret = 0;
+    AM_LOGI("enter");
+    const char* heap_name = kDmabufSystemUncachedHeapName;
+
+    BufferAllocator* bufferAllocator = CreateDmabufHeapBufferAllocator();
+    if (!bufferAllocator) {
+        AM_LOGE("unable to get allocator\n");
+        return -1;
+    }
+    pstParam->pstBufferAllocator = bufferAllocator;
+
+    /*
+     * Legacy ion devices may have hardcoded heap IDs that do not
+     * match the ion UAPI header. Map heap name 'system' to a heap mask
+     * of all 1s so that these devices will allocate from the first
+     * available heap when asked to allocate from a heap of name 'system'.
+     */
+    ret = MapDmabufHeapNameToIonHeap(bufferAllocator, heap_name,
+                                     "" /* no mapping for non-legacy */,
+                                     0 /* no mapping for non-legacy ion */,
+                                     ~0 /* legacy ion heap mask */, 0 /* legacy ion heap flag */);
+    if (ret < 0) {
+        AM_LOGE("MapDmabufHeapNameToIonHeap failed: %d\n", ret);
+        return -1;
+    }
+
+    pstParam->s32DmaFd = DmabufHeapAlloc(bufferAllocator, heap_name, pstParam->u32BufferSize, 0, 0);
+    if (pstParam->s32DmaFd < 0) {
+        printf("Alloc failed: %d\n", pstParam->s32DmaFd);
+        return -1;
+     }
+
+    pstParam->pu8MmapAddr = mmap(NULL, pstParam->u32BufferSize,  PROT_WRITE | PROT_READ,
+                                   MAP_SHARED, pstParam->s32DmaFd, 0);
+    AM_LOGI("s32DmaFd:%d, pu8MmapAddr:%p", pstParam->s32DmaFd,pstParam->pu8MmapAddr);
+
+    if (pstParam->pu8MmapAddr == MAP_FAILED) {
+        AM_LOGE("mmap fail, close dma buffer");
+        close(pstParam->s32DmaFd);
+        if (pstParam->pstBufferAllocator) {
+            FreeDmabufHeapBufferAllocator(pstParam->pstBufferAllocator);
+        }
+        pstParam->s32DmaFd = -1;
+        pstParam->pstBufferAllocator = NULL;
+        return -1;
+    }
+    return 0;
+}
+
 static int outMmapCreateBuffer(const struct audio_stream_out *stream,
                                              int32_t min_size_frames,
                                              struct audio_mmap_buffer_info *info)
@@ -310,10 +477,40 @@ static int outMmapCreateBuffer(const struct audio_stream_out *stream,
     int ret = 0;
     int write_size_frame = 0;
     int buffer_burst_num = 0;
+    int default_buffer_num = 0;
+    int default_buffer_frame = 0;
     R_CHECK_POINTER_LEGAL(-ENOSYS, pstParam, "");
     R_CHECK_PARAM_LEGAL(-EINVAL, min_size_frames, -1, INT_MAX - 1, "");
 
-    mmap_audio_get_burst_info(pstMmapManager, &write_size_frame, &buffer_burst_num);
+    mmap_audio_get_burst_info(pstMmapManager, &write_size_frame, &default_buffer_num);
+    default_buffer_frame = write_size_frame * default_buffer_num;
+    if (min_size_frames > default_buffer_frame) {
+        buffer_burst_num = (min_size_frames + (write_size_frame - 1)) / write_size_frame;
+    } else {
+        buffer_burst_num = default_buffer_num;
+    }
+    pstParam->u32BufferSize = buffer_burst_num * write_size_frame *pstParam->u32FrameSize;
+    AM_LOGI("stream %p, write_size_frame %d, buffer_burst_num %d, u32FrameSize %d, u32BufferSize %d",
+        stream, write_size_frame, buffer_burst_num, pstParam->u32FrameSize, pstParam->u32BufferSize);
+
+    if (!pstMmapManager->bSupportDmaBuffer) {
+        pstParam->s32IonFd = ion_open();
+        if (pstParam->s32IonFd < 0) {
+           AM_LOGE("ion_open fail! s32IonFd:%d", pstParam->s32IonFd);
+           return -1;
+        }
+        if (ion_is_legacy(pstParam->s32IonFd)) {
+            ret = ion_buffer_allocate_legacy(pstParam);
+        } else {
+            ret = ion_buffer_allocate_new(pstParam);
+        }
+    } else {
+        ret = dma_buffer_allocate(pstParam);
+    }
+    if (ret != 0) {
+        AM_LOGE("allocate %s buffer failed !", pstMmapManager->bSupportDmaBuffer ? "DMA" : "ION");
+        return -1;
+    }
     mmap_audio_set_buffer_ready(pstMmapManager, out->mmap_audio_client_id, true);
 
     info->shared_memory_address = pstParam->pu8MmapAddr;
@@ -377,123 +574,6 @@ static int outMmapGetPosition(const struct audio_stream_out *stream,
     return 0;
 }
 
-
-static int ion_buffer_allocate_new (aml_mmap_audio_param_st     *pstParam) {
-    int ret  = 0;
-    int num_heaps = 0;
-    unsigned int heap_mask = 0;
-
-    AM_LOGI("enter");
-
-    ret = ion_query_heap_cnt(pstParam->s32IonFd, &num_heaps);
-    if (ret < 0) {
-        AM_LOGE("ion_query_heap_cnt fail! no ion heaps for alloc!!! ret:%#x", ret);
-        return -ENOMEM;
-    }
-    struct ion_heap_data * const heaps = (struct ion_heap_data *) aml_audio_calloc (1, num_heaps * sizeof(struct ion_heap_data));
-    if (num_heaps <= 0 || heaps == NULL) {
-        AM_LOGE("heaps is NULL or no heaps, num_heaps:%d", num_heaps);
-        aml_audio_free(heaps);
-        return -ENOMEM;
-    }
-
-    ret = ion_query_get_heaps(pstParam->s32IonFd, num_heaps, heaps);
-    if (ret < 0) {
-        AM_LOGE("ion_query_get_heaps fail! no ion heaps for alloc!!! ret:%#x", ret);
-        aml_audio_free(heaps);
-        return -ENOMEM;
-    }
-    for (int i = 0; i != num_heaps; ++i) {
-        if ((1 << heaps[i].type) == ION_HEAP_SYSTEM_MASK) {
-            heap_mask = 1 << heaps[i].heap_id;
-            break;
-        }
-    }
-    aml_audio_free(heaps);
-    if (heap_mask == 0) {
-        AM_LOGE("don't find match heap!!!");
-        return -ENOMEM;
-    }
-
-    ret = ion_alloc_fd(pstParam->s32IonFd, pstParam->u32BufferSize, 0, heap_mask, 0, &pstParam->s32IonShareFd);
-    if (ret < 0) {
-       AM_LOGE("ion_alloc_fd failed, u32BufferSize:%d, ret:%#x, errno:%d", pstParam->u32BufferSize, ret, errno);
-       return -ENOMEM;
-    }
-
-    pstParam->pu8MmapAddr = mmap(NULL, pstParam->u32BufferSize,  PROT_WRITE | PROT_READ,
-                                   MAP_SHARED, pstParam->s32IonShareFd, 0);
-    AM_LOGI("s32IonFd:%d, s32IonShareFd:%d, b_size:%d, frame size:%d, add:%p",
-        pstParam->s32IonFd, pstParam->s32IonShareFd, pstParam->u32BufferSize, pstParam->u32FrameSize, pstParam->pu8MmapAddr);
-
-    return 0;
-}
-
-static int ion_buffer_allocate_legacy (aml_mmap_audio_param_st     *pstParam) {
-    int ret = 0;
-    AM_LOGI("enter");
-
-    ret = ion_alloc(pstParam->s32IonFd, pstParam->u32BufferSize, 32, ION_HEAP_SYSTEM_MASK, 0,
-                        &pstParam->hIonHandle);
-    if (ret < 0) {
-        ALOGE("[%s:%d] ion_alloc fail ret:%#x", __func__, __LINE__, ret);
-        return -1;
-    }
-    ret = ion_share(pstParam->s32IonFd, pstParam->hIonHandle, &pstParam->s32IonShareFd);
-    if (ret < 0) {
-        ALOGE("[%s:%d] ion_share fail ret:%#x", __func__, __LINE__, ret);
-        return -1;
-    }
-
-    pstParam->pu8MmapAddr = mmap(NULL, pstParam->u32BufferSize,  PROT_WRITE | PROT_READ,
-                                   MAP_SHARED, pstParam->s32IonShareFd, 0);
-    ALOGI("[%s:%d] s32IonFd:%d, s32IonShareFd:%d, pu8MmapAddr:%p", __func__, __LINE__,
-        pstParam->s32IonFd, pstParam->s32IonShareFd, pstParam->pu8MmapAddr);
-    return 0;
-}
-
-
-static int dma_buffer_allocate (aml_mmap_audio_param_st *pstParam) {
-    int ret = 0;
-    AM_LOGI("enter");
-    const char* heap_name = kDmabufSystemUncachedHeapName;
-
-    BufferAllocator* bufferAllocator = CreateDmabufHeapBufferAllocator();
-    if (!bufferAllocator) {
-        AM_LOGE("unable to get allocator\n");
-        return -1;
-    }
-    pstParam->pstBufferAllocator = bufferAllocator;
-
-    /*
-     * Legacy ion devices may have hardcoded heap IDs that do not
-     * match the ion UAPI header. Map heap name 'system' to a heap mask
-     * of all 1s so that these devices will allocate from the first
-     * available heap when asked to allocate from a heap of name 'system'.
-     */
-    ret = MapDmabufHeapNameToIonHeap(bufferAllocator, heap_name,
-                                     "" /* no mapping for non-legacy */,
-                                     0 /* no mapping for non-legacy ion */,
-                                     ~0 /* legacy ion heap mask */, 0 /* legacy ion heap flag */);
-    if (ret < 0) {
-        AM_LOGE("MapDmabufHeapNameToIonHeap failed: %d\n", ret);
-        return -1;
-    }
-
-    pstParam->s32DmaFd = DmabufHeapAlloc(bufferAllocator, heap_name, pstParam->u32BufferSize, 0, 0);
-    if (pstParam->s32DmaFd < 0) {
-        printf("Alloc failed: %d\n", pstParam->s32DmaFd);
-        return -1;
-     }
-
-    pstParam->pu8MmapAddr = mmap(NULL, pstParam->u32BufferSize,  PROT_WRITE | PROT_READ,
-                                   MAP_SHARED, pstParam->s32DmaFd, 0);
-
-    AM_LOGI("s32DmaFd:%d, pu8MmapAddr:%p", pstParam->s32DmaFd,pstParam->pu8MmapAddr);
-    return 0;
-}
-
-
 int outMmapInit(struct aml_stream_out *out)
 {
     AM_LOGI("stream:%p", out);
@@ -530,29 +610,8 @@ int outMmapInit(struct aml_stream_out *out)
     R_CHECK_POINTER_LEGAL(-1, pstParam, "mmap memory malloc fail");
     memset(pstParam, 0, sizeof(aml_mmap_audio_param_st));
     pstParam->u32FrameSize = audio_bytes_per_frame(out->config.channels, AUDIO_FORMAT_PCM_16_BIT);
-    pstParam->u32BufferSize = buffer_burst_num * write_size_frame *pstParam->u32FrameSize;
-
-    out->mmap_audio_client_id = -1;
-    if (!pstMmapManager->bSupportDmaBuffer) {
-        pstParam->s32IonFd = ion_open();
-        if (pstParam->s32IonFd < 0) {
-           AM_LOGE("ion_open fail! s32IonFd:%d", pstParam->s32IonFd);
-           return -1;
-        }
-        if (ion_is_legacy(pstParam->s32IonFd)) {
-            ret = ion_buffer_allocate_legacy(pstParam);
-        } else {
-            ret = ion_buffer_allocate_new(pstParam);
-        }
-    } else {
-        ret = dma_buffer_allocate(pstParam);
-    }
-    if (ret != 0) {
-        AM_LOGE("allocate %s buffer failed !", pstMmapManager->bSupportDmaBuffer ? "DMA" : "ION");
-        return -1;
-    }
-
     pstParam->is_first_fetch_position = true;
+    out->mmap_audio_client_id = -1;
 
     if (mmap_audio_register_client(pstMmapManager, out) < 0) {
         AM_LOGE("mmap_audio_register_client fail !");
@@ -570,21 +629,26 @@ int outMmapDeInit(struct aml_stream_out *out)
     R_CHECK_POINTER_LEGAL(-1, pstMmapManager, "");
 
     mmap_audio_unregister_client(pstMmapManager, out->mmap_audio_client_id);
-    munmap(pstParam->pu8MmapAddr, pstParam->u32BufferSize);
 
-    if (pstMmapManager->bSupportDmaBuffer) {
-        close(pstParam->s32DmaFd);
-        if (pstParam->pstBufferAllocator) {
-            FreeDmabufHeapBufferAllocator(pstParam->pstBufferAllocator);
+    if (pstParam->pu8MmapAddr && pstParam->pu8MmapAddr != MAP_FAILED) {
+        munmap(pstParam->pu8MmapAddr, pstParam->u32BufferSize);
+
+        if (pstMmapManager->bSupportDmaBuffer) {
+            close(pstParam->s32DmaFd);
+            if (pstParam->pstBufferAllocator) {
+                FreeDmabufHeapBufferAllocator(pstParam->pstBufferAllocator);
+            }
+            pstParam->s32DmaFd = -1;
+            pstParam->pstBufferAllocator = NULL;
+        } else {
+            close(pstParam->s32IonShareFd);
+            if (ion_is_legacy(pstParam->s32IonFd))
+                ion_free(pstParam->s32IonFd, pstParam->hIonHandle);
+            ion_close(pstParam->s32IonFd);
         }
-        pstParam->s32DmaFd = -1;
-        pstParam->pstBufferAllocator = NULL;
-    } else {
-        close(pstParam->s32IonShareFd);
-        if (ion_is_legacy(pstParam->s32IonFd))
-            ion_free(pstParam->s32IonFd, pstParam->hIonHandle);
-        ion_close(pstParam->s32IonFd);
+        pstParam->pu8MmapAddr = NULL;
     }
+
     aml_audio_free(pstParam);
     out->pstMmapAudioParam = NULL;
     return 0;
@@ -683,7 +747,7 @@ void mmap_audio_free_manager(void *pstManager)
     aml_audio_free(pstManager);
 }
 
-int mmap_audio_get_burst_info(void *pstManager, int32_t *ps32WriteSizeFrame, int32_t *ps32BufferBurstNum)
+int mmap_audio_get_burst_info(void *pstManager, int32_t *ps32WriteSizeFrame, int32_t *ps32DefaultBufferNum)
 {
     aml_mmap_audio_manager_st *pstMmapManager = pstManager;
     if (pstMmapManager == NULL) {
@@ -691,7 +755,7 @@ int mmap_audio_get_burst_info(void *pstManager, int32_t *ps32WriteSizeFrame, int
     }
 
     *ps32WriteSizeFrame = pstMmapManager->s32WriteSizeFrame;
-    *ps32BufferBurstNum = pstMmapManager->s32BufferBurstNum;
+    *ps32DefaultBufferNum = pstMmapManager->s32BufferBurstNum;
     return 0;
 }
 
@@ -792,6 +856,7 @@ int mmap_audio_start_client(void *pstManager, int client_id)
 {
     aml_mmap_audio_manager_st *pstMmapManager = pstManager;
     aml_mmap_audio_client_st *pstMmapClient = NULL;
+    int retry_count = 8;
 
     if (pstManager == NULL || client_id < 0 || client_id >= AML_MMAP_AUDIO_CLIENT_MAX_NUM) {
         AM_LOGE("invalid param : pstManager %p, client_id %d", pstManager, client_id);
@@ -807,6 +872,13 @@ int mmap_audio_start_client(void *pstManager, int client_id)
         AM_LOGW("client_id %d, buffer not ready!", client_id);
         return -ENODATA;
     }
+
+    while (pstMmapClient->status == MMAP_STOP && retry_count >= 0) {
+        aml_audio_sleep(4*1000);
+        retry_count --;
+        AM_LOGI("wait client %d last stop done", pstMmapClient->s32AllocId);
+    }
+
     if (pstMmapClient->status != MMAP_INIT && pstMmapClient->status != MMAP_STOP_DONE) {
         AM_LOGE("mmap status is %d !", pstMmapClient->status);
         return -ENODATA;
@@ -1216,22 +1288,23 @@ int mmap_audio_merge_data(void *pstManager, const struct audioCfg *pstMergeCfg, 
 bool mmap_audio_has_active_client(void *pstManager)
 {
     int client_id = 0;
-    int ret_frames = 0;
-    int process_frames = 0;
     aml_mmap_audio_client_st *pstMmapClient = NULL;
     aml_mmap_audio_manager_st *pstMmapManager = pstManager;
     if (pstMmapManager == NULL) {
         return false;
     }
 
+    pthread_mutex_lock(&pstMmapManager->mutex);
     for (client_id = 0; client_id < AML_MMAP_AUDIO_CLIENT_MAX_NUM; client_id++) {
         pstMmapClient = pstMmapManager->pstClientList[client_id];
         if (pstMmapClient && pstMmapClient->stStream) {
             if (mmap_audio_client_is_active(pstMmapClient)) {
+                pthread_mutex_unlock(&pstMmapManager->mutex);
                 return true;
             }
         }
     }
+    pthread_mutex_unlock(&pstMmapManager->mutex);
     return false;
 }
 
@@ -1332,4 +1405,29 @@ int mmap_audio_enable_post_mix(void *pstManager, int client_id, void *post_mixer
         }
     }
     return 0;
+}
+
+void mmap_stream_wait_stop_complete(struct aml_stream_out *out)
+{
+    aml_mmap_audio_manager_st *pstMmapManager = NULL;
+    aml_mmap_audio_client_st *pstMmapClient = NULL;
+    int retry_count = 8;
+
+    if (out == NULL
+        || out->mmap_audio_client_id < 0
+        || out->mmap_audio_client_id >= AML_MMAP_AUDIO_CLIENT_MAX_NUM
+        || out->mmap_audio_manager == NULL) {
+        return;
+    }
+    pstMmapManager = out->mmap_audio_manager;
+    pstMmapClient = pstMmapManager->pstClientList[out->mmap_audio_client_id];
+    if (pstMmapClient == NULL) {
+        return;
+    }
+
+    while (mmap_audio_client_is_active(pstMmapClient) && retry_count >= 0) {
+        aml_audio_sleep(4*1000);
+        retry_count --;
+        AM_LOGI("wait client %d stop done", pstMmapClient->s32AllocId);
+    }
 }

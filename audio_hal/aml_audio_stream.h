@@ -502,7 +502,9 @@ static inline stream_type_t attr_to_streamType(uint32_t devices __unused,
         }
     } else if (flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER) {
         return STREAM_PCM_DEEP_BUF;
-    } else  {
+    } else if (flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ) {
+        return STREAM_PCM_MMAP;
+    } else {
         return STREAM_PCM_NORMAL;
     }
 }

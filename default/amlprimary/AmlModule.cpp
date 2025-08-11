@@ -263,6 +263,25 @@ ndk::ScopedAStatus AmlModule::openOutputStream(const OpenOutputStreamArguments& 
     LOG(DEBUG) << __func__ << ": sample_rate " <<halConfig.sample_rate << "channel_mask:" <<  halConfig.channel_mask << "ioHandle:"
                            << ioHandle << " format:" << halConfig.format  << "halflags:" << halflags << "halDevice:" << halDevice;
 
+    if (halConfig.offload_info.usage == AUDIO_USAGE_UNKNOWN) {
+        std::vector<playback_track_metadata_v7> halTracks;
+        ::android::status_t status = AmlAidlConversion::sourceMetadataToHalV7(in_args.sourceMetadata, &halTracks);
+        if (status == ::android::OK) {
+            const source_metadata_v7_t halMetadata = {
+               .track_count = halTracks.size(),
+               .tracks = halTracks.data(),
+            };
+            if (halMetadata.track_count > 0) {
+                LOG(DEBUG) << __func__ <<" ioHandle:" << ioHandle <<  " track_count:"
+                           << halMetadata.track_count <<" usage:" <<  halMetadata.tracks->base.usage << " content_type:" <<  halMetadata.tracks->base.content_type;
+            }
+            if (halMetadata.tracks->base.usage == AUDIO_USAGE_GAME) {
+                halConfig.offload_info.usage = AUDIO_USAGE_GAME;
+                LOG(DEBUG) << __func__ << " ioHandle:" << ioHandle << " offload_info.usage change from UNKNOWN to GAME";
+            }
+        }
+    }
+
     audio_stream_out_t* HWStreamOut;
     ::android::status_t halstatus = mHWDevice->open_output_stream(mHWDevice, ioHandle, halDevice, halflags, &halConfig,  &HWStreamOut, halDeviceAddress);
     if (halstatus != 0 && halstatus != -ENOSYS) {

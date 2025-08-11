@@ -1372,6 +1372,8 @@ int update_sink_format_after_hotplug(struct aml_audio_device *adev)
     /* pcm stream from mixer is at lower priority */
     else if (adev->active_outputs[STREAM_PCM_NORMAL]){
         stream = (struct audio_stream_out *)adev->active_outputs[STREAM_PCM_NORMAL];
+    } else if (adev->active_outputs[STREAM_PCM_MMAP]){
+        stream = (struct audio_stream_out *)adev->active_outputs[STREAM_PCM_MMAP];
     }
 
 

@@ -964,6 +964,12 @@ static int out_set_parameters (struct audio_stream *stream, const char *kvpairs)
             out->is_closing = true;
             ALOGI("%s stream %p is_closing", __func__, out);
             aml_stream_delete_timer(adev, out);
+            if (out->flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ) {
+                mmap_stream_wait_stop_complete(out);
+            }
+            if (adev->active_outputs[out->streamType] == out) {
+                adev->active_outputs[out->streamType] = NULL;
+            }
         } else {
             out->is_closing = false;
         }
@@ -3573,6 +3579,11 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->resample_handle = NULL;
     speed_info->speed_handle = NULL;
     out->streamType = attr_to_streamType(out->device, out->hal_format, out->flags);
+    // aaudio does not go through out_write_new, however update_sink_format_after_hotplug need to update format on AAUDIO
+    if ((flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ) && (out->streamType == STREAM_PCM_MMAP)) {
+        adev->active_outputs[out->streamType] = out;
+    }
+
     *stream_out = &out->stream;
     adev->debug_flag = aml_audio_get_debug_flag();
     out->ac4_pres_group_idx = -1; //-ac4_pres_group_idx default -1
@@ -5783,7 +5794,6 @@ int do_output_standby_l(struct audio_stream *stream)
     struct aml_audio_device *adev = out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     struct dolby_ms12_dec_desc *ms12_dec = out->ms12_dec_handle;
-    bool last_pause_status = false;
 
     AM_LOGI("io %d: out:%p, stream streamType:%s, continuous:%d", out->io_handle, out,
         streamType2Str(out->streamType), adev->continuous_audio_mode);
@@ -5834,14 +5844,6 @@ int do_output_standby_l(struct audio_stream *stream)
         }
     }
     pthread_mutex_unlock(&adev->alsa_pcm_lock);
-
-    last_pause_status = out->pause_status;
-    out->pause_status = false;//clear pause status
-    // ms12 decoder pause status also should be cleared
-    if (last_pause_status && adev->ms12.dolby_ms12_enable && ms12_dec) {
-        ms12_dec->resume_state = MS12_RESUME_FROM_FLUSH;
-        dolby_ms12_main_resume((struct audio_stream_out *)stream);
-    }
 
 #ifdef ENABLE_AEC_APP
     aec_set_spk_running(adev->aec, false);
