@@ -561,10 +561,23 @@ static int do_effect_process(struct aml_native_postprocess *native_postprocess, 
 */
 void set_post_process_callback(struct aml_native_postprocess *native_postprocess, void *owner, AmlEffectCallbacks *callbacks)
 {
-    pthread_mutex_lock(&native_postprocess->lock);
-    native_postprocess->amlStreamOut = owner;
-    native_postprocess->callbacks = callbacks;
-    pthread_mutex_unlock(&native_postprocess->lock);
+    int try_count = 0;
+    while (true && (try_count < 20)) {
+        int ret = pthread_mutex_trylock(&native_postprocess->lock);
+        try_count++;
+        if (ret == 0) {
+            native_postprocess->amlStreamOut = owner;
+            native_postprocess->callbacks = callbacks;
+            pthread_mutex_unlock(&native_postprocess->lock);
+            ALOGD("%s OK, try_count:%d owner:%p callback:%p", __func__, try_count, owner, callbacks);
+            break;
+        } else if (ret == EBUSY) {
+            usleep(100);
+            ALOGD("%s pthread_mutex_trylock Busy! try_count:%d, ret:%d", __func__, try_count);
+        } else {
+            ALOGW("%s pthread_mutex_trylock failed! ret:%d",__func__, ret);
+        }
+    }
 }
 
 int aidl_vx_ext_process(struct aml_native_postprocess *native_postprocess, void *buffer, size_t bytes, audio_format_t format) {
@@ -853,7 +866,8 @@ int init_vendor_post_process(struct aml_native_postprocess *native_postprocess, 
     native_postprocess->src_format = src_format;
     native_postprocess->proc_format = EFFECT_PROCESSING_FORMAT;
 
-    ALOGI("%s() source_format:0x%x proc_format:0x%x", __func__, native_postprocess->src_format, native_postprocess->proc_format);
+    ALOGI("%s() source_format:0x%x proc_format:0x%x native_postprocess:%p lock:%p", __func__,
+        native_postprocess->src_format, native_postprocess->proc_format, native_postprocess, &native_postprocess->lock);
     return 0;
 }
 

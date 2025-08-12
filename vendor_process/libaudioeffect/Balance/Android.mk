@@ -23,6 +23,8 @@ LOCAL_C_INCLUDES := \
     system/media/audio/include
 
 LOCAL_SRC_FILES := Balance.cpp
+LOCAL_SRC_FILES += ../Utility/LibAudioEffect.c
+
 LOCAL_PRELINK_MODULE := false
 
 LOCAL_LDLIBS   +=  -llog

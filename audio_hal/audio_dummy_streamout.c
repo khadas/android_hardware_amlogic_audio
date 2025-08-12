@@ -274,6 +274,30 @@ static int out_flush_new (struct audio_stream_out *stream)
     return 0;
 }
 
+int dummy_out_set_callback(struct audio_stream_out *stream, stream_callback_t callback, void *cookie)
+{
+    if (!stream) {
+        ALOGE("%s() Invalid stream! stream is NULL", __func__);
+        return 0;
+    }
+    struct dummy_stream_out *out = (struct dummy_stream_out *) stream;
+    struct aml_audio_device *adev = out->adev;
+    struct aml_native_postprocess *nativeProcessMgr = &adev->native_postprocess;
+    AmlEffectCallbacks *callbacks = (AmlEffectCallbacks*)callback;
+    void *callbackOwner = cookie;
+
+    set_post_process_callback(nativeProcessMgr, callbackOwner, callbacks);
+
+    //assign outport with post-processing callback for submix
+    if (adev->useAudioMixer) {
+        void *process = &adev->native_postprocess;
+        subMixingSetAudioPostprocess(adev, &process);
+        ALOGI("%s, add audio postprocess: %p", __func__, process);
+    }
+    ALOGD("%s() callback:%p cookie:%p", __func__, (void*)callback, cookie);
+    return 0;
+}
+
 int adev_open_dummy_output_stream(struct audio_hw_device *dev,
                                     audio_io_handle_t handle,
                                     audio_devices_t devices,
@@ -309,6 +333,7 @@ int adev_open_dummy_output_stream(struct audio_hw_device *dev,
     out->stream.resume = out_resume_new;
     out->stream.pause = out_pause_new;
     out->stream.flush = out_flush_new;
+    out->stream.set_callback = dummy_out_set_callback;
     out->stream.get_next_write_timestamp = out_get_next_write_timestamp;
     out->sample_rate = config->sample_rate;
     if (out->sample_rate == 0)

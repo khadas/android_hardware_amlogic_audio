@@ -98,8 +98,6 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
     //register post-processing  callback
     if (mHWStreamOut && (primary_outputflags == getContext().getFlags()) && !mAmlModule->isPrimaryStreamOutExist()) {
         mAmlModule->setPrimaryStreamOutExists(true);
-        mHWStreamOut->set_callback(mHWStreamOut, (stream_callback_t)(&LegacyEffectCallbacks), this);
-        ALOGD("%s() register post-processing: %p", __func__, reinterpret_cast<void*>(&AmlStream::nativeCProcess));
     }
     LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
     return ::android::OK;
@@ -482,6 +480,12 @@ ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::h
         return ndk::ScopedAStatus::ok();
     }
 
+    if ((mEffectClientsMap.size() == 0) && (mHWStreamOut != nullptr)) {
+        ALOGD("+%s() register post-processing", __func__);
+        mHWStreamOut->set_callback(mHWStreamOut, (stream_callback_t)(&LegacyEffectCallbacks), this);
+        ALOGD("-%s() register post-processing: %p", __func__, reinterpret_cast<void*>(&AmlStream::nativeCProcess));
+    }
+
     mEffectClientsMap.insert({key, amlEffectClient});
 
     if (amlEffectClient->getType() == AmlEffectHalAidl::AML_EFFECT_VIRTUALX) {
@@ -495,6 +499,7 @@ ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::h
 
 ndk::ScopedAStatus AmlStream::removeEffect(const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& effect)
 {
+
     std::lock_guard<std::mutex> lock(mEffectMutex);
     if (effect == nullptr) {
         LOG(ERROR) << __func__ << ": Warning! effect is null, remaining effects:" << mEffectClientsMap.size();
@@ -517,8 +522,13 @@ ndk::ScopedAStatus AmlStream::removeEffect(const std::shared_ptr<::aidl::android
 
     mEffectClientsMap.erase(key);
 
+    if ((mEffectClientsMap.size() == 0) && (mHWStreamOut != nullptr)) {
+        mHWStreamOut->set_callback(mHWStreamOut, (stream_callback_t)(&LegacyEffectCallbacks), nullptr);
+        ALOGD("%s() clear post-processing", __func__);
+    }
+
     ALOGD("%s: Removed effect: %s, addr: %p, key: %p, remaining effects: %zu ",
-                __func__, effectName, effect.get(),  key.get(), mEffectClientsMap.size());
+            __func__, effectName, effect.get(),  key.get(), mEffectClientsMap.size());
     return ndk::ScopedAStatus::ok();
 }
 

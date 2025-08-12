@@ -54,7 +54,6 @@ extern "C" {
 
 #define BUILD_WITH_CERTIFICATION_TEST
 
-#define MODEL_NAME_DEFAULT "DEFAULT"
 #define VALUE_MAX 100
 #define VIRTUALX_MAX_IN_CHANNELS        ( 12 )
 #define VIRTUALX_MAX_OUT_CHANNELS       ( 2 )
@@ -1420,23 +1419,6 @@ int get_AEQ_enable_CMDs_by_int(VX_Cmd_Param **table, int value)
     return pos;
 }
 
-static int Virtualx_get_model_name(char *model_name, int size)
-{
-    int ret = -1;
-    char node[PROPERTY_VALUE_MAX];
-
-    ret = property_get("vendor.tv.model_name", node, NULL);
-
-    if (ret < 0)
-        snprintf(model_name, size, "FHD");
-    else
-        snprintf(model_name, size, "%s", node);
-
-    ALOGD("%s: Model Name -> %s", __FUNCTION__, model_name);
-
-    return ret;
-}
-
 static int Virtualx_get_ini_file(char *ini_name, int size)
 {
     int result = -1;
@@ -1445,17 +1427,25 @@ static int Virtualx_get_ini_file(char *ini_name, int size)
     const char *ini_value = NULL;
     const char *filename = MODEL_SUM_DEFAULT_PATH;
 
-    Virtualx_get_model_name(model_name, sizeof(model_name));
+    get_model_name(model_name, sizeof(model_name));
     pIniParser = new IniParser();
     if (pIniParser->parse(filename) < 0) {
         ALOGW("%s: Load INI file -> %s Failed", __FUNCTION__, filename);
         goto exit;
     }
 
-    ini_value = pIniParser->GetString(model_name, "AMLOGIC_AUDIO_EFFECT_INI_PATH", "null");
-    if (ini_value == NULL || access(ini_value, F_OK) == -1) {
-        ALOGD("%s: INI File is not exist", __FUNCTION__);
-        goto exit;
+    ini_value = pIniParser->GetString(model_name, "AMLOGIC_AUDIO_EFFECT_INI_PATH", AUDIO_EFFECT_DEFAULT_PATH);
+    if (ini_value == NULL) {
+        if (access(AUDIO_EFFECT_DEFAULT_PATH, F_OK) == -1) {
+            ALOGD("%s: Failed to access default INI File:%s", __FUNCTION__, AUDIO_EFFECT_DEFAULT_PATH);
+            goto exit;
+        }
+        ini_value = AUDIO_EFFECT_DEFAULT_PATH;
+    } else {
+        if (access(ini_value, F_OK) == -1) {
+            ALOGD("%s: Failed to access specified INI File:%s for model:%s", __FUNCTION__, ini_value, model_name);
+            goto exit;
+        }
     }
 
     ALOGD("%s: INI File -> %s", __FUNCTION__, ini_value);

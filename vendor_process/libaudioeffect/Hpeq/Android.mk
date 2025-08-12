@@ -26,6 +26,7 @@ LOCAL_C_INCLUDES := \
 
 LOCAL_SRC_FILES += Hpeq.cpp
 LOCAL_SRC_FILES += ../Utility/AudioFade.c
+LOCAL_SRC_FILES += ../Utility/LibAudioEffect.c
 
 LOCAL_LDFLAGS_arm  += $(LOCAL_PATH)/libAmlHpeq.a
 LOCAL_LDFLAGS_arm64 += $(LOCAL_PATH)/libAmlHpeq64.a

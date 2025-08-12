@@ -48,10 +48,6 @@ extern "C" {
 
 #include "aml_config_data.h"
 #include "../Utility/LibAudioEffect.h"
-#define MODEL_SUM_OTT_DEFAULT_PATH "/vendor/etc/audio_config/model_sum.ini"
-
-#define MODEL_SUM_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/model/model_sum.ini"
-#define AUDIO_EFFECT_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/audio/AUDIO_EFFECT.ini"
 
 #define MS12_DEV_VERSION_V28 3
 
@@ -387,21 +383,6 @@ static int DAPV2_get_ac4_de_amount(int de_enable, int de_amount) {
     return ac4_de_amount;
 }
 
-int DAPV2_get_model_name(char *model_name, int size)
-{
-    int ret = -1;
-    char node[PROPERTY_VALUE_MAX];
-
-    ret = property_get("vendor.tv.model_name", node, NULL);
-
-    if (ret < 0)
-        snprintf(model_name, size, "DEFAULT");
-    else
-        snprintf(model_name, size, "%s", node);
-    ALOGD("%s: Model Name -> %s", __FUNCTION__, model_name);
-    return ret;
-}
-
 int DAPV2_get_ini_file(char *ini_name, int size)
 {
     int result = -1;
@@ -410,7 +391,7 @@ int DAPV2_get_ini_file(char *ini_name, int size)
     const char *ini_value = NULL;
     const char *filename = NULL;
 
-    DAPV2_get_model_name(model_name, sizeof(model_name));
+    get_model_name(model_name, sizeof(model_name));
     pIniParser = new IniParser();
     if (((access(MODEL_SUM_DEFAULT_PATH, F_OK)) != -1)) {
         filename = MODEL_SUM_DEFAULT_PATH;
@@ -428,10 +409,19 @@ int DAPV2_get_ini_file(char *ini_name, int size)
     ALOGD("%s: Parser INI file -> %s successful", __FUNCTION__, filename);
 
     ini_value = pIniParser->GetString(model_name, "AMLOGIC_AUDIO_EFFECT_INI_PATH", AUDIO_EFFECT_DEFAULT_PATH);
-    if (ini_value == NULL || access(ini_value, F_OK) == -1) {
-        ALOGW("%s: AUDIO EFFECT INI File is not exist", __FUNCTION__);
-        goto exit;
+    if (ini_value == NULL) {
+        if (access(AUDIO_EFFECT_DEFAULT_PATH, F_OK) == -1) {
+            ALOGD("%s: Failed to access default INI File:%s", __FUNCTION__, AUDIO_EFFECT_DEFAULT_PATH);
+            goto exit;
+        }
+        ini_value = AUDIO_EFFECT_DEFAULT_PATH;
+    } else {
+        if (access(ini_value, F_OK) == -1) {
+            ALOGD("%s: Failed to access specified INI File:%s for model:%s", __FUNCTION__, ini_value, model_name);
+            goto exit;
+        }
     }
+
     ALOGD("%s: get AUDIO EFFECT INI File -> %s successful", __FUNCTION__, ini_value);
     strncpy(ini_name, ini_value, size);
 

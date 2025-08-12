@@ -34,6 +34,8 @@ else
     LOCAL_SRC_FILES := Virtualx_v4.cpp
 endif
 
+LOCAL_SRC_FILES += ../Utility/LibAudioEffect.c
+
 LOCAL_CFLAGS += -O2
 LOCAL_CFLAGS += -DANDROID_PLATFORM_SDK_VERSION=$(PLATFORM_SDK_VERSION)
 

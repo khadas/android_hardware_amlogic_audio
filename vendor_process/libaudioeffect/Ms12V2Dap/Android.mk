@@ -31,6 +31,7 @@ LOCAL_C_INCLUDES := \
     hardware/amlogic/audio/utils/cJSON \
 
 LOCAL_SRC_FILES := ms12v2_dap_wrapper.cpp
+LOCAL_SRC_FILES += ../Utility/LibAudioEffect.c
 
 LOCAL_CFLAGS += -O2
 

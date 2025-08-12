@@ -44,11 +44,10 @@ extern "C" {
 
 #include "libAmlHpeq.h"
 #include "../Utility/AudioFade.h"
+#include "../Utility/LibAudioEffect.h"
 #include "aml_dump_debug.h"
 //#define HPEQ_DEBUG
 
-#define MODEL_SUM_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/model/model_sum.ini"
-#define AUDIO_EFFECT_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/audio/AMLOGIC_AUDIO_EFFECT_DEFAULT.ini"
 #define HPEQ_5_BAND 5
 #define HPEQ_7_BAND 7
 #define HPEQ_9_BAND 9
@@ -144,21 +143,6 @@ const int32_t default_usr_cfg_9_band[] = {
      0,  0,  0,  0,  0,  0,  0,  0,  0,   /* user */
 };
 
-int HPEQ_get_model_name(char *model_name, int size)
-{
-     int ret = -1;
-    char node[PROPERTY_VALUE_MAX];
-
-    ret = property_get("vendor.tv.model_name", node, NULL);
-
-    if (ret < 0)
-        snprintf(model_name, size, "DEFAULT");
-    else
-        snprintf(model_name, size, "%s", node);
-    ALOGD("%s: Model Name -> %s", __FUNCTION__, model_name);
-    return ret;
-}
-
 int HPEQ_get_ini_file(char *ini_name, int size)
 {
     int result = -1;
@@ -167,7 +151,7 @@ int HPEQ_get_ini_file(char *ini_name, int size)
     const char *ini_value = NULL;
     const char *filename = MODEL_SUM_DEFAULT_PATH;
 
-    HPEQ_get_model_name(model_name, sizeof(model_name));
+    get_model_name(model_name, sizeof(model_name));
     pIniParser = new IniParser();
     if (pIniParser->parse(filename) < 0) {
         ALOGW("%s: Load INI file -> %s Failed", __FUNCTION__, filename);
@@ -175,10 +159,19 @@ int HPEQ_get_ini_file(char *ini_name, int size)
     }
 
     ini_value = pIniParser->GetString(model_name, "AMLOGIC_AUDIO_EFFECT_INI_PATH", AUDIO_EFFECT_DEFAULT_PATH);
-    if (ini_value == NULL || access(ini_value, F_OK) == -1) {
-        ALOGD("%s: INI File is not exist", __FUNCTION__);
-        goto exit;
+    if (ini_value == NULL) {
+        if (access(AUDIO_EFFECT_DEFAULT_PATH, F_OK) == -1) {
+            ALOGD("%s: Failed to access default INI File:%s", __FUNCTION__, AUDIO_EFFECT_DEFAULT_PATH);
+            goto exit;
+        }
+        ini_value = AUDIO_EFFECT_DEFAULT_PATH;
+    } else {
+        if (access(ini_value, F_OK) == -1) {
+            ALOGD("%s: Failed to access specified INI File:%s for model:%s", __FUNCTION__, ini_value, model_name);
+            goto exit;
+        }
     }
+
     ALOGD("%s: INI File -> %s", __FUNCTION__, ini_value);
     strncpy(ini_name, ini_value, size);
 

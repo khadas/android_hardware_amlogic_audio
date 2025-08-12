@@ -41,8 +41,7 @@
 
 extern "C" {
 
-#define MODEL_SUM_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/model/model_sum.ini"
-#define AUDIO_EFFECT_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/audio/AMLOGIC_AUDIO_EFFECT_DEFAULT.ini"
+#include "../Utility/LibAudioEffect.h"
 
 // effect_handle_t interface implementation for Balance effect
 extern const struct effect_interface_s BalanceInterface;
@@ -132,22 +131,6 @@ static inline int32_t clamp32(int64_t sample)
     return sample;
 }
 
-int Balance_get_model_name(char *model_name, int size)
-{
-    int ret = -1;
-    char node[PROPERTY_VALUE_MAX];
-
-    ret = property_get("vendor.tv.model_name", node, NULL);
-
-    if (ret < 0)
-        snprintf(model_name, size, "DEFAULT");
-    else
-        snprintf(model_name, size, "%s", node);
-    ALOGD("%s: Model Name -> %s", __FUNCTION__, model_name);
-    return ret;
-
-}
-
 int Balance_get_ini_file(char *ini_name, int size)
 {
     int result = -1;
@@ -156,7 +139,7 @@ int Balance_get_ini_file(char *ini_name, int size)
     const char *ini_value = NULL;
     const char *filename = MODEL_SUM_DEFAULT_PATH;
 
-    Balance_get_model_name(model_name, sizeof(model_name));
+    get_model_name(model_name, sizeof(model_name));
     pIniParser = new IniParser();
     if (pIniParser->parse(filename) < 0) {
         ALOGW("%s: Load INI file -> %s Failed", __FUNCTION__, filename);
@@ -164,14 +147,23 @@ int Balance_get_ini_file(char *ini_name, int size)
     }
 
     ini_value = pIniParser->GetString(model_name, "AMLOGIC_AUDIO_EFFECT_INI_PATH", AUDIO_EFFECT_DEFAULT_PATH);
-    if (ini_value == NULL || access(ini_value, F_OK) == -1) {
-        ALOGD("%s: INI File is not exist", __FUNCTION__);
-        goto exit;
+    if (ini_value == NULL) {
+        if (access(AUDIO_EFFECT_DEFAULT_PATH, F_OK) == -1) {
+            ALOGD("%s: Failed to access default INI File:%s", __FUNCTION__, AUDIO_EFFECT_DEFAULT_PATH);
+            goto exit;
+        }
+        ini_value = AUDIO_EFFECT_DEFAULT_PATH;
+    } else {
+        if (access(ini_value, F_OK) == -1) {
+            ALOGD("%s: Failed to access specified INI File:%s for model:%s", __FUNCTION__, ini_value, model_name);
+            goto exit;
+        }
     }
+
     ALOGD("%s: INI File -> %s", __FUNCTION__, ini_value);
     strncpy(ini_name, ini_value, size);
-
     result = 0;
+
 exit:
     delete pIniParser;
     pIniParser = NULL;
@@ -464,7 +456,6 @@ int Balance_process(effect_handle_t self, audio_buffer_t *inBuffer, audio_buffer
         data->RampVolumeR = 1.0;
     }
     pthread_mutex_unlock(&pContext->lock);
-
     return 0;
 }
 

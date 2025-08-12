@@ -38,16 +38,12 @@
 #include "dolby_lib_api.h"
 #include "alsa_device_parser.h"
 #include "aml_audio_aloop_record.h"
+#include "../vendor_process/libaudioeffect/Utility/LibAudioEffect.h"
 
 #undef  LOG_TAG
 #define LOG_TAG  "audio_hw_aq"
 
-#if ANDROID_PLATFORM_SDK_VERSION < 29
-#define MODEL_SUM_DEFAULT_PATH "/odm/etc/tvconfig/model/model_sum.ini"
-#elif ANDROID_PLATFORM_SDK_VERSION > 29
-#define MODEL_SUM_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/model/model_sum.ini"
-#endif
-#define MODEL_SUM_OTT_DEFAULT_PATH "/vendor/etc/audio_config/model_sum.ini"
+
 
 static struct audio_file_config_s dev_cfg[3] = {
     {/*amlogic inner EQ & DRC*/
@@ -76,24 +72,6 @@ int16_t swapInt16(int16_t value)
 {
     return ((value & 0x00FF) << 8) |
            ((value & 0xFF00) >> 8) ;
-}
-
-static int get_model_name(char *model_name, int size)
-{
-    int ret = -1;
-    char node[PROPERTY_VALUE_MAX] = {'\0'};
-
-    ret = property_get("vendor.tv.model_name", node, "");
-    if (ret <= 0) {
-        snprintf(model_name, size, "FHD");
-        ALOGD("%s: Can't get model name! use default model_name (%s)",
-            __FUNCTION__, model_name);
-    } else {
-        snprintf(model_name, size, "%s", node);
-        ALOGD("%s: Model Name (%s)", __FUNCTION__, model_name);
-    }
-
-    return ret;
 }
 
 static int eq_drc_ctl_value_set(int card, int val, char *name)

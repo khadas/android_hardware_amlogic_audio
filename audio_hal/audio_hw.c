@@ -7864,12 +7864,6 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
         adev->stream_bitrate = -1;
     }
 
-    // The primary output will be closed during XTS runtime. However,
-    // since the submix is always running, the post-process callback will crash due to missing its attached stream.
-    if (aml_out->flags & AUDIO_OUTPUT_FLAG_PRIMARY) {
-        out_set_callback(stream, NULL, NULL);
-    }
-
     adev_close_output_stream(dev, stream);
 
     //adev->dual_decoder_support = false;
