@@ -4226,7 +4226,10 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     ret = str_parms_get_int (parms, "hdmi_format", &val);
     if (ret >= 0 ) {
         if (adev->digital_audio_mode != val) {
+            /*this variable indicates update status for main stream*/
             adev->digital_audio_mode_updated = 1;
+            /*aux_xx indicates update status for aux stream, to split with main srteam*/
+            adev->aux_digital_audio_mode_updated = 1;
         }
         adev->digital_audio_mode = val;
 
@@ -6752,7 +6755,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
         /*only system sound active*/
         if (!hw_mix && (!(dolby_stream_active(adev) || hwsync_lpcm_active(adev)))) {
             /* here to check if the audio HDMI ARC format updated. */
-            if (((is_arc_hdmi_updated(adev)) || (adev->a2dp_updated) || (adev->digital_audio_mode_updated) || is_HDMI_reconnected(adev))
+            if (((is_arc_hdmi_updated(adev)) || (adev->a2dp_updated) || (adev->aux_digital_audio_mode_updated) || is_HDMI_reconnected(adev))
                 && (adev->ms12.dolby_ms12_enable == true)) {
                 //? if we need protect
                 if ((adev->a2dp_no_reconfig_ms12 > 0) &&
@@ -6761,7 +6764,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
                     ALOGD("%s: a2dp output and change audio format, no reconfig ms12 for hdmi update", __func__);
                 } else {
                     need_reset_decoder = true;
-                    if (adev->digital_audio_mode_updated) {
+                    if (adev->aux_digital_audio_mode_updated) {
                         ALOGI("%s(), digital audio format updated, current %s", __func__,
                             digitalAudioModeType2Str(adev->digital_audio_mode));
                     }
@@ -6949,14 +6952,16 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
             aml_dump_audio_bitstreams("/data/vendor/audiohal/mixerAux.raw", buffer, bytes);
         }
     }
-    if (adev->digital_audio_mode_updated) {
-        if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
-            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPEAKER, 300 /*ms*/);
+    if (adev->aux_digital_audio_mode_updated) {
+        if (!aml_get_is_exist_active_main_stream()) {
+            if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
+                aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPEAKER, 300 /*ms*/);
+            }
+            if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE)) {
+                aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, 300 /*ms*/);
+            }
         }
-        if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE)) {
-            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, 300 /*ms*/);
-        }
-        adev->digital_audio_mode_updated = false;
+        adev->aux_digital_audio_mode_updated = false;
     }
 
     aml_out->input_bytes_size += bytes;

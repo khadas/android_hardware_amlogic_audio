@@ -252,6 +252,36 @@ bool aml_get_is_exist_active_stream(void)
     return retValue;
 }
 
+//check there is active main stream or not.
+bool aml_get_is_exist_active_main_stream(void)
+{
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    struct aml_stream_out *amlStream = NULL;
+    uint32_t nodeIndex = 0;
+    bool retValue = false;
+
+    if (!list_empty(&adev->stream_ListHead)) {
+        struct listnode *item = NULL, *temp = NULL;
+        struct stream_infos *ptmp = NULL;
+
+        list_for_each_safe(item, temp, &adev->stream_ListHead) {
+            ptmp = (struct stream_infos *)item;
+            amlStream = (struct aml_stream_out *)ptmp->pStream;
+            nodeIndex++;
+            if ((!amlStream->standby) &&
+                (amlStream->streamType != STREAM_PCM_NORMAL && amlStream->streamType != STREAM_PCM_DEEP_BUF)) {
+                retValue = true;
+                break;
+            }
+        }
+
+        AM_LOGI(" ptmp:%p  pStream:%p, amlStream:%p, streamCount:%u nodeIndex:%u, retValue:%d",
+            ptmp, ptmp->pStream, amlStream, adev->streamCount, nodeIndex, retValue);
+    }
+
+    return retValue;
+}
+
 struct aml_stream_out * aml_get_main_active_stream(audio_format_t audio_format)
 {
     struct aml_audio_device *adev = aml_adev_get_handle();

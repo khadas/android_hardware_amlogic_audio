@@ -50,6 +50,7 @@ int aml_check_spdif_write_policy(struct aml_stream_out *amlStream);
 int aml_stream_check_dts_write_policy(struct aml_stream_out *amlStream);
 bool aml_get_is_need_hw_mix(struct aml_stream_out *amlStream);
 bool aml_get_is_exist_active_stream(void);
+bool aml_get_is_exist_active_main_stream(void);
 bool aml_is_preempt_deep_buffer_stream(struct aml_stream_out *amlStream);
 void aml_check_close_ms12_output_main_stream(struct aml_stream_out *amlStream);
 

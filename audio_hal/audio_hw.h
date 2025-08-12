@@ -400,7 +400,10 @@ struct aml_audio_device {
     bool enable_soundbar_mode;
 
     int a2dp_updated;
+    /*this variable indicates update status for main stream*/
     int digital_audio_mode_updated;
+    /*aux_xx indicates update status for aux stream, to split with main srteam*/
+    int aux_digital_audio_mode_updated;
     struct aml_native_postprocess native_postprocess;
 
     /* for port config info */
