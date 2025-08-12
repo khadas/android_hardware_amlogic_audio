@@ -1031,3 +1031,49 @@ unsigned int aml_get_ms12_pipeline_delay(AML_MS12_PIPELENE_TYPE pipeline_type)
     return ret_value;
 }
 
+#ifndef AUDIO_HAL_DISABLE_MS12
+void set_ms12_dap_tuning_dat(struct dolby_ms12_desc *ms12, char *dat_path)
+{
+    char parm[512] = "";
+    sprintf(parm, "%s %s", "-dap_tuning", dat_path);
+    ALOGI("%s  parm %s",__func__, parm);
+    if ((strlen(parm)) > 0 && ms12) {
+        aml_ms12_update_runtime_params(ms12, parm);
+    }
+}
+
+void convert_channel_mask_2_tuning_data_file(struct aml_audio_device *adev)
+{
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    if (adev->dev_ms12_version == eDolbyMS12_V242) {
+        switch (adev->sbr_channel_masks) {
+        case AUDIO_CHANNEL_OUT_STEREO:
+            set_ms12_dap_tuning_dat(ms12, "/vendor/etc/ms12_tuning.dat");
+            break;
+        case AUDIO_CHANNEL_OUT_2POINT0POINT2:
+            set_ms12_dap_tuning_dat(ms12, "/vendor/etc/ms12_tuning_4.0.0.dat");
+            break;
+        default:
+            ALOGW("%s line %d %#x TODO", __func__, __LINE__, adev->sbr_channel_masks);
+            break;
+        };
+    }
+    else if (adev->dev_ms12_version == eDolbyMS12_V282) {
+        switch (adev->sbr_channel_masks) {
+        case AUDIO_CHANNEL_OUT_STEREO:
+            set_ms12_dap_tuning_dat(ms12, "/vendor/etc/ms12_tuning_v28.dat");
+            break;
+        case AUDIO_CHANNEL_OUT_2POINT0POINT2:
+            set_ms12_dap_tuning_dat(ms12, "/vendor/etc/ms12_tuning_v28_4.0.0.dat");
+            break;
+        default:
+            ALOGW("%s line %d %#x TODO", __func__, __LINE__, adev->sbr_channel_masks);
+            break;
+
+        };
+    }
+
+}
+#endif
+
+

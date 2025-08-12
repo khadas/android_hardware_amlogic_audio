@@ -176,4 +176,8 @@ int ms12_get_system_next_write_timestamp(const struct audio_stream_out *stream, 
  */
 int ms12_update_system_current_write_timestamp(const struct audio_stream_out *stream);
 
+void set_ms12_dap_tuning_dat(struct dolby_ms12_desc *ms12, char *dat_path);
+
+void convert_channel_mask_2_tuning_data_file(struct aml_audio_device *adev);
+
 #endif //end of _AUDIO_HW_MS12_COMMON_H_

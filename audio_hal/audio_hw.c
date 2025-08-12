@@ -4806,12 +4806,18 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
-    ret = str_parms_get_int(parms, "sbr_speaker_layout", &val);
+    ret = str_parms_get_str(parms, "sbr_speaker_layout", value, sizeof(value));
     if (ret >= 0) {
+        val = (int)strtol(value, NULL, 16);
         if (val >= AUDIO_CHANNEL_OUT_STEREO) {
             adev->sbr_channel_masks = 0;
             adev->sbr_channel_masks |= val;
             ALOGI("[%s:%d] set sbr_speaker_layout = 0x%x.\n",__func__, __LINE__, val);
+#ifndef AUDIO_HAL_DISABLE_MS12
+            pthread_mutex_lock(&adev->lock);
+            convert_channel_mask_2_tuning_data_file(adev);
+            pthread_mutex_unlock(&adev->lock);
+#endif
         } else {
             ALOGE("[%s:%d] invalid sbr_speaker_layout!",__func__, __LINE__);
         }

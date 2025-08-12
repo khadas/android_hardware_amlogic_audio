@@ -217,6 +217,7 @@ DolbyMS12ConfigParams::DolbyMS12ConfigParams():
     memcpy(mDolbyMain1FileName, DEFAULT_MAIN_DDP_FILE_NAME, sizeof(DEFAULT_MAIN_DDP_FILE_NAME));
     memset(mDolbyMain2FileName, 0, sizeof(mDolbyMain2FileName));
     memcpy(mDolbyMain2FileName, DEFAULT_DUMMY_DDP_FILE_NAME, sizeof(DEFAULT_DUMMY_DDP_FILE_NAME));
+    memset(mUserDapTuningFile, 0, sizeof(mUserDapTuningFile));
     char params_bin[] = "ms12_exec";
     sprintf(mConfigParams[mParamNum++], "%s", params_bin);
     sprintf(mRuntimeConfigParams[mRuntimeParamNum++], "%s", params_bin);
@@ -1572,15 +1573,23 @@ int DolbyMS12ConfigParams::SetDAPDeviceSwitches(char **ConfigParams, int *row_in
 {
     String8 tmpParam("");
     ALOGV("+%s() line %d\n", __FUNCTION__, __LINE__);
-    if (mDAPTuningFile && !is_runtime) {
+    if ((access(mUserDapTuningFile, F_OK)) == 0) {
+        ALOGI("%s line %d dap path = %s\n", __FUNCTION__, __LINE__, mUserDapTuningFile);
         sprintf(ConfigParams[*row_index], "%s", "-dap_tuning");
         (*row_index)++;
-        if (mVersion == MS12_VERSION_28) {
-            sprintf(ConfigParams[*row_index], "%s", mDAPTuningFileV28);
-        } else {
-            sprintf(ConfigParams[*row_index], "%s", mDAPTuningFile);
-        }
+        sprintf(ConfigParams[*row_index], "%s", mUserDapTuningFile);
         (*row_index)++;
+    } else {
+        if (mDAPTuningFile && !is_runtime) {
+            sprintf(ConfigParams[*row_index], "%s", "-dap_tuning");
+            (*row_index)++;
+            if (mVersion == MS12_VERSION_28) {
+                sprintf(ConfigParams[*row_index], "%s", mDAPTuningFileV28);
+            } else {
+                sprintf(ConfigParams[*row_index], "%s", mDAPTuningFile);
+            }
+            (*row_index)++;
+        }
     }
 
     if ((mDAPGains >= -2080) && (mDAPGains <= 480)) {
@@ -2262,6 +2271,9 @@ char **DolbyMS12ConfigParams::UpdateDolbyMS12RuntimeConfigParams(int *argc, char
                 goto eq_error;
             DeviceDAPOptimizer = op;
             ALOGI("-dap_optimizer DeviceDAPOptimizer: %d %d", op.optimizer_enable, op.opt_nb_bands);
+        } else if (strcmp(opt, "dap_tuning") == 0) {
+            ALOGI("-dap_tuning %s", mRuntimeConfigParams[index]);
+            strncpy(mUserDapTuningFile, mRuntimeConfigParams[index], (MS12_DAP_USER_DAT_PATH_LENGTH - 1));
         }
 
 eq_error:

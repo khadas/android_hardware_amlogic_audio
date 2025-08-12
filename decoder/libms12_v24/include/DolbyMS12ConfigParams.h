@@ -64,7 +64,9 @@ namespace android
 #define MIN_USER_CONTROL_VALUES (-32)
 #define MAX_USER_CONTROL_VALUES (32)
 
-#define MAX_MS12_INPUT_CMD_LEN 16
+#define MAX_MS12_INPUT_CMD_LEN (16)
+#define MS12_DAP_USER_DAT_PATH_LENGTH (512)
+
 
 typedef struct ms12InputNameMaskTable_t {
 char fileTypeCmd[MAX_MS12_INPUT_CMD_LEN];
@@ -722,6 +724,7 @@ private:
     //DAP SWITCHES (device specific)
     const char *mDAPTuningFile;
     const char *mDAPTuningFileV28;
+    char mUserDapTuningFile[MS12_DAP_USER_DAT_PATH_LENGTH];
     int mDAPGains = 0;//postgain (-2080...480, def: 0)
     bool mDAPSurDecEnable = true;//DAP surround decoder enable flag (Default 1)
     bool mHasAssociateInput = false;

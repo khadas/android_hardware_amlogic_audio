@@ -664,3 +664,15 @@ void set_ms12_set_main_start_threshold(struct audio_stream_out *stream __unused,
     return;
 }
 
+#ifndef AUDIO_HAL_DISABLE_MS12
+void set_ms12_dap_tuning_dat(struct dolby_ms12_desc *ms12, char *dat_path)
+{
+    return ;
+}
+
+void convert_channel_mask_2_tuning_data_file(struct aml_audio_device *adev)
+{
+    return ;
+}
+#endif
+
