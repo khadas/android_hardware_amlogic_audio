@@ -1134,7 +1134,7 @@ static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
         int input_avail_size = in_port->rbuf_avail(in_port);
         AM_LOGV("input port:%s, portId:%d, avail:%d, masks:%#x, inportsMasks:%#x, data_len_bytes:%zu",
             mixerInputType2Str(type), in_port->ID, input_avail_size, masks, audio_mixer->inportsMasks, in_port->data_len_bytes);
-        if (input_avail_size >= in_port->data_len_bytes) {
+        if (input_avail_size > 0) {//there is available data in inport/ringbuf.
             if (in_port->first_read) {
                 if (input_avail_size < in_port->inport_start_threshold) {
                     continue;
@@ -1145,15 +1145,17 @@ static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
                 }
             }
             ret = mixer_read_inport(audio_mixer, in_port->ID, in_port->data, in_port->data_len_bytes);
-            if (ret == (int)in_port->data_len_bytes) {
+            if (ret > 0) {//read available data from inport.
                 struct aml_stream_out *out = (struct aml_stream_out *)in_port->notify_cbk_data;
+                consume_frame_cnt = ret;
                 if (fade_out) {
                     int drop_bytes = 0;
                     audio_hwsync_t *hwsync = (out != NULL) ? (out->hwsync) : NULL;
                     struct aml_audio_device *adev = (out != NULL) ? (out->dev) : NULL;
                     AM_LOGI("output port:%s fade out, pausing->pausing_1, tsync pause audio", mixerInputType2Str(type));
                     aml_hwsync_wrap_set_pause(hwsync);
-                    if (out) {
+                    /*keep available data size more than frame size*/
+                    if (out && ret >= in_port->cfg.frame_size) {
                         if (in_port->cfg.format == AUDIO_FORMAT_PCM_32_BIT) {
                             audio_fade_func_32bit(in_port->data, ret, 0, in_port->cfg.channelCnt);
                         } else {
@@ -1176,7 +1178,7 @@ static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
                     }
                 } else if (fade_in) {
                     AM_LOGI("input port:%s fade in", mixerInputType2Str(type));
-                    if (out) {
+                    if (out && ret >= in_port->cfg.frame_size) {
                         if (in_port->cfg.format == AUDIO_FORMAT_PCM_32_BIT) {
                             audio_fade_func_32bit(in_port->data, ret, 1, in_port->cfg.channelCnt);
                         } else {
@@ -1199,7 +1201,7 @@ static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
             struct aml_audio_device     *adev = audio_mixer->adev;
             // MULTI_AAUDIO always has data when it active
             if (adev->debug_flag && type != AML_MIXER_INPUT_PORT_MULTI_AAUDIO) {
-                AM_LOGD("port:%d ring buffer data is not enough", in_port->ID);
+                AM_LOGD("port:%d ring buffer data is empty", in_port->ID);
             }
         }
     }
@@ -1508,6 +1510,7 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
         }
         pthread_mutex_lock(&audio_mixer->outport_locks[port_index]);
         mixer_add_mixing_data(audio_mixer, in_port->data, in_port, out_port);
+        memset(in_port->data, 0, in_port->data_len_bytes);
         pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
     }
 
