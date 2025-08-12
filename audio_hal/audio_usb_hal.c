@@ -349,6 +349,12 @@ static int in_remove_audio_effect(const struct audio_stream *stream __unused, ef
     return 0;
 }
 
+/* get connected device of stream */
+static audio_devices_t in_get_device(const struct audio_stream *stream){
+    struct stream_in *in = (struct stream_in *)stream;
+    return in->device | AUDIO_DEVICE_BIT_IN;
+}
+
 static int in_set_gain(struct audio_stream_in *stream __unused, float gain __unused)
 {
     return 0;
@@ -548,8 +554,8 @@ int adev_open_usb_input_stream(struct usb_audio_device *hw_dev,
                                struct audio_stream_in **stream_in,
                                const char *address)
 {
-    ALOGV("++adev_open_usb_input_stream() rate:%" PRIu32 ", channelMask:0x%" PRIX32 ", fmt:%" PRIu8,
-          config->sample_rate, config->channel_mask, config->format);
+    AM_LOGI("enter, dev:%#x ch:%#x rate:%d format:%#x",devices,
+        config->channel_mask, config->sample_rate, config->format);
 
     /* Pull out the card/device pair */
     int32_t card, device;
@@ -589,6 +595,7 @@ int adev_open_usb_input_stream(struct usb_audio_device *hw_dev,
     in->stream.common.get_parameters = in_get_parameters;
     in->stream.common.add_audio_effect = in_add_audio_effect;
     in->stream.common.remove_audio_effect = in_remove_audio_effect;
+    in->stream.common.get_device = in_get_device;
 
     in->stream.set_gain = in_set_gain;
     in->stream.read = in_read;
@@ -765,7 +772,7 @@ int adev_open_usb_input_stream(struct usb_audio_device *hw_dev,
     in->adev->stream_in = (struct audio_stream_in *)in; // check when close
 
 Exit:
-    ALOGV("--adev_open_usb_input_stream() exit, stream = %p, ret = %d", in->adev->stream_in, ret);
+    AM_LOGI("exit, stream = %p, ret = %d", in->adev->stream_in, ret);
     return ret;
 }
 
@@ -773,7 +780,7 @@ void adev_close_usb_input_stream(struct audio_stream_in *stream)
 {
     struct stream_in *in = (struct stream_in *)stream;
 
-    ALOGV("++adev_close_input_stream, stream = %p", in);
+    AM_LOGI("enter, stream = %p", in);
 
     //adev_remove_stream_from_list(in->adev, &in->list_node);
 
@@ -792,7 +799,7 @@ void adev_close_usb_input_stream(struct audio_stream_in *stream)
 
     aml_audio_free(stream);
 
-    ALOGV("--adev_close_usb_input_stream exit");
+    AM_LOGI("exit");
 
     return;
 }

@@ -5431,12 +5431,10 @@ int adev_open_input_stream(struct audio_hw_device *dev,
     int channel_count = audio_channel_count_from_in_mask(config->channel_mask);
     int ret = 0;
 
-    in = (struct aml_stream_in *)aml_audio_calloc(1, sizeof(struct aml_stream_in));
-    AM_LOGI("io %d: in:%p dev:%s(%#x) src:%s(%d) addr:%s", handle, in,
+    AM_LOGI("io:%d dev:%s(%#x) src:%s(%d) addr:%s", handle,
         audioDevType2Str(devices), devices, audioSourceType2Str(source), source, address);
     AM_LOGI("ch:%#x rate:%d format:%s(%#x) flags:%#x", config->channel_mask, config->sample_rate,
         audioFormat2Str(config->format), config->format, flags);
-    R_CHECK_POINTER_LEGAL(-ENOMEM, in, "malloc aml_stream_in fail");
 
     if ((ret = check_input_parameters(config->sample_rate, config->format, channel_count, devices)) != 0) {
         if (-ENOSYS == ret) {
@@ -5494,9 +5492,7 @@ int adev_open_input_stream(struct audio_hw_device *dev,
     }
 #endif
 
-    pthread_mutex_init(&in->lock, (const pthread_mutexattr_t *)NULL);
-    pthread_mutex_init(&in->pre_lock, (const pthread_mutexattr_t *)NULL);
-
+    /* call usb open input stream when device belongs to USB */
     devices &= ~AUDIO_DEVICE_BIT_IN;
     if (devices & AUDIO_DEVICE_IN_ALL_USB) {
         usb_adev->adev_primary = (void*)adev;
@@ -5508,6 +5504,12 @@ int adev_open_input_stream(struct audio_hw_device *dev,
         }
         return ret;
     }
+
+    in = (struct aml_stream_in *)aml_audio_calloc(1, sizeof(struct aml_stream_in));
+    R_CHECK_POINTER_LEGAL(-ENOMEM, in, "malloc aml_stream_in fail");
+
+    pthread_mutex_init(&in->lock, (const pthread_mutexattr_t *)NULL);
+    pthread_mutex_init(&in->pre_lock, (const pthread_mutexattr_t *)NULL);
 
     if (channel_count == 1)
         // in fact, this value should be AUDIO_CHANNEL_OUT_BACK_LEFT(16u) according to VTS codes,
@@ -5661,19 +5663,28 @@ void adev_close_input_stream(struct audio_hw_device *dev,
                                 struct audio_stream_in *stream)
 {
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
-    struct aml_stream_in *in = (struct aml_stream_in *)stream;
+    audio_devices_t stream_device = AUDIO_DEVICE_NONE;
 
-    AM_LOGI("io %d: in:%p dev:%s ch:%#x format:%s(%#x) src:%s(%d)", in->io_handle, in,
-        audioDevType2Str(in->device | AUDIO_DEVICE_BIT_IN), in->hal_channel_mask, audioFormat2Str(in->hal_format),
-        in->hal_format, audioSourceType2Str(in->source), in->source);
-
-    if (stream == adev->usb_audio.stream_in) {
+    /* get connected device of stream which defined in open input stream */
+    if (stream && stream->common.get_device) {
+        stream_device = stream->common.get_device(&stream->common);
+        stream_device &= ~AUDIO_DEVICE_BIT_IN;
+    }
+    /* call close usb input when stream is usb input stream and allow multi open */
+    if (stream == adev->usb_audio.stream_in ||
+        stream_device & AUDIO_DEVICE_IN_ALL_USB) {
+        AM_LOGI("device:%#x call usb close input stream", stream_device);
         struct stream_in *usb_in = (struct stream_in *)stream;
         adev->in_device &= ~usb_in->device;
         adev_close_usb_input_stream(stream);
         ALOGD("%s: adev->in_device = %x", __func__, adev->in_device);
         return;
     }
+
+    struct aml_stream_in *in = (struct aml_stream_in *)stream;
+    AM_LOGI("io %d: in:%p dev:%s ch:%#x format:%s(%#x) src:%s(%d)", in->io_handle, in,
+        audioDevType2Str(in->device | AUDIO_DEVICE_BIT_IN), in->hal_channel_mask, audioFormat2Str(in->hal_format),
+        in->hal_format, audioSourceType2Str(in->source), in->source);
 
 #if ENABLE_NANO_NEW_PATH
     nano_close(stream);
