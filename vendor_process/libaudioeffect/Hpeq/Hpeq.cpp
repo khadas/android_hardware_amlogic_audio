@@ -80,6 +80,7 @@ typedef enum {
     HPEQ_PARAM_BAND_NUMBER,
     HPEQ_PARAM_EFFECT_MODE,
     HPEQ_PARAM_EFFECT_CUSTOM,
+    HPEQ_PARAM_EFFECT_CUSTOM_ALL,
 } HPEQparams;
 
 typedef struct HPEQcfg_s {
@@ -99,6 +100,7 @@ typedef struct HPEQdata_s {
     int32_t       mode;
     int32_t       mode_num;
     int32_t       band_num;
+    int32_t       data_num;
 } HPEQdata;
 
 typedef struct HPEQContext_s {
@@ -250,7 +252,7 @@ int HPEQ_load_ini_file(HPEQContext *pContext)
         goto error;
     ALOGD("%s: condig -> %s", __FUNCTION__, ini_value);
     result = HPEQ_parse_mode_config(pContext, data->mode_num, data->band_num, ini_value);
-
+    data->data_num = data->mode_num * data->band_num;
     result = 0;
 error:
     ALOGD("%s: %s", __FUNCTION__, result == 0 ? "successful" : "failed");
@@ -401,6 +403,16 @@ int HPEQ_getParameter(HPEQContext *pContext, void *pParam, size_t *pValueSize, v
             ALOGD("%s: Get band[%d] -> %d", __FUNCTION__, i + 1, data->usr_cfg[(data->mode_num - 1) * data->band_num + i]);
         }
     break;
+    case HPEQ_PARAM_EFFECT_CUSTOM_ALL:
+        if (*pValueSize < data->data_num || data->usr_cfg == NULL) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        for (int i=0; i<data->data_num; i++) {
+            ((signed char *) pValue)[i] = (signed char)data->usr_cfg[i];
+            ALOGV("get eq data %d: %d ",i,((signed char *) pValue)[i]);
+        }
+    break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
         return -EINVAL;
@@ -475,20 +487,21 @@ int HPEQ_setParameter(HPEQContext *pContext, void *pParam, void *pValue)
         break;
     case HPEQ_PARAM_EFFECT_CUSTOM:
         custom_value = *(HPEQcfg_8bit_s *)pValue;
-        data->usr_cfg[(data->mode_num - 1) * data->band_num] = (signed int)custom_value.band[0];
-        data->usr_cfg[(data->mode_num - 1) * data->band_num + 1] = (signed int)custom_value.band[1];
-        data->usr_cfg[(data->mode_num - 1) * data->band_num + 2] = (signed int)custom_value.band[2];
-        data->usr_cfg[(data->mode_num - 1) * data->band_num + 3] = (signed int)custom_value.band[3];
-        data->usr_cfg[(data->mode_num - 1) * data->band_num + 4] = (signed int)custom_value.band[4];
+        data->usr_cfg[data->mode * data->band_num] = (signed int)custom_value.band[0];
+        data->usr_cfg[data->mode * data->band_num + 1] = (signed int)custom_value.band[1];
+        data->usr_cfg[data->mode * data->band_num + 2] = (signed int)custom_value.band[2];
+        data->usr_cfg[data->mode * data->band_num + 3] = (signed int)custom_value.band[3];
+        data->usr_cfg[data->mode * data->band_num + 4] = (signed int)custom_value.band[4];
         if (data->band_num == HPEQ_7_BAND || data->band_num == HPEQ_9_BAND) {
-            data->usr_cfg[(data->mode_num - 1) * data->band_num + 5] = (signed int)custom_value.band[5];
-            data->usr_cfg[(data->mode_num - 1) * data->band_num + 6] = (signed int)custom_value.band[6];
+            data->usr_cfg[data->mode * data->band_num + 5] = (signed int)custom_value.band[5];
+            data->usr_cfg[data->mode * data->band_num + 6] = (signed int)custom_value.band[6];
         }
         if (data->band_num == HPEQ_9_BAND) {
-            data->usr_cfg[(data->mode_num - 1) * data->band_num + 7] = (signed int)custom_value.band[7];
-            data->usr_cfg[(data->mode_num - 1) * data->band_num + 8] = (signed int)custom_value.band[8];
+            data->usr_cfg[data->mode * data->band_num + 7] = (signed int)custom_value.band[7];
+            data->usr_cfg[data->mode * data->band_num + 8] = (signed int)custom_value.band[8];
         }
-        if (pContext->modeValue != data->mode_num - 1) {
+
+        if (pContext->modeValue != data->mode) {
             // if we change from other mode to "CUSTOM" mode , need to do fade
             needFade = 1;
         } else {
@@ -496,7 +509,7 @@ int HPEQ_setParameter(HPEQContext *pContext, void *pParam, void *pValue)
             needFade = 0;
         }
 
-        pContext->modeValue = data->mode_num - 1;
+        pContext->modeValue = data->mode;
         ALOGD("%s: Custom Set Mode -> %d, bUseFade = %d", __FUNCTION__, pContext->modeValue , pContext->bUseFade);
         if (pContext->bUseFade && needFade) {
             AudioFade_t *pAudioFade = (AudioFade_t *) & (pContext->gAudFade);
@@ -504,9 +517,15 @@ int HPEQ_setParameter(HPEQContext *pContext, void *pParam, void *pValue)
             AudioFadeSetState(pAudioFade, AUD_FADE_OUT_START);
         } else {
             for (i = 0; i < data->band_num; i++) {
-                ALOGD("%s: Set band[%d] -> %d", __FUNCTION__, i + 1, data->usr_cfg[(data->mode_num - 1) * data->band_num + i]);
-                HPEQ_setBand_api(data->usr_cfg[(data->mode_num - 1) * data->band_num + i], i + 1, data->band_num);
+                ALOGD("%s: Set band[%d] -> %d", __FUNCTION__, i + 1, data->usr_cfg[data->mode * data->band_num + i]);
+                HPEQ_setBand_api(data->usr_cfg[data->mode * data->band_num + i], i + 1, data->band_num);
             }
+        }
+    break;
+    case HPEQ_PARAM_EFFECT_CUSTOM_ALL:
+        for (int i=0; i<data->data_num; i++) {
+            data->usr_cfg[i] = ((signed char *) pValue)[i];
+            ALOGD("set eq data %d: %d ",i,data->usr_cfg[i]);
         }
     break;
     default:
@@ -699,7 +718,7 @@ int HPEQ_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
         break;
     case EFFECT_CMD_GET_PARAM:
         if (pCmdData == NULL ||
-            cmdSize != (int)(sizeof(effect_param_t) + sizeof(uint32_t)) ||
+            cmdSize < (int)(sizeof(effect_param_t) + sizeof(uint32_t)) ||
             pReplyData == NULL || replySize == NULL ||
             (*replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + sizeof(uint32_t)) &&
             *replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + sizeof(HPEQcfg_8bit_s))))
@@ -715,8 +734,7 @@ int HPEQ_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
         break;
     case EFFECT_CMD_SET_PARAM:
         if (pCmdData == NULL ||
-            (cmdSize != (int)(sizeof(effect_param_t) + sizeof(uint32_t) + sizeof(uint32_t)) &&
-            cmdSize != (int)(sizeof(effect_param_t) + sizeof(uint32_t) + sizeof(HPEQcfg_8bit_s)))||
+            cmdSize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + sizeof(uint32_t))||
             pReplyData == NULL || replySize == NULL || *replySize != sizeof(int32_t)) {
             ALOGE("%s: cmdsize %d effect_param_t size %d", __FUNCTION__, cmdSize, (int)sizeof(effect_param_t));
             return -EINVAL;

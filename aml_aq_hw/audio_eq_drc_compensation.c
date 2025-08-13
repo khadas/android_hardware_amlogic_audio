@@ -40,6 +40,7 @@
 #include "aml_audio_aloop_record.h"
 #include "../vendor_process/libaudioeffect/Utility/LibAudioEffect.h"
 
+
 #undef  LOG_TAG
 #define LOG_TAG  "audio_hw_aq"
 
@@ -566,22 +567,22 @@ void get_AQ_parameters(const struct audio_hw_device *dev, char *temp_buf, const 
         sprintf(temp_buf, "aq_tuning_soc_drc_enable=%d", value);
         goto exit;
     }
-    parm = strstr(keys, "aq_tuning_ap_spk");
+    parm = strstr(keys, "aq_tuning_apost_spk");
     if (parm) {
         val = AmplToDb(adev->eq_data.p_gain.speaker);
-        sprintf(temp_buf, "aq_tuning_ap_spk=%f", val);
+        sprintf(temp_buf, "aq_tuning_apost_spk=%f", val);
         goto exit;
     }
-    parm = strstr(keys, "aq_tuning_ap_lineout");
+    parm = strstr(keys, "aq_tuning_apost_lineout");
     if (parm) {
         val = AmplToDb(adev->eq_data.p_gain.headphone);
-        sprintf(temp_buf, "aq_tuning_ap_lineout=%f", val);
+        sprintf(temp_buf, "aq_tuning_apost_lineout=%f", val);
         goto exit;
     }
-    parm = strstr(keys, "aq_tuning_ap_spdif");
+    parm = strstr(keys, "aq_tuning_apost_spdif");
     if (parm) {
         val = AmplToDb(adev->eq_data.p_gain.spdif_arc);
-        sprintf(temp_buf, "aq_tuning_ap_spdif=%f", val);
+        sprintf(temp_buf, "aq_tuning_apost_spdif=%f", val);
         goto exit;
     }
     parm = strstr(keys, "aq_tuning_volume_curve");
@@ -627,6 +628,38 @@ void get_AQ_parameters(const struct audio_hw_device *dev, char *temp_buf, const 
         int label;
         int set_value = get_aml_ai_process_result(adev->native_postprocess.ai_handle, &score, &label);
         sprintf(temp_buf, "aq_tuning:ai_audio_result=%d", set_value);
+        goto exit;
+    }
+
+    //Source gain: atv, dtv, av, hdmi, media
+    parm = strstr(keys, "aq_tuning_apre_atv");
+    if (parm) {
+        val = AmplToDb(adev->eq_data.s_gain.atv);
+        sprintf(temp_buf, "aq_tuning_apre_atv=%f", val);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_apre_dtv");
+    if (parm) {
+        val = AmplToDb(adev->eq_data.s_gain.dtv);
+        sprintf(temp_buf, "aq_tuning_apre_dtv=%f", val);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_apre_av");
+    if (parm) {
+        val = AmplToDb(adev->eq_data.s_gain.av);
+        sprintf(temp_buf, "aq_tuning_apre_av=%f", val);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_apre_hdmi");
+    if (parm) {
+        val = AmplToDb(adev->eq_data.s_gain.hdmi);
+        sprintf(temp_buf, "aq_tuning_apre_hdmi=%f", val);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_apre_media");
+    if (parm) {
+        val = AmplToDb(adev->eq_data.s_gain.media);
+        sprintf(temp_buf, "aq_tuning_apre_av=%f", val);
         goto exit;
     }
 
@@ -736,8 +769,13 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
                 int band = 0, fc = 0, type = 0;
                 float G = 0, Q = 0;
                 sscanf(parm, "%d -t %d -f %d -G %f -Q %f", &band, &type, &fc, &G, &Q);
-                if (band > 0 && band <= 19)
+                if (band > 0 && band <= 19) {
                     setpar_eq(G, Q, fc, type, band);
+                    adev->eq_data.user_setting.peqs[band].type = type;
+                    adev->eq_data.user_setting.peqs[band].fc = fc;
+                    adev->eq_data.user_setting.peqs[band].G = G;
+                    adev->eq_data.user_setting.peqs[band].Q = Q;
+                }
                 ALOGI("%s() PEQ: Band:%d, Type:%d, Fc:%dHz, G:%f, Q:%f", __func__, band, type, fc, G, Q);
                 goto exit;
             }
@@ -771,6 +809,9 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
                 ALOGI("%s() DRC: threshold:%f dB, attack_time:%dms, decay_time:%dms, offset:%f dB",
                     __func__, threshold, attack_time, decay_time, offset);
                 setfb_drc(0, attack_time, decay_time, 15, 0, threshold, offset);
+                adev->eq_data.user_setting.drc.threshold = threshold;
+                adev->eq_data.user_setting.drc.attack_time = attack_time;
+                adev->eq_data.user_setting.drc.release_time = decay_time;
                 goto exit;
             }
             goto exit;
@@ -802,11 +843,11 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
             }
         }
 
-        /* Audio Pre_scaler */
-        parm = strstr(value, "ap");
+        /* Audio Post_scaler */
+        parm = strstr(value, "apost");
         if (parm) {
-            parm += 3;
-            ALOGI("%s() Audio Pre_scaler Parameters:%s", __func__, parm);
+            parm += 5;
+            ALOGI("%s() Audio Post_scaler Parameters:%s", __func__, parm);
             parm = strstr(value, "-spk");
             if (parm) {
                 parm += 5;
@@ -838,6 +879,57 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
                 goto exit;
             }
             goto exit;
+        }
+
+        /* Audio Pre_scaler */
+        parm = strstr(value, "apre");
+        if (parm) {
+            parm += 5;
+            parm = strstr(value, "-atv");
+            if (parm) {
+                parm += 5;
+                float fGain = 0;
+                sscanf(parm,"%f", &fGain);
+                adev->eq_data.s_gain.atv = DbToAmpl(fGain);
+                ALOGI("%s() audio source gain: atv: %fdB",__func__, fGain);
+                goto exit;
+            }
+            parm = strstr(value, "-dtv");
+            if (parm) {
+                parm += 5;
+                float fGain = 0;
+                sscanf(parm,"%f", &fGain);
+                adev->eq_data.s_gain.dtv = DbToAmpl(fGain);
+                ALOGI("%s() audio source gain: dtv: %fdB",__func__, fGain);
+                goto exit;
+            }
+            parm = strstr(value, "-hdmi");
+            if (parm) {
+                parm += 6;
+                float fGain = 0;
+                sscanf(parm,"%f", &fGain);
+                adev->eq_data.s_gain.hdmi = DbToAmpl(fGain);
+                ALOGI("%s() audio source gain: hdmi: %fdB",__func__, fGain);
+                goto exit;
+            }
+            parm = strstr(value, "-av");
+            if (parm) {
+                parm += 4;
+                float fGain = 0;
+                sscanf(parm,"%f", &fGain);
+                adev->eq_data.s_gain.av = DbToAmpl(fGain);
+                ALOGI("%s() audio source gain: av: %fdB",__func__, fGain);
+                goto exit;
+            }
+            parm = strstr(value, "-media");
+            if (parm) {
+                parm += 7;
+                float fGain = 0;
+                sscanf(parm,"%f", &fGain);
+                adev->eq_data.s_gain.media = DbToAmpl(fGain);
+                ALOGI("%s() audio source gain: media: %fdB",__func__, fGain);
+                goto exit;
+            }
         }
     }
 

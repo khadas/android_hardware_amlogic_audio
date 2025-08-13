@@ -148,7 +148,7 @@ int32_t AmlEffectParamConverter::getParametersFromLegacyEffect(const Parameter &
         return -EINVAL;
     }
 
-    ScopedEffectParam inLcParam(0, 16, 16, 1024);
+    ScopedEffectParam inLcParam(0, 16, 512, 1024);
     if (!inLcParam.get()) {
         ALOGE("Failed to allocate input parameter");
         return -ENOMEM;
@@ -162,7 +162,7 @@ int32_t AmlEffectParamConverter::getParametersFromLegacyEffect(const Parameter &
         return -EINVAL;
     }
 
-    ScopedEffectParam outLcParam(0, 16, 16, 1024);
+    ScopedEffectParam outLcParam(0, 16, 512, 1024);
     if (!outLcParam.get()) {
         ALOGE("Failed to allocate output parameter");
         return -ENOMEM;
