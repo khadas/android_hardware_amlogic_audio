@@ -2322,9 +2322,12 @@ void set_submix_continuous_state(struct amlAudioMixer *audio_mixer, int state) {
     }
 }
 
-submix_scheduler_state_t aml_get_submix_scheduler_state(struct amlAudioMixer *audio_mixer)
+submix_scheduler_state_t aml_get_submix_scheduler_last_state(struct amlAudioMixer *audio_mixer)
 {
-    return audio_mixer->submix_scheduler_state;
+    /** don't use submix_scheduler_state, because last_scheduler_state is changed immediately,
+        but submix_scheduler_state may be triggered by timer
+    */
+    return audio_mixer->last_scheduler_state;
 }
 
 int aml_set_submix_scheduler_state(struct amlAudioMixer *audio_mixer, int sch_state)

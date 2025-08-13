@@ -268,7 +268,7 @@ static int outMmapStart(const struct audio_stream_out *stream)
             aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_RUNNING);
         }
     } else if (adev->useAudioMixer) {
-        if (audio_mixer->submix_scheduler_state != SUBMIX_SCHEDULER_RUNNING) {
+        if (aml_get_submix_scheduler_last_state(audio_mixer) != SUBMIX_SCHEDULER_RUNNING) {
             ALOGI("%s : send RUNNING msg to submix", __func__);
             aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_RUNNING);
         }
