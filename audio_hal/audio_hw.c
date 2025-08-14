@@ -1507,6 +1507,10 @@ static int out_flush_new (struct audio_stream_out *stream)
         aml_parser_flush(out->aml_parser);
         pthread_mutex_unlock(&out->parser_MutexLock);
     }
+    if (out->resample_handle) {
+        aml_audio_resample_close(out->resample_handle);
+        out->resample_handle = NULL;
+    }
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
         if (out->total_write_size == 0) {
             out->pause_status = false;
