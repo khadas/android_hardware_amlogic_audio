@@ -51,6 +51,11 @@
 #define MS12_ALSA_LOW_LIMIT_FRAME        (16 *48)   // 16 ms
 #define MS12_ALSA_DEFAULT_LIMIT_FRAME    1024       // 21.3 ms
 
+// Netflix ninja12 dual playback + aaudio stream, sometimes system loading is too heavy.
+// Case: decoder(writer) hold codec buffer lock, then is suspended by system,
+//       resulting ms12 continuous thread wait for the lock, then alsa underrun and audio gap happen.
+// Increase alsa buffer level to reduce audio gap probability.
+#define MS12_ALSA_NETFLIX_DEFAULT_LIMIT_FRAME  1280 // 26 ms
 
 /**
  *  @brief Supported channel modes, independent on module or codec.

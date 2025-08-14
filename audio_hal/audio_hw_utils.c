@@ -71,6 +71,7 @@
 #include <ctype.h>
 #include "aml_audio_sysfs.h"
 #include "aml_audio_device_manager.h"
+#include "aml_audio_ms12_sync.h"
 
 
 #ifdef LOG_NDEBUG_FUNCTION
@@ -1495,6 +1496,10 @@ int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
 
     if (!ms12_enable && adev->is_netflix) {
         return aml_audio_get_netflix_port_latency(aml_audio_device_get_single_device(devices), source_format, is_show_tuning_info);
+        if (adev->b_VATT_Enable) {
+            latency_ms += get_vatt_latency_offset(true, false, is_show_tuning_info);
+        }
+        return latency_ms;
     }
     if (aml_audio_device_contains_out_arc(devices)) {
         if (is_eARC) {
@@ -4318,4 +4323,70 @@ bool is_bootvideo_running() {
         adev->bootvideo_running = false;
     }
     return adev->bootvideo_running;
+}
+
+
+#define AML_ALSA_BUF_CALCULATE_COUNT     100
+#define AML_ALSA_BUF_CALCULATE_FACTOR    0.95f
+
+#define AML_ALSA_MAT_BUF_DEFAULT_MS       24
+#define AML_ALSA_MAT_MAX_OFFSET_MS        10
+
+
+typedef struct _aml_alsa_buf_level_ms {
+    float buffer_ms;
+    int64_t calculate_count;
+    pthread_mutex_t lock;
+} aml_alsa_buf_level_ms;
+
+static aml_alsa_buf_level_ms g_mat_alsa_level = { \
+    AML_ALSA_MAT_BUF_DEFAULT_MS, \
+    0, \
+    PTHREAD_MUTEX_INITIALIZER \
+};
+
+
+void aml_alsa_add_mat_buf_calcu_ms(int buffer_ms)
+{
+    float new_buffer_ms = g_mat_alsa_level.buffer_ms;
+    const float factor = AML_ALSA_BUF_CALCULATE_FACTOR;
+
+    new_buffer_ms = new_buffer_ms * factor + buffer_ms * (1 - factor);
+    pthread_mutex_lock(&g_mat_alsa_level.lock);
+    g_mat_alsa_level.buffer_ms = new_buffer_ms;
+    g_mat_alsa_level.calculate_count += 1;
+    pthread_mutex_unlock(&g_mat_alsa_level.lock);
+
+    if (g_mat_alsa_level.calculate_count % 300 == 0) {
+        AM_LOGI("calculate buffer_ms %f, add buffer_ms %d", new_buffer_ms, buffer_ms);
+    }
+}
+
+int aml_alsa_get_mat_buf_offset_ms()
+{
+    float cur_buffer_ms = 0.0f;
+    int offset_ms = 0;
+
+    if (g_mat_alsa_level.calculate_count < AML_ALSA_BUF_CALCULATE_COUNT) {
+        return 0;
+    }
+
+    cur_buffer_ms = g_mat_alsa_level.buffer_ms;
+    offset_ms = (cur_buffer_ms - AML_ALSA_MAT_BUF_DEFAULT_MS);
+    if (offset_ms > AML_ALSA_MAT_MAX_OFFSET_MS) {
+        offset_ms = AML_ALSA_MAT_MAX_OFFSET_MS;
+    }
+    if (offset_ms < -AML_ALSA_MAT_MAX_OFFSET_MS) {
+        offset_ms = -AML_ALSA_MAT_MAX_OFFSET_MS;
+    }
+
+    return offset_ms;
+}
+
+void aml_alsa_clear_mat_buf_calcu_ms()
+{
+    pthread_mutex_lock(&g_mat_alsa_level.lock);
+    g_mat_alsa_level.buffer_ms = AML_ALSA_MAT_BUF_DEFAULT_MS;
+    g_mat_alsa_level.calculate_count = 0;
+    pthread_mutex_unlock(&g_mat_alsa_level.lock);
 }

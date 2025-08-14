@@ -31,6 +31,8 @@ uint32_t out_get_ms12_bitstream_latency_ms(struct audio_stream_out *stream);
 
 int aml_audio_get_nonms12_tunnel_latency(struct audio_stream_out * stream, audio_format_t output_format);
 
+int get_vatt_latency_offset(bool is_netflix, bool is_ms12, bool is_show_tuning_info);
+
 /*
  *@brief for audio dtv, get the ms12-lib latency.
  * The return value unit is the number of samples.

@@ -460,6 +460,7 @@ struct aml_audio_device {
     /*used for dtsx decoder*/
     dtsx_dec_t dts_x;
     bool bDVEnable;
+    bool b_VATT_Enable; /* VATT : Netflix VIDEO-AS-TEXTURE(graphics-player)*/
     int16_t *out_16_buf;
     size_t out_16_buf_size;
     int32_t *out_32_buf;

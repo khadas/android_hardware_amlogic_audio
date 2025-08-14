@@ -482,6 +482,10 @@ static int outMmapCreateBuffer(const struct audio_stream_out *stream,
     R_CHECK_POINTER_LEGAL(-ENOSYS, pstParam, "");
     R_CHECK_PARAM_LEGAL(-EINVAL, min_size_frames, -1, INT_MAX - 1, "");
 
+    // AmlModule::populateConnectedDevicePort : halConfig.frame_count = 2048
+    // rather than using framework or apk config, so the min_size_frames is a fake value, don't use it
+    min_size_frames = 0;
+
     mmap_audio_get_burst_info(pstMmapManager, &write_size_frame, &default_buffer_num);
     default_buffer_frame = write_size_frame * default_buffer_num;
     if (min_size_frames > default_buffer_frame) {

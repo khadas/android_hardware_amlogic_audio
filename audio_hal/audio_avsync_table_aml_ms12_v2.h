@@ -345,6 +345,8 @@
 #define  AVSYNC_MS12_NETFLIX_MAT_OUT_LATENCY             (0)
 #define  AVSYNC_MS12_NETFLIX_DDP_OUT_TUNNEL_TUNING      (15)
 
+#define  AVSYNC_MS12_NETFLIX_MAT_V282_OUT_TUNNEL_TUNING  (-8)
+
 #define  AVSYNC_MS12_NETFLIX_HDMI_ARC_OUT_PCM_LATENCY    (0)
 #define  AVSYNC_MS12_NETFLIX_HDMI_ARC_OUT_DD_LATENCY     (0)
 #define  AVSYNC_MS12_NETFLIX_HDMI_ARC_OUT_DDP_LATENCY    (30)
@@ -389,11 +391,11 @@
 
 
 /*below DDP tuning is for NonMS12*/
-//  0 --> -3 -> 20
-#define  AVSYNC_NONMS12_NETFLIX_HDMI_OUT_PCM_LATENCY                 (30)
+//  0 --> 30 --> 38
+#define  AVSYNC_NONMS12_NETFLIX_HDMI_OUT_PCM_LATENCY                 (38)
 #define  AVSYNC_NONMS12_NETFLIX_HDMI_OUT_DD_LATENCY                  (-95)
-// -25 -> -40
-#define  AVSYNC_NONMS12_NETFLIX_HDMI_OUT_DDP_LATENCY                 (60)
+// -25 --> 60 --> 68
+#define  AVSYNC_NONMS12_NETFLIX_HDMI_OUT_DDP_LATENCY                 (68)
 
 #define  AVSYNC_NONMS12_NETFLIX_HDMI_OUT_PCM_LATENCY_PROPERTY        "vendor.media.audio.hal.nonms12.netflix.hdmi.pcm"
 #define  AVSYNC_NONMS12_NETFLIX_HDMI_OUT_DD_LATENCY_PROPERTY         "vendor.media.audio.hal.nonms12.netflix.hdmi.dd"
@@ -434,6 +436,14 @@
 
 #define  AVSYNC_DV_NETFLIX_TUNNEL_LATENCY_PROPERTY                  "vendor.media.audio.hal.dv.netflix.tunnel"
 #define  AVSYNC_DV_NETFLIX_NONTUNNEL_LATENCY_PROPERTY               "vendor.media.audio.hal.dv.netflix.nontunnel"
+
+// This vatt parameter : compensate video pipeline difference.
+#define  AVSYNC_VATT_NETFLIX_NONMS12_LATENCY                (14)
+#define  AVSYNC_VATT_NETFLIX_MS12_LATENCY                   (18)
+
+#define  AVSYNC_VATT_NETFLIX_NONMS12_LATENCY_PROPERTY               "vendor.media.audio.hal.vatt.netflix.nonms12"
+#define  AVSYNC_VATT_NETFLIX_MS12_LATENCY_PROPERTY                  "vendor.media.audio.hal.vatt.netflix.ms12"
+
 
 // default soundbar output format is pcm
 #define  AVSYNC_SOUNDBAR_MS12_NETFLIX_NONTUNNEL_PCM_LATENCY             -52  // -52

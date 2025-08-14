@@ -384,6 +384,10 @@ void aml_deinit_zero_detect_list(void **pp_list);
 void aml_check_buffer_zero_data(const char *name, const void *buffer, size_t bytes, int data_ch, audio_format_t format);
 void aml_audio_lock_so_memory(void);
 
+void aml_alsa_add_mat_buf_calcu_ms(int buffer_ms);
+int aml_alsa_get_mat_buf_offset_ms();
+void aml_alsa_clear_mat_buf_calcu_ms();
+
 int get_the_final_value(char *prop_name, int latency_ms, bool is_show_tuning_info);
 int aml_audio_get_avsync_tune_property_status(const struct audio_stream_out * stream);
 

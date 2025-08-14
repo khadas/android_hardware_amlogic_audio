@@ -199,6 +199,28 @@ int get_sink_dv_latency_offset(bool tunnel, bool is_netflix, bool is_show_tuning
     return latency_ms;
 }
 
+// For Netflix:
+//  VIDEO-AS-TEXTURE- : ES -> APK -> GPU
+//  Normal playback   : ES -> VDEC -> DISPLAY
+int get_vatt_latency_offset(bool is_netflix, bool is_ms12, bool is_show_tuning_info)
+{
+    int latency_ms = 0;
+    char *prop_name = NULL;
+
+    if (is_netflix) {
+        if (is_ms12) {
+            prop_name = AVSYNC_VATT_NETFLIX_MS12_LATENCY_PROPERTY;
+            latency_ms = AVSYNC_VATT_NETFLIX_MS12_LATENCY;
+        } else {
+            prop_name = AVSYNC_VATT_NETFLIX_NONMS12_LATENCY_PROPERTY;
+            latency_ms = AVSYNC_VATT_NETFLIX_NONMS12_LATENCY;
+        }
+    }
+
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
+    return latency_ms;
+}
+
 
 static int get_ms12_nontunnel_input_latency(audio_format_t input_format, enum OUT_PORT port, bool is_show_tuning_info,device_type_t platform_type) {
     int latency_ms = 0;
@@ -688,6 +710,9 @@ static int get_ms12_nontunnel_latency_offset(enum OUT_PORT port
         if (adev->bDVEnable && !is_TV(adev)) {
             output_latency_ms += get_sink_dv_latency_offset(false, true, is_show_tuning_info);
         }
+        if (adev->b_VATT_Enable) {
+            output_latency_ms -= get_vatt_latency_offset(true, true, is_show_tuning_info);
+        }
         if (port == OUTPORT_SPEAKER) {
             sound_effect_latency_ms = get_ms12_netflix_soundeffect_latency(dap_enable, virtual_bass_enable, is_show_tuning_info);
         }
@@ -761,7 +786,7 @@ static int get_ms12_tunnel_latency_offset(enum OUT_PORT port
         port_latency_ms   = get_ms12_netflix_port_latency(port, output_format, is_show_tuning_info);
         if (port == OUTPORT_SPEAKER) {
             sound_effect_latency_ms = get_ms12_netflix_soundeffect_latency(dap_enable, virtual_bass_enable, is_show_tuning_info);
-         }
+        }
     } else {
         /*
          * TODO:
@@ -1000,6 +1025,7 @@ int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream)
     bool is_earc = is_earc_connected(adev);
     bool is_show_tuning_info = out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
 
+    int mat_alsa_delay = 0;
     int hdmi_delay = 0;
 
     /* if the hdmi delay is negative, then we should render video later.
@@ -1050,7 +1076,14 @@ int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream)
         && (adev->dev_ms12_version == eDolbyMS12_V282)
         && (is_earc || (aml_audio_device_get_single_device(adev->cur_out_devices) == OUTPORT_HDMI))
         && (adev->sink_format == AUDIO_FORMAT_MAT)) {
-        tuning_delay -= MAT_ENCODER_LATENCY_OPTIMIZATION;
+        tuning_delay -= MAT_ENCODER_LATENCY_OPTIMIZATION * 48;
+    }
+    if (adev->is_netflix && adev->sink_format == AUDIO_FORMAT_MAT) {
+        mat_alsa_delay = aml_alsa_get_mat_buf_offset_ms() * 48;
+        tuning_delay += mat_alsa_delay;
+        if (adev->dev_ms12_version == eDolbyMS12_V282) {
+            tuning_delay += AVSYNC_MS12_NETFLIX_MAT_V282_OUT_TUNNEL_TUNING * 48;
+        }
     }
 
     if (ms12_dec->is_dolby_atmos || adev->atoms_lock_flag) {
@@ -1078,8 +1111,8 @@ int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream)
     }
 
     if (is_show_tuning_info) {
-        ALOGI("latency frames =%d tuning delay=%d ms atmos =%d ms video delay %d ms hdrv_delay %d ms",
-            latency_frames, tuning_delay / 48, atmos_tuning_delay / 48, video_delay / 48, hdrv_delay / 48);
+        ALOGI("latency frames =%d tuning delay=%d ms atmos =%d ms video delay %d ms hdrv_delay %d ms mat_alsa_delay %d ms",
+            latency_frames, tuning_delay / 48, atmos_tuning_delay / 48, video_delay / 48, hdrv_delay / 48, mat_alsa_delay / 48);
     }
     return latency_frames;
 }
@@ -1415,6 +1448,7 @@ int aml_audio_get_ms12_nontunel_tune_latency(const struct audio_stream_out * str
     bool is_earc = is_earc_connected(adev);
     bool b_deepbuffer = (out->flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER);
     int frame_latency = 0;
+    int mat_alsa_delay = 0;
     device_type_t platform_type = STB;
     bool is_netflix = adev->is_netflix;
     bool is_show_tuning_info = out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
@@ -1462,7 +1496,11 @@ int aml_audio_get_ms12_nontunel_tune_latency(const struct audio_stream_out * str
             && (adev->dev_ms12_version == eDolbyMS12_V282)
             && (is_earc || (aml_audio_device_get_single_device(adev->cur_out_devices) == OUTPORT_HDMI))
             && (adev->sink_format == AUDIO_FORMAT_MAT)) {
-            frame_latency -= MAT_ENCODER_LATENCY_OPTIMIZATION;
+            frame_latency -= MAT_ENCODER_LATENCY_OPTIMIZATION * 48;
+        }
+        if (adev->is_netflix && adev->sink_format == AUDIO_FORMAT_MAT) {
+            mat_alsa_delay = aml_alsa_get_mat_buf_offset_ms() * 48;
+            frame_latency += mat_alsa_delay;
         }
 
         if (out->is_normal_pcm && b_deepbuffer) {

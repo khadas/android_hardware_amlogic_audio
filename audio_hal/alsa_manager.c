@@ -1150,6 +1150,10 @@ size_t aml_alsa_output_write_new(void *handle, const void *buffer, size_t bytes)
             ALOGW("[%s:%d] format =0x%x alsa underrun", __func__, __LINE__, alsa_handle->format);
             aml_audio_trace_int("bitstream_underrun", 0);
         }
+
+        if (status.state != PCM_STATE_RUNNING && alsa_handle->format == AUDIO_FORMAT_MAT) {
+            aml_alsa_clear_mat_buf_calcu_ms();
+        }
     }
     if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) ||
         get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
@@ -1218,6 +1222,19 @@ size_t aml_alsa_output_write_new(void *handle, const void *buffer, size_t bytes)
         aml_audio_trace_int("aml_dts_delay_frames", 0);
     } else {
         aml_audio_trace_int("aml_pcm_delay_frames", 0);
+    }
+
+    if (alsa_handle->format == AUDIO_FORMAT_MAT) {
+        int delay_ms = 0;
+        int rate_multiply = 1;
+
+        if (alsa_handle->config.channels == 8) {
+            rate_multiply = 1;
+        } else {
+            rate_multiply = 4;
+        }
+        delay_ms = delay_frames * 1000 / (alsa_handle->config.rate * rate_multiply);
+        aml_alsa_add_mat_buf_calcu_ms(delay_ms);
     }
 
 
@@ -1348,6 +1365,9 @@ int aml_alsa_output_pause_new(void *handle) {
             ALOGE("%s error %d", __func__, ret);
         }
     }
+    if (alsa_handle->format == AUDIO_FORMAT_MAT) {
+        aml_alsa_clear_mat_buf_calcu_ms();
+    }
     return ret;
 }
 
@@ -1380,6 +1400,10 @@ int aml_alsa_output_stop_new(void *handle) {
             ALOGE("%s error %d", __func__, ret);
         }
     }
+    if (alsa_handle->format == AUDIO_FORMAT_MAT) {
+        aml_alsa_clear_mat_buf_calcu_ms();
+    }
+
     return ret;
 }
 
