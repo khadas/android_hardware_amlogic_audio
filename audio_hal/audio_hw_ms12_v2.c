@@ -79,6 +79,7 @@
 #include "tv_patch.h"
 #include "aml_audio_command_worker.h"
 #include "aml_audio_ai_core.h"
+#include "aml_avsync_sampler.h"
 
 #define DDP_MAX_BUFFER_SIZE 2560//dolby ms12 input buffer threshold
 #define CONVERT_ONEDB_TO_GAIN  1.122018f
@@ -4743,7 +4744,7 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
 
 
     if (!skip_update_pts) {
-        aml_audio_hwsync_audio_process(aml_out->hwsync, new_apts, &adjust_ms);
+        aml_audio_hwsync_audio_process(aml_out->hwsync, new_apts, &adjust_ms, aml_out);
     }
 
     /*pts is bigger than pts, we need wait some time*/

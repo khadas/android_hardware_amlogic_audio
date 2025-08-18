@@ -1946,6 +1946,13 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
         if (eDolbyMS12Lib != adev->dolby_lib_type_last) {//For MS12 lib with DTS output
             ret = mixer_get_presentation_position(adev->mixerData,
                     out->inputPortID, frames, &negative_frames, timestamp);
+
+            if (get_debug_value(AML_DEBUG_AUDIOHAL_AVSYNC_SAMPLER)) {
+                // temporary save frames and timestamp for avsync sampler.
+                out->sampler_info.temp_frames = *frames;
+                out->sampler_info.temp_timestamp = *timestamp;
+            }
+
             frames_written_hw = *frames;
             // negative_frames should >= -100ms
             if (adev->is_netflix && !is_tv_stream_out(out)
@@ -2082,6 +2089,12 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
             *frames = out->hwsync_parsed_frames_sum;
     } else if (!out->is_normal_pcm) {
         *frames += video_delay_frames;
+    }
+
+    if (get_debug_value(AML_DEBUG_AUDIOHAL_AVSYNC_SAMPLER)) {
+        uint64_t frames_untune = out->sampler_info.temp_frames;
+        struct timespec *timestamp_untune = &out->sampler_info.temp_timestamp;
+        aml_avsync_sampler_out_set_nontunel(out, frames_untune, *frames, timestamp_untune);
     }
 
     if (ret >= 0) {
@@ -3287,11 +3300,16 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     aml_stream_speed_info_t *speed_info = NULL;
     int is_support_multi_ch_pcm = (is_earc_connected(adev) && adev->digital_audio_mode != AML_DIGITAL_AUDIO_MODE_PCM);
+    bool b_dummy_stream = true;
 
     out = (struct aml_stream_out *)aml_audio_calloc(1, sizeof(struct aml_stream_out));
     AM_LOGI("io %d: out:%p dev:%s(%#x) addr:%s", handle, out, audioDevType2Str(devices), devices, address);
     AM_LOGI("ch_mask:%#x rate:%d format:%s(%#x) flags:%#x", config->channel_mask, config->sample_rate,
         audioFormat2Str(config->format), config->format, flags);
+
+    if (handle || out->flags) {
+        b_dummy_stream = false;
+    }
 
     R_CHECK_POINTER_LEGAL(-ENOMEM, out, "malloc aml_stream_out fail");
     aml_audio_device_create(&out->out_device);
@@ -3656,6 +3674,10 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     adev->debug_flag = aml_audio_get_debug_flag();
     out->ac4_pres_group_idx = -1; //-ac4_pres_group_idx default -1
 
+    if (!b_dummy_stream) {
+        aml_avsync_sampler_add_stream(out, out->streamType);
+    }
+
     AM_LOGI("result profile ch_mask:%#x rate:%d format:%s(%#x) streamType:%s callback:%p", config->channel_mask,
         config->sample_rate, audioFormat2Str(config->format), config->format, streamType2Str(out->streamType),  out->stream.set_callback);
     return 0;
@@ -3730,6 +3752,8 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     AM_LOGI("io %d: out:%p dev:%s flags:%#x, streamType:%s", out->io_handle, out,
         aml_audio_device_to_string(out->out_device, strBuf), out->flags, streamType2Str(out->streamType));
+
+    aml_avsync_sampler_remove_stream(out, out->streamType);
 
     adev->atmos_indicator_status = false;
     if (out->restore_hdmitx_selection) {
@@ -6877,6 +6901,13 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         audio_timer_stop(aml_out->timer_id2);
     }
 
+    if (get_avsync_sampler_debug(AVSYNC_SAMPLER_MAIN_AUDIO)) {
+        if (audio_is_linear_pcm(aml_out->hal_format)) {
+            int threshold_16bit = 400;
+            aml_avsync_sampler_in_parse_tone(aml_out, audioBuffer, threshold_16bit, __func__);
+        }
+    }
+
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
         ret = aml_audio_ms12_render(stream, abuffer);
     } else {
@@ -7005,6 +7036,11 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
         aml_out->is_ms12_main_decoder_disable = true;
         aml_out->is_system_audio_usage_media = true;
         aml_check_close_ms12_output_main_stream(aml_out);
+    }
+
+    if (get_avsync_sampler_debug(AVSYNC_SAMPLER_SYSTEM_AUDIO)) {
+        int threshold_16bit = 400;
+        aml_avsync_sampler_in_parse_tone(aml_out, audioBuffer, threshold_16bit, __func__);
     }
 
     pthread_mutex_unlock(&adev->lock);

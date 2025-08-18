@@ -2051,7 +2051,7 @@ bool aml_stream_wait_callback_finish(struct aml_audio_device *adev, struct aml_s
 
     while (wait_cnt > 0) {
         pthread_mutex_lock(&adev->stream_release_lock);
-        if (out->is_callback_pending == false) {
+        if (out->is_callback_pending == false && out->sampler_info.is_active == false) {
             pthread_mutex_unlock(&adev->stream_release_lock);
             break;
         }

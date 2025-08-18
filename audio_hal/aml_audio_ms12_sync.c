@@ -1631,6 +1631,12 @@ int aml_audio_get_ms12_presentation_position(const struct audio_stream_out *stre
 
     out->tuning_latency_ms = frame_latency/48;
 
+    if (get_debug_value(AML_DEBUG_AUDIOHAL_AVSYNC_SAMPLER)) {
+        // temporary save frames and timestamp for avsync sampler.
+        out->sampler_info.temp_frames = *frames;
+        out->sampler_info.temp_timestamp = *timestamp;
+    }
+
     if (frame_latency < 0) {
         *frames -= frame_latency;
     } else if (*frames >= (uint64_t)abs(frame_latency)) {

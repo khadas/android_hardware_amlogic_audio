@@ -127,7 +127,8 @@ include $(BUILD_PREBUILT)
         aml_hwmixer_manager.c \
         aml_effect.cpp \
         ../vendor_process/libaudioeffect/Utility/AmlLegacyEffect.cpp \
-        ../input/atv_tuner_hal_audio_wrapper.c
+        ../input/atv_tuner_hal_audio_wrapper.c \
+        aml_avsync_sampler.c
 
     LOCAL_C_INCLUDES += \
         system/media/audio_utils/include \

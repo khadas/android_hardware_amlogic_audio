@@ -80,6 +80,7 @@
 #include "aml_hwmixer_manager.h"
 #include "audio_hw_profile.h"
 #include "audio_hw_resource_mgr.h"
+#include "aml_avsync_sampler.h"
 
 /* number of frames per period */
 /*
@@ -1031,6 +1032,7 @@ struct aml_stream_out {
     void *limiter;
     float last_pcm_attenuation;
     int stream_drc_mode;
+    avsync_sampler_stream_info sampler_info;
 };
 
 #ifdef LOWPOWER_DSP_FFV

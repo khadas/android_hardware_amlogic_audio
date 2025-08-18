@@ -732,6 +732,7 @@ ssize_t hw_write (struct audio_stream_out *stream
     uint64_t  deep_buf_total_cost = 0;
     int  adjust_ms = 0;
     int  alsa_port = -1;
+    int  alsa_delay_frame = 0;
 
     if (ch == 0 || bytes_per_sample == 0) {
         ALOGE("%s invalid ch =%d bytes_per_sample=%d", __func__, ch, bytes_per_sample);
@@ -812,6 +813,8 @@ ssize_t hw_write (struct audio_stream_out *stream
             //ALOGW("aml_audio_delay_process skip, ret:%#x", ret);
         }
 #endif
+        alsa_delay_frame = aml_alsa_output_get_delayframe((struct audio_stream_out *)aml_out);
+
         if (adjust_ms) {
             int adjust_bytes = 0;
             if ((output_format == AUDIO_FORMAT_E_AC3) || (output_format == AUDIO_FORMAT_AC3)) {
@@ -1105,6 +1108,16 @@ ssize_t hw_write (struct audio_stream_out *stream
         }
         aml_out->trace_last_write_time_ms = curr_time_ms;
     }
+
+    if (get_debug_value(AML_DEBUG_AUDIOHAL_AVSYNC_SAMPLER)) {
+        int channels_num = audio_channel_count_from_out_mask(data_info->channel_mask);
+        audio_format_t format = data_info->audio_format;
+        int threshold_16bit = 400;
+
+        aml_out->sampler_info.alsa_delay_ms = alsa_delay_frame / 48;
+        aml_avsync_sampler_out_parse_tone(aml_out, buffer, out_frames, channels_num, format, threshold_16bit);
+    }
+
     return ret;
 }
 

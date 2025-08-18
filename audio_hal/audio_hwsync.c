@@ -550,7 +550,7 @@ int aml_audio_hwsync_set_first_pts(audio_hwsync_t *p_hwsync, uint64_t pts)
 @p_adjust_ms: a/v adjust ms.if return a minus,means
  audio slow,need skip,need slow.return a plus value,means audio quick,need insert zero.
 */
-int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int *p_adjust_ms)
+int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int *p_adjust_ms, struct aml_stream_out *src_stream)
 {
     int ret = 0;
     *p_adjust_ms = 0;
@@ -733,6 +733,9 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
             ALOGI("%s not ready  apts =%" PRIx64 ", latency_frames =%d, speed_transitioning =%d", __func__,
                   apts, latency_frames, speed_transitioning);
         }
+
+        // ALOGI("%s : apts 0x%llx, apts64 0x%llx, pcr 0x%llx, latency_pts 0x%x", __func__, apts, apts64, pcr, latency_pts);
+        aml_avsync_sampler_out_set_tunel(src_stream, apts, apts64, pcr, &ts);
     } else {
         //do nothing
         //it don't have tsync mode after u-amloigc branch.
