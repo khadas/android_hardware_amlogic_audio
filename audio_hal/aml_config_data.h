@@ -173,6 +173,12 @@ struct audio_board_config {
     */
    int ott_dolby_ms12_audio_config;
 
+   /*
+      Flag for AAudio enable hwmixer flow or not
+      0: disable
+      1: enable
+    */
+    int aaudio_hwmixer_enable;
 };
 
 void aml_audio_board_config_init(struct audio_board_config *config);

@@ -335,9 +335,6 @@ int hwmixer_mgr_get_sub_stop()
 {
     bool hwmix_sub_stop = false;
     hwmix_sub_stop = property_get_bool(PROP_HWMIXER_SUB_STOP, false);
-    if (get_debug_value(AML_DEBUG_AUDIOHAL_DEBUG)) {
-        AM_LOGI("%s = %d", PROP_HWMIXER_SUB_STOP, hwmix_sub_stop);
-    }
     return hwmix_sub_stop;
 }
 
@@ -373,7 +370,7 @@ int hwmixer_mgr_switch_outdev()
 bool hwmixer_mgr_get_switch_outdev_status()
 {
     bool status = get_lane_source_switch();
-    if (get_debug_value(AML_DEBUG_AUDIOHAL_DEBUG)) {
+    if (get_debug_value(AML_DEBUG_AUDIOHAL_DEBUG) && status) {
         AM_LOGI("switch lane status = %d", status);
     }
     return status;

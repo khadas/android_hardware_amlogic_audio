@@ -1269,6 +1269,10 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
         int dap_postgain = volume2Ms12DapPostgain(out->volume_l);
         set_ms12_dap_postgain(&adev->ms12, dap_postgain);
     }
+    /* set volume for AAudio with hwmixer type */
+    if (out->flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ) {
+        ret = outMmapSetVolume(out, left);
+    }
     return 0;
 }
 

@@ -1089,14 +1089,14 @@ int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes, const struc
             continue;
         }
 
-        // reading data ...
-        read_frames = aml_fast_mixer_inport_read(mixer, index, mix_frames, &read_buf, &read_size, &read_cfg, mix_config);
-        if (read_frames <= 0) {
-            continue;
-        }
-
-        // mixing data when type is SW
+        /* handle when type is SW */
         if (!input_port->use_hw_mixer) {
+            // reading data ...
+            read_frames = aml_fast_mixer_inport_read(mixer, index, mix_frames, &read_buf, &read_size, &read_cfg, mix_config);
+            if (read_frames <= 0) {
+                continue;
+            }
+            // mixing data
             pcm_mixer_add_data(&mixer->sw_mixer, read_buf, read_frames, &read_cfg);
         }
     }

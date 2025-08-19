@@ -281,10 +281,8 @@ void aml_hwmixer_set_src_volume(struct aml_hwmixer_handle *mixer, float volume)
     if (!mixer) {
         return;
     }
-    pthread_mutex_lock(&mixer->lock);
     mixer->src_volume = volume;
     g_hwmixer_src_volume = volume;
-    pthread_mutex_unlock(&mixer->lock);
 }
 
 /* sink volume only updated by hwmixer manager */
@@ -628,7 +626,7 @@ int aml_hwmixer_handle_init(struct aml_hwmixer_handle *mixer, struct audioCfg *d
     pthread_mutex_init(&mixer->lock, NULL);
     pthread_mutex_lock(&mixer->lock);
 
-    if (aml_hwmixer_is_avail()) {
+    if (!aml_hwmixer_is_avail()) {
         AM_LOGE("init fail because hwmixer is not available");
         return -1;
     }
@@ -695,7 +693,8 @@ int aml_hwmixer_handle_write(struct aml_hwmixer_handle *mixer, void *buffer, uns
             aml_hwmixer_pcm_stop(mixer);
             set_sub_stream_stop_status(true);
         }
-        return -1;
+        ret = -1;
+        goto exit;
     }
 
     // process data and write data to hw mixer
@@ -708,6 +707,7 @@ int aml_hwmixer_handle_write(struct aml_hwmixer_handle *mixer, void *buffer, uns
         set_sub_stream_stop_status(false);
     }
 
+exit:
     pthread_mutex_unlock(&mixer->lock);
     return ret;
 }

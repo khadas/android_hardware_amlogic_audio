@@ -110,6 +110,8 @@ void aml_audio_board_config_init(struct audio_board_config *config)
 
         /* get config of alsa device id for builtinmic, default -1 for using pdm device */
         config->builtinmic_alsa_dev_id = aml_get_jason_int_value("Builtinmic_Alsa_Dev_Id", -1);
+        /* config for aaudio whether try to use hwmixer and default 0 means disable */
+        config->aaudio_hwmixer_enable = aml_get_jason_int_value("AAudio_Hwmixer_Enable", 0);
     } else {
         ALOGW("%s() Fail!", __func__);
     }

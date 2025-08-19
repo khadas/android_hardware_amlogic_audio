@@ -18,6 +18,7 @@
 #define _AML_MMAP_AUDIO_H_
 
 #include <ion/ion.h>
+#include <tinyalsa/asoundlib.h>
 
 #if ANDROID_PLATFORM_SDK_VERSION >= 31
 #include <BufferAllocator/BufferAllocatorWrapper.h>
@@ -56,13 +57,17 @@ typedef struct AML_MMAP_AUDIO_PARAM {
     **It was fixed for VTS case(GetMmapPositionOfNonMmapedStream).
     */
     bool is_first_fetch_position;
+    /* fast mixer type */
+    int                          fastMixType;
+    /* pcm config of hwmixer */
+    struct pcm_config            stHwMixerPcmCfg;
 } aml_mmap_audio_param_st;
 
 
 
 int outMmapInit(struct aml_stream_out *out);
 int outMmapDeInit(struct aml_stream_out *out);
-
+int outMmapSetVolume(struct aml_stream_out *out, float volume);
 
 void* mmap_audio_new_manager(bool is_ms12);
 void mmap_audio_free_manager(void *pstManager);
