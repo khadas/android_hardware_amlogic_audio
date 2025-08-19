@@ -501,14 +501,14 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                                 n_dap_used_bytes = 0;
                                 pp_ret = aml_dap_process(stream, (char*)out_buf.data + n_dap_consumed_total_bytes, n_remain_bytes, &n_dap_used_bytes);
                                 if (pp_ret) {
-                                    AM_LOGE("aml_dap_process error %d written_size:%d n_dap_used_bytes %d\n", pp_ret, n_remain_bytes, n_dap_used_bytes);
+                                    AM_LOGE("aml_dap_process error %d written_size:%zu n_dap_used_bytes %zu\n", pp_ret, n_remain_bytes, n_dap_used_bytes);
                                     break;
                                 }
                                 n_dap_consumed_total_bytes += n_dap_used_bytes;
                                 if (n_dap_used_bytes > 0 && n_dap_consumed_total_bytes <= out_buf.bytes) {
                                     n_remain_bytes = out_buf.bytes - n_dap_consumed_total_bytes;
                                 } else {
-                                    AM_LOGE("aml_dap_process consumed size incorrect! written_size %d dap_used_size %d dap_total_consumed_size %d",
+                                    AM_LOGE("aml_dap_process consumed size incorrect! written_size %zu dap_used_size %zu dap_total_consumed_size %zu",
                                         n_remain_bytes, n_dap_used_bytes, n_dap_consumed_total_bytes);
                                     break;
                                 }
