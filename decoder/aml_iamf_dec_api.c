@@ -327,6 +327,7 @@ static int iamf_decoder_process(aml_dec_t * aml_dec, unsigned char* buffer, int 
         config.size = iamf_dec->remain_size;
         config.rsize = 0;
         ret = iamf_decoder_config_internal(iamf_dec, IAMF_DECODER_CONFIGURE, (void *) &config);
+        AM_LOGI("ret %d, rsize %d", ret, config.rsize);
         if (AML_IAMF_OK == ret) {
             iamf_dec->decoder_state = 1;
             iamf_decoder_config_internal(iamf_dec, IAMF_GET_STREAM_INFO, (void *) &iamf_dec->iamf_info);
@@ -393,6 +394,9 @@ static int iamf_decoder_process(aml_dec_t * aml_dec, unsigned char* buffer, int 
         } else {
             iamf_dec->remain_size = 0;
         }
+    } else if (used_size) {
+        // IAMF_DECODER_CONFIGURE consumes some data, but return AML_IAMF_ERR_BUFFER_TOO_SMALL
+        iamf_dec->remain_size = 0;
     }
 
     if (used_size > remain_size_mark) {
