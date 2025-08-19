@@ -2462,10 +2462,17 @@ static int in_set_parameters (struct audio_stream *stream, const char *kvpairs)
 
     ret = str_parms_get_str (parms, AUDIO_PARAMETER_STREAM_ROUTING, value, sizeof (value) );
     if (ret >= 0) {
-        val = atoi (value) & ~AUDIO_DEVICE_BIT_IN;
-        if ( (in->device != (unsigned)val) && (val != 0) ) {
-            in->device = val;
-            do_standby = true;
+        char *end;
+        unsigned int device = (unsigned int)strtoul(value, &end, 10);
+        if (end == value || *end != '\0') {
+            AM_LOGD("strtoul fail, value:%s is invalid ",value);
+        } else {
+            device = device & ~AUDIO_DEVICE_BIT_IN;
+            if (in->device != device && (device != 0)) {
+                in->device = device;
+                AM_LOGD("in->devices %0x",in->device);
+                do_standby = true;
+            }
         }
     }
 

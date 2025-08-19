@@ -277,7 +277,7 @@ ndk::ScopedAStatus AmlModule::openOutputStream(const OpenOutputStreamArguments& 
                 LOG(DEBUG) << __func__ <<" ioHandle:" << ioHandle <<  " track_count:"
                            << halMetadata.track_count <<" usage:" <<  halMetadata.tracks->base.usage << " content_type:" <<  halMetadata.tracks->base.content_type;
             }
-            if (halMetadata.tracks->base.usage == AUDIO_USAGE_GAME) {
+            if (halMetadata.tracks != nullptr && halMetadata.tracks->base.usage == AUDIO_USAGE_GAME) {
                 halConfig.offload_info.usage = AUDIO_USAGE_GAME;
                 LOG(DEBUG) << __func__ << " ioHandle:" << ioHandle << " offload_info.usage change from UNKNOWN to GAME";
             }
@@ -752,8 +752,27 @@ ndk::ScopedAStatus AmlModule::updateAudioMode(AudioMode in_mode) {
 ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_requested,
                                               AudioPortConfig* out_suggested, bool* _aidl_return) {
 
+
     AudioPortConfig aml_suggested = in_requested;
     LOG(DEBUG) << __func__ << " in_requested AudioPortConfig :" << in_requested.toString();
+
+    auto fillConfig = [this,&aml_suggested](const AudioPort& port, AudioPortConfig* config) {
+        if (port.ext.getTag() == AudioPortExt::device) {
+            for (const auto& profile : port.profiles) {
+                if (aml_suggested.format == profile.format) {
+                    config->format = profile.format;
+                    config->channelMask = *profile.channelMasks.begin();
+                    config->sampleRate = Int{.value = *profile.sampleRates.begin()};
+                    config->flags = port.flags;
+                    config->ext = port.ext;
+                    LOG(DEBUG) << __func__ << "use profile" << " profile:" << profile.toString();
+                    return true;
+                }
+            }
+        }
+        return generateDefaultPortConfig(port, config);
+    };
+
     const bool isInput = in_requested.flags->getTag() == AudioIoFlags::Tag::input;
     if (in_requested.format.has_value() && in_requested.channelMask.has_value()
         && in_requested.sampleRate.has_value() && in_requested.ext.getTag() == AudioPortExt::Tag::mix && isInput) {
@@ -780,13 +799,12 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
                 if (reconfig == 1 && (AmlAidlConversion::get_audio_format_t(in_requested.format.value()) != AUDIO_FORMAT_PCM_16_BIT ||
                                       AmlAidlConversion::get_audio_channel_mask_t(in_requested.channelMask.value(), true) != AUDIO_CHANNEL_IN_STEREO ||
                                       in_requested.sampleRate.value().value != 48000)) {
-                    *out_suggested = in_requested;
-                    out_suggested->format = AudioFormatDescription{.type = AudioFormatType::PCM, .pcm = PcmType::INT_16_BIT};
-                    out_suggested->channelMask = AudioChannelLayout::make<AudioChannelLayout::layoutMask>(AudioChannelLayout::LAYOUT_STEREO);
-                    out_suggested->sampleRate = Int{.value = 48000};
-                    *_aidl_return = false;
+                    aml_suggested.format = AudioFormatDescription{.type = AudioFormatType::PCM, .pcm = PcmType::INT_16_BIT};
+                    aml_suggested.channelMask = AudioChannelLayout::make<AudioChannelLayout::layoutMask>(AudioChannelLayout::LAYOUT_STEREO);
+                    aml_suggested.sampleRate = Int{.value = 48000};
+                    auto result = Module::setAudioPortConfigImpl(aml_suggested, fillConfig, out_suggested, _aidl_return);
                     LOG(DEBUG) << __func__ << ": built-in mic is not support request profile,use out_suggested config:" << out_suggested->toString();
-                    return ndk::ScopedAStatus::ok();
+                    return result;
                 }
             }
         }
@@ -801,18 +819,16 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
                 Parakeyvalues.get(String8(AudioParameter::keyBtScoWb),bt_wbs_value);
                 LOG(DEBUG) << __func__ << ":bt_wbs=" << bt_wbs_value;
                 if (bt_wbs_value == "on" && in_requested.sampleRate.value().value != 16000) {
-                    *out_suggested = in_requested;
-                    out_suggested->sampleRate = Int{.value = 16000};
-                    *_aidl_return = false;
+                    aml_suggested.sampleRate = Int{.value = 16000};
+                    auto result = Module::setAudioPortConfigImpl(aml_suggested, fillConfig, out_suggested, _aidl_return);
                     LOG(DEBUG) << __func__ << ":bt_wbs=on use out_suggested config:" << out_suggested->toString();
-                    return ndk::ScopedAStatus::ok();
+                    return result;
                 }
                 if (bt_wbs_value =="off" && in_requested.sampleRate.value().value != 8000) {
-                    *out_suggested = in_requested;
-                    out_suggested->sampleRate = Int{.value = 8000};
-                    *_aidl_return = false;
+                    aml_suggested.sampleRate = Int{.value = 8000};
+                    auto result = Module::setAudioPortConfigImpl(aml_suggested, fillConfig, out_suggested, _aidl_return);
                     LOG(DEBUG) << __func__ << ":bt_wbs=off use out_suggested config:" << out_suggested->toString();
-                    return ndk::ScopedAStatus::ok();
+                    return result;
                 }
             }
         }
@@ -900,22 +916,6 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
         }
     }
 
-    auto fillConfig = [this,&aml_suggested](const AudioPort& port, AudioPortConfig* config) {
-        if (port.ext.getTag() == AudioPortExt::device) {
-            for (const auto& profile : port.profiles) {
-                if (aml_suggested.format == profile.format) {
-                    config->format = profile.format;
-                    config->channelMask = *profile.channelMasks.begin();
-                    config->sampleRate = Int{.value = *profile.sampleRates.begin()};
-                    config->flags = port.flags;
-                    config->ext = port.ext;
-                    LOG(DEBUG) << __func__ << "use profile" << " profile:" << profile.toString();
-                    return true;
-                }
-            }
-        }
-        return generateDefaultPortConfig(port, config);
-    };
     auto result = Module::setAudioPortConfigImpl(aml_suggested, fillConfig, out_suggested, _aidl_return);
 
     if (result.isOk() && in_requested.gain.has_value() &&  in_requested.ext.getTag() == AudioPortExt::Tag::device) {
