@@ -35,7 +35,6 @@ cc_library {
         "libcutils",
         "libutils",
         "liblog",
-        "libamaudioutils",
         "libamaudioutils_boot",
     ],
     include_dirs: [

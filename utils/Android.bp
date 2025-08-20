@@ -150,7 +150,7 @@ cc_library_shared {
         "libcutils",
         "libutils",
         "liblog",
-        "libtinyalsa",
+        "libamltinyalsa",
         "libaudioutils",
         "libdroidaudiospdif",
         "android.hardware.audio.common-util",

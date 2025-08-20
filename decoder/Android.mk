@@ -25,10 +25,11 @@ LOCAL_SHARED_LIBRARIES := \
     libamlresampler \
     libaudioutils \
     libamaudioutils_boot \
+    libamltinyalsa \
     libamlmpeghiec
 
 LOCAL_C_INCLUDES := \
-   external/tinyalsa/include \
+   hardware/amlogic/audio/utils/tinyalsa/include \
    system/media/audio_utils/include \
    system/media/audio/include \
    $(LOCAL_PATH)/../utils/include \

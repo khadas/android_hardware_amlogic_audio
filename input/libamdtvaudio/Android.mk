@@ -35,7 +35,7 @@ ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
 
     LOCAL_C_INCLUDES += \
             vendor/amlogic/common/mediahal_sdk/include \
-            external/tinyalsa/include \
+            hardware/amlogic/audio/utils/tinyalsa/include \
             system/media/audio_utils/include \
             system/media/alsa_utils/include \
             system/media/audio/include \
@@ -62,6 +62,7 @@ ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
         libamladecs \
         libamlparser \
         libdvbaudioutils \
+        libamltinyalsa \
         audio.primary.amlogic
 
     ifneq ($(TARGET_BUILD_DOLBY_MS12_V1), true)
