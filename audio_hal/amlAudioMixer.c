@@ -2451,10 +2451,10 @@ int aml_do_hwsync_action(void *stream, void *abuffer)
     } else {
         inport_latency_ms = mixer_get_inport_latency_frames(audio_mixer, aml_out->inputPortID) * 1000 / aml_out->config.rate;
         alsa_latency_ms = mixer_get_outport_latency_frames(audio_mixer) * 1000 / aml_out->config.rate;
+        mixer_delay_ms = pcm_mixer_get_delay(&audio_mixer->stereo_mixer)/48;
     }
     tuning_latency_ms = aml_audio_get_nonms12_tunnel_latency(stream, adev->sink_format)/48;
     video_delay_ms = get_media_video_delay(&adev->alsa_mixer);
-    mixer_delay_ms = pcm_mixer_get_delay(&audio_mixer->stereo_mixer)/48;
     post_delay_ms = inport_latency_ms + alsa_latency_ms + mixer_delay_ms;
 
     if (speed_info->speed_handle) {
