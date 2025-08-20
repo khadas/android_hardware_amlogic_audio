@@ -2123,27 +2123,6 @@ MAIN_INPUT:
                 while (aml_out->stream_status != STREAM_STANDBY && (n_bytes_decoder_consumed < main_frame_size))  ;
             }
 
-            if ((adev->debug_flag >= 2) && (is_dd_format || is_ddp_format)) {
-                ms12->measure_last_frame_us = ms12->measure_new_frame_us;
-                struct timespec measure_ts;
-                clock_gettime(CLOCK_MONOTONIC, &measure_ts);
-                ms12->measure_new_frame_us = measure_ts.tv_sec * 1000000LL + measure_ts.tv_nsec / 1000LL;
-                uint64_t delta_frame_appear = ms12->measure_new_frame_us - ms12->measure_last_frame_us;
-                aml_audio_trace_int("iec_parser_time", (int)(delta_frame_appear / 1000LL));
-                ALOGI("%s line %d new IEC61937 frame parser done, diff is %"PRId64"\n", __func__, __LINE__, delta_frame_appear);
-                aml_audio_trace_int("iec_parser_time", 0);
-                if ((delta_frame_appear / 1000LL) > 32) {
-                    ALOGI("%s line %d new IEC61937 frame parser done, diff is too large as %"PRId64"\n", __func__, __LINE__, delta_frame_appear);
-                }
-            }
-
-
-            if (adev->continuous_audio_mode == 0) {
-                aml_audio_trace_int("ms12_scheduler_run", dolby_ms12_input_bytes);
-                //dolby_ms12_scheduler_run(ms12->dolby_ms12_ptr);
-                aml_audio_trace_int("ms12_scheduler_run", 0);
-            }
-
             if (n_bytes_decoder_consumed > 0) {
                 /* Passthrough Mode, only get the MAIN data as the single input */
                 if ((ms12_dec->codec_info.s32AdInput) && is_ad_data_available(adev->digital_audio_mode)) {
@@ -5665,8 +5644,6 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
 
     ms12->dap_pcm_frames = 0;
     ms12->stereo_pcm_frames = 0;
-    ms12->measure_last_frame_us = 0;
-    ms12->measure_new_frame_us = 0;
     codec_info.s32HeaacAribMode = 0;
     codec_info.s32RestrictedAd = 0;
 
@@ -5713,7 +5690,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         ALOGI("%s set dtv sync callback %p", __func__, stream);
     } else
 #endif
-    if (aml_out->is_tv_src_stream && is_same_patch_src(adev, SRC_HDMIIN)) {
+    if (aml_out->is_tv_src_stream && (is_same_patch_src(adev, SRC_HDMIIN) || is_same_patch_src(adev, SRC_ARCIN))) {
         aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_SYNC, ms12_hdmi_sync_callback, (void *)stream);
     } else {
         aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_SYNC, ms12_sync_callback, (void *)stream);

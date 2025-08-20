@@ -287,13 +287,10 @@ void set_start_threshold_for_ms12(struct aml_stream_out *aml_out)
     struct aml_audio_patch *patch = aml_out->tv_param.patch;
     struct aml_audio_device *adev = aml_out->dev;
 
-    if (patch && (patch->input_src == AUDIO_DEVICE_IN_HDMI || patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC)) {
+    if (patch && patch->input_src == AUDIO_DEVICE_IN_HDMI) {
         int start_threshold = 1536;
         if (patch->input_src == AUDIO_DEVICE_IN_HDMI) {
             start_threshold = 1536;
-        }
-        else if (patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC) {
-            start_threshold = 1792;
         }
 
         if (hal_internal_format == AUDIO_FORMAT_PCM_16_BIT || hal_internal_format == AUDIO_FORMAT_PCM_32_BIT) {
@@ -304,9 +301,24 @@ void set_start_threshold_for_ms12(struct aml_stream_out *aml_out)
         }
         /* For MAT HBR, set ms12 start threshold about 2 frames */
         set_ms12_set_main_start_threshold(&aml_out->stream, start_threshold);
-        ALOGI("hdmi/arc/earc in ddp/mat case, set start threshold %d", start_threshold);
+        ALOGI("hdmi in ddp/mat case, set start threshold %d", start_threshold);
+    } else if (patch && patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC) {
+        //ARC/EARC IN need low latency, user syncpolicy precise control of buffer cache.
+        patch->async_policy.audiopolicy = HDMI_SYNC_AUDIO_INSERT;
+        patch->async_policy.drop_frames = 0;
+        patch->async_policy.insert_frames = 0;
+        if (hal_internal_format == AUDIO_FORMAT_MAT) {
+            patch->async_policy.insert_frames = 768;
+        } else if (hal_internal_format == AUDIO_FORMAT_AC3 || hal_internal_format == AUDIO_FORMAT_E_AC3) {
+            patch->async_policy.insert_frames = 512;
+        } else if (hal_internal_format == AUDIO_FORMAT_PCM_16_BIT || hal_internal_format == AUDIO_FORMAT_PCM_32_BIT) {
+            patch->async_policy.insert_frames = 512;
+        }
+        set_ms12_set_main_start_threshold(&aml_out->stream, 0);
+        ALOGI("arc/earc in ddp/mat case, set policy %d, drop_frames %d, insert_frames %d", patch->async_policy.audiopolicy, patch->async_policy.drop_frames, patch->async_policy.insert_frames);
     }
 }
+
 
 /*==================================patch & threadloops=========================================*/
 // buffer/period ratio, bigger will add more latency
