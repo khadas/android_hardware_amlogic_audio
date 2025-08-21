@@ -838,6 +838,16 @@ int aml_audio_spdifout_mute(void *phandle, bool b_mute) {
     return 0;
 }
 
+int aml_audio_get_spdifout_mute_status(void *phandle) {
+    struct spdifout_handle *spdifout_phandle = (struct spdifout_handle *)phandle;
+    if (phandle == NULL) {
+        ALOGE("[%s:%d] invalid param, phandle:%p", __func__, __LINE__,
+            phandle);
+        return -1;
+    }
+    return spdifout_phandle->b_mute;
+}
+
 int aml_audio_spdifout_reset_hdmitx(void *phandle) {
     int ret = 0;
 

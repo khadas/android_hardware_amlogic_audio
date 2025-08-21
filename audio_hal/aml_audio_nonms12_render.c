@@ -173,6 +173,11 @@ ssize_t aml_audio_digital_output(struct audio_stream_out *stream, void **spdifou
     }
 
     ALOGV("[%s:%d] format =0x%x length =%d", __func__, __LINE__, data_info->data_format, data_info->data_len);
+
+    if (aml_out->offload_mute != aml_audio_spdifout_get_status(*spdifout_handle)) {
+        ALOGI("spdifout_handle mute status changed to %d", aml_out->offload_mute);
+        aml_audio_spdifout_mute(*spdifout_handle, aml_out->offload_mute);
+    }
     ret = aml_audio_spdifout_process(*spdifout_handle, data_info->buf, data_info->data_len);
     if (ret == AML_SPDIFOUT_PROCESS_ALSA_IS_NULL) {
         ALOGW("%s: close spdifout %p, then auto reopen it next call", __func__,*spdifout_handle);
