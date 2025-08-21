@@ -268,7 +268,10 @@ int aml_audio_ease_process(aml_audio_ease_t * ease_handle, void * in_data, size_
             ease_handle->do_easing = false;
             pthread_mutex_unlock(&ease_handle->ease_lock);
         }
-        ALOGD("%s(), ease status is invalid", __func__);
+        //when start_valume = end_valume, ease_status is Invalid
+        //This printout will appear very frequently
+        //because when the normal sound does not change, the status will always be "Invalid".
+        ALOGV("%s(), ease status is invalid", __func__);
         return -1;
     }
 
