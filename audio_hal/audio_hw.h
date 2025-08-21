@@ -676,6 +676,7 @@ struct aml_audio_device {
     bool bootvideo_running;
     bool is_manual;
     audio_manual_set_t manual_encoding_format[AUDIO_PROFILE_ITEM_NUM];  /*refer to AUDIO_ENCODING_FORMAT_E*/
+    char country_name[4];
 };
 
 

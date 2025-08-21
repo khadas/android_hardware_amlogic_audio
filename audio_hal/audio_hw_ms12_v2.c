@@ -5657,6 +5657,13 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         }
     }
 
+    if (adev->loudness_level == -24) {
+        set_digital_terresteral_tv_standards("atsc");
+    }
+    else {
+        set_digital_terresteral_tv_standards("dvb");
+    }
+
     //for OTT config X
     if ((adev->dolby_ms12_dap_init_mode == 1) && (adev->board_config.ott_dolby_ms12_audio_config == MS12_CONFIG_X)) {
         codec_info.s32DapContProc = 1;
@@ -5703,6 +5710,9 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     //this command effect the DRC process in MS12-pcmr, not the decoder process.
     bool is_aac = (hal_internal_format == AUDIO_FORMAT_AAC || hal_internal_format == AUDIO_FORMAT_AAC_LATM);
     adev->is_dtg_case = is_locale_at_United_Kingdom_device();
+    if (adev->country_name[0]) {
+        adev->is_dtg_case = (strncmp(adev->country_name, "gbr", 3) == 0) ? 1 : 0;
+    }
     set_ms12_is_dtg_case(ms12, is_aac ? adev->is_dtg_case : 0);
 
     if (dtv_stream_flag) {

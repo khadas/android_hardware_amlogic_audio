@@ -363,6 +363,8 @@ int dolby_ms12_decoder_getparameter(void *dolbyMS12_pointer, int ms12_decid, int
 int dolby_ms12_decoder_register_callback(void *dolbyMS12_pointer, int ms12_decid, int callback_type, void *callback, void *priv_data);
 int dolby_ms12_decoder_unregister_callback(void *dolbyMS12_pointer, int ms12_decid, int callback_type);
 
+int set_digital_terresteral_tv_standards(char *standard);
+
 #ifdef __cplusplus
 }
 #endif

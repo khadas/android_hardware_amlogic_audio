@@ -391,4 +391,6 @@ void aml_alsa_clear_mat_buf_calcu_ms();
 int get_the_final_value(char *prop_name, int latency_ms, bool is_show_tuning_info);
 int aml_audio_get_avsync_tune_property_status(const struct audio_stream_out * stream);
 
+int dtv_tuner_type_2_loudness_level(int dtv_tuner_type);
+
 #endif

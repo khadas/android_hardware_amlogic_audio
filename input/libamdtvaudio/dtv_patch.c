@@ -230,6 +230,12 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
             dtv_audio_set_spdif_protection_mode(val);
             AM_LOGI("AUDIO SET SPDIF_PROTECTION__STATUS: %d\n", val);
             break;
+         case AUDIO_DTV_PATCH_CMD_SET_TUNER_TYPE:
+            context->dtv_tuner_type = val;
+            adev->loudness_level = dtv_tuner_type_2_loudness_level(context->dtv_tuner_type);
+            AM_LOGI("AUDIO SET AUDIO_DTV_PATCH_CMD_SET_TUNER_TYPE: %d loudness_level %d\n", val, adev->loudness_level);
+            break;
+
         case AUDIO_DTV_PATCH_CMD_CONTROL:
             if (val <= AUDIO_DTV_PATCH_CMD_NULL || val > AUDIO_DTV_PATCH_CMD_NUM) {
                 ALOGW("[%s:%d] Unsupported dtv patch cmd:%d", __func__, __LINE__, val);
@@ -2254,6 +2260,18 @@ static float dtv_patch_get_source_gain_by_address(int address_id)
     return gain;
 }
 
+int aml_audio_get_dtv_tuner_type(struct aml_audio_device *adev)
+{
+    int dtv_tuner_type = -1;
+
+    aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(adev);
+    if (dtv_audio_context) {
+        dtv_tuner_type =  dtv_audio_context->dtv_tuner_type;
+    }
+
+    return dtv_tuner_type;
+}
+
 int dtv_patch_set_source_gain_by_address(float gain, const char *address)
 {
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
@@ -2934,6 +2952,7 @@ int set_dtv_parameters(struct audio_hw_device *dev, struct str_parms *parms)
 {
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
     int ret = -1, val = 0;
+    char value[AUDIO_HAL_CHAR_MAX_LEN] = {'\0'};
 
     /* dvb cmd deal with start */
     ret = str_parms_get_int(parms, "hal_param_dtv_spdif_protection_mode", &val);
@@ -3103,6 +3122,21 @@ int set_dtv_parameters(struct audio_hw_device *dev, struct str_parms *parms)
         dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_ADDRESS, val);
         goto exit;
     }
+
+    ret = str_parms_get_int(parms, "hal_param_dtv_tuner_type", &val);
+    if (ret >= 0) {
+        dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_TUNER_TYPE, val);
+        goto exit;
+    }
+
+    ret = str_parms_get_str(parms, "hal_param_dtv_country_name", value, sizeof(value));
+    if (ret >= 0) {
+        strncpy(adev->country_name, value, sizeof(adev->country_name));
+        adev->country_name[3] = '\0';
+        ALOGI("Amlogic_HAL - %s: from value %s country_name=%c%c%c", __func__, value, adev->country_name[0], adev->country_name[1], adev->country_name[2]);
+        goto exit;
+    }
+
     /* dvb cmd deal with end */
 exit:
     return ret;

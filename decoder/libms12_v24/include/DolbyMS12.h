@@ -257,6 +257,8 @@ public:
     virtual int MS12DecoderRegisterCallback(void *dolbyMS12_pointer, int ms12_decid, int callback_type, void *callback, void *priv_data);
     virtual int MS12DecoderUnregisterCallback(void *dolbyMS12_pointer, int ms12_decid, int callback_type);
 
+    virtual int SetDigitalTerresteralTVStandards(char *standard);
+
     // protected:
 
 

@@ -103,6 +103,8 @@ int (*FuncMS12DecoderGetparameter)(void *, int, int, void *, int);
 int (*FuncMS12DecoderRegisterCallback)(void *, int , int, void *, void *);
 int (*FuncMS12DecoderUnregisterCallback)(void *, int, int);
 
+int (*FuncSetDigitalTerresteralTVStandards)(char *);
+
 DolbyMS12::DolbyMS12() :
     mDolbyMS12LibHandle(NULL)
 {
@@ -359,6 +361,8 @@ int DolbyMS12::GetLibHandle(char *dolby_ms12_path)
     FuncMS12DecoderRegisterCallback = (int (*)(void *, int , int, void *, void *)) dlsym(mDolbyMS12LibHandle, "ms12_decoder_register_callback");
     FuncMS12DecoderUnregisterCallback = (int (*)(void *, int, int)) dlsym(mDolbyMS12LibHandle, "ms12_decoder_unregister_callback");
 
+    FuncSetDigitalTerresteralTVStandards = (int (*)(char *)) dlsym(mDolbyMS12LibHandle, "set_digital_terresteral_tv_standards");
+
     ALOGD("-%s() line %d get libdolbyms12 success!", __FUNCTION__, __LINE__);
     return 0;
 
@@ -421,6 +425,9 @@ void DolbyMS12::ReleaseLibHandle(void)
     FuncMS12DecoderGetparameter = NULL;
     FuncMS12DecoderRegisterCallback = NULL;
     FuncMS12DecoderUnregisterCallback = NULL;
+
+    FuncSetDigitalTerresteralTVStandards = NULL;
+
     if (mDolbyMS12LibHandle != NULL) {
         dlclose(mDolbyMS12LibHandle);
         mDolbyMS12LibHandle = NULL;
@@ -1445,6 +1452,19 @@ int DolbyMS12::MS12DecoderUnregisterCallback(void *dolbyMS12_pointer, int ms12_d
     }
 
     ret = (*FuncMS12DecoderUnregisterCallback)(dolbyMS12_pointer, ms12_decid, callback_type);
+    ALOGV("-%s() ret %d", __FUNCTION__, ret);
+    return ret;
+}
+
+int DolbyMS12::SetDigitalTerresteralTVStandards(char *standard) {
+    int ret = 0;
+    ALOGV("+%s()", __FUNCTION__);
+    if (!FuncDolbyMS12Config) {
+        ALOGE("%s(), pls load lib first.\n", __FUNCTION__);
+        return ret;
+    }
+
+    ret = (*FuncSetDigitalTerresteralTVStandards)(standard);
     ALOGV("-%s() ret %d", __FUNCTION__, ret);
     return ret;
 }

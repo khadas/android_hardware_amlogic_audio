@@ -35,6 +35,18 @@ enum {
     AUDIO_DTV_PATCH_DECODER_STATE_RELEASE,
 };
 
+typedef enum dtv_tuner_type {
+    TUNER_DVB_S       = 1,
+    TUNER_DVB_T       = 2,
+    TUNER_DVB_C       = 4,
+    TUNER_ISDB        = 5,
+    TUNER_DTMB        = 6,
+    TUNER_ANALOG      = 8,
+    TUNER_ATSC_T      = 16,
+    TUNER_ATSC_C      = 64,
+} dtv_tuner_type_t;
+
+
 #define  DVB_DEMUX_ID_BASE 25
 #define  DVB_DEMUX_SUPPORT_MAX_NUM 6
 
@@ -140,6 +152,7 @@ typedef struct aml_dtv_audio_context {
     pthread_mutex_t dtv_cmd_process_mutex;
     struct cmd_node dtv_cmd_list;
     int cmd_process_thread_exit;
+    int dtv_tuner_type;
 } aml_dtv_audio_context_t;
 
 int create_dtv_patch(struct aml_audio_patch **audio_patch, audio_devices_t input, audio_devices_t output __unused);
@@ -178,5 +191,6 @@ int dtv_patch_get_ac4_acivie_res_id(struct aml_audio_device *aml_dev);
 int dtv_patch_set_source_gain_by_address(float gain, const char *address);
 int dtv_patch_set_volume_for_stream(struct aml_audio_patch *patch, float gain);
 int dtv_patch_get_stream_channels(struct aml_audio_device *aml_dev, int *dtv_NchOriginal, int *dtv_lfepresent);
+int aml_audio_get_dtv_tuner_type(struct aml_audio_device *adev);
 
 #endif /* _DTV_PATCH_H_ */

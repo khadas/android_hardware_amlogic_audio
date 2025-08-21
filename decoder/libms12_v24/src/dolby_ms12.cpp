@@ -854,5 +854,13 @@ extern "C" int dolby_ms12_decoder_unregister_callback(void *dolbyMS12_pointer, i
     }
 }
 
-
+extern "C" int set_digital_terresteral_tv_standards(char *standard)
+{
+    android::DolbyMS12* dolby_ms12_instance = getInstance();
+    if (dolby_ms12_instance) {
+        return dolby_ms12_instance->SetDigitalTerresteralTVStandards(standard);
+    } else {
+        return -1;
+    }
+}
 

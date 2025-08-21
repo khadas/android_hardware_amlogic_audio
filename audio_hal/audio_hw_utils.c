@@ -3956,6 +3956,49 @@ int get_loudness_level(void)//LUFS or LKFS
     return loudness_level;
 }
 
+typedef enum dtv_tuner_type {
+    TUNER_DVB_S       = 1,
+    TUNER_DVB_T       = 2,
+    TUNER_DVB_C       = 4,
+    TUNER_ISDB        = 5,
+    TUNER_DTMB        = 6,
+    TUNER_ANALOG      = 8,
+    TUNER_ATSC_T      = 16,
+    TUNER_ATSC_C      = 64,
+} dtv_tuner_type_t;
+
+int dtv_tuner_type_2_loudness_level(int dtv_tuner_type)//LUFS or LKFS
+{
+    int loudness_level = -23;
+
+    switch (dtv_tuner_type)
+    {
+        case TUNER_DTMB:
+        case TUNER_ATSC_T:
+        case TUNER_ATSC_C:
+            loudness_level = -24;
+            break;
+        case TUNER_DVB_S:
+        case TUNER_DVB_T:
+        case TUNER_DVB_C:
+            loudness_level = -23;
+            break;
+        case TUNER_ISDB:
+            //fixme
+            loudness_level = -24;
+            break;
+        //case SBTVD:
+        default:
+            //fixme
+            loudness_level = -23;
+            break;
+    }
+
+    ALOGI("%s line %d Loudness Level is %d (LUFS/LKFS)\n", __func__, __LINE__, loudness_level);
+    return loudness_level;
+}
+
+
 char *aml_strlower(char *str)
 {
     int i = 0;
