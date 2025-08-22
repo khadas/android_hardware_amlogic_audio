@@ -7590,6 +7590,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         parserConfig.dataFormat.sampleRate = aml_out->hal_rate;
         parserConfig.dataFormat.format = aml_out->hal_format;
         parserConfig.dataFormat.subFormat = aml_out->hal_internal_format;
+        parserConfig.isDtvFlag = aml_out->is_dtv_src_stream;
         pthread_mutex_lock(&aml_out->parser_MutexLock);
         aml_parser_init((aml_parser_t **)&aml_out->aml_parser, &parserConfig);
         pthread_mutex_unlock(&aml_out->parser_MutexLock);
@@ -7709,7 +7710,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     }
     if (get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
         if (buffer && (bytes > 0)) {
-            aml_dump_audio_bitstreams(aml_out->stream_dump_file, buffer, bytes);
+            aml_dump_audio_bitstreams(aml_out->stream_dump_file, buffer, ret);
         }
     }
     return ret;

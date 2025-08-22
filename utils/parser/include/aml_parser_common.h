@@ -35,6 +35,7 @@ typedef struct parser_config {
     void *pAmlStream;
     data_format_t dataFormat;
     bool isSubParser;
+    bool isDtvFlag; //dtv src
 } parser_config_t;
 
 typedef struct aml_parser_data_callback {
