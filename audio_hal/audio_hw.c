@@ -4052,10 +4052,6 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
         device = AUDIO_DEVICE_OUT_HDMI_ARC;
     }
 
-    if (device == AUDIO_DEVICE_OUT_SPDIF && state == false) {
-        adev->sink_gain[OUTPORT_SPDIF] = 1.0f;
-    }
-
     if (state) {
         check_usb_card_device(parms, device);
         if (audio_is_output_device(device)) {
@@ -8337,7 +8333,6 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
 {
     struct aml_audio_device *aml_dev = (struct aml_audio_device *) dev;
     bool need_ease = false;
-    bool need_ease_spdif = false;
     R_CHECK_POINTER_LEGAL(-EINVAL, config,);
     if ((config->config_mask & AUDIO_PORT_CONFIG_GAIN) == 0) {
         AM_LOGE("config_mask:%#x invalid", config->config_mask);
@@ -8409,20 +8404,20 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
             aml_dev->sink_gain[outport] = 1.0;
         }
         char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
-        AM_LOGI("set sink_gain[%s]: %f, pre:%f, cur_out_devices:%s", outputPort2Str(outport),
-            aml_dev->sink_gain[outport], pre_sink_gain, aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
-        if (outport == OUTPORT_SPEAKER && !aml_audio_device_contains(aml_dev->out_device, AUDIO_DEVICE_OUT_SPDIF)) {
+        char strAllBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+        AM_LOGI("set sink_gain[%s]: %f, pre:%f, cur_out_devices:%s output_device:%s spdif_enable:%d spdif_coexist_other:%d", outputPort2Str(outport),
+            aml_dev->sink_gain[outport], pre_sink_gain,
+            aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf),
+            aml_audio_device_to_string(aml_dev->out_device, strAllBuf),
+            aml_dev->spdif_enable,
+            aml_dev->spdif_coexist_other
+            );
+        if (aml_dev->spdif_enable && ((outport == OUTPORT_SPEAKER && aml_dev->spdif_coexist_other) || (outport == OUTPORT_SPDIF))) {
             if (!is_float_equal(pre_sink_gain, 0.0) && is_float_equal(cur_sink_gain, 0.0)) {
-                aml_dev->sink_gain[OUTPORT_SPDIF] = 0.0;
-                AM_LOGV("set sink_gain[%s]: %f, pre:%f, cur_out_devices:%s", outputPort2Str(OUTPORT_SPDIF),
-                    aml_dev->sink_gain[OUTPORT_SPDIF], 1.0, aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
-                need_ease_spdif = true;
+                set_output_device_mute(aml_dev, AUDIO_DEVICE_OUT_SPDIF, true, true);
             }
             if (is_float_equal(pre_sink_gain, 0.0) && !is_float_equal(cur_sink_gain, 0.0)) {
-                aml_dev->sink_gain[OUTPORT_SPDIF] = 1.0;
-                AM_LOGV("set sink_gain[%s]: %f, pre:%f, cur_out_devices:%s", outputPort2Str(OUTPORT_SPDIF),
-                    aml_dev->sink_gain[OUTPORT_SPDIF], 0.0, aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
-                need_ease_spdif = true;
+                set_output_device_mute(aml_dev, AUDIO_DEVICE_OUT_SPDIF, false, true);
             }
         }
         /* for both dev->dev and mixer->dev, start volume ease */
@@ -8460,22 +8455,6 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
                 aml_dev->volume_ease[outport].config_easing = true;
             }
             aml_dev->last_sink_gain[outport] = aml_dev->sink_gain[outport];
-        }
-        if (need_ease_spdif) {
-            AM_LOGV("Start easing dev [%s]: vol last %f, vol new %f",
-                  outputPort2Str(OUTPORT_SPDIF),
-                  aml_dev->last_sink_gain[OUTPORT_SPDIF],
-                  aml_dev->sink_gain[OUTPORT_SPDIF]);
-            if (!aml_dev->volume_ease[OUTPORT_SPDIF].easing_init) {
-                if (!aml_audio_ease_init(&aml_dev->volume_ease[OUTPORT_SPDIF].ease)) {
-                    aml_dev->volume_ease[OUTPORT_SPDIF].ease->current_volume = aml_dev->last_sink_gain[OUTPORT_SPDIF];
-                    aml_dev->volume_ease[OUTPORT_SPDIF].easing_init = true;
-                }
-            }
-            if (aml_dev->volume_ease[OUTPORT_SPDIF].easing_init) {
-                aml_dev->volume_ease[OUTPORT_SPDIF].config_easing = true;
-            }
-            aml_dev->last_sink_gain[OUTPORT_SPDIF] = aml_dev->sink_gain[OUTPORT_SPDIF];
         }
         // sync volume to hwmixer
         hwmixer_mgr_sync_volume_by_port(outport);
