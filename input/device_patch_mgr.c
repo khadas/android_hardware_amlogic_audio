@@ -877,6 +877,10 @@ static struct audio_patch_set *register_audio_patch(struct audio_hw_device *dev,
     }
 #if !defined(AUDIOHAL_ENABLE_AIDL)// handle was created in module for aidl service
     *handle = (audio_patch_handle_t) android_atomic_inc(&pm_tmp->next_unique_ID);
+#else
+   if (patch_new->sources[0].ext.device.type == AUDIO_DEVICE_IN_TV_TUNER_DTV) {
+       *handle = (audio_patch_handle_t) android_atomic_inc(&pm_tmp->next_unique_ID);
+   }
 #endif
     patch_new->id = *handle;
     /* add new patch set to dev patch list */
