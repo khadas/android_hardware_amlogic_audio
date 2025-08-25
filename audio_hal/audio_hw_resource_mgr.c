@@ -31,6 +31,7 @@
 #include "audio_hw.h"
 #include "alsa_device_parser.h"
 #include "aml_audio_command_worker.h"
+#include "audio_usb_hal.h"
 
 #define MIXER_XML_PATH "/vendor/etc/mixer_paths.xml"
 //#define DEBUG_DUMP_PORT_INFO 1
@@ -742,6 +743,14 @@ int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device
             port_info->fade_mute = enable;
         }
         port_info->mute = enable;
+        break;
+    case AUDIO_DEVICE_OUT_USB_HEADSET:
+    case AUDIO_DEVICE_OUT_USB_DEVICE:
+        if (enable) {
+            adev->usb->mute_flag = true;
+        } else {
+            adev->usb->mute_flag = false;
+        }
         break;
     default:
         ret = -EINVAL;

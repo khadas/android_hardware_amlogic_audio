@@ -665,7 +665,7 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
     return 0;
 }
 
-ssize_t usb_check_write(struct aml_audio_device *adev, const void *buffer, size_t bytes, audio_config_base_t*cfg)
+ssize_t usb_check_write(struct aml_audio_device *adev, void *buffer, size_t bytes, audio_config_base_t*cfg)
 {
     AM_LOGV("tag=usb adev=%p rate=%d ch=0x%x format=%x address=%p/'%s'",
             adev, cfg->sample_rate, cfg->channel_mask, cfg->format,

@@ -823,18 +823,8 @@ void adev_close_usb_input_stream(struct audio_stream_in *stream)
  *                                                               +------------+
  */
 
-#define MID_BUFFER_NUM  3
-struct usb_out {
-    alsa_device_profile profile;
-    alsa_device_proxy proxy;
-    struct pcm_config proxy_config;
 
-    struct pcm_config hal_config;
 
-    void *mid_buffer[MID_BUFFER_NUM];
-    size_t mid_buffer_size[MID_BUFFER_NUM];
-    aml_audio_resample_t* usb_resample_handle;
-};
 
 int usb_out_profile_init(struct usb_out *out, struct pcm_config *config, char *address)
 {
@@ -980,7 +970,7 @@ static ssize_t usb_data_resample_process(struct usb_out *out,
     return out_bytes;
 }
 
-ssize_t usb_out_write(struct usb_out *out, const void *buffer, size_t bytes)
+ssize_t usb_out_write(struct usb_out *out, void *buffer, size_t bytes)
 {
     int ret;
     const void *wr_buf = NULL;
@@ -991,6 +981,10 @@ ssize_t usb_out_write(struct usb_out *out, const void *buffer, size_t bytes)
     }
     if (get_debug_value(AML_DUMP_AUDIOHAL_USB)) {
         aml_dump_audio_bitstreams("/data/audio/usb.raw", buffer, bytes);
+    }
+    /* mute usb output */
+    if (out->mute_flag) {
+        memset(buffer, 0, bytes);
     }
     int i = 0;
     struct pcm_config cfg = out->hal_config, *st_cfg = &cfg;

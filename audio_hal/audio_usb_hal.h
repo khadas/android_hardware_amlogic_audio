@@ -96,7 +96,19 @@ int adev_open_usb_input_stream(struct usb_audio_device *hw_dev,
 
 void adev_close_usb_input_stream(struct audio_stream_in *stream);
 
-struct usb_out;
+#define MID_BUFFER_NUM  3
+struct usb_out {
+    alsa_device_profile profile;
+    alsa_device_proxy proxy;
+    struct pcm_config proxy_config;
+
+    struct pcm_config hal_config;
+
+    void *mid_buffer[MID_BUFFER_NUM];
+    size_t mid_buffer_size[MID_BUFFER_NUM];
+    aml_audio_resample_t* usb_resample_handle;
+    bool mute_flag; // mute flag for usb output
+};
 struct usb_out *usb_out_open(struct pcm_config *config, // rate, format, channel
                    char *address); // card, device
 void usb_out_close(struct usb_out *out);
@@ -105,6 +117,6 @@ char *usb_out_get_parameters(struct usb_out *out, const char *keys);
 
 bool usb_profile_changed(struct usb_out *out, audio_config_base_t*cfg);
 
-ssize_t usb_out_write(struct usb_out *out, const void *buffer, size_t bytes);
+ssize_t usb_out_write(struct usb_out *out, void *buffer, size_t bytes);
 
 #endif

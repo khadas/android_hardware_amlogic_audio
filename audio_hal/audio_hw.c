@@ -3961,6 +3961,12 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
             close_btSCO_device(adev);
         }
         break;
+    case AUDIO_DEVICE_OUT_USB_HEADSET:
+    case AUDIO_DEVICE_OUT_USB_DEVICE:
+        if (enable && (!(is_TV(adev) || adev->enable_soundbar_mode))) {
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, device, 300 /*ms*/);
+        }
+        break;
     default:
         AM_LOGW("cur device:%#x unsupported", device);
         break;
