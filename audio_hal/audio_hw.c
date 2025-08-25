@@ -8965,6 +8965,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     }
     adev->sink_gain[OUTPORT_HEADPHONE] = 0;
     adev->sink_gain[OUTPORT_USB_HEADSET] = 0;
+    adev->sink_gain[OUTPORT_SPEAKER] = 0;
     adev->continuous_audio_mode_default = 0;
     adev->enable_soundbar_mode = 0;
     adev->dual_spdif_support = property_get_bool("ro.vendor.platform.is.dualspdif", false);
