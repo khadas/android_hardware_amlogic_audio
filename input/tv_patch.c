@@ -550,7 +550,7 @@ void *audio_patch_input_threadloop(void *data)
             if ((in->device & AUDIO_DEVICE_IN_HDMI_ARC) && patch->arc_layout_b) {
                 input_stream_channels_adjust(&in->stream, patch, read_bytes, false);
             } else {
-                aml_alsa_input_read(&in->stream, patch->in_buf, read_bytes);
+                ret = aml_alsa_input_read(&in->stream, patch->in_buf, read_bytes);
                 enable_tv_mute(aml_dev, true);
             }
             memset(patch->in_buf, 0, bytes_avail);
@@ -627,6 +627,10 @@ void *audio_patch_input_threadloop(void *data)
                     pthread_mutex_unlock(&in->lock);
                 }
 
+                if (!stable_flag) {
+                    AM_LOGV(" hdmiin signal stable_flag:%d, so break this data", stable_flag);
+                    break;
+                }
                 if (get_buffer_write_space(ringbuffer) >= bytes_avail) {
                     retry = 0;
                     aml_audio_trace_int("input_thread_write2buf", bytes_avail);
