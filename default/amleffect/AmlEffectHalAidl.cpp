@@ -36,8 +36,8 @@
 #include "amleffect/AmlAidlEffectBuffer.h"
 #include "amleffect/AmlEffectUtils.h"
 
-#define MAX_WAIT_TIMES 10
-#define MAX_WAIT_PERIOD_NS 2000000 // 2ms
+#define MAX_WAIT_TIMES 200
+#define MAX_WAIT_PERIOD_NS 3000000 // 3ms
 
 using ::aidl::android::hardware::audio::effect::CommandId;
 using ::aidl::android::hardware::audio::effect::Descriptor;
@@ -54,6 +54,56 @@ using ::android::EffectBufferHalInterface;
 using ::ndk::ScopedAStatus;
 
 namespace aidl::android::hardware::audio::effect {
+
+struct AmlEffectSeqDes {
+    public:
+        int type;
+        int seq;
+        const char *name;
+};
+
+static struct AmlEffectSeqDes gAmlEffectSeqList[] = {
+    {
+        .type = AmlEffectHalAidl::AML_EFFECT_VIRTUALX,
+        .seq = 0, /* insert on the head of Effect chain */
+        .name = "VirtualX",
+    },
+    {
+        .type = AmlEffectHalAidl::AML_EFFECT_HPEQ,
+        .seq = 3,
+        .name = "Hpeq",
+    },
+    {
+        .type = AmlEffectHalAidl::AML_EFFECT_BALANCE,
+        .seq = 6,
+        .name = "Balance",
+    },
+    {
+        .type = AmlEffectHalAidl::AML_EFFECT_TREBLE_BASS,
+        .seq = 4,
+        .name = "TrebleBass",
+    },
+    {
+        .type = 99,
+        .seq = -1,
+        .name = "DBX",
+    },
+    {
+        .type = AmlEffectHalAidl::AML_EFFECT_DPE,
+        .seq = 2,
+        .name = "DPE",
+    },
+    {
+        .type = AmlEffectHalAidl::AML_EFFECT_DAP,
+        .seq = 1,
+        .name = "MS12v2 DAP",
+    },
+    {
+        .type = AmlEffectHalAidl::AML_EFFECT_VIRTUAL_SURROUND,
+        .seq = 5,
+        .name = "Virtualsurround",
+    },
+};
 
 std::string AmlEffectHalAidl::gAmlEffectNames[] = {
     [AmlEffectHalAidl::AML_EFFECT_BALANCE]         = "Balance",
@@ -74,7 +124,8 @@ AmlEffectHalAidl::AmlEffectHalAidl(const std::shared_ptr<IEffect>& effect,
         mSessionId(sessionId),
         mIoId(ioId),
         mIsProxyEffect(isProxyEffect),
-        mEventFlagDataMqNotEmpty(kEventFlagDataMqNotEmpty)
+        mEventFlagDataMqNotEmpty(kEventFlagDataMqNotEmpty),
+        mInsertSeq(INT_MAX)
 {
     assert(mEffect != nullptr);
     createAidlConversion(effect, sessionId, ioId, desc);
@@ -351,9 +402,10 @@ status_t AmlEffectHalAidl::setOutBuffer(const ::android::sp<::android::EffectBuf
 int AmlEffectHalAidl::nameToType(const std::string &name) {
     bool matched = false;
     for (int i = 0; i <= AmlEffectHalAidl::AML_EFFECT_NUM_MAX; i++) {
-        if (name.find(gAmlEffectNames[i]) != std::string::npos) {
+        if (name.find(gAmlEffectSeqList[i].name) != std::string::npos) {
             matched = true;
-            return i;
+            mInsertSeq = gAmlEffectSeqList[i].seq;
+            return gAmlEffectSeqList[i].type;
         }
     }
 

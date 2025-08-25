@@ -108,6 +108,7 @@ protected:
     audio_stream_in_t* mHWStreamIn;
     bool mIsPrimaryOutput = false;
 
+    std::vector<::android::sp<effect::AmlEffectHalAidl>> mSortedEffects;
     std::map<AmlEffectKey, ::android::sp<effect::AmlEffectHalAidl>> mEffectClientsMap;
     ::android::sp<effect::AmlEffectHalAidl> mVirtualxEffect;
     std::mutex mEffectMutex;

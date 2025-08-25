@@ -108,6 +108,7 @@ public:
                                     size_t size,
                                     ::android::sp<::android::EffectBufferHalInterface>* buffer);
     int getType() { return mEffectType;}
+    int getInsertSeq() { return mInsertSeq; };
 
 private:
     const std::shared_ptr<::aidl::android::hardware::audio::effect::IFactory> mFactory;
@@ -121,6 +122,7 @@ private:
     bool mIsHapticGenerator = false;
     std::string mEffectName;
     int mEffectType;
+    int mInsertSeq;
 
     ::android::sp<::android::EffectBufferHalInterface> mInBuffer, mOutBuffer;
 

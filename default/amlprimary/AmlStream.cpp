@@ -355,12 +355,11 @@ ndk::ScopedAStatus AmlStream::setVendorParameters(
 
     std::lock_guard<std::mutex> lock(mEffectMutex);
 
-    if (mEffectClientsMap.size() == 0) {
+    if (mSortedEffects.size() == 0) {
         return 0;
     }
 
-    for (auto it = mEffectClientsMap.begin(); it != mEffectClientsMap.end(); ++it) {
-        const ::android::sp<effect::AmlEffectHalAidl> amlEffect = it->second;
+    for (const auto& amlEffect : mSortedEffects) {
         amlEffect->processForData(buffer, bytes);
     }
     return 0;
@@ -487,6 +486,8 @@ ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::h
     }
 
     mEffectClientsMap.insert({key, amlEffectClient});
+    AmlAidlEffectFactory::getInstance().adjustEffectInsertSeq(mEffectClientsMap, mSortedEffects);
+    AmlAidlEffectFactory::getInstance().dumpEffects(mSortedEffects);
 
     if (amlEffectClient->getType() == AmlEffectHalAidl::AML_EFFECT_VIRTUALX) {
         mVirtualxEffect = amlEffectClient;
@@ -521,6 +522,9 @@ ndk::ScopedAStatus AmlStream::removeEffect(const std::shared_ptr<::aidl::android
     }
 
     mEffectClientsMap.erase(key);
+
+    AmlAidlEffectFactory::getInstance().adjustEffectInsertSeq(mEffectClientsMap, mSortedEffects);
+    AmlAidlEffectFactory::getInstance().dumpEffects(mSortedEffects);
 
     if ((mEffectClientsMap.size() == 0) && (mHWStreamOut != nullptr)) {
         mHWStreamOut->set_callback(mHWStreamOut, (stream_callback_t)(&LegacyEffectCallbacks), nullptr);

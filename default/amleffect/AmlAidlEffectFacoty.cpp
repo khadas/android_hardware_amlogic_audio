@@ -87,4 +87,47 @@ namespace aidl::android::hardware::audio::effect {
     return ::android::OK;
 }
 
+::android::status_t AmlAidlEffectFactory::adjustEffectInsertSeq(
+    std::map<AmlEffectKey, ::android::sp<effect::AmlEffectHalAidl>>& map,
+    std::vector<::android::sp<effect::AmlEffectHalAidl>>& outSorted) {
+    outSorted.clear();
+    if (map.empty()) {
+        ALOGD("%s() map is empty, return!", __func__);
+        return ::android::OK;
+    }
+
+    std::vector<std::tuple<AmlEffectKey, ::android::sp<effect::AmlEffectHalAidl>, int>> sortVec;
+    sortVec.reserve(map.size());
+
+    for (const auto& kv : map) {
+        int seq = kv.second->getInsertSeq();
+        sortVec.emplace_back(kv.first, kv.second, seq);
+    }
+
+    std::sort(sortVec.begin(), sortVec.end(),
+        [](const auto& a, const auto& b) {
+            return std::get<2>(a) < std::get<2>(b);
+        });
+
+    outSorted.reserve(sortVec.size());
+    for (const auto& tup : sortVec) {
+        outSorted.emplace_back(std::get<1>(tup));
+    }
+
+    return ::android::OK;
+}
+
+void AmlAidlEffectFactory::dumpEffects(std::vector<::android::sp<effect::AmlEffectHalAidl>>& effects) {
+    std::string nameList;
+    for (const auto& effect : effects) {
+        std::string name = effect->getEffectName();
+        nameList += name + ", ";
+    }
+    if (!nameList.empty()) {
+        nameList.pop_back();
+        nameList.pop_back();
+    }
+    ALOGD("dumpEffect: %s", nameList.c_str());
+}
+
 } // namespace effect

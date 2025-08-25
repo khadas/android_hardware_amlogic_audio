@@ -43,6 +43,12 @@ public:
                         const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& effect,
                         const char* name);
 
+    using AmlEffectKey = ::ndk::SpAIBinder;
+    ::android::status_t adjustEffectInsertSeq(
+            std::map<AmlEffectKey, ::android::sp<effect::AmlEffectHalAidl>>& map,
+            std::vector<::android::sp<effect::AmlEffectHalAidl>>& effects);
+    void dumpEffects(std::vector<::android::sp<effect::AmlEffectHalAidl>>& effects);
+
 private:
     AmlAidlEffectFactory() = default;
     ~AmlAidlEffectFactory() = default;
