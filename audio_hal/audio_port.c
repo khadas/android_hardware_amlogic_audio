@@ -45,6 +45,7 @@
 #include "aml_audio_device_manager.h"
 #include "aml_audio_enhancement.h"
 #include "aml_hwmixer_manager.h"
+#include "aml_audio_command_worker.h"
 
 #ifdef ENABLE_AEC_APP
 #include "audio_aec.h"
@@ -1088,6 +1089,7 @@ static ssize_t output_port_write_alsa(output_port *port, void *buffer, int bytes
     uint32_t timeout_cnt = 0;
     struct amlAudioMixer *audio_mixer = port->audio_mixer;
     struct tv_private_object *tv_obj = get_tv_object(audio_mixer->adev);
+    struct aml_audio_device *adev = audio_mixer->adev;
 
     // dummy means we abandon the data.
     if (port->dummy) {
@@ -1131,6 +1133,15 @@ static ssize_t output_port_write_alsa(output_port *port, void *buffer, int bytes
     }
 
     if (port->pcm_restart) {
+        //fix for speaker noise when switch out device from speaker to arc SWPL-228996
+        if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
+            uint32_t channelCnt =  port->cfg.is_tv ? 8 : 2;
+            uint32_t frame_size = (audio_bytes_per_sample(port->cfg.format) * channelCnt);
+            uint32_t delay_ms = bytes *1000 / frame_size  / port->cfg.sampleRate;
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPEAKER, 200 /*ms*/);
+            aml_audio_sleep(delay_ms * 1000);//sleep one packet time to keep cmd msg done.
+        }
+
         pcm_stop(port->pcm_handle);
         AM_LOGI("restart pcm device for same src");
         port->pcm_restart = false;
