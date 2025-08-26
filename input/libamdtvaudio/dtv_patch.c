@@ -1320,8 +1320,13 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
     // if no ad data, use the fade-pan value which is saved in the struct demux_info.
     // if use the default value(0), DB will jump frequently and audio output not smooth
     if (p_package->ad_data) {
-        dtv_audio_info->ad_fade = p_package->adfade;
-        dtv_audio_info->ad_pan = p_package->adpan;
+        if (dtv_audio_info->dual_decoder_support) {
+            dtv_audio_info->ad_fade = p_package->adfade;
+            dtv_audio_info->ad_pan = p_package->adpan;
+        } else {
+            dtv_audio_info->ad_fade = 0;
+            dtv_audio_info->ad_pan = 0;
+        }
     }
     data_arrive_jitter_ms = calc_time_interval_us(&instance->last_timestamp, &p_package->current_timestamp) / 1000;
     if (instance->dtvsync.last_package_pts !=  DTVSYNC_INIT_PTS)
