@@ -664,6 +664,11 @@ void set_ms12_set_main_start_threshold(struct audio_stream_out *stream __unused,
     return;
 }
 
+void set_ms12_alsa_limit_frame(struct dolby_ms12_desc *ms12 __unused, int limit_frame __unused)
+{
+    return;
+}
+
 #ifndef AUDIO_HAL_DISABLE_MS12
 void set_ms12_dap_tuning_dat(struct dolby_ms12_desc *ms12, char *dat_path)
 {
