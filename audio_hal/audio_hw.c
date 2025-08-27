@@ -6854,7 +6854,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
         /*only system sound active*/
         if (!hw_mix && (!(dolby_stream_active(adev) || hwsync_lpcm_active(adev)))) {
             /* here to check if the audio HDMI ARC format updated. */
-            if (((is_arc_hdmi_updated(adev)) || (adev->a2dp_updated) || (adev->aux_digital_audio_mode_updated) || is_HDMI_reconnected(adev))
+            if (((is_arc_hdmi_updated(adev)) || (adev->a2dp_updated) || (adev->digital_audio_mode_updated) || is_HDMI_reconnected(adev))
                 && (adev->ms12.dolby_ms12_enable == true)) {
                 //? if we need protect
                 if ((adev->a2dp_no_reconfig_ms12 > 0) &&
@@ -6863,7 +6863,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
                     ALOGD("%s: a2dp output and change audio format, no reconfig ms12 for hdmi update", __func__);
                 } else {
                     need_reset_decoder = true;
-                    if (adev->aux_digital_audio_mode_updated) {
+                    if (adev->digital_audio_mode_updated) {
                         ALOGI("%s(), digital audio format updated, current %s", __func__,
                             digitalAudioModeType2Str(adev->digital_audio_mode));
                     }
@@ -6875,6 +6875,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
                 }
                 set_arc_hdmi_updated(adev, false);
                 adev->a2dp_updated = 0;
+                adev->digital_audio_mode_updated = 0;
                 set_HDMI_reconnected_flag(adev, false);
                 need_reconfig_output = true;
             }
