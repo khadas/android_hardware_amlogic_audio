@@ -1545,7 +1545,10 @@ int get_the_dolby_ms12_prepared(
     ms12->ms12_continuous_state = MS12_SCHEDULER_RUNNING;
     ms12->ms12_scheduler_state = MS12_SCHEDULER_RUNNING;
     ms12->at = 1; //-at default 1
-    ms12->pat = 1; //-pat default 1
+    // DTV play Presentation_Selection_APD_Superset_H265_DVB_50fps.trp
+    // set the 1st language as swe(expected as Noise voice) and exit DTV APP
+    // replay same program but heard as English track not SWE-Noise-voice.
+    ms12->pat = 0; //-pat default 1, but DTV preferred selection by language.
 
     if (sem_init(&ms12->standby_sem, 0, 1)) {
         ALOGE("%s init ms12 standby semaphore failed\n", __FUNCTION__);
