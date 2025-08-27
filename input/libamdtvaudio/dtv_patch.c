@@ -1290,6 +1290,7 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
     int ret = 0;
     int64_t data_arrive_jitter_ms = 0;
     int64_t data_pts_jitter_ms = 0;
+    int64_t data_es_cache_ms = 0;
     bool package_data_valid = ((p_package->pts_dts_flag & 0x0F) != DVB_AUDIO_ES_PTS_INVALID) && (p_package->pts != 0);
 
     //check package data to get first valid data
@@ -1323,22 +1324,25 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
         dtv_audio_info->ad_pan = p_package->adpan;
     }
     data_arrive_jitter_ms = calc_time_interval_us(&instance->last_timestamp, &p_package->current_timestamp) / 1000;
+    if (instance->dtvsync.last_package_pts !=  DTVSYNC_INIT_PTS)
+        data_es_cache_ms = (instance->last_queue_es_apts - instance->dtvsync.last_package_pts) / 90;
     if (package_data_valid) {
-        data_pts_jitter_ms = DIFF_ABS(instance->dtvsync.last_package_pts,p_package->pts)/90;
+        data_pts_jitter_ms = DIFF_ABS(instance->dtvsync.last_package_pts, p_package->pts) / 90;
     } else {
         data_pts_jitter_ms = 0;
         p_package->pts = DTVSYNC_INVALID_PTS;
     }
 
     if (aml_dev->debug_flag > 0) {
-        AM_LOGI("cur_package size %u pts %"PRIx64" jitter %"PRIx64" ms pts diff %"PRIx64" ms",
-          p_package->size, p_package->pts, data_arrive_jitter_ms, data_pts_jitter_ms);
+        AM_LOGI("cur_package size %u pts %"PRIx64" jitter %"PRIx64" ms pts diff %"PRIx64" ms data_es_cache_ms %"PRIx64" ms",
+          p_package->size, p_package->pts, data_arrive_jitter_ms, data_pts_jitter_ms, data_es_cache_ms);
     }
     /*  do mute then do fade in.
      *  do mute when data arrvie jitter > 400ms or data pts jump back.
      */
     if (instance->dtvsync.last_package_pts != DTVSYNC_INIT_PTS &&
-        ((data_arrive_jitter_ms >= DTV_AUDIO_DATA_JITTERMS_THRESHOLD) ||
+        ((data_arrive_jitter_ms >= DTV_AUDIO_DATA_JITTERMS_THRESHOLD &&
+        data_es_cache_ms <= DTV_AUDIO_DATA_JITTERMS_THRESHOLD) ||
         (data_pts_jitter_ms >= AUDIO_PTS_DISCONTINUE_THRESHOLD / 90))) {
         if (eDolbyMS12Lib == aml_dev->dolby_lib_type_last) {
             if (!instance->dtv_stream_out.stream_out->is_decoder_muted) {
