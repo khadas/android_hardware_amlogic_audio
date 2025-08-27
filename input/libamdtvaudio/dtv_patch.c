@@ -968,9 +968,11 @@ dtvsync_queue:
                 audio_queue_info.apts = -1;
                 audio_queue_info.duration = -1;
             }
-            if (Get_Audio_LastES_Apts(demux_handle, &last_queue_es_apts) == 0 && dtv_package->pts) {
+            pthread_mutex_lock(&dtv_audio_instance->dtv_input_mutex);
+            if (Get_Audio_LastES_Apts(dtv_audio_instance->demux_handle, &last_queue_es_apts) == 0 && dtv_package->pts) {
                 dtv_audio_instance->last_queue_es_apts = last_queue_es_apts;
             }
+            pthread_mutex_unlock(&dtv_audio_instance->dtv_input_mutex);
 
             if (dtv_audio_info->playback_mode == NORMAL_MODE) {
                 audio_queue_info.isworkingchannel = true;
@@ -978,6 +980,9 @@ dtvsync_queue:
                 audio_queue_info.isworkingchannel = false;
                 if (dtv_package->pts) {
                     audio_queue_info.duration = (int)(dtv_audio_instance->last_queue_es_apts - dtv_package->pts);
+                }
+                if (!dtv_package_is_empty(dtv_audio_instance->dtv_package_list)) {
+                   dtv_package_list_flush(dtv_audio_instance->dtv_package_list);
                 }
             }
             audio_queue_info.tunit = MEDIASYNC_UNIT_PTS;
@@ -2109,6 +2114,7 @@ int dtv_patch_get_latency(struct aml_audio_device *aml_dev)
     aml_dtvsync_t *Dtvsync = &dtv_audio_instance->dtvsync;
     if (is_dtv_multi_demux(aml_dev)) {
         if (dtv_audio_instance->demux_handle) {
+            pthread_mutex_lock(&dtv_audio_instance->dtv_input_mutex);
             if (Get_Audio_LastES_Apts(dtv_audio_instance->demux_handle, &last_queue_es_apts) == 0) {
                  dtv_audio_instance->last_checkin_apts = last_queue_es_apts;
                  if (Dtvsync) {
@@ -2122,6 +2128,7 @@ int dtv_patch_get_latency(struct aml_audio_device *aml_dev)
                      }
                  }
              }
+             pthread_mutex_unlock(&dtv_audio_instance->dtv_input_mutex);
         }
 
         if (dtv_audio_instance->last_checkin_apts != 0xffffffff) {
