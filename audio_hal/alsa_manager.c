@@ -76,6 +76,29 @@ static int aml_audio_get_alsa_debug() {
     return debug_flag;
 }
 
+static size_t pcm_write_insert_zero(struct pcm *pcm, size_t bytes) {
+    if (bytes != 0 && pcm != NULL) {
+        int ret = 0;
+        void *zero = aml_audio_malloc(bytes);
+        if (zero == NULL) {
+            ALOGE("%s:%d, pcm_read fail, ret:%#x, error info:%s",
+                __func__, __LINE__, ret, strerror(errno));
+            return -1;
+        }
+        memset(zero, 0, bytes);
+        ret = pcm_write(pcm, zero, bytes);
+        if (ret < 0) {
+            const char *err_str = pcm_get_error(pcm);
+            ALOGE("%s alsa write fail when drop, err=%s", __func__, err_str);
+            /* if pcm is in suspend status, we should prepare then write */
+            if (strstr(err_str, "pipe") > 0)
+                pcm_ioctl(pcm, SNDRV_PCM_IOCTL_PREPARE);
+        }
+        free(zero);
+    }
+    return 0;
+}
+
 static void alsa_write_rate_control(struct audio_stream_out *stream, size_t bytes  __unused, audio_format_t out_format) {
 
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
@@ -431,155 +454,7 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
     struct aml_audio_patch *audio_patch = NULL;
     int ret = 0;
     struct pcm_config *config = &aml_out->config;
-    size_t frame_size = audio_stream_out_frame_size(stream);
-    bool need_trigger = false;
-    bool has_video = adev->is_has_video;
-    unsigned int first_apts = 0;
-    unsigned int first_vpts = 0;
-    unsigned int cur_apts = 0;
-    unsigned int cur_vpts = 0;
-    uint64_t cur_pcr = 0;
-    uint64_t cur_pcr2 = 0;
-    int av_diff = 0;
-    int need_drop_inject = 0;
-    int64_t pretime = 0;
-    unsigned char*audio_data = (unsigned char*)buffer;
     int debug_enable = aml_audio_get_alsa_debug();
-    switch (aml_out->alsa_output_format) {
-    case AUDIO_FORMAT_E_AC3:
-        frame_size = AUDIO_EAC3_FRAME_SIZE;
-        break;
-    case AUDIO_FORMAT_AC3:
-        frame_size = AUDIO_AC3_FRAME_SIZE;
-        break;
-    default:
-        frame_size = (aml_out->is_tv_platform == true) ? AUDIO_TV_PCM_FRAME_SIZE : AUDIO_DEFAULT_PCM_FRAME_SIZE;
-        break;
-    }
-
-    // pre-check
-    if (!has_video) {
-        goto write;
-    }
-    if (!adev->first_apts_flag) {
-        goto write;
-    }
-
-    // video not coming. skip audio
-    aml_hwsync_wrap_get_firstvpts(aml_out->hwsync, &first_vpts);
-    if (first_vpts == 0) {
-        ALOGI("[audio-startup] video not coming - skip this packet. size:%zu\n", bytes);
-        aml_out->dropped_size += bytes;
-        //memset(audio_data, 0, bytes);
-        return bytes;
-    }
-
-    // av both coming. check need add zero or skip
-    //get_sysfs_uint(TSYNC_FIRSTAPTS, (unsigned int *)&(first_apts));
-    first_apts = adev->first_apts;
-    aml_hwsync_wrap_get_vpts(aml_out->hwsync, &cur_vpts);
-    aml_hwsync_wrap_get_pts(aml_out->hwsync, &cur_pcr);
-    if (cur_vpts <= first_vpts) {
-        cur_vpts = first_vpts;
-    }
-
-
-
-    cur_apts = (unsigned int)((int64_t)first_apts + (int64_t)(((int64_t)aml_out->dropped_size * 90) / (48 * frame_size)));
-    av_diff = (int)((int64_t)cur_apts - (int64_t)cur_vpts);
-    ALOGI("[audio-startup] av both coming.fa:0x%x fv:0x%x ca:0x%x cv:0x%x cp:0x%" PRIx64 " d:%d fs:%zu diff:%d ms\n",
-          first_apts, first_vpts, cur_apts, cur_vpts, cur_pcr, aml_out->dropped_size, frame_size, av_diff / 90);
-
-    // Exception
-    if (abs(av_diff) > MAX_AVSYNC_GAP) {
-        adev->first_apts = cur_apts;
-        aml_audio_start_trigger(stream);
-        adev->first_apts_flag = false;
-        ALOGI("[audio-startup] case-0: ca:0x%x cv:0x%x dr:%d\n",
-              cur_apts, cur_vpts, aml_out->dropped_size);
-        goto write;
-    }
-
-    /* hwmixer switch output device if need */
-    if (hwmixer_mgr_get_switch_outdev_status()) {          // 1.get status if need switch output device
-        hwmixer_mgr_set_main_ready(false);                 // 2.set main status false to notice sub stream stop
-        if (hwmixer_mgr_get_sub_stop()) {                  // 3.get sub stream if stop or not
-            pcm_stop(aml_out->pcm);                        // 4.stop main stream
-            hwmixer_mgr_switch_outdev();                   // 5.switch output device
-        }
-    }
-
-#if 0
-    // avsync inside 100ms, start
-    if (abs(av_diff) < 100 * 90) {
-        adev->first_apts = cur_apts;
-        aml_audio_start_trigger(stream);
-        adev->first_apts_flag = false;
-        ALOGI("[audio-startup] case-1: ca:0x%x cv:0x%x dr:%d\n",
-              cur_apts, cur_vpts, aml_out->dropped_size);
-        goto write;
-    }
-#endif
-    // drop case
-    if (av_diff < 0) {
-        need_drop_inject = abs(av_diff) / 90 * 48 * frame_size;
-        need_drop_inject &= ~(frame_size - 1);
-        if (need_drop_inject >= (int)bytes) {
-            aml_out->dropped_size += bytes;
-            ALOGI("[audio-startup] av sync drop %d pcm. total dropped:%d need_drop:%d\n",
-                  (int)bytes, aml_out->dropped_size, need_drop_inject);
-            if (cur_pcr > cur_vpts) {
-                // seems can not cache video in time
-                adev->first_apts = cur_apts;
-                aml_audio_start_trigger(stream);
-                adev->first_apts_flag = false;
-                ALOGI("[audio-startup] case-2: drop %d pcm. total dropped:%d need_drop:%d\n",
-                      (int)bytes, aml_out->dropped_size, need_drop_inject);
-            }
-            return bytes;
-        } else {
-            //memset(audio_data, 0, need_drop_inject);
-            ret = pcm_write(aml_out->pcm, audio_data + need_drop_inject, bytes - need_drop_inject);
-            if (ret < 0) {
-                const char *err_str = pcm_get_error(aml_out->pcm);
-                ALOGE("%s alsa write fail when drop, err=%s", __func__, err_str);
-                /* if pcm is in suspend status, we should prepare then write */
-                if (strstr(err_str, "pipe") > 0)
-                    pcm_ioctl(aml_out->pcm, SNDRV_PCM_IOCTL_PREPARE);
-            }
-            aml_out->dropped_size += bytes;
-            cur_apts = first_apts + (aml_out->dropped_size * 90) / (48 * frame_size);
-            adev->first_apts = cur_apts;
-            aml_audio_start_trigger(stream);
-            adev->first_apts_flag = false;
-            ALOGI("[audio-startup] case-3: drop done. ca:0x%x cv:0x%x dropped:%d\n",
-                  cur_apts, cur_vpts, aml_out->dropped_size);
-            return bytes;
-        }
-    }
-
-    // wait video sync
-    cur_apts = (unsigned int)((int64_t)first_apts + (int64_t)(((int64_t)aml_out->dropped_size * 90) / (48 * frame_size)));
-    pretime = aml_gettime();
-    while (1) {
-        usleep(MIN_WRITE_SLEEP_US);
-        aml_hwsync_wrap_get_pts(aml_out->hwsync, &cur_pcr2);
-        if (cur_pcr2 > cur_apts - 10 * 90) {
-            break;
-        }
-        if (aml_gettime() - pretime >= MAX_AVSYNC_WAIT_TIME) {
-            ALOGI("[audio-startup] add zero exceed %d ms quit.\n", MAX_AVSYNC_WAIT_TIME / 1000);
-            break;
-        }
-    }
-    adev->first_apts = cur_apts;
-    aml_audio_start_trigger(stream);
-    adev->first_apts_flag = false;
-    ALOGI("[audio-startup] case-4: ca:0x%x cv:0x%x dropped:%d add zero:%d\n",
-          cur_apts, cur_vpts, aml_out->dropped_size, need_drop_inject);
-
-write:
-
 
     if (aml_out->pcm == NULL) {
         ALOGE("%s: pcm is null", __func__);
@@ -619,6 +494,11 @@ write:
     **/
     if (adev->raw_to_pcm_flag) {
         int stop_now = true;
+        snd_pcm_sframes_t frames = 0;
+        if (eDolbyMS12Lib == adev->dolby_lib_type)
+        {
+            ret = pcm_ioctl(aml_out->pcm, SNDRV_PCM_IOCTL_DELAY, &frames);
+        }
 
         if (aml_audio_device_contains_out_arc(adev->cur_out_devices) &&
             aml_audio_earctx_get_type(adev) == ATTEND_TYPE_DISCONNECT)
@@ -630,6 +510,15 @@ write:
             aml_out->alsa_running_status = false;
             aml_out->alsa_status_changed = true;
             ALOGI("raw to lpcm switch %s\n",__func__);
+
+            /*ms12 continuous mode need stable alsa output*/
+            if (eDolbyMS12Lib == adev->dolby_lib_type)
+            {
+                frames =  frames > 1024 ? 1024 : frames;
+                pcm_write_insert_zero(aml_out->pcm, pcm_frames_to_bytes(aml_out->pcm, frames));
+                ALOGI("%s need insert %ld frames\n",__func__, frames);
+
+            }
         }
     }
 
@@ -1103,30 +992,6 @@ void aml_alsa_output_close_new(void *handle) {
     aml_audio_free(alsa_handle);
 
     ALOGI("-%s()\n\n", __func__);
-}
-
-
-static size_t pcm_write_insert_zero(struct pcm *pcm, size_t bytes) {
-    if (bytes != 0 && pcm != NULL) {
-        int ret = 0;
-        void *zero = aml_audio_malloc(bytes);
-        if (zero == NULL) {
-            ALOGE("%s:%d, pcm_read fail, ret:%#x, error info:%s",
-                __func__, __LINE__, ret, strerror(errno));
-            return -1;
-        }
-        memset(zero, 0, bytes);
-        ret = pcm_write(pcm, zero, bytes);
-        if (ret < 0) {
-            const char *err_str = pcm_get_error(pcm);
-            ALOGE("%s alsa write fail when drop, err=%s", __func__, err_str);
-            /* if pcm is in suspend status, we should prepare then write */
-            if (strstr(err_str, "pipe") > 0)
-                pcm_ioctl(pcm, SNDRV_PCM_IOCTL_PREPARE);
-        }
-        free(zero);
-    }
-    return 0;
 }
 
 
