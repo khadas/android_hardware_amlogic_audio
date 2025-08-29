@@ -2661,6 +2661,24 @@ int aml_dtsx_update_runtime_params(dtsx_dec_t *dtsx_dec, struct str_parms *parms
     return ret;
 }
 
+int dtsx_decoder_flush(aml_dec_t *aml_dec) {
+    if (aml_dec == NULL) {
+        ALOGE("%s aml_dec NULL", __func__);
+        return -1;
+    }
+    dtsx_dec_t *dtsx_dec = (dtsx_dec_t *)aml_dec;
+    ring_buffer_clear(&dtsx_dec->input_ring_buf);
+    dtsx_dec->remain_size = 0;
+    dtsx_dec->frame_info.syncword = 0;
+    dtsx_dec->frame_info.syncword_pos = 0;
+    dtsx_dec->frame_info.check_pos = 0;
+    dtsx_dec->frame_info.is_little_endian = false;
+    dtsx_dec->frame_info.iec61937_data_type = 0;
+    dtsx_dec->frame_info.size = 0;
+    ALOGI("%s finish", __func__);
+    return 0;
+}
+
 aml_dec_func_t *get_dtsx_dec_func_handle(void)
 {
     aml_dec_func_t *amlDcvFunc = NULL;
@@ -2672,6 +2690,7 @@ aml_dec_func_t *get_dtsx_dec_func_handle(void)
         amlDcvFunc->f_process    = dtsx_decoder_process_patch;
         amlDcvFunc->f_config     = NULL;
         amlDcvFunc->f_info       = NULL;
+        amlDcvFunc->f_flush      = dtsx_decoder_flush;
     } else {
         AM_LOGE(" calloc amlDcvFunc:%p failed", amlDcvFunc);
         amlDcvFunc = NULL;

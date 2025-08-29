@@ -1129,6 +1129,25 @@ int dtshd_set_out_ch_internal(int ch_num)
     return ret;
 }
 
+int dca_decoder_flush(aml_dec_t *aml_dec) {
+    if (aml_dec == NULL) {
+        ALOGE("%s aml_dec NULL", __func__);
+        return -1;
+    }
+    struct dca_dts_dec *dts_dec = (struct dca_dts_dec *)aml_dec;
+    ring_buffer_clear(&dts_dec->input_ring_buf);
+    dts_dec->remain_size = 0;
+    dts_dec->half_frame_remain_size = 0;
+    dts_dec->frame_info.syncword = 0;
+    dts_dec->frame_info.syncword_pos = 0;
+    dts_dec->frame_info.check_pos = 0;
+    dts_dec->frame_info.is_little_endian = false;
+    dts_dec->frame_info.iec61937_data_type = 0;
+    dts_dec->frame_info.size = 0;
+    ALOGI("%s finish", __func__);
+    return 0;
+}
+
 aml_dec_func_t *get_dca_dec_func_handle(void)
 {
     aml_dec_func_t *amlDcvFunc = NULL;
@@ -1140,6 +1159,7 @@ aml_dec_func_t *get_dca_dec_func_handle(void)
         amlDcvFunc->f_process    = dca_decoder_process_patch;
         amlDcvFunc->f_config     = dca_decoder_config;
         amlDcvFunc->f_info       = dca_decoder_getinfo;
+        amlDcvFunc->f_flush      = dca_decoder_flush;
     } else {
         AM_LOGE(" calloc amlDcvFunc:%p failed", amlDcvFunc);
         amlDcvFunc = NULL;

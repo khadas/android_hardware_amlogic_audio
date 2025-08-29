@@ -143,7 +143,7 @@ int dca_decoder_process_patch(aml_dec_t *aml_dec, unsigned char*buffer, int byte
 */
 int dca_decoder_config(aml_dec_t *aml_dec, aml_dec_config_type_t config_type, aml_dec_config_t *aml_dec_config);
 int dca_decoder_getinfo(aml_dec_t *aml_dec, aml_dec_info_type_t info_type, aml_dec_info_t *aml_dec_info);
-
+int dca_decoder_flush(aml_dec_t *aml_dec);
 /**
 * @brief Get dtshd decoder output channel(internal use).
 * @param None
@@ -171,7 +171,6 @@ int dtshd_set_out_ch_internal(int ch_num);
 *            [fail]: -1 get output channel mask fail.
 */
 uint32_t dtshd_get_out_chmask_internal(void);
-
 aml_dec_func_t *get_dca_dec_func_handle(void);
 extern aml_dec_func_t aml_dca_func;
 
