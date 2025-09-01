@@ -763,8 +763,8 @@ static void patch_mgr_routing_by_audio_patch(struct aml_audio_device* adev, stru
         aml_audio_device_add(temp_devices, sink);
     }
 
-    //No need to do routing when start dummy_output -> earpiece
-    if (patch->sinks[0].ext.device.type != AUDIO_DEVICE_OUT_EARPIECE) {
+    //No need to do routing when start dummy_output -> fm
+    if (patch->sinks[0].ext.device.type != AUDIO_DEVICE_OUT_FM) {
         aml_audio_output_routing(adev, temp_devices);
     }
     aml_audio_device_destroy(&temp_devices);
