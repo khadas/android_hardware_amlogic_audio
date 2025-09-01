@@ -544,7 +544,7 @@
 #define  AVSYNC_MS12_DTV_HDMI_EARC_OUT_DDP_LATENCY           (-40)
 #define  AVSYNC_MS12_DTV_HDMI_OUT_PCM_LATENCY                (-60) /* if 0,  result locates at [-10, 10] */
 #define  AVSYNC_MS12_DTV_HDMI_OUT_DD_LATENCY                 (0)
-#define  AVSYNC_MS12_DTV_HDMI_OUT_DDP_LATENCY                (-30)
+#define  AVSYNC_MS12_DTV_HDMI_OUT_DDP_LATENCY                (-60)
 #define  AVSYNC_MS12_DTV_HDMI_OUT_MAT_LATENCY                (-20)
 #define  AVSYNC_MS12_DTV_SPEAKER_LATENCY                     (0)
 #define  AVSYNC_MS12_TV_DTV_SPEAKER_LATENCY                  (30)
