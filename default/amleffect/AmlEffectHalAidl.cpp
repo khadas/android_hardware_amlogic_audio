@@ -213,13 +213,26 @@ status_t AmlEffectHalAidl::createAidlConversion(std::shared_ptr<IEffect> effect,
 
 ::android::status_t AmlEffectHalAidl::processForData(void *data, size_t bytes)
 {
-    size_t frameCount = bytes / (2 * sizeof(int32_t));
-    mInBuffer->setExternalData(data);
-    mInBuffer->setFrameCount(frameCount);
+    const size_t maxSendSamples = mInBuffer->audioBuffer()->frameCount;
+    const size_t maxSendBytes = maxSendSamples * 2 * sizeof(int32_t);
+    size_t leftBytes = bytes;
+    size_t handleSize = 0;
+    size_t handleFrame = 0;
+    uint8_t *readPos = static_cast<uint8_t*>(data);
+    uint8_t *writePos = static_cast<uint8_t*>(data);
     //ALOGD("+%s() update frames:%d",__func__, frameCount);
-    mInBuffer->update(bytes);
-    process();
-    mInBuffer->commit(bytes);
+    do {
+        handleSize = std::min(maxSendBytes, leftBytes);
+        handleFrame = handleSize / (2 * sizeof(int32_t));
+        mInBuffer->setExternalData(readPos);
+        mInBuffer->setFrameCount(handleFrame);
+        mInBuffer->update(handleSize);
+        process();
+        memcpy(writePos, mInBuffer->audioBuffer()->raw, handleSize);
+        leftBytes -= handleSize;
+        readPos += handleSize;
+        writePos += handleSize;
+    } while( leftBytes > 0 );
     //ALOGD("-%s() commit frames:%d",__func__, frameCount);
     return 0;
 }
