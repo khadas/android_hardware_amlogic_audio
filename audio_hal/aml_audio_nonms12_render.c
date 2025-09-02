@@ -609,6 +609,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 
             if (!dts_pcm_direct_output && audio_is_linear_pcm(aml_dec->format) && raw_in_data->data_ch > 2 && (adev->dolby_lib_type_last == eDolbyMS12Lib)) {
                 aml_audio_stream_volume_process(stream, raw_in_data->buf, audio_bytes_per_sample(raw_in_data->data_format), raw_in_data->data_ch, raw_in_data->data_len);
+                if (is_earc_connected(adev))
+                    output_flag = AML_AUDIO_FLAG_PCM_TO_EARC;//multi ch pcm for ms12 bypass case.
                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, raw_in_data, output_flag);
             } else if (dts_pcm_direct_output) {
                 aml_audio_stream_volume_process(stream, dec_pcm_data->buf, audio_bytes_per_sample(dec_pcm_data->data_format), dec_pcm_data->data_ch, dec_pcm_data->data_len);
@@ -1083,7 +1085,7 @@ static void pcm_decoder_config_prepare(struct audio_stream_out *stream, aml_pcm_
         pcm_config->output_channel = 2;
     }
 
-    ALOGV("%s max_out_channels:%d, hdmi_descs max_channels:%d, pcm_config->output_channel:%d", __func__,
+    ALOGI("%s max_out_channels:%d, hdmi_descs max_channels:%d, pcm_config->output_channel:%d", __func__,
             pcm_config->max_out_channels, hdmi_descs->pcm_fmt.max_channels, pcm_config->output_channel);
 
     return;
