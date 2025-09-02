@@ -40,11 +40,13 @@
 #define LINEIN_DEFAULT_SAMPLE_RATE   48000
 #define LINEIN_DEFAULT_CHANNEL       2
 #define LINEIN_DEFAULT_FORMAT        PCM_FORMAT_S16_LE
-#define LINEIN_DEFAULT_PERIOD_SIZE   1024
-#define LINEIN_DEFAULT_PERIOD_COUNT  4
+#define LINEIN_DEFAULT_PERIOD_SIZE   256
+#define LINEIN_DEFAULT_PERIOD_COUNT  8
 
 #define ALOOP_DEFAULT_PERIOD_SIZE   512
 #define ALOOP_DEFAULT_PERIOD_COUNT  6
+
+#define MS12_KARAOKE_ALSA_LOW_LIMIT_FRAME   (10*48)   //10 ms
 
 /* provide data for recorder by ring_buffer/echo_reference/ALOOP and HW loopback(hw provide) */
 static int provide_data_for_recorder(struct kara_manager *kara,
@@ -1650,6 +1652,22 @@ int karaoke_set_parameters(struct audio_hw_device *dev, char *param_value)
                 aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_RUNNING);
             }
         }
+
+        /* set alsa output limit frame for low latency */
+        if (valbool) {
+            if (ms12->dolby_ms12_enable) {
+                set_ms12_alsa_limit_frame(&adev->ms12, MS12_KARAOKE_ALSA_LOW_LIMIT_FRAME);
+                AM_LOGI("karaoke on set ms12 alsa limit frame to %d", MS12_KARAOKE_ALSA_LOW_LIMIT_FRAME);
+            }
+        } else {
+            if (ms12->dolby_ms12_enable
+                && !karaoke_get_on(&adev->usb_audio.karaoke)
+                && !karaoke_get_on(&adev->linein_karaoke)) {
+                set_ms12_alsa_limit_frame(&adev->ms12, MS12_ALSA_DEFAULT_LIMIT_FRAME);
+                AM_LOGI("karaoke off set ms12 alsa limit frame to %d", MS12_ALSA_DEFAULT_LIMIT_FRAME);
+            }
+        }
+
         return 0;
     }
     /* karaoke debug */
