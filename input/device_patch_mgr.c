@@ -1174,6 +1174,10 @@ int patch_mgr_release_patch(struct aml_audio_device *aml_dev, aml_audio_patch_ha
                 list_for_each(node, &pm_tmp->patch_list) {
                     struct audio_patch_set* patch_set_tmp = node_to_item(node, struct audio_patch_set, list_node);
                     struct audio_patch* patch_tmp = &patch_set_tmp->audio_patch;
+                    // Note: Audio routing switch function removed
+                    // Reason: Frequent Speaker↔EARC switching breaks Netflix continuous output
+                    // Impact: Audio stream discontinuity, audio gaps
+#if 0
                     if (patch_tmp->id != handle && patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE) {
                         AM_LOGI("routing output device now");
                         /* mix->dev(primary output) is not working, mix->dev(direct...) is working,
@@ -1182,6 +1186,7 @@ int patch_mgr_release_patch(struct aml_audio_device *aml_dev, aml_audio_patch_ha
                         patch_mgr_routing_by_audio_patch(aml_dev, patch_tmp);
                         break;
                     }
+#endif
                 }
                 release_patchlist_mgr_lock(patch_manager);
             }
