@@ -155,7 +155,7 @@ void set_ms12_content_dialogue_enhancer(struct audio_stream_out *stream __unused
     return;
 }
 
-void set_ms12_aac_default_dialnorm(struct audio_stream_out *stream __unused, int level __unused)
+void set_ms12_aac_default_dialnorm(struct audio_stream_out *stream __unused, float level __unused)
 {
     return;
 }

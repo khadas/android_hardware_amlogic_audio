@@ -846,7 +846,7 @@ void set_ms12_content_dialogue_enhancer(struct audio_stream_out *stream, int* co
              stream, aml_out->ms12_dec_handle, content_de[0], content_de[1], ret);
 }
 
-void set_ms12_aac_default_dialnorm(struct audio_stream_out *stream, int level)
+void set_ms12_aac_default_dialnorm(struct audio_stream_out *stream, float level)
 {// -dn
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
@@ -854,7 +854,10 @@ void set_ms12_aac_default_dialnorm(struct audio_stream_out *stream, int level)
     int dn = 92;
     int ret = -1;
     if (ms12 && aml_out->ms12_dec_handle) {
-        dn = level * (-4);
+        dn = (int)(level * (-4));
+        if (dn > 127) {
+            dn = 127;
+        }
         ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_HEAAC_DEFAULT_DIALNORM, &dn, sizeof(dn));
     }
     ALOGI("stream:%p ms12_dec_handle:%p set dn to %d. ret %d",
@@ -893,6 +896,15 @@ void set_ms12_decoder_continuous_mute(struct audio_stream_out *stream, int mute)
     }
     ALOGI("stream:%p ms12_dec_handle:%p set decoder continuous mute %d. ret %d",
              stream, aml_out->ms12_dec_handle, mute, ret);
+}
+
+static int get_heaac_default_dialnorm(void)
+{
+    char prop_value[PROPERTY_VALUE_MAX];
+    int ret = 0;
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    ret = property_get_int32("vendor.media.audio.ms12.dn", (int)(adev->loudness_level * (-4)));
+    return ret;
 }
 
 void set_ms12_decoder_parameters(struct aml_audio_device *adev, char * parm)
@@ -5921,10 +5933,6 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         set_ms12_ac4_short_prog_identifier(stream, ac4_short_prog_id);
     }
 
-    if (hal_internal_format == AUDIO_FORMAT_AAC || hal_internal_format == AUDIO_FORMAT_AAC_LATM) {
-        set_ms12_aac_default_dialnorm(stream, adev->loudness_level);
-    }
-
     set_start_threshold_for_ms12(aml_out);
 
     set_ms12_content_volume_leveler(stream, adev->ms12.dap_leveler);
@@ -5958,7 +5966,15 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
 
 
     if (hal_internal_format == AUDIO_FORMAT_AAC || hal_internal_format == AUDIO_FORMAT_AAC_LATM) {
-        //dolby_ms12_set_heaac_default_dialnorm_value(adev->loudness_level);
+        float current_dn = (float)adev->loudness_level;
+        float new_dn = (float)(0 - get_heaac_default_dialnorm())/4;
+
+        if (!is_float_equal(current_dn, new_dn)) {
+            current_dn = new_dn;
+        }
+        ALOGI("+%s() current_dn %f\n", __FUNCTION__, current_dn);
+        set_ms12_aac_default_dialnorm(stream, current_dn);
+
     }
 
 #ifdef ENABLE_DVB_PATCH
