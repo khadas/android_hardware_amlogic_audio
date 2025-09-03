@@ -26,10 +26,12 @@ LOCAL_C_INCLUDES := \
     hardware/amlogic/audio/utils/ini/include \
     hardware/libhardware/include/hardware \
     hardware/libhardware/include \
+    hardware/amlogic/audio/vendor_process/include \
     system/media/audio/include \
     system/media/audio_utils/include \
 
 LOCAL_SRC_FILES += Virtualsurround.cpp
+LOCAL_SRC_FILES += ../../aml_effect_util.cpp
 
 LOCAL_LDLIBS   +=  -llog
 ifeq ($(shell test $(PLATFORM_SDK_VERSION) -ge 26 && echo OK),OK)

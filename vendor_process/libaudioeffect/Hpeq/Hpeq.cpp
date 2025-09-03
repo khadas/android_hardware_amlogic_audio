@@ -39,6 +39,7 @@
 
 #include "IniParser.h"
 #include "Hpeq.h"
+#include "aml_effect_util.h"
 
 extern "C" {
 
@@ -81,6 +82,8 @@ typedef enum {
     HPEQ_PARAM_EFFECT_MODE,
     HPEQ_PARAM_EFFECT_CUSTOM,
     HPEQ_PARAM_EFFECT_CUSTOM_ALL,
+    HPEQ_PARAM_EFFECT_LEVEL_RANGE_MIN,
+    HPEQ_PARAM_EFFECT_LEVEL_RANGE_MAX,
 } HPEQparams;
 
 typedef struct HPEQcfg_s {
@@ -101,6 +104,8 @@ typedef struct HPEQdata_s {
     int32_t       mode_num;
     int32_t       band_num;
     int32_t       data_num;
+    int32_t       level_range_min;
+    int32_t       level_range_max;
 } HPEQdata;
 
 typedef struct HPEQContext_s {
@@ -148,39 +153,7 @@ const int32_t default_usr_cfg_9_band[] = {
 int HPEQ_get_ini_file(char *ini_name, int size)
 {
     int result = -1;
-    char model_name[50] = {0};
-    IniParser* pIniParser = NULL;
-    const char *ini_value = NULL;
-    const char *filename = MODEL_SUM_DEFAULT_PATH;
-
-    get_model_name(model_name, sizeof(model_name));
-    pIniParser = new IniParser();
-    if (pIniParser->parse(filename) < 0) {
-        ALOGW("%s: Load INI file -> %s Failed", __FUNCTION__, filename);
-        goto exit;
-    }
-
-    ini_value = pIniParser->GetString(model_name, "AMLOGIC_AUDIO_EFFECT_INI_PATH", AUDIO_EFFECT_DEFAULT_PATH);
-    if (ini_value == NULL) {
-        if (access(AUDIO_EFFECT_DEFAULT_PATH, F_OK) == -1) {
-            ALOGD("%s: Failed to access default INI File:%s", __FUNCTION__, AUDIO_EFFECT_DEFAULT_PATH);
-            goto exit;
-        }
-        ini_value = AUDIO_EFFECT_DEFAULT_PATH;
-    } else {
-        if (access(ini_value, F_OK) == -1) {
-            ALOGD("%s: Failed to access specified INI File:%s for model:%s", __FUNCTION__, ini_value, model_name);
-            goto exit;
-        }
-    }
-
-    ALOGD("%s: INI File -> %s", __FUNCTION__, ini_value);
-    strncpy(ini_name, ini_value, size);
-
-    result = 0;
-exit:
-    delete pIniParser;
-    pIniParser = NULL;
+    result = get_ini_value_from_model_file(ini_name, size, "AMLOGIC_AUDIO_EFFECT_INI_PATH");
     return result;
 }
 
@@ -235,7 +208,6 @@ int HPEQ_load_ini_file(HPEQContext *pContext)
     ALOGD("%s: enable -> %s", __FUNCTION__, ini_value);
     data->enable = atoi(ini_value);
 
-
     ini_value = pIniParser->GetString("Hpeq", "hpeq_modenum", "6");
     if (ini_value == NULL)
         goto error;
@@ -254,6 +226,19 @@ int HPEQ_load_ini_file(HPEQContext *pContext)
     result = HPEQ_parse_mode_config(pContext, data->mode_num, data->band_num, ini_value);
     data->data_num = data->mode_num * data->band_num;
     result = 0;
+
+    ini_value = pIniParser->GetString("Hpeq", "level_range_min", "-10");
+    if (ini_value == NULL)
+        goto error;
+    ALOGD("%s: sound level min -> %s", __FUNCTION__, ini_value);
+    data->level_range_min = atoi(ini_value);
+
+    ini_value = pIniParser->GetString("Hpeq", "level_range_max", "-10");
+    if (ini_value == NULL)
+        goto error;
+    ALOGD("%s: sound level max -> %s", __FUNCTION__, ini_value);
+    data->level_range_max = atoi(ini_value);
+
 error:
     ALOGD("%s: %s", __FUNCTION__, result == 0 ? "successful" : "failed");
     delete pIniParser;
@@ -413,6 +398,24 @@ int HPEQ_getParameter(HPEQContext *pContext, void *pParam, size_t *pValueSize, v
             ALOGV("get eq data %d: %d ",i,((signed char *) pValue)[i]);
         }
     break;
+    case HPEQ_PARAM_EFFECT_LEVEL_RANGE_MIN:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = data->level_range_min;
+        *(int32_t *) pValue = value;
+        ALOGD("%s: Get level range min -> %d", __FUNCTION__, value);
+        break;
+    case HPEQ_PARAM_EFFECT_LEVEL_RANGE_MAX:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = data->level_range_max;
+        *(int32_t *) pValue = value;
+        ALOGD("%s: Get level range max -> %d", __FUNCTION__, value);
+        break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
         return -EINVAL;
@@ -450,6 +453,11 @@ int HPEQ_setParameter(HPEQContext *pContext, void *pParam, void *pValue)
                 ALOGD("%s: realloc success", __FUNCTION__);
             }
         }
+        if (data->band_num == value) {
+            ALOGE("%s: band_num = %d not changed, return!", __FUNCTION__, data->band_num);
+            return 0;
+        }
+
         data->band_num = value;
         if (data->band_num == HPEQ_5_BAND) {
             memcpy((void *) data->usr_cfg, (void *) &default_usr_cfg_5_band,

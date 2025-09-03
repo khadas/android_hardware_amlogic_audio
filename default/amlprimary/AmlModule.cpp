@@ -34,6 +34,7 @@
 #include <android/binder_manager.h>
 
 #include <aml_android_utils.h>
+#include "SystemControlClient.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;

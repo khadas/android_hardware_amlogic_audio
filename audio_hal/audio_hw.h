@@ -83,6 +83,8 @@
 #include "aml_avsync_sampler.h"
 #include "channel_map.h"
 
+#include "../vendor_process/include/aml_effect_util.h"
+
 /* number of frames per period */
 /*
  * change DEFAULT_PERIOD_SIZE from 1024 to 512 for passing CTS
@@ -489,6 +491,7 @@ struct aml_audio_device {
     bool mix_init_flag;
     struct eq_drc_data eq_data;
     bool eq_drc_inited;
+    struct aq_default_setting_t aq_default_setting;
     /*used for high precision A/V from amlogic amadec decoder*/
     unsigned first_apts;
     /*

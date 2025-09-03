@@ -23,6 +23,6 @@
 
 #define MODEL_SUM_OTT_DEFAULT_PATH "/vendor/etc/audio_config/model_sum.ini"
 
-int get_model_name(char *model_name, int size);
+int get_model_name_ext(char *model_name, int size);
 
 #endif

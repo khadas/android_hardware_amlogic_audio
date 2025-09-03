@@ -34,7 +34,7 @@
 
 #include "LibAudioEffect.h"
 
-int get_model_name(char *model_name, int size)
+int get_model_name_ext(char *model_name, int size)
 {
     int ret = -1;
     char node[PROPERTY_VALUE_MAX];

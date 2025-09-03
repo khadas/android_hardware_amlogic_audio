@@ -41,6 +41,7 @@
 #include "aml_android_aidl_utils.h"
 #include "IniParser.h"
 #include "Virtualx.h"
+#include "aml_effect_util.h"
 
 using namespace android;
 
@@ -520,43 +521,10 @@ const char *VXDialogClarityModestr[DC_MODE_MUM] = {"OFF", "LOW", "HIGH"};
 const char *VXSurroundModestr[TS_MODE_MUM] = {"OFF", "ON"};
 static int dump(vxContext *pContext);
 
-
 static int Virtualx_get_ini_file(char *ini_name, int size)
 {
     int result = -1;
-    char model_name[50] = {0};
-    IniParser* pIniParser = NULL;
-    const char *ini_value = NULL;
-    const char *filename = MODEL_SUM_DEFAULT_PATH;
-
-    get_model_name(model_name, sizeof(model_name));
-    pIniParser = new IniParser();
-    if (pIniParser->parse(filename) < 0) {
-        ALOGW("%s: Load INI file -> %s Failed", __FUNCTION__, filename);
-        goto exit;
-    }
-
-    ini_value = pIniParser->GetString(model_name, "AMLOGIC_AUDIO_EFFECT_INI_PATH", AUDIO_EFFECT_DEFAULT_PATH);
-    if (ini_value == NULL) {
-        if (access(AUDIO_EFFECT_DEFAULT_PATH, F_OK) == -1) {
-            ALOGD("%s: Failed to access default INI File:%s", __FUNCTION__, AUDIO_EFFECT_DEFAULT_PATH);
-            goto exit;
-        }
-        ini_value = AUDIO_EFFECT_DEFAULT_PATH;
-    } else {
-        if (access(ini_value, F_OK) == -1) {
-            ALOGD("%s: Failed to access specified INI File:%s for model:%s", __FUNCTION__, ini_value, model_name);
-            goto exit;
-        }
-    }
-
-    ALOGD("%s: INI File -> %s", __FUNCTION__, ini_value);
-    strncpy(ini_name, ini_value, size);
-
-    result = 0;
-exit:
-    delete pIniParser;
-    pIniParser = NULL;
+    result = get_ini_value_from_model_file(ini_name, size, "AMLOGIC_AUDIO_EFFECT_INI_PATH");
     return result;
 }
 

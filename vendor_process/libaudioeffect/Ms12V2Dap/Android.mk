@@ -26,12 +26,13 @@ LOCAL_C_INCLUDES := \
     hardware/libhardware/include \
     system/media/audio/include \
     vendor/amlogic/frameworks/av/libaudioeffect/Utility \
+    hardware/amlogic/audio/vendor_process/include \
     system/core/libutils/include \
     hardware/amlogic/audio/audio_hal \
     hardware/amlogic/audio/utils/cJSON \
 
 LOCAL_SRC_FILES := ms12v2_dap_wrapper.cpp
-LOCAL_SRC_FILES += ../Utility/LibAudioEffect.c
+LOCAL_SRC_FILES += ../../aml_effect_util.cpp
 
 LOCAL_CFLAGS += -O2
 

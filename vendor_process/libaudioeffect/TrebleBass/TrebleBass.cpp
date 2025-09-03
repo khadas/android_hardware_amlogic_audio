@@ -37,11 +37,14 @@
 
 #include "IniParser.h"
 #include "TrebleBass.h"
+#include "aml_effect_util.h"
 
 extern "C" {
 
 #include "aml_treble_bass.h"
-#include "../Utility/LibAudioEffect.h"
+
+#define TREBLEBASS_PARAM_BASS_LEVEL_MIN    (-10)
+#define TREBLEBASS_PARAM_BASS_LEVEL_MAX    (10)
 
 // effect_handle_t interface implementation for treblebass effect
 extern const struct effect_interface_s TrebleBassInterface;
@@ -70,11 +73,19 @@ typedef enum {
     TREBLEBASS_PARAM_BASS_LEVEL,
     TREBLEBASS_PARAM_TREBLE_LEVEL,
     TREBLEBASS_PARAM_ENABLE,
+    TREBLEBASS_PARAM_BASS_LEVEL_DEFAULT,
+    TREBLEBASS_PARAM_TREBLE_LEVEL_DEFAULT,
+    TREBLEBASS_PARAM_LEVEL_RANGE_MIN,
+    TREBLEBASS_PARAM_LEVEL_RANGE_MAX,
 } TREBLEBASSParams;
 
 typedef struct TrebleBasscfg_s {
     int32_t     bass_level;
+    int32_t     bass_level_default;
     int32_t     treble_level;
+    int32_t     treble_level_default;
+    int32_t     level_range_min;
+    int32_t     level_range_max;
     float       bass_gain;
     float       treble_gain;
 } TrebleBasscfg;
@@ -97,39 +108,7 @@ const char *TREBLEBASSStatusstr[] = {"Disable", "Enable"};
 int TrebleBass_get_ini_file(char *ini_name, int size)
 {
     int result = -1;
-    char model_name[50] = {0};
-    IniParser* pIniParser = NULL;
-    const char *ini_value = NULL;
-    const char *filename = MODEL_SUM_DEFAULT_PATH;
-
-    get_model_name(model_name, sizeof(model_name));
-    pIniParser = new IniParser();
-    if (pIniParser->parse(filename) < 0) {
-        ALOGW("%s: Load INI file -> %s Failed", __FUNCTION__, filename);
-        goto exit;
-    }
-
-    ini_value = pIniParser->GetString(model_name, "AMLOGIC_AUDIO_EFFECT_INI_PATH", AUDIO_EFFECT_DEFAULT_PATH);
-    if (ini_value == NULL) {
-        if (access(AUDIO_EFFECT_DEFAULT_PATH, F_OK) == -1) {
-            ALOGD("%s: Failed to access default INI File:%s", __FUNCTION__, AUDIO_EFFECT_DEFAULT_PATH);
-            goto exit;
-        }
-        ini_value = AUDIO_EFFECT_DEFAULT_PATH;
-    } else {
-        if (access(ini_value, F_OK) == -1) {
-            ALOGD("%s: Failed to access specified INI File:%s for model:%s", __FUNCTION__, ini_value, model_name);
-            goto exit;
-        }
-    }
-
-    ALOGD("%s: INI File -> %s", __FUNCTION__, ini_value);
-    strncpy(ini_name, ini_value, size);
-
-    result = 0;
-exit:
-    delete pIniParser;
-    pIniParser = NULL;
+    result = get_ini_value_from_model_file(ini_name, size, "AMLOGIC_AUDIO_EFFECT_INI_PATH");
     return result;
 }
 
@@ -150,11 +129,46 @@ int TrebleBass_load_ini_file(TREBLEBASSContext *pContext)
         ALOGD("%s: %s load failed", __FUNCTION__, ini_name);
         goto error;
     }
+
     ini_value = pIniParser->GetString("TrebleBass", "treble_bass_enable", "1");
-    if (ini_value == NULL)
+    if (ini_value == NULL) {
+        ALOGD("%s: failed to parse treble_bass_enable", __FUNCTION__);
         goto error;
+    }
     ALOGD("%s: enable -> %s", __FUNCTION__, ini_value);
     data->enable = atoi(ini_value);
+
+    ini_value = pIniParser->GetString("TrebleBass", "treble_level_default", "0");
+    if (ini_value == NULL) {
+        ALOGD("%s: failed to parse treble_level_default", __FUNCTION__);
+        goto error;
+    }
+    ALOGD("%s: treble_default -> %s", __FUNCTION__, ini_value);
+    data->tbcfg.treble_level_default = atoi(ini_value);
+
+    ini_value = pIniParser->GetString("TrebleBass", "bass_level_default", "0");
+    if (ini_value == NULL) {
+        ALOGD("%s: failed to parse bass_level_default", __FUNCTION__);
+        goto error;
+    }
+    ALOGD("%s: bass_default -> %s", __FUNCTION__, ini_value);
+    data->tbcfg.bass_level_default = atoi(ini_value);
+
+    ini_value = pIniParser->GetString("TrebleBass", "level_range_min", "-10");
+    if (ini_value == NULL) {
+        ALOGD("%s: failed to parse treble_bass_level_range_min", __FUNCTION__);
+        goto error;
+    }
+    ALOGD("%s: treble_bass_level_range_min -> %s", __FUNCTION__, ini_value);
+    data->tbcfg.level_range_min = atoi(ini_value);
+
+    ini_value = pIniParser->GetString("TrebleBass", "level_range_max", "10");
+    if (ini_value == NULL) {
+        ALOGD("%s: failed to parse treble_bass_level_range_max", __FUNCTION__);
+        goto error;
+    }
+    ALOGD("%s: treble_bass_level_range_max -> %s", __FUNCTION__, ini_value);
+    data->tbcfg.level_range_max = atoi(ini_value);
 
     result = 0;
 error:
@@ -231,6 +245,14 @@ int TrebleBass_getParameter(TREBLEBASSContext *pContext, void *pParam, size_t *p
         *(int32_t *) pValue = tbcfg->bass_level;
         ALOGD("%s: Get Bass -> %d level", __FUNCTION__, tbcfg->bass_level);
         break;
+    case TREBLEBASS_PARAM_BASS_LEVEL_DEFAULT:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        *(int32_t *) pValue = tbcfg->bass_level_default;
+        ALOGD("%s: Get Bass default -> %d level", __FUNCTION__, tbcfg->bass_level_default);
+        break;
     case TREBLEBASS_PARAM_TREBLE_LEVEL:
         if (*pValueSize < sizeof(int32_t)) {
             *pValueSize = 0;
@@ -238,6 +260,14 @@ int TrebleBass_getParameter(TREBLEBASSContext *pContext, void *pParam, size_t *p
         }
         *(int32_t *) pValue = tbcfg->treble_level;
         ALOGD("%s: Get Treble -> %d level", __FUNCTION__, tbcfg->treble_level);
+        break;
+    case TREBLEBASS_PARAM_TREBLE_LEVEL_DEFAULT:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        *(int32_t *) pValue = tbcfg->treble_level_default;
+        ALOGD("%s: Get Treble default -> %d level", __FUNCTION__, tbcfg->treble_level_default);
         break;
     case TREBLEBASS_PARAM_ENABLE:
         if (*pValueSize < sizeof(int32_t)) {
@@ -247,6 +277,24 @@ int TrebleBass_getParameter(TREBLEBASSContext *pContext, void *pParam, size_t *p
         value = data->enable;
         *(int32_t *) pValue = value;
         ALOGD("%s: Get status -> %s", __FUNCTION__, TREBLEBASSStatusstr[value]);
+        break;
+    case TREBLEBASS_PARAM_LEVEL_RANGE_MIN:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = tbcfg->level_range_min;
+        *(int32_t *) pValue = value;
+        ALOGD("%s: Get level range min -> %d", __FUNCTION__, value);
+        break;
+    case TREBLEBASS_PARAM_LEVEL_RANGE_MAX:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = tbcfg->level_range_max;
+        *(int32_t *) pValue = value;
+        ALOGD("%s: Get level range min -> %d", __FUNCTION__, value);
         break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
@@ -266,24 +314,24 @@ int TrebleBass_setParameter(TREBLEBASSContext *pContext, void *pParam, void *pVa
     switch (param) {
     case TREBLEBASS_PARAM_BASS_LEVEL:
         value = *(int32_t *)pValue;
-        if (value < 0 || value > 100) {
+        if (value < -10 || value > 10) {
             ALOGE("invalid parameter %d\n", value);
             return -EINVAL;
         }
         tbcfg->bass_level = value;
-        tbcfg->bass_gain = ((float)value - 50)/5; //-10dB~10dB
+        tbcfg->bass_gain = (float)value; //-10dB~10dB
         audio_Treble_Bass_init(tbcfg->bass_gain, tbcfg->treble_gain);
         ALOGD("%s: Set Bass -> %fdB, Treble -> %fdB, value %d",
                 __FUNCTION__, tbcfg->bass_gain, tbcfg->treble_gain, value);
         break;
     case TREBLEBASS_PARAM_TREBLE_LEVEL:
         value = *(int32_t *)pValue;
-        if (value < 0 || value > 100) {
+        if (value < -10 || value > 10) {
             ALOGE("invalid parameter %d\n", value);
             return -EINVAL;
         }
         tbcfg->treble_level = value;
-        tbcfg->treble_gain = ((float)value - 50)/5; //-10dB~10dB
+        tbcfg->treble_gain = (float)value; //-10dB~10dB
         audio_Treble_Bass_init(tbcfg->bass_gain, tbcfg->treble_gain);
         ALOGD("%s: Set Bass -> %fdB, Treble -> %fdB, value %d",
                 __FUNCTION__, tbcfg->bass_gain, tbcfg->treble_gain, value);

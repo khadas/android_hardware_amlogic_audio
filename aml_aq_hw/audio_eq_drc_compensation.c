@@ -41,6 +41,7 @@
 #include "../vendor_process/libaudioeffect/Utility/LibAudioEffect.h"
 #include "aml_audio_ai_core.h"
 #include "aml_audio_ai_config.h"
+#include "aml_effect_util.h"
 
 #undef  LOG_TAG
 #define LOG_TAG  "audio_hw_aq"
@@ -416,8 +417,6 @@ int ext_req_val_set(struct eq_drc_data *pdata, int amp_num)
 int eq_drc_init(struct eq_drc_data *pdata)
 {
     int i, ret;
-    char model_name[50] = {0};
-    const char *filename = NULL;
     alsa_codec_info_type_t codec_index = codec_null;
     int ini_file_index = 0;
 
@@ -435,21 +434,8 @@ int eq_drc_init(struct eq_drc_data *pdata)
     pdata->aed_master_volume = -1;
     pdata->eq_enable_setting = true;
 
-    ret = get_model_name(model_name, sizeof(model_name));
-    if (ret < 0) {
-        goto func_exit;
-    }
-    if (((access(MODEL_SUM_DEFAULT_PATH, F_OK)) != -1)) {
-        filename = MODEL_SUM_DEFAULT_PATH;
-    } else if (((access(MODEL_SUM_OTT_DEFAULT_PATH, F_OK)) != -1)) {
-        filename = MODEL_SUM_OTT_DEFAULT_PATH;
-    } else {
-        ALOGW("%s: model_sum.ini does not exist", __FUNCTION__);
-        goto func_exit;
-    }
-    ALOGD("%s: %s exist", __FUNCTION__, filename);
     /* parse amlogic ini file with default value : ini_file_index */
-    ret = parse_audio_sum(filename, model_name, &dev_cfg[ini_file_index]);
+    ret = parse_audio_sum(NULL/*model_file*/, NULL/*model_name*/, &dev_cfg[ini_file_index]);
     if (ret == 0) {
         ret = parse_audio_gain(dev_cfg[ini_file_index].ini_file, pdata);
         if (ret < 0 ) {
@@ -496,7 +482,7 @@ int eq_drc_init(struct eq_drc_data *pdata)
         ini_file_index = 1;
     else
         ini_file_index = 2;
-    ret = parse_audio_sum(filename, model_name, &dev_cfg[ini_file_index]);
+    ret = parse_audio_sum(NULL/*model_file*/, NULL/*model_name*/, &dev_cfg[ini_file_index]);
     if (ret == 0) {
         parse_AMP_name(dev_cfg[ini_file_index].ini_file, pdata);
         parse_AMP_num(dev_cfg[ini_file_index].ini_file, pdata);
@@ -519,6 +505,10 @@ int eq_drc_init(struct eq_drc_data *pdata)
             ext_req_val_set(pdata, i);
         }
     }
+
+    //parser default value for sound effect stored in INI file
+    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
+    ret = parse_default_effect_setting(&adev->aq_default_setting);
 
 func_exit:
     //get default volume for aed module in init function.
@@ -704,8 +694,85 @@ int get_AQ_parameters(const struct audio_hw_device *dev, char *temp_buf, const c
         sprintf(temp_buf, "aq_tuning_apre_av=%f", val);
         goto exit;
     }
-
-    return -1;
+    parm = strstr(keys, "aq_tuning_apre_media");
+    if (parm) {
+        val = AmplToDb(adev->eq_data.s_gain.media);
+        sprintf(temp_buf, "aq_tuning_apre_av=%f", val);
+        goto exit;
+    }
+    //default effect settings from INI
+    parm = strstr(keys, "aq_tuning_sound_mode_default");
+    if (parm) {
+        value = adev->aq_default_setting.sound_mode_default;
+        sprintf(temp_buf, "aq_tuning_sound_mode_default=%d", value);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_avl_enable");
+    if (parm) {
+        value = adev->aq_default_setting.avl_enable;
+        sprintf(temp_buf, "aq_tuning_avl_enable=%d", value);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_avl_volume_level_default");
+    if (parm) {
+        value = adev->aq_default_setting.avl_volume_level_default;
+        sprintf(temp_buf, "aq_tuning_avl_volume_level_default=%d", value);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_avl_limiter_post_gain");
+    if (parm) {
+        value = adev->aq_default_setting.avl_limiter_post_gain;
+        sprintf(temp_buf, "aq_tuning_avl_limiter_post_gain=%d", value);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_digital_format_default");
+    if (parm) {
+        value = adev->aq_default_setting.digital_format_default;
+        sprintf(temp_buf, "aq_tuning_digital_format_default=%d", value);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_speaker_delay_default");
+    if (parm) {
+        value = adev->aq_default_setting.speaker_delay_default;
+        sprintf(temp_buf, "aq_tuning_speaker_delay_default=%d", value);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_dmx_mode_default");
+    if (parm) {
+        value = adev->aq_default_setting.dmx_mode_default;
+        sprintf(temp_buf, "aq_tuning_dmx_mode_default=%d", value);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_dialog_mode_default");
+    if (parm) {
+        value = adev->aq_default_setting.dialog_mode_default;
+        sprintf(temp_buf, "aq_tuning_dialog_mode_default=%d", value);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_media_volume_default");
+    if (parm) {
+        value = adev->aq_default_setting.media_volume_default;
+        sprintf(temp_buf, "aq_tuning_media_volume_default=%d", value);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_system_volume_default");
+    if (parm) {
+        value = adev->aq_default_setting.system_volume_default;
+        sprintf(temp_buf, "aq_tuning_system_volume_default=%d", value);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_basic_processing");
+    if (parm) {
+        value = adev->aq_default_setting.basic_processing_default;
+        sprintf(temp_buf, "aq_tuning_basic_processing=%d", value);
+        goto exit;
+    }
+    parm = strstr(keys, "aq_tuning_dual_effect_mode");
+    if (parm) {
+        value = adev->aq_default_setting.dual_effect_mode_default;
+        sprintf(temp_buf, "aq_tuning_dual_effect_mode=%d", value);
+        goto exit;
+    }
 exit:
     ALOGI("%s(), [%s]", __func__, temp_buf);
     return 0;

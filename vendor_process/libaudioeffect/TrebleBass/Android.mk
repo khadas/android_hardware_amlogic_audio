@@ -20,10 +20,11 @@ LOCAL_C_INCLUDES := \
     hardware/amlogic/audio/utils/ini/include \
     hardware/libhardware/include/hardware \
     hardware/libhardware/include \
+    hardware/amlogic/audio/vendor_process/include \
     system/media/audio/include
 
 LOCAL_SRC_FILES += TrebleBass.cpp
-LOCAL_SRC_FILES += ../Utility/LibAudioEffect.c
+LOCAL_SRC_FILES += ../../aml_effect_util.cpp
 
 LOCAL_LDFLAGS_arm  += $(LOCAL_PATH)/libAmlTrebleBass.a
 LOCAL_LDFLAGS_arm64 += $(LOCAL_PATH)/libAmlTrebleBass64.a

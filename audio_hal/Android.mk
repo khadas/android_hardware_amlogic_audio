@@ -108,6 +108,8 @@ include $(BUILD_PREBUILT)
         ../vendor_process/AmlEffectInfo.cpp \
         ../vendor_process/aml_audio_peq.c \
         ../vendor_process/aml_volume_ease.c \
+        ../vendor_process/audio_post_process.c \
+        ../vendor_process/aml_effect_util.cpp \
         ../aml_aq_hw/audio_eq_drc_compensation.c \
         ../aml_aq_hw/audio_eq_drc_parser.c \
         ../aml_aq_hw/ini/dictionary.c \
@@ -217,6 +219,8 @@ include $(BUILD_PREBUILT)
         libaudiofoundation \
         libprocessgroup \
         libamlchannelmap
+        libsystemcontrolservice \
+        vendor.amlogic.hardware.systemcontrol-V1-ndk \
 
     LOCAL_STATIC_LIBRARIES += \
         libAudioSignalProcess

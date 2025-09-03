@@ -23,6 +23,7 @@ LOCAL_C_INCLUDES := \
     hardware/amlogic/audio/decoder/include \
     hardware/libhardware/include/hardware \
     hardware/libhardware/include \
+    hardware/amlogic/audio/vendor_process/include \
     system/media/audio/include \
     system/core/libutils/include
 
@@ -34,7 +35,7 @@ else
     LOCAL_SRC_FILES := Virtualx_v4.cpp
 endif
 
-LOCAL_SRC_FILES += ../Utility/LibAudioEffect.c
+LOCAL_SRC_FILES += ../../aml_effect_util.cpp
 
 LOCAL_CFLAGS += -O2
 LOCAL_CFLAGS += -DANDROID_PLATFORM_SDK_VERSION=$(PLATFORM_SDK_VERSION)

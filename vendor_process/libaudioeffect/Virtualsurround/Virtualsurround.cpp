@@ -45,6 +45,9 @@
 #include "VectorArithmetic.h"
 #include "CompLim.h"
 
+#include "IniParser.h"
+#include "aml_effect_util.h"
+
 extern "C"{
 
 #define MAX_INTERNAL_BLOCKSIZE 8128   /* Maximum multiple of 64  below 8191*/
@@ -79,11 +82,15 @@ enum Virtualsurround_state_e {
 typedef enum {
     VIRTUALSURROUND_PARAM_ENABLE,
     VIRTUALSURROUND_PARAM_EFFECTLEVEL,
+    VIRTUALSURROUND_PARAM_EFFECTLEVEL_DEFAULT,
+    VIRTUALSURROUND_PARAM_ENABLE_DEFAULT,
 } Virtualsurroundparams;
 
 typedef struct Virtualsurroundcfg_s {
     int  enable;
     int  effectlevel;
+    int  enable_default;
+    int  effect_level_default;
 } Virtualsurroundcfg;
 
 typedef struct Virtualsurrounddata_s {
@@ -103,6 +110,56 @@ typedef struct VirtualsurroundContext_s {
 } VirtualsurroundContext;
 
 const char *VirtualsurroundStatusstr[] = {"Disable", "Enable"};
+
+int Virtualsurround_get_ini_file(char *ini_name, int size)
+{
+    int result = -1;
+    result = get_ini_value_from_model_file(ini_name, size, "AMLOGIC_AUDIO_EFFECT_INI_PATH");
+    return result;
+}
+
+int Virtualsurround_load_ini_file(VirtualsurroundContext *pContext)
+{
+    int result = -1;
+    char ini_name[100] = {0};
+    const char *ini_value = NULL;
+    Virtualsurrounddata *data = &pContext->gVirtualsurrounddata;
+    IniParser* pIniParser = NULL;
+
+    if (Virtualsurround_get_ini_file(ini_name, sizeof(ini_name)) < 0)
+        goto error;
+
+    pIniParser = new IniParser();
+    if (pIniParser->parse((const char *)ini_name) < 0) {
+        ALOGD("%s: %s load failed", __FUNCTION__, ini_name);
+        goto error;
+    }
+    ini_value = pIniParser->GetString("VirtualSurround", "VS_enable", "1");
+    if (ini_value == NULL)
+        goto error;
+    ALOGD("%s: enable -> %s", __FUNCTION__, ini_value);
+    data->tbcfg.enable = atoi(ini_value);
+
+    ini_value = pIniParser->GetString("VirtualSurround", "VS_enable_default", "1");
+    if (ini_value == NULL)
+        goto error;
+    ALOGD("%s: enable default -> %s", __FUNCTION__, ini_value);
+    data->tbcfg.enable_default = atoi(ini_value);
+
+    ini_value = pIniParser->GetString("VirtualSurround", "Surround_level_default", "50");
+    if (ini_value == NULL)
+        goto error;
+    ALOGD("%s: effect level default -> %s", __FUNCTION__, ini_value);
+    data->tbcfg.effect_level_default = atoi(ini_value);
+    data->tbcfg.effectlevel = data->tbcfg.effect_level_default;
+    result = 0;
+
+error:
+    ALOGD("%s: %s", __FUNCTION__, result == 0 ? "successful" : "failed");
+    delete pIniParser;
+    pIniParser = NULL;
+    return result;
+}
 
 int Virtualsurround_init(VirtualsurroundContext *pContext) {
     LVCS_ReturnStatus_en LVCS_Status;
@@ -137,11 +194,17 @@ int Virtualsurround_init(VirtualsurroundContext *pContext) {
     CS_Params->CompressorMode = LVM_MODE_ON;
     CS_Params->SampleRate  = LVM_FS_48000;
     CS_Params->NrChannels = LVC_CHANNELS;
-    CS_Params->EffectLevel = 32767; /* 0~32767 */
     CS_Params->ReverbLevel = 0;
+    //CS_Params->EffectLevel = 32767; /* 0~32767 */
+    int initLevel = pContext->gVirtualsurrounddata.tbcfg.effectlevel;
+    if (initLevel > 100)
+        CS_Params->EffectLevel = 32700;
+    else if (initLevel < 0)
+        CS_Params->EffectLevel  = 0;
+    else
+        CS_Params->EffectLevel = initLevel * 327;
 
-    pContext->gVirtualsurrounddata.tbcfg.effectlevel = 0;
-    pContext->gVirtualsurrounddata.tbcfg.enable = 0;
+    //pContext->gVirtualsurrounddata.tbcfg.enable = 0;
 
     LVCS_Control(hCSInstance, CS_Params);
     pthread_mutex_unlock(&audio_vir_mutex);
@@ -163,7 +226,7 @@ int Virtualsurround_init(VirtualsurroundContext *pContext) {
     pContext->config.outputCfg.bufferProvider.cookie = NULL;
     pContext->config.outputCfg.mask = EFFECT_CONFIG_ALL;
 
-    ALOGD("%s: successful", __FUNCTION__);
+    ALOGD("%s: successful, level: %d", __FUNCTION__, initLevel);
 
     return 0;
 }
@@ -213,6 +276,7 @@ int Virtualsurround_setParameter(VirtualsurroundContext *pContext, void *pParam,
             else
                CS_Params->OperatingMode = LVCS_OFF;
             LVCS_Control(hCSInstance, CS_Params);
+            ALOGD("%s: set enable -> %d ", __FUNCTION__, tbcfg->enable);
             break;
         case VIRTUALSURROUND_PARAM_EFFECTLEVEL:
             value = *(int32_t *)pValue;
@@ -224,6 +288,7 @@ int Virtualsurround_setParameter(VirtualsurroundContext *pContext, void *pParam,
             else
                 CS_Params->EffectLevel = tbcfg->effectlevel * 327;
             LVCS_Control(hCSInstance, CS_Params);
+            ALOGD("%s: set effect level -> %d ", __FUNCTION__, tbcfg->effectlevel);
             break;
         default:
             ALOGE("%s: unknown param %08x", __FUNCTION__, param);
@@ -255,6 +320,22 @@ int Virtualsurround_getParameter(VirtualsurroundContext*pContext, void *pParam, 
         }
         *(int*)pValue = tbcfg->effectlevel;
         ALOGD("%s: Get effectlevel -> %d ", __FUNCTION__, tbcfg->effectlevel);
+        break;
+    case VIRTUALSURROUND_PARAM_ENABLE_DEFAULT:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        *(int*)pValue = (int)tbcfg->enable_default;
+        ALOGD("%s: Get enable default -> %d ", __FUNCTION__, tbcfg->enable_default);
+        break;
+    case VIRTUALSURROUND_PARAM_EFFECTLEVEL_DEFAULT:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        *(int*)pValue = tbcfg->effect_level_default;
+        ALOGD("%s: Get effect level default -> %d ", __FUNCTION__, tbcfg->effect_level_default);
         break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
@@ -442,6 +523,8 @@ int VirtualsurroundLib_Create(const effect_uuid_t * uuid, int32_t sessionId __un
         return -EINVAL;
     }
     memset(pContext, 0, sizeof(VirtualsurroundContext));
+
+    Virtualsurround_load_ini_file(pContext);
 
     pContext->itfe = &VirtualsurroundInterface;
     pContext->state = VIRTUALSURROUND_STATE_UNINITIALIZED;

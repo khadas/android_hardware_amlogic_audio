@@ -40,10 +40,9 @@
 #include "IniParser.h"
 #include "Balance.h"
 #include "../../include/aml_effect_param.h"
+#include "aml_effect_util.h"
 
 extern "C" {
-
-#include "../Utility/LibAudioEffect.h"
 
 // effect_handle_t interface implementation for Balance effect
 extern const struct effect_interface_s BalanceInterface;
@@ -78,6 +77,7 @@ typedef struct Balancedata_s {
     int32_t     index;
     float       RampVolumeL;
     float       RampVolumeR;
+    int32_t     index_default;
 } Balancedata;
 
 typedef struct BalanceContext_s{
@@ -131,39 +131,7 @@ static inline int32_t clamp32(int64_t sample)
 int Balance_get_ini_file(char *ini_name, int size)
 {
     int result = -1;
-    char model_name[50] = {0};
-    IniParser* pIniParser = NULL;
-    const char *ini_value = NULL;
-    const char *filename = MODEL_SUM_DEFAULT_PATH;
-
-    get_model_name(model_name, sizeof(model_name));
-    pIniParser = new IniParser();
-    if (pIniParser->parse(filename) < 0) {
-        ALOGW("%s: Load INI file -> %s Failed", __FUNCTION__, filename);
-        goto exit;
-    }
-
-    ini_value = pIniParser->GetString(model_name, "AMLOGIC_AUDIO_EFFECT_INI_PATH", AUDIO_EFFECT_DEFAULT_PATH);
-    if (ini_value == NULL) {
-        if (access(AUDIO_EFFECT_DEFAULT_PATH, F_OK) == -1) {
-            ALOGD("%s: Failed to access default INI File:%s", __FUNCTION__, AUDIO_EFFECT_DEFAULT_PATH);
-            goto exit;
-        }
-        ini_value = AUDIO_EFFECT_DEFAULT_PATH;
-    } else {
-        if (access(ini_value, F_OK) == -1) {
-            ALOGD("%s: Failed to access specified INI File:%s for model:%s", __FUNCTION__, ini_value, model_name);
-            goto exit;
-        }
-    }
-
-    ALOGD("%s: INI File -> %s", __FUNCTION__, ini_value);
-    strncpy(ini_name, ini_value, size);
-    result = 0;
-
-exit:
-    delete pIniParser;
-    pIniParser = NULL;
+    result = get_ini_value_from_model_file(ini_name, size, "AMLOGIC_AUDIO_EFFECT_INI_PATH");
     return result;
 }
 
@@ -250,6 +218,12 @@ int32_t Balance_load_ini_file(BalanceContext *pContext)
     result = Balance_parse_level(pContext, data->usr_cfg.num, ini_value);
     if (result < 0)
         goto error;
+
+    ini_value = pIniParser->GetString("Balance", "balance_index_default", "0");
+    if (result < 0)
+        goto error;
+    ALOGD("%s: index_default -> %s", __FUNCTION__, ini_value);
+    data->index_default = atoi(ini_value);
 
     result = 0;
 error:
@@ -340,6 +314,15 @@ int32_t Balance_getParameter(BalanceContext *pContext, void *pParam, size_t *pVa
         scale = data->usr_cfg.level[value];
         *(int32_t *) pValue = value << LSR;
         ALOGD("%s: Get Balance Gain %d -> %f", __FUNCTION__, value, scale);
+        break;
+    case BALANCE_PARAM_INDEX_DEFAULT:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = data->index_default;
+        *(int32_t *) pValue = value;
+        ALOGD("%s: Get Balance index_default %d -> %f", __FUNCTION__, value);
         break;
     case BALANCE_PARAM_ENABLE:
         if (*pValueSize < sizeof(int32_t)) {

@@ -26,6 +26,7 @@
 #include "audio_eq_drc_parser.h"
 #include "iniparser.h"
 #include "aml_malloc_debug.h"
+#include "aml_effect_util.h"
 
 #undef  LOG_TAG
 #define LOG_TAG "audio_hw_aq_eqdrc"
@@ -720,37 +721,20 @@ static int parse_audio_reg_data(dictionary *pIniParser, struct audio_eq_drc_info
 
 int parse_audio_sum(const char *file_name, char *model_name, struct audio_file_config_s *dev_cfg)
 {
-    dictionary *ini = NULL;
-    const char *ini_value = NULL;
-    char buf[128];
-
-    iniparser_set_error_callback(error_callback);
-
-    ini = iniparser_load(file_name);
-    if (ini == NULL) {
-        ITEM_LOGE("%s, INI load file (%s) error!\n", __FUNCTION__, file_name);
-        goto exit;
-    }
-
-    sprintf(buf, "%s:%s", model_name, dev_cfg->ini_header);
-    ini_value = iniparser_getstring(ini, buf, NULL);
-
-    if (ini_value == NULL || access(ini_value, F_OK) == -1) {
-        ITEM_LOGD("%s, INI File is not exist!\n", __FUNCTION__);
-        goto exit;
+    (void*)file_name;
+    (void*)model_name;
+    char tag_value[128] = {0};
+    int result = get_ini_value_from_model_file(tag_value, 128, dev_cfg->ini_header);
+    if (result < 0) {
+        ALOGE("%s: Error, No matched tag:%s", __func__, dev_cfg->ini_header);
+        return result;
     }
 
     memset(dev_cfg->ini_file, 0, sizeof(dev_cfg->ini_file));
-    strncpy(dev_cfg->ini_file, ini_value, sizeof(dev_cfg->ini_file) - 1);
+    strncpy(dev_cfg->ini_file, tag_value, sizeof(dev_cfg->ini_file) - 1);
     dev_cfg->ini_file[sizeof(dev_cfg->ini_file) - 1] = '\0';
     ITEM_LOGD("%s, INI File -> (%s)\n", __FUNCTION__, dev_cfg->ini_file);
-
-    iniparser_freedict(ini);
-    return 0;
-
-exit:
-    iniparser_freedict(ini);
-    return -1;
+    return result;
 }
 
 int parse_audio_gain(char *file_name, struct eq_drc_data *p_attr)
@@ -828,6 +812,7 @@ int parse_AMP_num(char *file_name, struct eq_drc_data *pdata)
     dictionary *ini = NULL;
 
     ini = iniparser_load(file_name);
+    ITEM_LOGE("%s, INI load file (%s)\n", __FUNCTION__, file_name);
     if (ini == NULL) {
         ITEM_LOGE("%s, INI load file (%s) error!\n", __FUNCTION__, file_name);
         goto exit;
@@ -967,4 +952,3 @@ exit:
     iniparser_freedict(ini);
     return 0;
 }
-

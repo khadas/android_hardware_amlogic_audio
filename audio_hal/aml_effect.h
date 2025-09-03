@@ -32,6 +32,7 @@ extern int aml_audio_effects_manager_init();
 extern int aml_audio_effects_manager_deinit();
 extern int aml_audio_effects_manager_on_fm_stream_open(struct aml_audio_device *adev);
 extern int aml_audio_effects_manager_on_primary_stream_close(struct aml_audio_device *adev);
+extern int aml_get_model_name();
 #ifdef __cplusplus
 }
 #endif

@@ -100,6 +100,8 @@ cc_library {
         "libaudio_aidl_conversion_core_ndk",
         "libaudio_aidl_conversion_effect_ndk",
         "libamaudioutils",
+        "libsystemcontrolservice",
+        "vendor.amlogic.hardware.systemcontrol-V1-ndk",
     ],
     include_dirs: [
         "hardware/amlogic/audio/utils/include",
@@ -121,6 +123,7 @@ cc_library {
         "libaudioaidl_headers_aml",
         "libaudio_system_headers",
         "libsystem_headers",
+        "libsystemcontrol_header",
     ],
     cflags: [
         "-Wall",
