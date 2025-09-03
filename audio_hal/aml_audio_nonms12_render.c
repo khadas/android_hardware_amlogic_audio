@@ -539,6 +539,14 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                             mixer_set_inport_start_threshold(adev->mixerData, aml_out->inputPortID, start_threshold );
                         }
 #endif
+                        /* For hdmi case, it should not accumulate data with value of variable "inport_start_threshold" when start to play.*/
+                        /* Because it will increase the whole latency of the pipeline and affect the test result of avsync. So it needs */
+                        /* to set variable "inport_start_threshold" with value zero. */
+                        if (aml_out->is_tv_src_stream) {
+                            struct aml_audio_patch *audio_patch = aml_out->tv_param.patch;
+                            if (audio_patch->input_src == AUDIO_DEVICE_IN_HDMI)
+                                mixer_set_inport_start_threshold(adev->mixerData, aml_out->inputPortID, 0);
+                        }
                         AM_LOGI("direct port:%s", mixerInputType2Str(get_input_port_type(&aml_out->audioCfg, aml_out->flags)));
                     }
                     if (!adev->useAudioMixer && is_dts_format(aml_out->hal_internal_format) && eDolbyMS12Lib != adev->dolby_lib_type_last) {

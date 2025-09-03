@@ -186,6 +186,9 @@ struct aml_audio_patch
     struct tv_param_config param_config;
     struct sync_audio_policy async_policy;
     pthread_mutex_t patch_lock;
+    /* This variable is used to save data size that read from hdmi input driver. */
+    /* And this data hasn't been sent to the ringbuffer yet. It has been saved in the temp buffer.*/
+    int data_read_from_alsa;
 };
 
 void create_tvin_buffer(struct aml_audio_patch *patch);

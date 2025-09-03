@@ -532,6 +532,12 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, struct a
             frames = frames%(in->config.period_size*in->config.period_count);
             alsa_in_ltcy = calc_frame_to_latency(frames, patch->aformat);
         }
+        /* Calculate latency of data that read from hdmi input driver.*/
+        int read_data = patch->data_read_from_alsa;
+        read_data = read_data / frame_size;
+        int data_latency = calc_frame_to_latency(read_data, patch->aformat);
+
+        alsa_in_ltcy = data_latency + alsa_in_ltcy;
         patch->audio_latency.alsa_in_latency = alsa_in_ltcy;
         ALOGV("  audio alsa in latency = %d", alsa_in_ltcy);
     } else {

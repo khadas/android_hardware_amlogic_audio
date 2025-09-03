@@ -835,6 +835,9 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
     int nodata_count = 0;
     struct pcm *pcm_handle = in->pcm;
 
+    if (in->is_tv_src_stream && in->tv_param.patch)
+        in->tv_param.patch->data_read_from_alsa = 0;
+
     while (read_bytes < bytes) {
         if (in->is_tv_src_stream) {
             if (in->tv_param.patch && in->tv_param.patch->input_thread_exit) {
@@ -853,6 +856,8 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
         if (ret >= 0) {
             nodata_count = 0;
             read_bytes += ret;
+            if (in->is_tv_src_stream && in->tv_param.patch)
+                in->tv_param.patch->data_read_from_alsa += ret;
             ALOGV("pcm_handle:%p, ret:%d read_bytes:%zu, bytes:%zu ",
             pcm_handle, ret, read_bytes, bytes);
         } else if (ret != -EAGAIN) {
