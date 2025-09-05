@@ -123,7 +123,7 @@ typedef struct dtsx_config_params_s {
     int core1_out_bitwidth;
     int core2_out_bitwidth;
     bool sink_support_multich_pcm;
-    bool type1_relable_enable;
+    bool type1_relabel_enable;
     int device_type;
     int sbr_channel_masks;
     int sbr_channel;

@@ -781,7 +781,7 @@ int getIntData (int *data)
     if (status == 0) {
         int status_temp = scanf("%*s");
         if (status_temp < 0)
-            LOG("Erorr input! Pls Retry!\n");
+            LOG("Error input! Pls Retry!\n");
         return -1;
     }
     return 0;
@@ -793,7 +793,7 @@ int getFloatData (float *data)
     if (status == 0) {
         int status_temp = scanf("%*s");
         if (status_temp < 0)
-            LOG("Erorr input! Pls Retry!\n");
+            LOG("Error input! Pls Retry!\n");
         return -1;
     }
     return 0;
@@ -811,7 +811,7 @@ int getCStrData (char *data, char *value)
 _exit_clear:
     int status_temp = scanf("%*s");
     if (status_temp < 0) {
-        LOG("Erorr input! Pls Retry!\n");
+        LOG("Error input! Pls Retry!\n");
     }
     return -1;
 }
@@ -1147,7 +1147,7 @@ int init_virtualx_test_env(int argc, char **argv)
             return -1;
         }
 
-        //1.set test module ini property, the secified ini will be loaded by virtual:x lib
+        //1.set test module ini property, the specified ini will be loaded by virtual:x lib
         set_virtualx_lib_ini_prop(m_id);
     }
     return 0;

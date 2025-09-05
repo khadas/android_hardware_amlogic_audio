@@ -566,12 +566,12 @@ void dolby_ms12_set_dual_output_flag(bool need_dual_output);
 
 
 /**
- * @brief set active ott singal flag(continuous output mode)
+ * @brief set active ott signal flag(continuous output mode)
  */
 void set_dolby_ms12_continuous_mode(bool flag);
 
 /**
- * @brief get active ott singal flag(continuous output mode)
+ * @brief get active ott signal flag(continuous output mode)
  */
 bool is_dolby_ms12_continuous_mode(void);
 

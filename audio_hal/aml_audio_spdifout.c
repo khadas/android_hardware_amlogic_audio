@@ -673,7 +673,7 @@ int aml_audio_spdifout_process(void *phandle, void *buffer, size_t byte)
         spdifout_phandle->consumed_sample_num = output_buffer_bytes / 64;
     } else {
         //Todo, dts/dtshd/mult-ch-PCM
-        ALOGV("unsupport foramt 0x%x", spdifout_phandle->audio_format);
+        ALOGV("unsupport format 0x%x", spdifout_phandle->audio_format);
     }
 
     if (spdifout_phandle->sample_rate != 0) {

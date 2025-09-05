@@ -232,7 +232,7 @@ int getIntData (int *data)
     if (status == 0) {
         int status_temp = scanf("%*s");
         if (status_temp < 0)
-            LOG("Erorr input! Pls Retry!\n");
+            LOG("Error input! Pls Retry!\n");
         return -1;
     }
     return 0;
@@ -244,7 +244,7 @@ int getFloatData (float *data)
     if (status == 0) {
         int status_temp = scanf("%*s");
         if (status_temp < 0)
-            LOG("Erorr input! Pls Retry!\n");
+            LOG("Error input! Pls Retry!\n");
         return -1;
     }
     return 0;
@@ -394,7 +394,7 @@ int Virtualx_effect_func(sp<AudioEffect>& gAudioEffect, int paramIndex)
             return 0;
         case PARAM_MBHL_BALANCE_STEP_I32:
             if (vxParam->v < -10 || vxParam->v > 10) {
-                LOG("Vritualx: mbhl banlance step vxParam->v = %d invalid\n", vxParam->v);
+                LOG("Vritualx: mbhl balance step vxParam->v = %d invalid\n", vxParam->v);
                 return -1;
             }
 

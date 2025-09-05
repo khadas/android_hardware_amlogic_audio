@@ -1352,7 +1352,7 @@ static int mixer_config_multich_output(struct amlAudioMixer *audio_mixer, struct
             continue;
         }
         if (in_port->enInPortType == AML_MIXER_INPUT_PORT_MULTI_AAUDIO && in_port->port_status == PAUSED) {
-            // mutlti aaudio port always exist, no need to check when it pause
+            // multi aaudio port always exist, no need to check when it pause
             continue;
         }
 

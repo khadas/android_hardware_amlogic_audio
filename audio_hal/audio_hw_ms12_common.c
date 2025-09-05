@@ -584,7 +584,7 @@ float dtv_get_ms12_volume_on_non_TV_device(struct aml_stream_out *aml_out)
             //the PCM Render can not output at a same volume for both DDP and AC4.
             //AC4 should use the 1.0 volume and control the volume through the PCM output.
             //After add this patch, the Bitstream output volume will always 1.0,
-            //its volume should be controled by the Sink Device.
+            //its volume should be controlled by the Sink Device.
             if (!is_AC4_stream_with_pcm_sink_on_stb(aml_out)) {
                 out_gain *= aml_out->volume_l;
             }

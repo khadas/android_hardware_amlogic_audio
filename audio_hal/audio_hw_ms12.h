@@ -250,8 +250,8 @@ unsigned int get_ms12_buffer_latency(struct aml_stream_out *out);
 /*
  *@brief get audio postprocessing add dolby ms12 dap or not
  * return
- *   true if DAP is in MS12 pipline;
- *   false if DAP is not in MS12 pipline;
+ *   true if DAP is in MS12 pipeline;
+ *   false if DAP is not in MS12 pipeline;
  */
 bool is_audio_postprocessing_add_dolbyms12_dap(struct aml_audio_device *adev);
 

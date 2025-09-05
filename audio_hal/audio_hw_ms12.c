@@ -841,7 +841,7 @@ int get_the_dolby_ms12_prepared(
                 ALOGE("%s, Create dolby_ms12_thread fail!\n", __FUNCTION__);
                 goto Err_dolby_ms12_thread;
             }
-            ALOGI("%s() thread is builded, get dolby_ms12_threadID %ld\n", __FUNCTION__, ms12->dolby_ms12_threadID);
+            ALOGI("%s() thread is built, get dolby_ms12_threadID %ld\n", __FUNCTION__, ms12->dolby_ms12_threadID);
         }
         //n bytes of downmix output pcm frame, 16bits_per_sample / stereo, it value is 4 bytes.
         ms12->nbytes_of_dmx_output_pcm_frame = nbytes_of_dolby_ms12_downmix_output_pcm_frame();

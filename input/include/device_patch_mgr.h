@@ -136,16 +136,16 @@ int patch_mgr_create_patch(struct aml_audio_device *adev,
 // Function: destroy a device to device audio patch
 int patch_mgr_release_patch(struct aml_audio_device *adev, aml_audio_patch_handle_t handle __unused);
 
-// Function: get patch_manger instance
+// Function: get patch_manager instance
 struct patch_manager *get_patch_manager(struct aml_audio_device *adev);
 
 //// Function: get patch instance by patch handle
 struct audio_patch_set *get_patch_set_by_handle(struct patch_manager *patch_mgr,aml_audio_patch_handle_t handle);
 
-// Function: create & init atch manger at adev_open
+// Function: create & init atch manager at adev_open
 int init_patch_manager(struct aml_audio_device *adev);
 
-// Function: release all resource hold by patch manger
+// Function: release all resource hold by patch manager
 void destroy_patch_manager(struct aml_audio_device *adev);
 void release_atv_audio_patch(struct aml_audio_device *aml_dev);
 

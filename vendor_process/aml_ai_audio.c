@@ -127,7 +127,7 @@ struct aml_ai_audio_module {
     uint32_t process_data_size;
     uint32_t process_buffer_capcity;
     uint32_t frameCount;
-    //Using buffer queue manger buffer list
+    //Using buffer queue manager buffer list
     struct simple_buffer_queue bufQueue;
     buffer_info bufInfoList[MAX_BUFFER_LIST_LENGTH];
     //Resample component
@@ -214,7 +214,7 @@ int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *ou
     uint32_t src_channels = audio_channel_count_from_out_mask(aiModule->source_config.channel_mask);
     uint32_t src_frame_size = audio_bytes_per_sample(aiModule->source_config.format) * src_channels;
     uint32_t src_data_bytes = src_frame_size * frameCount;
-    //fromat convert if needed
+    //format convert if needed
     if (aiModule->source_config.format != aiModule->target_config.format) {
         uint32_t dest_frame_size = audio_bytes_per_sample(aiModule->target_config.format) * src_channels;
         int req_buf_size = dest_frame_size * frameCount;

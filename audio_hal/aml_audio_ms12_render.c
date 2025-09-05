@@ -113,7 +113,7 @@ re_write:
             // So, when enter DTV under passthrough directly,
             // it should check is_ms12_main_decoder is true,
             // make sure that the ms12_dec handle is built and is_focus is true,
-            // then dolby_ms12_bypass_process() can be triggered noramlly.
+            // then dolby_ms12_bypass_process() can be triggered normally.
             if (aml_dtvsync != NULL && aml_out->is_ms12_main_decoder) {
                 async_policy = &(aml_dtvsync->apolicy);
                 if (async_policy->audiopolicy == DTVSYNC_AUDIO_DROP_PCM) {

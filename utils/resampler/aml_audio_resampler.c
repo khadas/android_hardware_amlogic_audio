@@ -54,7 +54,7 @@ int resampler_init(struct resample_para *resample) {
 
     if (resample->aformat != AUDIO_FORMAT_PCM_16_BIT &&
         resample->aformat != AUDIO_FORMAT_PCM_32_BIT) {
-        ALOGE("%s not support audio foramt =0x%x", __func__, resample->aformat);
+        ALOGE("%s not support audio format =0x%x", __func__, resample->aformat);
         return -1;
     }
 

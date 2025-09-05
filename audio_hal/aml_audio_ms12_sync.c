@@ -1089,7 +1089,7 @@ int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream)
     if (ms12_dec->is_dolby_atmos || adev->atoms_lock_flag) {
         /*
          * In DV AV sync, the ATMOS(DDP_JOC) item, it will add atmos_tuning_delay into the latency_frames.
-         * If other case choose an diff value, here separate by is_netflix.
+         * If other case choose a diff value, here separate by is_netflix.
          */
         atmos_tuning_delay = get_ms12_atmos_latency_offset(true, adev->is_netflix, is_show_tuning_info) * 48;
     }

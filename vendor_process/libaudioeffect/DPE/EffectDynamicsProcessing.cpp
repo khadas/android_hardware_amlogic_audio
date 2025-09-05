@@ -609,7 +609,7 @@ int DP_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
         uint32_t expectedCmdSize = DP_getParameterCmdSize(pEffectParam->psize,
                 pEffectParam->data);
         if (cmdSize != expectedCmdSize || *replySize < expectedCmdSize) {
-            ALOGE("error cmdSize: %d, expetedCmdSize: %d, replySize: %d",
+            ALOGE("error cmdSize: %d, expectedCmdSize: %d, replySize: %d",
                     cmdSize, expectedCmdSize, *replySize);
             return -EINVAL;
         }

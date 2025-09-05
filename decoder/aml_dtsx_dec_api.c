@@ -225,7 +225,7 @@ static dtsx_config_params_t _dtsx_config_params = {
     .neuralx_up_mix = 0,
     .neox_down_mix = 1,
     .sink_support_multich_pcm = 0,
-    .type1_relable_enable = 1,
+    .type1_relabel_enable = 1,
 #ifndef TV_AUDIO_OUTPUT
     .device_type = 0,
 #else
@@ -1065,7 +1065,7 @@ static int _aml_dtsx_dualcore_init(dtsx_dec_t *p_dtsx_dec)
     snprintf(p_dtsx_dec->init_argv[cmd_count++], DTSX_PARAM_STRING_LEN, "dtsx_passthrough_enable=%d", p_config_params->bPassthrough);
     snprintf(p_dtsx_dec->init_argv[cmd_count++], DTSX_PARAM_STRING_LEN, "dtsx_core1_out_bitwidth=%d", p_config_params->core1_out_bitwidth);
     snprintf(p_dtsx_dec->init_argv[cmd_count++], DTSX_PARAM_STRING_LEN, "dtsx_sink_support_multich_pcm=%d", p_config_params->sink_support_multich_pcm);
-    snprintf(p_dtsx_dec->init_argv[cmd_count++], DTSX_PARAM_STRING_LEN, "dtsx_type1_relable_enable=%d", p_config_params->type1_relable_enable);
+    snprintf(p_dtsx_dec->init_argv[cmd_count++], DTSX_PARAM_STRING_LEN, "dtsx_type1_relabel_enable=%d", p_config_params->type1_relabel_enable);
 
     _dtsx_dec_init = p_dtsx_dec->dtsxHandle.dec_init;
     ret = (_dtsx_dec_init)(&p_dtsx_dec->p_dtsx_dec_inst, cmd_count, (const char **)(p_dtsx_dec->init_argv));
@@ -2446,22 +2446,22 @@ int aml_dtsx_get_runtime_params(dtsx_dec_t *dtsx_dec, const char *keys, char *ke
     return ret;
 }
 
-static int _dtsx_type1_relable_enable(dtsx_dec_t *dtsx_dec, int value)
+static int _dtsx_type1_relabel_enable(dtsx_dec_t *dtsx_dec, int value)
 {
     int ret = -1;
     char cmd[DTSX_PARAM_STRING_LEN] = {0};
     bool enable = !!value;
 
     if (dtsx_dec && DCA_CHECK_STATUS(dtsx_dec->status, DCA_INITED)) {
-        snprintf(cmd, DTSX_PARAM_STRING_LEN, "dtsx_type1_relable_enable=%d", enable);
+        snprintf(cmd, DTSX_PARAM_STRING_LEN, "dtsx_type1_relabel_enable=%d", enable);
         ret = _dtsx_set_postprocess_dynamic_parameter(dtsx_dec, cmd);
     }
-    _dtsx_config_params.type1_relable_enable = enable;
+    _dtsx_config_params.type1_relabel_enable = enable;
 
     if (ret != 0) {
-        ALOGW("[%s:%d] DTSX type1 relable %sable failed", __func__, __LINE__, enable ? "en" : "dis");
+        ALOGW("[%s:%d] DTSX type1 relabel %sable failed", __func__, __LINE__, enable ? "en" : "dis");
     } else {
-        ALOGI("[%s:%d] DTSX type1 relable %sable success", __func__, __LINE__, enable ? "en" : "dis");
+        ALOGI("[%s:%d] DTSX type1 relabel %sable success", __func__, __LINE__, enable ? "en" : "dis");
     }
 
     return ret;
@@ -2646,15 +2646,15 @@ int aml_dtsx_update_runtime_params(dtsx_dec_t *dtsx_dec, struct str_parms *parms
         return ret;
     }
 
-    ret = str_parms_get_int(parms, "dtsx_type1_relable_enable", &val);
+    ret = str_parms_get_int(parms, "dtsx_type1_relabel_enable", &val);
     if (ret >= 0 ) {
         if (val == 1) {
-            _dtsx_type1_relable_enable(dtsx_dec, true);
+            _dtsx_type1_relabel_enable(dtsx_dec, true);
         }
         else {
-            _dtsx_type1_relable_enable(dtsx_dec, false);
+            _dtsx_type1_relabel_enable(dtsx_dec, false);
         }
-        ALOGI("[%s:%d] dtsx_type1_relable_enable:%d", __func__, __LINE__, val);
+        ALOGI("[%s:%d] dtsx_type1_relabel_enable:%d", __func__, __LINE__, val);
         return ret;
     }
 

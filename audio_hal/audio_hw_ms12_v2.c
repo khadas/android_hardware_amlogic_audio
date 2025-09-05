@@ -2073,7 +2073,7 @@ MAIN_INPUT:
                             write_size = left_size;
                         }
                     } else if (main_avail == 0 && write_size > (max_size - main_avail)) {
-                        /*the buf size is not big enough, we need sperate it to several times*/
+                        /*the buf size is not big enough, we need separate it to several times*/
                         write_size = max_size - main_avail;
                     }
                     /*

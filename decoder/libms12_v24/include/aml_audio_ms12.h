@@ -199,7 +199,7 @@ struct dolby_ms12_desc {
     */
     pthread_mutex_t lock;
     /*
-    for higher efficiency we dot use the the lock for main write
+    for higher efficiency we dot use the lock for main write
     function,as ms clear up may called by binder  thread
     we need protect the risk situation
     */

@@ -46,7 +46,7 @@
 #define ALOOP_DEFAULT_PERIOD_SIZE   512
 #define ALOOP_DEFAULT_PERIOD_COUNT  6
 
-/* privide data for recorder by ring_buffer/echo_reference/ALOOP and HW loopback(hw provide) */
+/* provide data for recorder by ring_buffer/echo_reference/ALOOP and HW loopback(hw provide) */
 static int provide_data_for_recorder(struct kara_manager *kara,
                                     kara_record_type_t record_type,
                                     void* buffer,
