@@ -3438,9 +3438,12 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         out->hal_frame_size = 1;
     }
 
-    adev->audio_hal_info.format = AUDIO_FORMAT_PCM;
-    adev->audio_hal_info.is_dolby_atmos = 0;
-    adev->audio_hal_info.update_type = TYPE_PCM;
+    /*if there is no main stream, we can reset it*/
+    if (!aml_get_is_exist_active_main_stream()) {
+        adev->audio_hal_info.format = AUDIO_FORMAT_PCM;
+        adev->audio_hal_info.is_dolby_atmos = 0;
+        adev->audio_hal_info.update_type = TYPE_PCM;
+    }
     out->stream.common.get_sample_rate = out_get_sample_rate;
     out->stream.common.set_sample_rate = out_set_sample_rate;
     out->stream.common.get_buffer_size = out_get_buffer_size;
@@ -8052,8 +8055,6 @@ int adev_create_audio_patch(struct audio_hw_device *dev,
     R_CHECK_PARAM_LEGAL(-EINVAL, (int)num_sources, 0, 1,);
     R_CHECK_PARAM_LEGAL(-EINVAL, (int)num_sinks, 0, AUDIO_PATCH_PORTS_MAX - 1,);
     ret = patch_mgr_create_patch(aml_dev, num_sources, sources, num_sinks, sinks, handle);
-    aml_dev->audio_hal_info.update_cnt = 0;
-    aml_mixer_ctrl_set_int(&aml_dev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_PCM);
     char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     AM_LOGI("dev=%p cur_out_device:%s.", aml_dev,
         aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));

@@ -269,7 +269,9 @@ bool aml_get_is_exist_active_main_stream(void)
             amlStream = (struct aml_stream_out *)ptmp->pStream;
             nodeIndex++;
             if ((!amlStream->standby) &&
-                (amlStream->streamType != STREAM_PCM_NORMAL && amlStream->streamType != STREAM_PCM_DEEP_BUF)) {
+                (amlStream->streamType != STREAM_PCM_NORMAL &&
+                amlStream->streamType != STREAM_PCM_DEEP_BUF &&
+                amlStream->streamType != STREAM_PCM_MMAP)) {
                 retValue = true;
                 break;
             }
