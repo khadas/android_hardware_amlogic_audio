@@ -819,6 +819,7 @@ int set_arc_format(struct audio_hw_device *dev, char *value, size_t len)
 void read_hdmi_arc_info(struct audio_hw_device *dev,
     const struct audio_extra_audio_descriptor *audio_descriptors, uint32_t size, bool connected) {
     uint8_t descriptor[AUDIO_PORT_MAX_EXTRA_AUDIO_DESCRIPTORS * EXTRA_AUDIO_DESCRIPTOR_SIZE] = {0};
+    uint8_t edid_buf[AUDIO_PORT_MAX_EXTRA_AUDIO_DESCRIPTORS * EXTRA_AUDIO_DESCRIPTOR_SIZE + 2] = {0};
     uint8_t length = 0;
 
     int edid_dbg = get_debug_value(AML_DEBUG_AUDIOHAL_EDID);
@@ -853,7 +854,6 @@ void read_hdmi_arc_info(struct audio_hw_device *dev,
     }
 
     // 1. set the arc hdmi info.
-    uint8_t edid_buf[EXTRA_AUDIO_DESCRIPTOR_SIZE + 2] = {0};
     char edid_str_buf[1024] = {0};
 
     int spec_length = 0;
