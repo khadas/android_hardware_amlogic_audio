@@ -2841,14 +2841,10 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
             //case 1: the aml_out->hal_internal_format is AUDIO_FORMAT_AC3 and the actual format is AUDIO_FORMAT_E_AC3,
             //case 2: the aml_out->hal_internal_format is AUDIO_FORMAT_E_AC3 and the actual format is AUDIO_FORMAT_AC3,
             //so we need to judge the format whether or not there are accurate depending on the ac3_info.nIsEc3.
-            if (ac3_info.nIsEc3 == 1 && aml_out->hal_internal_format == AUDIO_FORMAT_AC3  && (aml_out->ms12_dec_handle->codec_info.s32AdInput == false)) {
+            if (ac3_info.nIsEc3 == 1 && aml_out->hal_internal_format == AUDIO_FORMAT_AC3) {
                 ALOGV("output_format=0x%x hal_format=0x%#x internal=0x%x nIsEc3 = %d",output_format, aml_out->hal_format, aml_out->hal_internal_format,ac3_info.nIsEc3);
                 aml_out->hal_internal_format = AUDIO_FORMAT_E_AC3;
                 output_format = AUDIO_FORMAT_E_AC3;
-                if (audioBuffer->isDtv) {
-                    aml_out->hal_internal_format = AUDIO_FORMAT_E_AC3;
-                }
-
             }
         } while(bytes_left != 0);
 
@@ -5592,7 +5588,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
 
         if (dtv_audio_info) {
             aml_dec_config_t *dec_config  = &aml_out->dec_config;
-            codec_info.s32AdInput = 1;//dtv_audio_info->dual_decoder_support;
+            codec_info.s32AdInput = 1;
             /*dec_config need default values for dolby decoder to do runtime setting*/
             associate_audio_mixing_enable = dec_config->ad_mixing_enable = dtv_audio_info->associate_audio_mixing_enable;
             mixing_level = dec_config->mixer_level = dtv_audio_info->mixing_level;
