@@ -920,7 +920,7 @@ int init_patch_manager(struct aml_audio_device *adev)
 
     patch_mgr->adev = adev;
     list_init(&patch_mgr->patch_list);
-    patch_mgr->next_unique_ID = 1;
+    patch_mgr->next_unique_ID = PATCH_UNIQUE_ID_START_VALUE;
     patch_mgr->audio_patching = false;
     patch_mgr->patch_start = false;
     patch_mgr->patch_src = SRC_INVAL;

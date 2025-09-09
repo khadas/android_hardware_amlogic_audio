@@ -25,6 +25,8 @@
 #include "dtv_private_object.h"
 #endif
 
+#define PATCH_UNIQUE_ID_START_VALUE    1000
+
 struct aml_audio_patch;
 struct patch_manager;
 struct component_noise_gate;
