@@ -1479,7 +1479,7 @@ int aml_audio_get_speaker_latency_offset(int aformat, int ms12_enable, bool is_s
            latency_ms = 0;
     } else {
         prop_name = "vendor.media.audio.hal.speaker_latency.raw";
-        latency_ms = 130;
+        latency_ms = 20;
     }
 
     latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
