@@ -99,15 +99,15 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
     if (mHWStreamOut && (primary_outputflags == getContext().getFlags()) && !mAmlModule->isPrimaryStreamOutExist()) {
         mAmlModule->setPrimaryStreamOutExists(true);
     }
-    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
+    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ",mIsInput:" << mIsInput;
     return ::android::OK;
 }
 
 ::android::status_t AmlStream::start() {
-    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle  << ":mIsInput:" << mIsInput;
+    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle  << ",mIsInput:" << mIsInput;
     if (!mIsInput) {
         if (mIsPrimaryOutput) {
-            LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << "Is PrimaryOutput return ok";
+            LOG(VERBOSE) << __func__ <<" iohand:" << mIoHandle << " is PrimaryOutput return ok";
             return ::android::OK;
         }
         if (hasMmapFlag(getContext().getFlags())) {
@@ -120,7 +120,7 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
 }
 
 ::android::status_t AmlStream::drain(StreamDescriptor::DrainMode) {
-    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput;
+    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ",mIsInput:" << mIsInput;
     if (hasMmapFlag(getContext().getFlags())) {
         ::android::status_t halstatus = mHWStreamOut->stop(mHWStreamOut);
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->stop",halstatus);
@@ -155,20 +155,18 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
 }
 
 ::android::status_t AmlStream::pause() {
-    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle  << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
+    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle  << ":mIsInput:" << mIsInput;
     if (!mIsInput&&!mIsPrimaryOutput) {
         ::android::status_t halstatus = mHWStreamOut->pause(mHWStreamOut);
-        LOG(DEBUG) << __func__ <<  ":mHWStreamOut->pause:" << halstatus;
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->pause",halstatus,{ENOSYS});
     }
     return ::android::OK;
 }
 
 ::android::status_t AmlStream::flush() {
-    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput;
+    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput;
     if (!mIsInput&&!mIsPrimaryOutput) {
         ::android::status_t halstatus = mHWStreamOut->flush(mHWStreamOut);
-        LOG(DEBUG) << __func__ <<  ":mHWStreamOut->flush:" << halstatus;
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->flush",halstatus,{ENOSYS});
     }
     return ::android::OK;
@@ -178,12 +176,10 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
     LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput;
     if (mIsInput) {
         ::android::status_t halstatus = mHWStreamIn->common.standby(&mHWStreamIn->common);
-        LOG(DEBUG) << __func__ <<  ":mHWStreamIn->common.standby:" << halstatus;
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamIn->common.standby",halstatus);
     }
     else {
         ::android::status_t halstatus = mHWStreamOut->common.standby(&mHWStreamOut->common);
-        LOG(DEBUG) << __func__ <<  ":mHWStreamOut->common.standby:" << halstatus;
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->common.standby",halstatus);
     }
     return ::android::OK;
@@ -234,7 +230,7 @@ ndk::ScopedAStatus AmlStream::updateHwAvSyncId(int32_t in_hwAvSyncId) {
             Position->timeNs = (long long)(halTimeStamp.tv_sec * 1000000000LL) + (long long)halTimeStamp.tv_nsec;
         }
         //LOG(DEBUG) << __func__ << ": mIsInput: " << mIsInput << " Position->frames:" << Position->frames << " Position->timeNs:" << Position->timeNs;
-        return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->get_presentation_position",halstatus);
+        return AmlAidlConversion::analyzeStatus("mHWStreamOut", "mHWStreamOut->get_presentation_position", halstatus, {EINVAL,ENODATA,EPERM});
     }
     return ::android::OK;
 }
@@ -257,7 +253,7 @@ ndk::ScopedAStatus AmlStream::updateHwAvSyncId(int32_t in_hwAvSyncId) {
 
 ndk::ScopedAStatus AmlStream::setConnectedDevices(
         const std::vector<::aidl::android::media::audio::common::AudioDevice>& devices) {
-    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ":mIsInput:" << mIsInput << "mIsPrimaryOutput:" << mIsPrimaryOutput << "!devices.empty():" << !devices.empty();
+    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << ",mIsInput:" << mIsInput << ",mIsPrimaryOutput:" << mIsPrimaryOutput << ",!devices.empty():" << !devices.empty();
     if (!devices.empty()) {
         auto streamDataProcessor = getContext().getStreamDataProcessor().lock();
         if (streamDataProcessor != nullptr) {
@@ -289,12 +285,10 @@ ndk::ScopedAStatus AmlStream::setConnectedDevices(
 
 ndk::ScopedAStatus AmlStream::getVendorParameters(
         const std::vector<std::string>& in_ids, std::vector<VendorParameter>* _aidl_return) {
-    LOG(DEBUG) << __func__ << ": id count: " << in_ids.size();
     AudioParameter halKeys;
     for (const auto& id : in_ids) {
          halKeys.addKey(String8(id.c_str()));
     }
-    LOG(DEBUG) << __func__ << "halKeys: " << halKeys.keysToString();
     String8 paramsAndValues;
     char* halValues;
     if (mIsInput) {
@@ -306,7 +300,6 @@ ndk::ScopedAStatus AmlStream::getVendorParameters(
         paramsAndValues.setTo(halValues);
         free(halValues);
         AudioParameter VendorPara(paramsAndValues);
-        LOG(DEBUG) << __func__ << "VendorPara: " << VendorPara.toString();
         for (int i = 0; i <  static_cast<int>(VendorPara.size()); i++) {
             String8 key,value;
             VendorPara.getAt(i,key,value);
@@ -315,7 +308,7 @@ ndk::ScopedAStatus AmlStream::getVendorParameters(
             vendorparameter.ext.setParcelable(vendorparametervalue);
             _aidl_return->push_back(vendorparameter);
         }
-        LOG(DEBUG) << __func__ << "_aidl_return" << ::android::internal::ToString(*_aidl_return);
+        LOG(DEBUG) << __func__ << ":_aidl_return:" << ::android::internal::ToString(*_aidl_return);
         return ndk::ScopedAStatus::ok();
     } else {
         paramsAndValues.clear();
@@ -326,12 +319,11 @@ ndk::ScopedAStatus AmlStream::getVendorParameters(
 
 ndk::ScopedAStatus AmlStream::setVendorParameters(
         const std::vector<VendorParameter>& in_parameters, bool in_async) {
-    LOG(DEBUG) << __func__ << ":mIsInput:" << mIsInput <<", parameters count " << in_parameters.size() << ", async: " << in_async;
     AudioParameter param;
     for (const auto& p : in_parameters) {
         std::optional<VendorParameter> VendorParamvalue;
         if (p.ext.getParcelable(&VendorParamvalue) != ::android::OK || !VendorParamvalue.has_value()) {
-            LOG(ERROR) << __func__ << ":getParcelable ERROR : " << (p.ext.getParcelable(&VendorParamvalue) != ::android::OK) << " ,VendorParamvalue no value " << (!VendorParamvalue.has_value());
+            LOG(WARNING) << __func__ << ":p.id:" << p.id  << "getParcelable error:" << (p.ext.getParcelable(&VendorParamvalue) != ::android::OK) << " ,VendorParamvalue no value: " << (!VendorParamvalue.has_value());
             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
         }
         param.add(String8(p.id.c_str()),String8(VendorParamvalue->id.c_str()));
@@ -586,7 +578,7 @@ ndk::ScopedAStatus AmlStreamIn::getActiveMicrophones(
         }
     }
     *_aidl_return = std::move(result);
-    LOG(DEBUG) << __func__ << ": returning " << ::android::internal::ToString(*_aidl_return);
+    LOG(DEBUG) << __func__ << ": return:" << ::android::internal::ToString(*_aidl_return);
     return ndk::ScopedAStatus::ok();
 }
 
@@ -662,7 +654,7 @@ ndk::ScopedAStatus AmlStreamOut::setHwVolume(const std::vector<float>& in_channe
         left =  in_channelVolumes[0];
         right = in_channelVolumes[1];
     }
-    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << "left" << left << "right" << right;
+    LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle << " left:" << left << " right:" << right;
     ::android::status_t halstatus = mHWStreamOut->set_volume(mHWStreamOut, left, right);
     if (halstatus != 0) {
         mHwVolumes = currentVolumes;
@@ -680,7 +672,7 @@ void AmlStreamOut::updateHwSourceMetadata(const SourceMetadata& in_sourceMetadat
     if (mHWStreamOut == nullptr) {
         LOG(ERROR) << __func__ << ": mHWStreamOut was closed";
     }
-    LOG(DEBUG) << __func__ <<" iohand:" <<mIoHandle << "in_sourceMetadata" << in_sourceMetadata.toString();
+    LOG(VERBOSE) << __func__ <<" iohand:" <<mIoHandle << "in_sourceMetadata" << in_sourceMetadata.toString();
     std::vector<playback_track_metadata_v7> halTracks;
     ::android::status_t status = AmlAidlConversion::sourceMetadataToHalV7(in_sourceMetadata,&halTracks);
     if (status == ::android::OK) {
@@ -689,7 +681,7 @@ void AmlStreamOut::updateHwSourceMetadata(const SourceMetadata& in_sourceMetadat
            .tracks = halTracks.data(),
         };
         if (halMetadata.track_count > 0) {
-            LOG(DEBUG) << __func__ <<" iohand:" << mIoHandle <<  "track_count:"
+            LOG(VERBOSE) << __func__ <<" iohand:" << mIoHandle <<  "track_count:"
                     << halMetadata.track_count <<"usage:" <<  halMetadata.tracks->base.usage << " content_type:" <<  halMetadata.tracks->base.content_type;
         }
         mHWStreamOut->update_source_metadata_v7(mHWStreamOut, &halMetadata);
