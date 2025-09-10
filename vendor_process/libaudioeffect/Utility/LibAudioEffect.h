@@ -17,7 +17,8 @@
 //#else
 #define MODEL_SUM_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/model/model_sum.ini"
 #define AUDIO_EFFECT_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/audio/AUDIO_EFFECT.ini"
-#define MODEL_NAME_DEFAULT "FHD2HDMI"
+/*change to default, because all product config file have this model name*/
+#define MODEL_NAME_DEFAULT "DEFAULT"
 //#endif
 
 #define MODEL_SUM_OTT_DEFAULT_PATH "/vendor/etc/audio_config/model_sum.ini"
