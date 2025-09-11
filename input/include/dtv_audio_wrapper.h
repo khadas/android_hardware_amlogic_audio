@@ -39,6 +39,7 @@ typedef struct dtv_audio_operations {
     int (*dtv_patch_get_es_pts_dts_flag)(void *aml_dev);
     int (*dtv_patch_get_cmd_close_status)(void *aml_dev);
     int (*dtv_patch_get_decoder_fmt)(void *aml_dev);
+    int (*dtv_patch_get_audio_cache)(void *aml_dev);
     int (*dtv_patch_get_ac4_acivie_res_id)(void *aml_dev);
     int (*dtv_patch_get_stream_channels)(void *aml_dev, int *dtv_NchOriginal, int *dtv_lfepresent);
     int (*dtv_patch_set_source_gain_by_address)(float gain, const char *address);

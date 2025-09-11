@@ -2226,6 +2226,22 @@ int dtv_patch_get_es_pts_dts_flag(struct aml_audio_device *aml_dev)
     return pts_dts_flag;
 }
 
+int dtv_patch_get_audio_cache(struct aml_audio_device *aml_dev)
+{
+    aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);
+    aml_dtv_audio_instance_t *dtv_audio_instance = &dtv_audio_context->instances[dtv_audio_context->dtv_demux_id];
+    aml_dtvsync_t *dtvsync = &dtv_audio_context->instances[dtv_audio_context->dtv_demux_id].dtvsync;
+    int audio_cache_ms = 0;
+    if (dtvsync == NULL ||
+        dtvsync->mediasync == NULL) {
+        audio_cache_ms = -1;
+    } else {
+        audio_cache_ms =  (dtv_audio_instance->last_queue_es_apts - dtvsync->last_package_pts) / 90;
+    }
+    AM_LOGI("audio_cache_ms %d", audio_cache_ms);
+    return audio_cache_ms;
+}
+
 int dtv_patch_get_cmd_close_status(struct aml_audio_device *aml_dev)
 {
     aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);

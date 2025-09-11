@@ -87,6 +87,7 @@ int dtv_patch_get_stream_channels_wrapper(void *dev, int *dtv_NchOriginal, int *
 int dtv_patch_set_source_gain_by_address_wrapper(float gain, const char *address);
 
 int create_dtv_cmd_process_thread_wrapper(void *context);
+int dtv_patch_get_audio_cache_wrapper(void *dev);
 
 int release_dtv_cmd_process_thread_wrapper(void *context);
 int release_dtv_patch_wrapper(void *audio_patch);

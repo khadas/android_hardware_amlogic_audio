@@ -187,6 +187,14 @@ int load_dtv_audio_lib(struct dtv_audio_operations *dtv_audio_op)
         ALOGV("<%s::%d>--[ dtv_patch_get_decoder_fmt:]", __FUNCTION__, __LINE__);
     }
 
+    dtv_audio_op->dtv_patch_get_audio_cache = (int (*)(void *aml_dev)) dlsym(dtv_audio_op->phandle, "dtv_patch_get_audio_cache");
+    if (dtv_audio_op->dtv_patch_get_audio_cache== NULL) {
+        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
+        return -1;
+    } else {
+        ALOGV("<%s::%d>--[ dtv_patch_get_decoder_fmt:]", __FUNCTION__, __LINE__);
+    }
+
     dtv_audio_op->dtv_patch_get_ac4_acivie_res_id = (int (*)(void *aml_dev)) dlsym(dtv_audio_op->phandle, "dtv_patch_get_ac4_acivie_res_id");
     if (dtv_audio_op->dtv_patch_get_ac4_acivie_res_id== NULL) {
         ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());

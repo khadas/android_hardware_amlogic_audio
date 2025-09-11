@@ -307,6 +307,10 @@ int dtv_patch_get_decoder_fmt_wrapper(void *dev)
 {
     return get_dtv_audio_op()->dtv_patch_get_decoder_fmt(dev);
 }
+int dtv_patch_get_audio_cache_wrapper(void *dev)
+{
+    return get_dtv_audio_op()->dtv_patch_get_audio_cache(dev);
+}
 int dtv_patch_get_ac4_acivie_res_id_wrapper(void *dev)
 {
     return get_dtv_audio_op()->dtv_patch_get_ac4_acivie_res_id(dev);

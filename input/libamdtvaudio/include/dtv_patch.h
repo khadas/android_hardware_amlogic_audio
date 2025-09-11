@@ -187,6 +187,7 @@ int get_dtv_parameters(struct audio_hw_device *dev, const char *keys);
 int dtv_patch_get_latency(struct aml_audio_device *aml_dev);
 int dtv_patch_get_es_pts_dts_flag(struct aml_audio_device *aml_dev);
 int dtv_patch_get_cmd_close_status(struct aml_audio_device *aml_dev);
+int dtv_patch_get_audio_cache(struct aml_audio_device *aml_dev);
 int dtv_patch_get_decoder_fmt(struct aml_audio_device *aml_dev);
 int dtv_patch_get_ac4_acivie_res_id(struct aml_audio_device *aml_dev);
 int dtv_patch_set_source_gain_by_address(float gain, const char *address);

@@ -230,6 +230,31 @@ int dvb_audio_get_decoder_fmt(int demux_id) {
     }
 
 }
+int dvb_audio_get_audio_cache(int demux_id) {
+    ALOGV("demux_id %d",demux_id);
+    struct str_parms *parms;
+    int audio_cache = 0;
+    int ret = 0;
+    char temp_buf[64] = {0};
+    sprintf (temp_buf, "hal_param_dtv_demux_id=%d", demux_id);
+    aml_audioport->setParameters(String8(temp_buf));
+
+    String8 mString = aml_audioport->getParameters(String8("hal_param_dtv_audio_cache"));
+    if (mString.size() != 0) {
+       parms = str_parms_create_str(mString.c_str());
+       ret = str_parms_get_int(parms, "hal_param_dtv_audio_cache", &audio_cache);
+       if (ret < 0)
+           ALOGE("str_parms_get_int is error ");
+       str_parms_destroy (parms);
+       mString.clear();
+       ALOGI("hal_param_dtv_audio_cache:%d ", audio_cache);
+       return audio_cache;
+    } else {
+        mString.clear();
+        return audio_cache;
+    }
+
+}
 
 int dvb_audio_set_param(AUDIO_DTV_PATCH_CMD_TYPE para_type, int demux_id, int val)
 {
@@ -258,6 +283,9 @@ int dvb_audio_get_param(AUDIO_DTV_PATCH_CMD_TYPE para_type, int demux_id, int *v
          break;
       case AUDIO_DTV_PATCH_CMD_FMT:
           *val = dvb_audio_get_decoder_fmt(demux_id);
+          break;
+      case AUDIO_DTV_PATCH_CMD_ES_CACHE:
+          *val = dvb_audio_get_audio_cache(demux_id);
           break;
       default:
           ret = -1;
