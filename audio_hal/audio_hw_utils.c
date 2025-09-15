@@ -1495,7 +1495,7 @@ int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
     bool is_show_tuning_info = out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
 
     if (!ms12_enable && adev->is_netflix) {
-        return aml_audio_get_netflix_port_latency(aml_audio_device_get_single_device(devices), source_format, is_show_tuning_info);
+        latency_ms = aml_audio_get_netflix_port_latency(aml_audio_device_get_single_device(devices), source_format, is_show_tuning_info);
         if (adev->b_VATT_Enable) {
             latency_ms += get_vatt_latency_offset(true, false, is_show_tuning_info);
         }
