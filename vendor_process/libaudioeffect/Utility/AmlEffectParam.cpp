@@ -37,6 +37,7 @@ using ::android::ConversionResult;
 #include <utils/Log.h>
 
 #include "AmlEffectParam.h"
+#include "aml_android_aidl_utils.h"
 
 using ::android::status_t;
 using ::android::effect::utils::EffectParamReader;

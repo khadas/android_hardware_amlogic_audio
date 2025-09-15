@@ -57,12 +57,14 @@ cc_library_shared {
         "libmedia_helper_headers",
         "libaudio_system_headers",
         "libsystem_headers",
+        "libamaudioutils_headers",
     ],
 
     shared_libs: [
         "libbinder_ndk",
         "libaudio_aidl_conversion_common_ndk",
         "libaudio_aidl_conversion_effect_ndk",
+        "libamaudioutils",
     ],
 
     relative_install_path: "soundfx",

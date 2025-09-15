@@ -158,14 +158,14 @@ static int check_dts_chmask_config(struct aml_native_postprocess *native_postpro
         native_postprocess->effect_in_ch = popcount(cur_chmask);
 
         //callback AmlStream virtualx working on multi-channel processing
-        int ret = VirtualX_setparameter(native_postprocess,
-                                    CMD_TO_AIDL_STREAM,
-                                    SUB_CMD_OF_STREAM_VX_CHANNELS,
-                                    native_postprocess->effect_in_ch,
-                                    EFFECT_CMD_SET_PARAM);
-        if (ret != 0) {
-            ALOGD("%s() Error, set AmlStream Virtualx channels:%d", __func__, native_postprocess->effect_in_ch);
-        }
+        // int ret = VirtualX_setparameter(native_postprocess,
+        //                             CMD_TO_AIDL_STREAM,
+        //                             SUB_CMD_OF_STREAM_VX_CHANNELS,
+        //                             native_postprocess->effect_in_ch,
+        //                             EFFECT_CMD_SET_PARAM);
+        // if (ret != 0) {
+        //     ALOGD("%s() Error, set AmlStream Virtualx channels:%d", __func__, native_postprocess->effect_in_ch);
+        // }
     }
 
     return 0;
@@ -261,12 +261,9 @@ int aml_add_audio_effect(struct aml_native_postprocess *native_postprocess, effe
     int status = 0;
     effect_descriptor_t desc;
 
-    pthread_mutex_lock(&native_postprocess->lock);
-
     if (native_postprocess->num_postprocessors >= MAX_POSTPROCESSORS) {
         status = -ENOSYS;
         ALOGW("%s() warning, num_postprocessors > MAX_POSTPROCESSORS", __func__);
-        pthread_mutex_unlock(&native_postprocess->lock);
         return status;
     }
 
@@ -298,7 +295,6 @@ int aml_add_audio_effect(struct aml_native_postprocess *native_postprocess, effe
     update_effect_info_list(native_postprocess);
 
 exit:
-    pthread_mutex_unlock(&native_postprocess->lock);
 #ifdef DEBUG_ENABLE_DUMP_EFFECT_INFO
     dump_effect_info_list(native_postprocess);
 #endif
@@ -313,8 +309,6 @@ int aml_remove_audio_effect(struct aml_native_postprocess *native_postprocess, e
     bool found = false;
     effect_descriptor_t desc;
     struct aml_post_effect_info *rmEffectInfo = NULL;
-
-    pthread_mutex_lock(&native_postprocess->lock);
 
     if (native_postprocess->num_postprocessors <= 0) {
         status = -ENOSYS;
@@ -353,7 +347,6 @@ int aml_remove_audio_effect(struct aml_native_postprocess *native_postprocess, e
     }
 
 exit:
-    pthread_mutex_unlock(&native_postprocess->lock);
 #ifdef DEBUG_ENABLE_DUMP_EFFECT_INFO
     dump_effect_info_list(native_postprocess);
 #endif
@@ -702,15 +695,6 @@ size_t aidl_effect_process(struct aml_native_postprocess *native_postprocess, au
         return inBuffer.frameCount;
     }
 
-    if (is_bootvideo_running()) {
-        return inBuffer.frameCount;
-    }
-
-    if (native_postprocess->libvx_running && is_dca_channel_changed(native_postprocess)) {
-        ALOGI("%s() VX_J_0 DCA channel changed to stereo channels! frames:%d", __func__, inBuffer.frameCount);
-        check_dts_chmask_config(native_postprocess);
-    }
-
     void *owner = native_postprocess->amlStreamOut;
     size_t bytes = inBuffer.frameCount * sizeof(int32_t) /*PCM32*/ * 2 /*2 channels*/;
     void *raw = inBuffer.raw;
@@ -776,6 +760,17 @@ size_t aidl_audio_post_process(struct aml_native_postprocess *native_postprocess
     return frames;
 }
 
+size_t audio_post_process_all(struct aml_native_postprocess *native_postprocess, void *in_buffer, size_t in_frames, audio_format_t format) {
+    int frames = in_frames;
+
+    if (is_bootvideo_running()) {
+        return frames;
+    }
+
+    frames = aidl_audio_post_process(native_postprocess, in_buffer, in_frames, format);
+    frames = audio_post_process(native_postprocess, in_buffer, in_frames, format);
+    return frames;
+}
 
 static int VirtualX_setparameter(struct aml_native_postprocess *native_postprocess, int target, int param, int ch_num, int cmdCode)
 {
@@ -784,20 +779,24 @@ static int VirtualX_setparameter(struct aml_native_postprocess *native_postproce
     uint32_t cmdSize = (int)(sizeof(effect_param_t) + sizeof(uint32_t) + sizeof(uint32_t));
     uint32_t buf32[sizeof(effect_param_t) / sizeof(uint32_t) + 2];
     effect_param_t *p = (effect_param_t *)buf32;
+    effect_handle_t effect = native_postprocess->postprocessors[0].itfe;
 
     p->psize = sizeof(uint32_t);
     p->vsize = sizeof(uint32_t);
     *(int32_t *)p->data = param;
     *((int32_t *)p->data + 1) = ch_num;
 
-    aidl_command(native_postprocess,
-            target,
-            cmdCode,
-            cmdSize,
-            (void *)p,
-            &replySize,
-            &replyData);
+    // aidl_command(native_postprocess,
+    //         target,
+    //         cmdCode,
+    //         cmdSize,
+    //         (void *)p,
+    //         &replySize,
+    //         &replyData);
 
+    if (effect && (*effect) && (*effect)->command) {
+        (*effect)->command(effect, cmdCode, cmdSize, (void *)p, &replySize, &replyData);
+    }
     return replyData;
 }
 

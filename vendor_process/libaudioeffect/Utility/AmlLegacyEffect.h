@@ -50,6 +50,7 @@ public:
     };
 
     static const char *amlEffectLibNames[AML_EFFECT_NUM_MAX + 1];
+    static const char *amlEffectUUids[AML_EFFECT_NUM_MAX + 1];
 
     AmlLegacyEffect();
 
@@ -88,6 +89,8 @@ public:
     int32_t getSessionId() const { return mSessionId; }
 
     int32_t getIoId() const { return mIoId; }
+
+    effect_handle_t getHandle() const { return mHandle; }
 
 private:
     int32_t loadLibrary(const char *name);

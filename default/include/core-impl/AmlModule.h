@@ -29,7 +29,6 @@ extern "C" {
 #include <aidl/android/hardware/audio/core/IConfig.h>
 
 namespace aidl::android::hardware::audio::core {
-
 class AmlModule final : public Module  {
   public:
     AmlModule(std::unique_ptr<Configuration>&& config)
@@ -130,7 +129,6 @@ class AmlModule final : public Module  {
     bool mIsPrimaryOutputExists;
     std::shared_ptr<::aidl::android::hardware::audio::core::IConfig> mConfig;
     std::unique_ptr<::aidl::android::hardware::audio::core::SurroundSoundConfig> mSurroundSoundConfig;
-
     /* Workaroud:
      * 1. It will create AudioPatch multiple times to audio_hal in the checkOutputsForDevice
      * function when connecting an output device, creating AudioPatch will cause audio output device

@@ -14,9 +14,17 @@ filegroup {
     srcs: [
         "AmlLegacyEffect.cpp",
         "AmlEffectParam.cpp",
+        "AmlEffectParamToHal.cpp",
     ],
     visibility: ["//hardware/interfaces/audio/aidl/default",
                 "//hardware/amlogic/audio:__subpackages__",
+    ],
+}
+
+filegroup {
+    name: "amleffectlegacyfiles",
+    srcs: [
+        "AmlLegacyEffect.cpp",
     ],
 }
 

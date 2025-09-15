@@ -413,6 +413,7 @@ struct aml_audio_device {
     float speaker_volume;
     void* cur_out_devices;
     struct aml_stream_out *active_outputs[STREAM_TYPE_MAX];
+    struct aml_stream_out *primary_output_stream;
 
     /* indicates atv to mixer patch, no need HAL patching  */
     bool dev2mix_patch;

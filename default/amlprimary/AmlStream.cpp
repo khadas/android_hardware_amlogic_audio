@@ -523,10 +523,15 @@ ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::h
         return ndk::ScopedAStatus::ok();
     }
 
-    ret = amlEffectClient->initAndSyncFwConfigs();
-    if (ret != 0) {
-        LOG(ERROR) << __func__ << ": AmlEffectHalAidl::init() Fail, return!";
-        return ndk::ScopedAStatus::ok();
+    LOG(DEBUG) << __func__ << ": effect: " << amlEffectClient->getEffectName() << ", type: " << amlEffectClient->getType();
+
+    if ( amlEffectClient->getType() < AmlEffectHalAidl::AML_EFFECT_NUM_MIN ||
+         amlEffectClient->getType() > AmlEffectHalAidl::AML_EFFECT_NUM_MAX) {
+        ret = amlEffectClient->initAndSyncFwConfigs();
+        if (ret != 0) {
+            LOG(ERROR) << __func__ << ": AmlEffectHalAidl::init() Fail, return!";
+            return ndk::ScopedAStatus::ok();
+        }
     }
 
     if ((mEffectClientsMap.size() == 0) && (mHWStreamOut != nullptr)) {

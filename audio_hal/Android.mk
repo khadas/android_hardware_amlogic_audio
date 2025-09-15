@@ -127,7 +127,9 @@ include $(BUILD_PREBUILT)
         aml_audio_device_manager.cpp \
         audio_ms12_continuous_standby.c \
         aml_volume_shaper.c \
-        aml_hwmixer_manager.c
+        aml_hwmixer_manager.c \
+        aml_effect.cpp \
+        ../vendor_process/libaudioeffect/Utility/AmlLegacyEffect.cpp \
 
     LOCAL_C_INCLUDES += \
         system/media/audio_utils/include \
@@ -161,6 +163,7 @@ include $(BUILD_PREBUILT)
         hardware/amlogic/audio/input/include \
         hardware/amlogic/audio/decoder/include \
         hardware/amlogic/audio/utils/mixer/include \
+        $(LOCAL_PATH)/../vendor_process/libaudioeffect/Utility \
 
     LOCAL_LDFLAGS_arm += $(LOCAL_PATH)/../aml_aq_hw/lib_aml_ng.a
     LOCAL_LDFLAGS_arm += $(LOCAL_PATH)/../aml_aq_hw/Amlogic_EQ_Param_Generator.a

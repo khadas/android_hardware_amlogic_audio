@@ -78,6 +78,7 @@ cc_library {
     srcs: [
         ":effectClientFiles",
         ":soundtriggerFiles",
+        ":amleffectlegacyfiles",
         "amlprimary/AmlAidlConversion.cpp",
         "amlprimary/AmlStream.cpp",
         "amlprimary/AmlModule.cpp",
@@ -98,9 +99,11 @@ cc_library {
         "libbinder_ndk",
         "libaudio_aidl_conversion_core_ndk",
         "libaudio_aidl_conversion_effect_ndk",
+        "libamaudioutils",
     ],
     include_dirs: [
         "hardware/amlogic/audio/utils/include",
+        "hardware/amlogic/audio/vendor_process/libaudioeffect/Utility",
     ],
     header_libs: [
         "libaudio_aidl_conversion_common_util_cpp",
@@ -198,7 +201,9 @@ cc_binary {
         "libstagefright_foundation",
         "libhardware",
     ],
-    srcs: ["main.cpp"],
+    srcs: [
+        "main.cpp",
+    ],
     cflags: [
         "-Wall",
         "-Wextra",

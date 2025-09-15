@@ -22,9 +22,8 @@
 #include <cstdlib>
 #include <memory>
 
-#include "AmlEffectParam.h"
-#include "AmlLegacyEffect.h"
 #include "effect-impl/EffectImpl.h"
+#include "AmlEffectParamToHal.h"
 
 namespace aidl::android::hardware::audio::effect {
 class VirtualSurroundContext final : public EffectContext {
@@ -60,8 +59,6 @@ class VirtualSurroundSw final : public EffectImpl {
 
    private:
     std::shared_ptr<VirtualSurroundContext> mContext GUARDED_BY(mImplMutex);
-
-    std::shared_ptr<AmlEffectParamConverter> mEffectPram;
-    std::shared_ptr<AmlLegacyEffect> mLcEffectIns;
+    std::shared_ptr<AmlEffectParamToHal> mEffectPramToHal;
 };  // namespace aidl::android::hardware::audio::effect
 }  // namespace aidl::android::hardware::audio::effect

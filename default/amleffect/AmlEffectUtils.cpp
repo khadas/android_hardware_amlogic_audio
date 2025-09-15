@@ -97,7 +97,7 @@ extern effect_config_t EffectConfigDefault = {
                         .releaseBuffer = nullptr,
                         .cookie = nullptr
                     },
-                    .format = AUDIO_FORMAT_PCM_FLOAT,
+                    .format = AUDIO_FORMAT_PCM_32_BIT,
                     .accessMode = EFFECT_BUFFER_ACCESS_READ,
                     .mask = EFFECT_CONFIG_ALL,
             },
@@ -107,13 +107,13 @@ extern effect_config_t EffectConfigDefault = {
                         .frameCount = 960,
                     },
                     .samplingRate = 48000,
-                    .channels = AUDIO_CHANNEL_OUT_STEREO,
+                    .channels = AUDIO_CHANNEL_IN_STEREO,
                     .bufferProvider = {
                         .getBuffer = nullptr,
                         .releaseBuffer = nullptr,
                         .cookie = nullptr
                     },
-                    .format = AUDIO_FORMAT_PCM_FLOAT,
+                    .format = AUDIO_FORMAT_PCM_32_BIT,
                     .accessMode = EFFECT_BUFFER_ACCESS_WRITE,
                     .mask = EFFECT_CONFIG_ALL,
             },

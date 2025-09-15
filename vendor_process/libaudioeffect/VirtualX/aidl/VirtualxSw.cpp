@@ -17,10 +17,6 @@
  *      This file implements a special EQ  from Amlogic.
  *
  */
-
-#include <algorithm>
-#include <cstddef>
-
 #define LOG_TAG "Virtualx_Effect_AIDL"
 
 #include <android-base/logging.h>
@@ -41,8 +37,6 @@ using ::android::ConversionResult;
 #include <utils/Log.h>
 
 #include "VirtualxSw.h"
-#include "amleffect/AmlEffectUtils.h"
-#include "AmlEffectParam.h"
 
 using aidl::android::hardware::audio::effect::Descriptor;
 using aidl::android::hardware::audio::effect::VirtualxSw;
@@ -121,8 +115,8 @@ const Descriptor VirtualxSw::kDescriptor = {
                 .flags = {.type = Flags::Type::POST_PROC,
                             .insert = Flags::Insert::ANY,
                             .volume = Flags::Volume::CTRL,
-                            .bypass = true,
                             .offloadIndication = true,
+                            .bypass = true,
                         },
                 .name = kEffectName,
                 .implementor = "Amlogic"}
@@ -133,6 +127,8 @@ ndk::ScopedAStatus VirtualxSw::getDescriptor(Descriptor* _aidl_return) {
     *_aidl_return = kDescriptor;
     return ndk::ScopedAStatus::ok();
 }
+
+#if 0
 
 ndk::ScopedAStatus VirtualxSw::setParameterSpecific(const Parameter::Specific& specific) {
     ALOGD("+%s() Tag:%d", __func__, (int)specific.getTag());
@@ -243,29 +239,6 @@ RetCode VirtualxSw::releaseContext() {
     return RetCode::SUCCESS;
 }
 
-#if 0
-// Processing method running in EffectWorker thread.
-IEffect::Status VirtualxSw::effectProcessImpl(float* in, float* out, int samples) {
-    //LOG(DEBUG) << __func__ << " in " << in << " out " << out << " samples " << samples;
-    const int outputChannels = 2; /* fixed 2 channels*/
-    size_t frameCount = samples / mInputDataChannels;
-    audio_buffer_t inBuffer;
-    audio_buffer_t outBuffer;
-    inBuffer.frameCount = frameCount;
-    outBuffer.frameCount = frameCount;
-    inBuffer.raw = (void*) in;
-    outBuffer.raw = (void*) out;
-
-    mLcEffectIns->process(&inBuffer, &outBuffer);
-
-    int32_t producedSamples = mInputDataChannels == 2 ? samples : (samples / (mInputDataChannels / outputChannels));
-
-    IEffect::Status retStatus = {STATUS_OK, samples, producedSamples};
-    LOG(DEBUG) << __func__ << ": " << retStatus.toString();
-    return retStatus;
-}
-#endif
-
 IEffect::Status VirtualxSw::effectProcessImpl(float* in, float* out, int samples) {
     //LOG(DEBUG) << __func__ << " in " << in << " out " << out << " samples " << samples;
     const int outputChannels = 2; /* fixed 2 channels*/
@@ -286,4 +259,65 @@ IEffect::Status VirtualxSw::effectProcessImpl(float* in, float* out, int samples
     return retStatus;
 }
 
+#else
+
+ndk::ScopedAStatus VirtualxSw::setParameterSpecific(const Parameter::Specific& specific) {
+    ALOGD("+%s() Tag:%d", __func__, (int)specific.getTag());
+    Parameter aidlParam;
+    aidlParam.set<Parameter::specific>(specific);
+    int32_t ret = mEffectPramToHal->setParametersToLegacyEffect(AML_EFFECT_VIRTUALX, aidlParam);
+    ALOGD("-%s() ret:%d", __func__, ret);
+    return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus VirtualxSw::getParameterSpecific(const Parameter::Id& id, Parameter::Specific* specific) {
+    ALOGV("+%s()", __func__);
+    auto tag = id.getTag();
+    if (tag != Parameter::Id::vendorEffectTag) {
+        ALOGD("%s() Parameter::Id not contain vendorEffectTag");
+        return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "Unsupport");
+    }
+
+    int32_t ret = 0;
+    Parameter inAidlParam = mEffectPramToHal->createParameterFromId(id);
+    Parameter outAidlParam;
+    ret = mEffectPramToHal->getParametersFromLegacyEffect(AML_EFFECT_VIRTUALX, inAidlParam, outAidlParam);
+    if (ret != 0) {
+        ALOGD("%s() Unsupport Parameter: %s", __func__, inAidlParam.toString().c_str());
+        return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "Unsupport");
+    }
+
+    *specific = outAidlParam.get<Parameter::Tag::specific>();
+
+    ALOGV("-%s()", __func__);
+    return ndk::ScopedAStatus::ok();
+}
+
+std::shared_ptr<EffectContext> VirtualxSw::createContext(const Parameter::Common& common) {
+    if (mContext) {
+        LOG(DEBUG) << __func__ << " context already exist";
+    } else {
+        mContext = std::make_shared<VirtualxSwContext>(1 /* statusFmqDepth */, common);
+    }
+    mInputDataChannels = 2;
+    mEffectPramToHal = std::make_shared<AmlEffectParamToHal>();
+    mEffectPramToHal->setParametersToDevice(AML_EFFECT_VIRTUALX, 1); // set default value
+    LOG(DEBUG) << __func__ << ": VirtualxSw context created";
+
+    return mContext;
+}
+
+RetCode VirtualxSw::releaseContext() {
+    if (mContext) {
+        mContext.reset();
+    }
+
+    mEffectPramToHal->setParametersToDevice(AML_EFFECT_VIRTUALX, 0);
+    return RetCode::SUCCESS;
+}
+
+IEffect::Status VirtualxSw::effectProcessImpl(float* in, float* out, int samples) {
+    return {STATUS_OK, samples, samples};
+}
+#endif
 }  // namespace aidl::android::hardware::audio::effect

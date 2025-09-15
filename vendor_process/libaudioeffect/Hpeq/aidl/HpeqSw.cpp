@@ -47,10 +47,8 @@ using ::android::ConversionResult;
 using aidl::android::hardware::audio::effect::Descriptor;
 using aidl::android::hardware::audio::effect::HpeqSw;
 using aidl::android::hardware::audio::effect::IEffect;
-using aidl::android::hardware::audio::effect::State;
 using aidl::android::media::audio::common::AudioUuid;
 using ::android::status_t;
-using ::android::effect::utils::EffectParamReader;
 
 inline AudioUuid stringToUuid(const char* str) {
     AudioUuid uuid{};
@@ -136,7 +134,7 @@ ndk::ScopedAStatus HpeqSw::setParameterSpecific(const Parameter::Specific& speci
     ALOGD("+%s() Tag:%d", __func__, (int)specific.getTag());
     Parameter aidlParam;
     aidlParam.set<Parameter::specific>(specific);
-    int32_t ret = mEffectPram->setParametersToLegacyEffect(aidlParam);
+    int32_t ret = mEffectPramToHal->setParametersToLegacyEffect(AML_EFFECT_HPEQ, aidlParam);
     ALOGD("-%s() ret:%d", __func__, ret);
     return ndk::ScopedAStatus::ok();
 }
@@ -150,10 +148,10 @@ ndk::ScopedAStatus HpeqSw::getParameterSpecific(const Parameter::Id& id, Paramet
     }
 
     int32_t ret = 0;
-    Parameter inAidlParam = mEffectPram->createParameterFromId(id);
+    Parameter inAidlParam = mEffectPramToHal->createParameterFromId(id);
     Parameter outAidlParam;
-    ret = mEffectPram->getParametersFromLegacyEffect(inAidlParam, outAidlParam);
-   if (ret != 0) {
+    ret = mEffectPramToHal->getParametersFromLegacyEffect(AML_EFFECT_HPEQ, inAidlParam, outAidlParam);
+    if (ret != 0) {
         ALOGD("%s() Unsupport Parameter: %s", __func__, inAidlParam.toString().c_str());
         return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "Unsupport");
     }
@@ -170,26 +168,9 @@ std::shared_ptr<EffectContext> HpeqSw::createContext(const Parameter::Common& co
     } else {
         mContext = std::make_shared<HpeqSwContext>(1 /* statusFmqDepth */, common);
     }
-
-    int ret = 0;
-    mLcEffectIns = std::make_shared<AmlLegacyEffect>();
-    ret = mLcEffectIns->init(AmlLegacyEffect::AML_EFFECT_HPEQ);
-    if (ret == 0) {
-        effect_uuid_t lcUuid;
-        AmlLegacyEffect::stringToUuid(kEffectImplUuidHpeq, &lcUuid);
-        ret = mLcEffectIns->createEffect(&lcUuid, 0, 0, 0);
-        if (ret == 0) {
-            mLcEffectIns->enable(true);
-        } else {
-            LOG(ERROR) << __func__ << ", Create Legacy HPEQ fail!";
-        }
-    } else {
-        LOG(DEBUG) << __func__ << ", Load Legacy HPEQ fail!";
-    }
-
-    mEffectPram = std::make_shared<AmlEffectParamConverter>(mLcEffectIns);
-
-    LOG(DEBUG) << __func__ << ": HPEQ, ret: " << ret;
+    mEffectPramToHal = std::make_shared<AmlEffectParamToHal>();
+    mEffectPramToHal->setParametersToDevice(AML_EFFECT_HPEQ, 1);
+    LOG(DEBUG) << __func__ << ": HpeqSw context created";
     return mContext;
 }
 
@@ -197,25 +178,12 @@ RetCode HpeqSw::releaseContext() {
     if (mContext) {
         mContext.reset();
     }
-    if (mLcEffectIns != nullptr) {
-        mLcEffectIns->enable(false);
-        mLcEffectIns->releaseEffect();
-    }
+    mEffectPramToHal->setParametersToDevice(AML_EFFECT_HPEQ, 0);
     return RetCode::SUCCESS;
 }
 
 // Processing method running in EffectWorker thread.
 IEffect::Status HpeqSw::effectProcessImpl(float* in, float* out, int samples) {
-    size_t frameCount = samples / 2/* 2 channels*/;
-    audio_buffer_t inBuffer;
-    audio_buffer_t outBuffer;
-    inBuffer.frameCount = frameCount;
-    outBuffer.frameCount = frameCount;
-    inBuffer.raw = (void*) in;
-    outBuffer.raw = (void*) out;
-
-    mLcEffectIns->process(&inBuffer, &outBuffer);
-
     return {STATUS_OK, samples, samples};
 }
 

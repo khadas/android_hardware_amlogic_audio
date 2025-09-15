@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-
 #define LOG_TAG "audio_hw_hal_port"
 
 #include <errno.h>
@@ -46,6 +45,7 @@
 #include "aml_audio_enhancement.h"
 #include "aml_hwmixer_manager.h"
 #include "aml_audio_command_worker.h"
+#include "audio_post_process.h"
 
 #ifdef ENABLE_AEC_APP
 #include "audio_aec.h"
@@ -950,8 +950,9 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
             if (dev == AML_AUDIO_OUT_DEV_TYPE_SPEAKER) {
                 vol *= port->eq_data->p_gain.speaker * port->sink_gain[OUTPORT_SPEAKER];
                 if (port->postprocess) {
-                    aidl_audio_post_process(port->postprocess, vol_buf, frames, src_cfg->format);
+                    // aidl_audio_post_process(port->postprocess, vol_buf, frames, src_cfg->format);
                     //audio_post_process(port->postprocess, vol_buf, frames, src_cfg->format);
+                    audio_post_process_all(port->postprocess, vol_buf, frames, src_cfg->format);
                 }
                 need_ease = true;
                 output_port = OUTPORT_SPEAKER;
@@ -1061,7 +1062,9 @@ static ssize_t output_port_stereo_post_process(output_port *port, void *buffer, 
         aml_audio_enhancement_module_process(adev->native_postprocess.audio_enhancment_handle, &in_buf, &out_buf);
     }
 
-    aidl_audio_post_process(&adev->native_postprocess, buffer, frames, src_cfg->format);
+    //aidl_audio_post_process(&adev->native_postprocess, buffer, frames, src_cfg->format);
+    //audio_post_process(&adev->native_postprocess, buffer, frames, src_cfg->format);
+    audio_post_process_all(&adev->native_postprocess, buffer, frames, src_cfg->format);
 
     if (adev->enable_soundbar_mode) {
         float port_gain = 1.0;

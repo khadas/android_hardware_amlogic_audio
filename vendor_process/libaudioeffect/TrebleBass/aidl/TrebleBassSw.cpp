@@ -136,7 +136,7 @@ ndk::ScopedAStatus TrebleBassSw::setParameterSpecific(const Parameter::Specific&
     ALOGD("+%s() Tag:%d", __func__, (int)specific.getTag());
     Parameter aidlParam;
     aidlParam.set<Parameter::specific>(specific);
-    int32_t ret = mEffectPram->setParametersToLegacyEffect(aidlParam);
+    int32_t ret = mEffectPramToHal->setParametersToLegacyEffect(AML_EFFECT_TREBLE_BASS, aidlParam);
     ALOGD("-%s() ret:%d", __func__, ret);
     return ndk::ScopedAStatus::ok();
 }
@@ -150,9 +150,9 @@ ndk::ScopedAStatus TrebleBassSw::getParameterSpecific(const Parameter::Id& id, P
     }
 
     int32_t ret = 0;
-    Parameter inAidlParam = mEffectPram->createParameterFromId(id);
+    Parameter inAidlParam = mEffectPramToHal->createParameterFromId(id);
     Parameter outAidlParam;
-    ret = mEffectPram->getParametersFromLegacyEffect(inAidlParam, outAidlParam);
+    ret = mEffectPramToHal->getParametersFromLegacyEffect(AML_EFFECT_TREBLE_BASS, inAidlParam, outAidlParam);
     if (ret != 0) {
         ALOGD("%s() Unsupport Parameter: %s", __func__, inAidlParam.toString().c_str());
         return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "Unsupport");
@@ -171,25 +171,9 @@ std::shared_ptr<EffectContext> TrebleBassSw::createContext(const Parameter::Comm
         mContext = std::make_shared<TrebleBassSwContext>(1 /* statusFmqDepth */, common);
     }
 
-    int ret = 0;
-    mLcEffectIns = std::make_shared<AmlLegacyEffect>();
-    ret = mLcEffectIns->init(AmlLegacyEffect::AML_EFFECT_TREBLE_BASS);
-    if (ret == 0) {
-        effect_uuid_t lcUuid;
-        AmlLegacyEffect::stringToUuid(kEffectImplUuidTrebleBass, &lcUuid);
-        ret = mLcEffectIns->createEffect(&lcUuid, 0, 0, 0);
-        if (ret == 0) {
-            mLcEffectIns->enable(true);
-        } else {
-            LOG(ERROR) << __func__ << ", Create Legacy TrebleBass fail!";
-        }
-    } else {
-        LOG(DEBUG) << __func__ << ", Load Legacy Balace fail!";
-    }
-
-    mEffectPram = std::make_shared<AmlEffectParamConverter>(mLcEffectIns);
-
-    LOG(DEBUG) << __func__ << ": TrebleBass, ret: " << ret;
+    mEffectPramToHal = std::make_shared<AmlEffectParamToHal>();
+    mEffectPramToHal->setParametersToDevice(AML_EFFECT_TREBLE_BASS, 1);
+    LOG(DEBUG) << __func__ << ": TrebleBass context created";
     return mContext;
 }
 
@@ -197,27 +181,13 @@ RetCode TrebleBassSw::releaseContext() {
     if (mContext) {
         mContext.reset();
     }
-
-    if (mLcEffectIns != nullptr) {
-        mLcEffectIns->enable(false);
-        mLcEffectIns->releaseEffect();
-    }
+    mEffectPramToHal->setParametersToDevice(AML_EFFECT_TREBLE_BASS, 0);
     return RetCode::SUCCESS;
 }
 
 // Processing method running in EffectWorker thread.
 IEffect::Status TrebleBassSw::effectProcessImpl(float* in, float* out, int samples) {
     //LOG(DEBUG) << __func__ << " in " << in << " out " << out << " samples " << samples;
-    size_t frameCount = samples / 2/* 2 channels*/;
-    audio_buffer_t inBuffer;
-    audio_buffer_t outBuffer;
-    inBuffer.frameCount = frameCount;
-    outBuffer.frameCount = frameCount;
-    inBuffer.raw = (void*) in;
-    outBuffer.raw = (void*) out;
-
-    mLcEffectIns->process(&inBuffer, &outBuffer);
-
     return {STATUS_OK, samples, samples};
 }
 

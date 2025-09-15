@@ -128,7 +128,10 @@ struct aml_native_postprocess {
 void set_post_process_callback(struct aml_native_postprocess *native_postprocess, void *owner, AmlEffectCallbacks *callbacks);
 size_t aidl_audio_post_process(struct aml_native_postprocess *native_postprocess, void *in_buffer, size_t in_frames, audio_format_t format);
 int aidl_vx_ext_process(struct aml_native_postprocess *native_postprocess, void *buffer, size_t bytes, audio_format_t format);
-
+/*
+ * both aidl and hal effect
+ */
+size_t audio_post_process_all(struct aml_native_postprocess *native_postprocess, void *in_buffer, size_t in_frames, audio_format_t format);
 /*
  *@brief audio_post_process
  * native_postprocess:

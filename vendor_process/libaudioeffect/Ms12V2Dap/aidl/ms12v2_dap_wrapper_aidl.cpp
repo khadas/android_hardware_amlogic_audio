@@ -89,8 +89,8 @@ const Descriptor Ms12V2DapSw::kDescriptor = {.common = {.id = {.type = getEffect
                                                         .flags = {.type = Flags::Type::POST_PROC,
                                                                   .insert = Flags::Insert::ANY,
                                                                   .volume = Flags::Volume::CTRL,
-                                                                  .bypass = true,
                                                                   .offloadIndication = true,
+                                                                  .bypass = true,
                                                                 },
 
                                                         //.flags =    {.type = Flags::Type::INSERT, .insert =
@@ -108,7 +108,7 @@ ndk::ScopedAStatus Ms12V2DapSw::setParameterSpecific(const Parameter::Specific &
     ALOGD("+%s() Tag:%d", __func__, (int)specific.getTag());
     Parameter aidlParam;
     aidlParam.set<Parameter::specific>(specific);
-    int32_t ret = mEffectPram->setParametersToLegacyEffect(aidlParam);
+    int32_t ret = mEffectPramToHal->setParametersToLegacyEffect(AML_EFFECT_DAP, aidlParam);
     ALOGD("-%s() ret:%d", __func__, ret);
     return ndk::ScopedAStatus::ok();
 }
@@ -122,9 +122,9 @@ ndk::ScopedAStatus Ms12V2DapSw::getParameterSpecific(const Parameter::Id &id, Pa
     }
 
     int32_t ret = 0;
-    Parameter inAidlParam = mEffectPram->createParameterFromId(id);
+    Parameter inAidlParam = mEffectPramToHal->createParameterFromId(id);
     Parameter outAidlParam;
-    ret = mEffectPram->getParametersFromLegacyEffect(inAidlParam, outAidlParam);
+    ret = mEffectPramToHal->getParametersFromLegacyEffect(AML_EFFECT_DAP, inAidlParam, outAidlParam);
     if (ret != 0) {
         ALOGD("%s() Unsupport Parameter: %s", __func__, inAidlParam.toString().c_str());
         return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "Unsupport");
@@ -143,25 +143,10 @@ std::shared_ptr<EffectContext> Ms12V2DapSw::createContext(const Parameter::Commo
         mContext = std::make_shared<Ms12V2DapContext>(1 /* statusFmqDepth */, common);
     }
 
-    int ret = 0;
-    mLcEffectIns = std::make_shared<AmlLegacyEffect>();
-    ret = mLcEffectIns->init(AmlLegacyEffect::AML_EFFECT_DAP);
-    if (ret == 0) {
-        effect_uuid_t lcUuid;
-        AmlLegacyEffect::stringToUuid(kEffectImplUuidDap, &lcUuid);
-        ret = mLcEffectIns->createEffect(&lcUuid, 0, 0, 0);
-        if (ret == 0) {
-            mLcEffectIns->enable(true);
-        } else {
-            LOG(ERROR) << __func__ << ", Create Legacy Effect fail!";
-        }
-    } else {
-        LOG(DEBUG) << __func__ << ", Load Legacy Effect fail!";
-    }
+    mEffectPramToHal = std::make_shared<AmlEffectParamToHal>();
+    mEffectPramToHal->setParametersToDevice(AML_EFFECT_DAP, 1);
 
-    mEffectPram = std::make_shared<AmlEffectParamConverter>(mLcEffectIns);
-
-    LOG(DEBUG) << __func__ << " create Legacy Dap Effect status: " << ret;
+    LOG(DEBUG) << __func__ << ": Ms12V2DapSw context created";
 
     return mContext;
 }
@@ -170,25 +155,12 @@ RetCode Ms12V2DapSw::releaseContext() {
     if (mContext) {
         mContext.reset();
     }
-    if (mLcEffectIns != nullptr) {
-        mLcEffectIns->enable(false);
-        mLcEffectIns->releaseEffect();
-    }
+    mEffectPramToHal->setParametersToDevice(AML_EFFECT_DAP, 0); // reset to default
     return RetCode::SUCCESS;
 }
 
 // Processing method running in EffectWorker thread.
 IEffect::Status Ms12V2DapSw::effectProcessImpl(float *in, float *out, int samples) {
-    size_t frameCount = samples / 2/* 2 channels*/;
-    audio_buffer_t inBuffer;
-    audio_buffer_t outBuffer;
-    inBuffer.frameCount = frameCount;
-    outBuffer.frameCount = frameCount;
-    inBuffer.raw = (void*) in;
-    outBuffer.raw = (void*) out;
-
-    mLcEffectIns->process(&inBuffer, &outBuffer);
-
     return {STATUS_OK, samples, samples};
 }
 

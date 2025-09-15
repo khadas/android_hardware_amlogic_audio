@@ -23,29 +23,26 @@
 
 #define LOG_TAG "Balance_Effect_AIDL"
 
+#include <aidl/android/hardware/audio/effect/VendorExtension.h>
 #include <android-base/logging.h>
-#include <fmq/AidlMessageQueue.h>
-#include <system/audio_effects/effect_uuid.h>
 #include <android-base/no_destructor.h>
-
+#include <error/expected_utils.h>
+#include <fmq/AidlMessageQueue.h>
+#include <media/AidlConversionUtil.h>
 #include <system/audio_effect.h>
 #include <system/audio_effects/audio_effects_utils.h>
+#include <system/audio_effects/effect_uuid.h>
 #include <utils/Errors.h>
-#include <aidl/android/hardware/audio/effect/VendorExtension.h>
-
-#include <error/expected_utils.h>
-#include <media/AidlConversionUtil.h>
 using ::android::ConversionResult;
 #include <media/AidlConversionEffect.h>
-
 #include <utils/Log.h>
 
+#include "AmlEffectParam.h"
 #include "BalanceSw.h"
 #include "amleffect/AmlEffectUtils.h"
-#include "AmlEffectParam.h"
 
-using aidl::android::hardware::audio::effect::Descriptor;
 using aidl::android::hardware::audio::effect::BalanceSw;
+using aidl::android::hardware::audio::effect::Descriptor;
 using aidl::android::hardware::audio::effect::IEffect;
 using aidl::android::hardware::audio::effect::State;
 using aidl::android::media::audio::common::AudioUuid;
@@ -55,22 +52,21 @@ using ::android::effect::utils::EffectParamReader;
 inline AudioUuid stringToUuid(const char* str) {
     AudioUuid uuid{};
     uint32_t tmp[10];
-    if (!str || sscanf(str, "%08x-%04x-%04x-%04x-%02x%02x%02x%02x%02x%02x", tmp,
-                       tmp + 1, tmp + 2, tmp + 3, tmp + 4, tmp + 5, tmp + 6,
-                       tmp + 7, tmp + 8, tmp + 9) < 10) {
-      return uuid;
+    if (!str || sscanf(str, "%08x-%04x-%04x-%04x-%02x%02x%02x%02x%02x%02x", tmp, tmp + 1, tmp + 2, tmp + 3, tmp + 4,
+                       tmp + 5, tmp + 6, tmp + 7, tmp + 8, tmp + 9) < 10) {
+        return uuid;
     }
 
     uuid.timeLow = (uint32_t)tmp[0];
     uuid.timeMid = (uint16_t)tmp[1];
     uuid.timeHiAndVersion = (uint16_t)tmp[2];
     uuid.clockSeq = (uint16_t)tmp[3];
-    uuid.node.insert(uuid.node.end(), {(uint8_t)tmp[4], (uint8_t)tmp[5], (uint8_t)tmp[6],
-                                       (uint8_t)tmp[7], (uint8_t)tmp[8], (uint8_t)tmp[9]});
+    uuid.node.insert(uuid.node.end(), {(uint8_t)tmp[4], (uint8_t)tmp[5], (uint8_t)tmp[6], (uint8_t)tmp[7],
+                                       (uint8_t)tmp[8], (uint8_t)tmp[9]});
     return uuid;
 }
 
-//Balance aidl UUID
+// Balance aidl UUID
 constexpr char kEffectTypeUuidBalance[] = "7cb34dc0-242e-11e6-bb63-0002a5d5c51b";
 constexpr char kEffectImplUuidBalance[] = "6f33b3a0-578e-11e5-892f-0002a5d5c51b";
 inline const AudioUuid& getEffectImplUuidBalance() {
@@ -83,8 +79,7 @@ inline const AudioUuid& getEffectTypeUuidBalance() {
     return *uuid;
 }
 
-extern "C" binder_exception_t createEffect(const AudioUuid* in_impl_uuid,
-                                           std::shared_ptr<IEffect>* instanceSpp) {
+extern "C" binder_exception_t createEffect(const AudioUuid* in_impl_uuid, std::shared_ptr<IEffect>* instanceSpp) {
     if (!in_impl_uuid || *in_impl_uuid != getEffectImplUuidBalance()) {
         LOG(ERROR) << __func__ << "uuid not supported";
         return EX_ILLEGAL_ARGUMENT;
@@ -112,19 +107,18 @@ namespace aidl::android::hardware::audio::effect {
 
 const std::string BalanceSw::kEffectName = "Balance";
 const Descriptor BalanceSw::kDescriptor = {
-    .common = {.id = {.type = getEffectTypeUuidBalance(),
-                        .uuid = getEffectImplUuidBalance(),
-                        .proxy = std::nullopt},
+    .common = {.id = {.type = getEffectTypeUuidBalance(), .uuid = getEffectImplUuidBalance(), .proxy = std::nullopt},
 
-                .flags = {.type = Flags::Type::POST_PROC,
-                            .insert = Flags::Insert::ANY,
-                            .volume = Flags::Volume::CTRL,
-                            .bypass = true,
-                            .offloadIndication = true,
-                        },
-                .name = kEffectName,
-                .implementor = "Amlogic"}
-};
+               .flags =
+                   {
+                       .type = Flags::Type::POST_PROC,
+                       .insert = Flags::Insert::ANY,
+                       .volume = Flags::Volume::CTRL,
+                       .bypass = true,
+                       .offloadIndication = true,
+                   },
+               .name = kEffectName,
+               .implementor = "Amlogic"}};
 
 ndk::ScopedAStatus BalanceSw::getDescriptor(Descriptor* _aidl_return) {
     LOG(DEBUG) << __func__ << kDescriptor.toString();
@@ -136,7 +130,7 @@ ndk::ScopedAStatus BalanceSw::setParameterSpecific(const Parameter::Specific& sp
     ALOGD("+%s() Tag:%d", __func__, (int)specific.getTag());
     Parameter aidlParam;
     aidlParam.set<Parameter::specific>(specific);
-    int32_t ret = mEffectPram->setParametersToLegacyEffect(aidlParam);
+    int32_t ret = mEffectPramToHal->setParametersToLegacyEffect(AML_EFFECT_BALANCE, aidlParam);
     ALOGD("-%s() ret:%d", __func__, ret);
     return ndk::ScopedAStatus::ok();
 }
@@ -150,16 +144,15 @@ ndk::ScopedAStatus BalanceSw::getParameterSpecific(const Parameter::Id& id, Para
     }
 
     int32_t ret = 0;
-    Parameter inAidlParam = mEffectPram->createParameterFromId(id);
+    Parameter inAidlParam = mEffectPramToHal->createParameterFromId(id);
     Parameter outAidlParam;
-    ret = mEffectPram->getParametersFromLegacyEffect(inAidlParam, outAidlParam);
+    ret = mEffectPramToHal->getParametersFromLegacyEffect(AML_EFFECT_BALANCE, inAidlParam, outAidlParam);
     if (ret != 0) {
         ALOGD("%s() Unsupport Parameter: %s", __func__, inAidlParam.toString().c_str());
         return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "BalanceUnsupport");
     }
 
     *specific = outAidlParam.get<Parameter::Tag::specific>();
-
     ALOGD("-%s()", __func__);
     return ndk::ScopedAStatus::ok();
 }
@@ -171,25 +164,10 @@ std::shared_ptr<EffectContext> BalanceSw::createContext(const Parameter::Common&
         mContext = std::make_shared<BalanceSwContext>(1 /* statusFmqDepth */, common);
     }
 
-    int ret = 0;
-    mLcEffectIns = std::make_shared<AmlLegacyEffect>();
-    ret = mLcEffectIns->init(AmlLegacyEffect::AML_EFFECT_BALANCE);
-    if (ret == 0) {
-        effect_uuid_t lcUuid;
-        AmlLegacyEffect::stringToUuid(kEffectImplUuidBalance, &lcUuid);
-        ret = mLcEffectIns->createEffect(&lcUuid, 0, 0, 0);
-        if (ret == 0) {
-            mLcEffectIns->enable(true);
-        } else {
-            LOG(ERROR) << __func__ << ", Create Legacy Balance fail!";
-        }
-    } else {
-        LOG(DEBUG) << __func__ << ", Load Legacy Balace fail!";
-    }
+    mEffectPramToHal = std::make_shared<AmlEffectParamToHal>();
+    mEffectPramToHal->setParametersToDevice(AML_EFFECT_BALANCE, 1);
 
-    mEffectPram = std::make_shared<AmlEffectParamConverter>(mLcEffectIns);
-
-    LOG(DEBUG) << __func__ << ": Balance, ret: " << ret;
+    LOG(DEBUG) << __func__ << ": BalanceSw context created";
     return mContext;
 }
 
@@ -197,27 +175,13 @@ RetCode BalanceSw::releaseContext() {
     if (mContext) {
         mContext.reset();
     }
-
-    if (mLcEffectIns != nullptr) {
-        mLcEffectIns->enable(false);
-        mLcEffectIns->releaseEffect();
-    }
+    mEffectPramToHal->setParametersToDevice(AML_EFFECT_BALANCE, 0);
     return RetCode::SUCCESS;
 }
 
 // Processing method running in EffectWorker thread.
 IEffect::Status BalanceSw::effectProcessImpl(float* in, float* out, int samples) {
-    //LOG(DEBUG) << __func__ << " in " << in << " out " << out << " samples " << samples;
-    size_t frameCount = samples / 2/* 2 channels*/;
-    audio_buffer_t inBuffer;
-    audio_buffer_t outBuffer;
-    inBuffer.frameCount = frameCount;
-    outBuffer.frameCount = frameCount;
-    inBuffer.raw = (void*) in;
-    outBuffer.raw = (void*) out;
-
-    mLcEffectIns->process(&inBuffer, &outBuffer);
-
+    // LOG(DEBUG) << __func__ << " in " << in << " out " << out << " samples " << samples;
     return {STATUS_OK, samples, samples};
 }
 

@@ -84,11 +84,6 @@ static struct AmlEffectSeqDes gAmlEffectSeqList[] = {
         .name = "TrebleBass",
     },
     {
-        .type = 99,
-        .seq = -1,
-        .name = "DBX",
-    },
-    {
         .type = AmlEffectHalAidl::AML_EFFECT_DPE,
         .seq = 2,
         .name = "DPE",
@@ -96,12 +91,17 @@ static struct AmlEffectSeqDes gAmlEffectSeqList[] = {
     {
         .type = AmlEffectHalAidl::AML_EFFECT_DAP,
         .seq = 1,
-        .name = "MS12v2 DAP",
+        .name = "MS12V2 DAP",
     },
     {
         .type = AmlEffectHalAidl::AML_EFFECT_VIRTUAL_SURROUND,
         .seq = 5,
         .name = "Virtualsurround",
+    },
+    {
+        .type = 99,
+        .seq = -1,
+        .name = "DBX",
     },
 };
 

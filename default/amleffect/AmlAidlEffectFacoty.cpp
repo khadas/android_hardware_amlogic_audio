@@ -1,10 +1,7 @@
-#include <cstddef>
-#include <cstring>
 #define LOG_TAG "AmlAidlEffectFactory"
 //#define LOG_NDEBUG 0
 
 #include <memory>
-
 #include <audio_utils/primitives.h>
 #include <error/expected_utils.h>
 #include <system/audio.h>
@@ -100,6 +97,11 @@ namespace aidl::android::hardware::audio::effect {
     sortVec.reserve(map.size());
 
     for (const auto& kv : map) {
+        // for aml effect, no need add to aidl effect process
+        if (kv.second->getType() >= AmlEffectHalAidl::AML_EFFECT_NUM_MIN &&
+            kv.second->getType() <= AmlEffectHalAidl::AML_EFFECT_NUM_MAX) {
+            continue;
+        }
         int seq = kv.second->getInsertSeq();
         sortVec.emplace_back(kv.first, kv.second, seq);
     }

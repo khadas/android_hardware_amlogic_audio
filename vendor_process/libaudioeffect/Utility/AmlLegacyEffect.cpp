@@ -22,7 +22,7 @@
 #include <dlfcn.h>
 #include <log/log.h>
 #include "AmlLegacyEffect.h"
-#include "amleffect/AmlEffectUtils.h"
+#include <utils/Errors.h>
 
 using ::android::status_t;
 
@@ -40,6 +40,16 @@ const char *AmlLegacyEffect::amlEffectLibNames[AML_EFFECT_NUM_MAX + 1] = {
     "libdpe.so",               // AML_EFFECT_DPE (4)
     "libms12v2dapwrapper.so",  // AML_EFFECT_DAP (5)
     "libvirtualx.so",          // AML_EFFECT_VIRTUALX (6)
+};
+
+const char *AmlLegacyEffect::amlEffectUUids[AML_EFFECT_NUM_MAX + 1] = {
+    "6f33b3a0-578e-11e5-892f-0002a5d5c51b",
+    "049754aa-c4cf-439f-897e-37dd0c381120",
+    "76733af0-2889-11e2-81c1-0800200c9a66",
+    "c8459cd3-4400-4859-b76b-e12cc2aa67ce",
+    "3f16eef0-7459-11ec-9272-020017000b7b",
+    "86cafba6-3ff3-485d-b8df-0de96b34b272",
+    "61821587-ce3c-4aac-9122-86d874ea1fb1",
 };
 
 effect_config_t gDefaultConfig = {
@@ -228,7 +238,7 @@ int32_t AmlLegacyEffect::enable(bool enable) {
     }
 
     status = (*mHandle)->command(mHandle,
-                                EFFECT_CMD_ENABLE,
+                                enable ? EFFECT_CMD_ENABLE : EFFECT_CMD_DISABLE,
                                 0,
                                 NULL,
                                 &size,
@@ -253,7 +263,6 @@ int32_t AmlLegacyEffect::releaseEffect() {
         return -EINVAL;
     }
 
-    pthread_mutex_lock(&mLock);
     int32_t status = mLibInterface->release_effect(mHandle);
     if (status == 0) {
         mHandle = nullptr;
@@ -263,7 +272,6 @@ int32_t AmlLegacyEffect::releaseEffect() {
         mDeviceId = -1;
     }
     mState = RELEASED;
-    pthread_mutex_unlock(&mLock);
     return status;
 }
 

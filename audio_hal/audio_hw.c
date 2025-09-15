@@ -150,6 +150,8 @@
 #include "audio_hw_ffv.h"
 #endif
 
+#include "aml_effect.h"
+
 #define CARD_AMLOGIC_BOARD 0
 
 
@@ -3524,7 +3526,6 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->tuning_latency_ms = 0;
     out->stream_compensate_latency = 0;
 
-
     clock_gettime(CLOCK_MONOTONIC, &out->last_info_timestamp);
     clock_gettime(CLOCK_MONOTONIC, &out->last_avsync_timestamp);
 
@@ -3610,6 +3611,12 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         adev->active_outputs[out->streamType] = out;
     }
 
+    if (flags == AUDIO_OUTPUT_FLAG_PRIMARY) {
+        adev->primary_output_stream = out;
+        // rebuild effect after primary reopen
+        aml_audio_effects_manager_on_primary_stream_open(adev);
+    }
+
     *stream_out = &out->stream;
     adev->debug_flag = aml_audio_get_debug_flag();
     out->ac4_pres_group_idx = -1; //-ac4_pres_group_idx default -1
@@ -3688,6 +3695,12 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     AM_LOGI("io %d: out:%p dev:%s flags:%#x, streamType:%s", out->io_handle, out,
         aml_audio_device_to_string(out->out_device, strBuf), out->flags, streamType2Str(out->streamType));
+
+    if (out->flags == AUDIO_OUTPUT_FLAG_PRIMARY) {
+        // remove effect after primary reopen
+        aml_audio_effects_manager_on_primary_stream_close(adev);
+        adev->primary_output_stream = nullptr;
+    }
 
     adev->atmos_indicator_status = false;
     if (out->restore_hdmitx_selection) {
@@ -4148,6 +4161,11 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     parms = str_parms_create_str (kvpairs);
 
     audio_extn_hfp_set_parameters(adev, parms);
+
+    ret = aml_audio_effects_manager_set_parameters(adev, kvpairs);
+    if (ret >= 0) {
+        goto exit;
+    }
 
     ret = str_parms_get_str (parms, AUDIO_PARAMETER_KEY_SCREEN_STATE, value, sizeof (value) );
     if (ret >= 0) {
@@ -5107,6 +5125,11 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
 {
     struct aml_audio_device *adev = (struct aml_audio_device *) dev;
     char temp_buf[AUDIO_HAL_CHAR_MAX_LEN] = {0};
+
+    ALOGD("-%s() keys:%s", __func__, keys);
+    if (aml_audio_effects_manager_get_parameters(adev, keys, temp_buf, AUDIO_HAL_CHAR_MAX_LEN) == 0) {
+        return strdup (temp_buf);
+    }
 
     if (!strcmp (keys, AUDIO_PARAMETER_HW_AV_SYNC) ) {
         ALOGI ("get hw_av_sync id\n");
@@ -8439,7 +8462,7 @@ static int adev_close(hw_device_t *device)
 #endif
 
     aml_audio_uevent_close();
-
+    aml_audio_effects_manager_deinit();
     release_vendor_process_dynamic_PEQ(&adev->native_postprocess);
     aml_close_audio_enhancement_module(&adev->native_postprocess);
     destroy_vendor_post_process(&adev->native_postprocess);
@@ -9213,7 +9236,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         goto Err_init_MuteLock;
     }
 
-
     // init hw_mediasync
     adev->hw_mediasync = NULL;
     adev->hw_sync_id = -1;
@@ -9248,6 +9270,8 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     aml_audio_uevent_open(adev_uevent_callback);
     if (is_TV(adev))
         update_edid_information(adev);
+
+    aml_audio_effects_manager_init();
 
     AM_LOGI("exit ------");
     return 0;

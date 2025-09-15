@@ -23,8 +23,7 @@
 #include <memory>
 
 #include "effect-impl/EffectImpl.h"
-#include "AmlLegacyEffect.h"
-#include "AmlEffectParam.h"
+#include "AmlEffectParamToHal.h"
 
 namespace aidl::android::hardware::audio::effect {
 class Ms12V2DapContext final : public EffectContext {
@@ -65,7 +64,6 @@ class Ms12V2DapSw final : public EffectImpl {
 
    private:
     std::shared_ptr<Ms12V2DapContext> mContext GUARDED_BY(mImplMutex);
-    std::shared_ptr<AmlEffectParamConverter> mEffectPram;
-    std::shared_ptr<AmlLegacyEffect> mLcEffectIns;
+    std::shared_ptr<AmlEffectParamToHal> mEffectPramToHal;
 };  // namespace aidl::android::hardware::audio::effect
 }  // namespace aidl::android::hardware::audio::effect

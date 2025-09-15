@@ -140,7 +140,7 @@ status_t setVendorParameters(const String8& keyValuePairs) {
     if (isConnected == false) {
         return UNEXPECTED_NULL;
     }
-    ALOGI("keyValuePairs:%s", keyValuePairs.c_str());
+    ALOGV("keyValuePairs:%s", keyValuePairs.c_str());
     if (!keyValuePairs.empty()) {
         paramsAndValues.setTo(keyValuePairs);
         AudioParameter VendorPara(paramsAndValues);
@@ -157,7 +157,7 @@ status_t setVendorParameters(const String8& keyValuePairs) {
         return err;
     }
     mModule->setVendorParameters(set_params, true);
-    ALOGI("setParameters:%s, err=%d", keyValuePairs.c_str(), err);
+    ALOGV("setParameters:%s, err=%d", keyValuePairs.c_str(), err);
     return err;
 }
 

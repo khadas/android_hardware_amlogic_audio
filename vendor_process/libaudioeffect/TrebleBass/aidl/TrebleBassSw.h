@@ -27,8 +27,7 @@
 
 
 #include "effect-impl/EffectImpl.h"
-#include "AmlLegacyEffect.h"
-#include "AmlEffectParam.h"
+#include "AmlEffectParamToHal.h"
 
 namespace aidl::android::hardware::audio::effect {
 
@@ -67,8 +66,6 @@ class TrebleBassSw final : public EffectImpl {
 
   private:
     std::shared_ptr<TrebleBassSwContext> mContext GUARDED_BY(mImplMutex);
-
-    std::shared_ptr<AmlEffectParamConverter> mEffectPram;
-    std::shared_ptr<AmlLegacyEffect> mLcEffectIns;
+    std::shared_ptr<AmlEffectParamToHal> mEffectPramToHal;
 };
 }  // namespace aidl::android::hardware::audio::effect

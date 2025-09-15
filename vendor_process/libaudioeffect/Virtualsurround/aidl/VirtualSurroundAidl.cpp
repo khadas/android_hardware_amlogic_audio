@@ -104,7 +104,7 @@ ndk::ScopedAStatus VirtualSurroundSw::setParameterSpecific(const Parameter::Spec
     ALOGD("+%s() Tag:%d", __func__, (int)specific.getTag());
     Parameter aidlParam;
     aidlParam.set<Parameter::specific>(specific);
-    int32_t ret = mEffectPram->setParametersToLegacyEffect(aidlParam);
+    int32_t ret = mEffectPramToHal->setParametersToLegacyEffect(AML_EFFECT_VIRTUAL_SURROUND, aidlParam);
     ALOGD("-%s() ret:%d", __func__, ret);
     return ndk::ScopedAStatus::ok();
 }
@@ -118,9 +118,9 @@ ndk::ScopedAStatus VirtualSurroundSw::getParameterSpecific(const Parameter::Id &
     }
 
     int32_t ret = 0;
-    Parameter inAidlParam = mEffectPram->createParameterFromId(id);
+    Parameter inAidlParam = mEffectPramToHal->createParameterFromId(id);
     Parameter outAidlParam;
-    ret = mEffectPram->getParametersFromLegacyEffect(inAidlParam, outAidlParam);
+    ret = mEffectPramToHal->getParametersFromLegacyEffect(AML_EFFECT_VIRTUAL_SURROUND,inAidlParam, outAidlParam);
     if (ret != 0) {
         ALOGD("%s() Unsupport Parameter: %s", __func__, inAidlParam.toString().c_str());
         return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "Unsupport");
@@ -138,26 +138,9 @@ std::shared_ptr<EffectContext> VirtualSurroundSw::createContext(const Parameter:
     } else {
         mContext = std::make_shared<VirtualSurroundContext>(1 /* statusFmqDepth */, common);
     }
-
-    int ret = 0;
-    mLcEffectIns = std::make_shared<AmlLegacyEffect>();
-    ret = mLcEffectIns->init(AmlLegacyEffect::AML_EFFECT_VIRTUAL_SURROUND);
-    if (ret == 0) {
-        effect_uuid_t lcUuid;
-        AmlLegacyEffect::stringToUuid(kEffectImplUuidSV, &lcUuid);
-        ret = mLcEffectIns->createEffect(&lcUuid, 0, 0, 0);
-        if (ret == 0) {
-            mLcEffectIns->enable(true);
-        } else {
-            LOG(ERROR) << __func__ << ", Create Legacy Effect fail!";
-        }
-    } else {
-        LOG(DEBUG) << __func__ << ", Load Legacy Effect fail!";
-    }
-
-    mEffectPram = std::make_shared<AmlEffectParamConverter>(mLcEffectIns);
-
-    LOG(DEBUG) << __func__ << " create Legacy Virtual Surround Effect status: " << ret;
+    mEffectPramToHal = std::make_shared<AmlEffectParamToHal>();
+    mEffectPramToHal->setParametersToDevice(AML_EFFECT_VIRTUAL_SURROUND, 1);
+    LOG(DEBUG) << __func__ << ": VirtualSurround context created";
     return mContext;
 }
 
@@ -165,24 +148,12 @@ RetCode VirtualSurroundSw::releaseContext() {
     if (mContext) {
         mContext.reset();
     }
-    if (mLcEffectIns != nullptr) {
-        mLcEffectIns->enable(false);
-        mLcEffectIns->releaseEffect();
-    }
+    mEffectPramToHal->setParametersToDevice(AML_EFFECT_VIRTUAL_SURROUND, 0);
     return RetCode::SUCCESS;
 }
 
 // Processing method running in EffectWorker thread.
 IEffect::Status VirtualSurroundSw::effectProcessImpl(float *in, float *out, int samples) {
-    size_t frameCount = samples / 2/* 2 channels*/;
-    audio_buffer_t inBuffer;
-    audio_buffer_t outBuffer;
-    inBuffer.frameCount = frameCount;
-    outBuffer.frameCount = frameCount;
-    inBuffer.raw = (void*) in;
-    outBuffer.raw = (void*) out;
-
-    mLcEffectIns->process(&inBuffer, &outBuffer);
     return {STATUS_OK, samples, samples};
 }
 
