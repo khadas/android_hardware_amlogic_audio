@@ -3929,6 +3929,15 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     AM_LOGI("io %d: out:%p exit ------", out->io_handle, out);
     aml_audio_stream_delete_migrate_flag(out);
 
+    //volume control for PCM out
+    if (ms12->dolby_ms12_enable) {
+        set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
+            stream
+            , ms12
+            , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format when stream is end.
+            );
+    }
+
     /*all the ms12 related resource is released, free the handle itself*/
     dolby_ms12_release_dec_handle(stream);
 
@@ -6324,7 +6333,7 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
             //Local playback and no dolby input, then non-dolby format lead the ms12_main1_dolby_dummy as true.
             if (aml_out->is_normal_pcm && adev->ms12.dolby_ms12_enable) {
                 set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
-                    adev
+                    stream
                     , &(adev->ms12)
                     , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format to use the DRC Line mode.
                     );
@@ -6792,21 +6801,6 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     write_buf = (void *)buffer;
     write_bytes = bytes;
 
-    /* PCM use the Tunnel mode */
-    if (audio_is_linear_pcm(aml_out->hal_internal_format) && aml_out->hal_internal_format != AUDIO_FORMAT_PCM_FLOAT) {
-        bool is_local_out_bitstream = !is_tv_stream_out(aml_out) && (adev->sink_format > AUDIO_FORMAT_PCM_16_BIT);
-
-        pcm_data_do_pre_attenuation(
-            write_buf
-            , write_bytes
-            , adev->ms12.dolby_ms12_enable
-            , (is_dtv_stream_out(stream) || is_local_out_bitstream)
-            , (adev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE)
-            , adev->ms12.system_sound_target
-            , audio_bytes_per_sample(aml_out->hal_internal_format)
-            );
-    }
-
     if (write_bytes > 0) {
         if ((eDolbyMS12Lib == adev->dolby_lib_type) && continuous_mode(adev) && ms12_dec && adev->ms12.dolby_ms12_enable) {
             /*SWPL-11531 resume the timer here, because we have data now*/
@@ -7034,7 +7028,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
         if ((eDolbyMS12Lib == adev->dolby_lib_type) && !dolby_stream_active(adev) && !hw_mix) {
             ALOGI("%s : without dolby_stream, pcm drc use line mode", __func__);
             set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
-                adev
+                stream
                 , ms12
                 , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format when stream is end.
                 );
@@ -7156,13 +7150,13 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
 
             const void *source = buffer;
             int source_bytes = bytes;
-            bool is_local_out_bitstream = !is_tv_active_stream() && (adev->sink_format > AUDIO_FORMAT_PCM_16_BIT);
+            bool is_local_out_pcm = (adev->sink_format == AUDIO_FORMAT_PCM_16_BIT); /* pcm out(val=true), bitstream out(val=false) */
 
             pcm_data_do_pre_attenuation(
                 source
                 , source_bytes
                 , adev->ms12.dolby_ms12_enable
-                , is_local_out_bitstream
+                , is_local_out_pcm /*pcm out will do "pre-attenuation", bitstream out do not "pre-attenuation"*/
                 , (adev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE)
                 , adev->ms12.system_sound_target
                 , audio_bytes_per_sample(aml_out->hal_internal_format)
@@ -7389,7 +7383,7 @@ ssize_t mixer_app_buffer_write(struct audio_stream_out *stream, const void *buff
             if (adev->is_netflix && !dolby_stream_active(adev)) {
                 ALOGI("%s : without dolby_stream, netflix pcm drc use line mode", __func__);
                 set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
-                    adev
+                    stream
                     , ms12
                     , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format when stream is end.
                     );
@@ -9387,6 +9381,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->aaudio_low_latency = false;
     adev->aaudio_low_latency_updated = false;
     adev->aaudio_low_latency_count = 0;
+    adev->drc_rf_stream_cnt = 0;
 
     adev->bootvideo_running = true;
 

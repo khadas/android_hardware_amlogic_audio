@@ -1927,6 +1927,27 @@ int dolby_ms12_main_process(
         //ms12 input main
         int dual_input_ret = 0;
 
+        /*
+         * dolby_ms12_main_open will update ms12.stereo_drc.mode info
+        */
+        /* PCM use the Tunnel mode */
+        // For NTS VOL-INTER-AUDIO-PROFILE-UIAUDIO-HEAAC-AL1 :
+        //   it will let the non-tunel pcm and aaudio loundness difference > 3dB.
+        //   currently don't enable for netflix
+        if (audio_is_linear_pcm(aml_out->hal_internal_format) && aml_out->hal_internal_format != AUDIO_FORMAT_PCM_FLOAT && !aml_out->is_netflix_src_stream) {
+            bool is_local_out_pcm = !is_tv_stream_out(aml_out) && (adev->sink_format == AUDIO_FORMAT_PCM_16_BIT); /* pcm out(val=true), bitstream out(val=false) */
+
+            pcm_data_do_pre_attenuation(
+                input_buffer
+                , input_bytes
+                , adev->ms12.dolby_ms12_enable
+                , (is_dtv_stream_out(stream) || is_local_out_pcm)
+                , (adev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE)
+                , adev->ms12.system_sound_target
+                , audio_bytes_per_sample(aml_out->hal_internal_format)
+                );
+        }
+
         /*this status is only updated in hw_write, continuous mode also need it*/
         if (adev->continuous_audio_mode) {
             if (aml_out->stream_status != STREAM_HW_WRITING) {
@@ -6042,7 +6063,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         audio_format_t drc_hal_internal_format  = (is_dtv_mp2or3 == false) ? hal_internal_format : aml_out->hal_internal_format;
 
         set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
-            adev
+            stream
             , ms12
             , drc_hal_internal_format);
     }
@@ -6108,13 +6129,6 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
             }
         }
 
-        if (ms12->dolby_ms12_enable) {
-            set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
-                adev
-                , ms12
-                , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format when stream is end.
-                );
-        }
         /*all ms12 resource is released, set the flag to false*/
         aml_out->is_ms12_main_decoder = false;
     }

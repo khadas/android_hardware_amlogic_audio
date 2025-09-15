@@ -30,6 +30,8 @@
 #include "dolby_lib_api.h"
 #include "aml_stream_manager.h"
 #include "audio_hw_utils.h"
+#include "audio_hw_ms12_v2.h"
+#include "audio_hw_ms12_common.h"
 
 static bool _is_stream_raw_format(struct aml_stream_out *amlStream)
 {
@@ -533,6 +535,13 @@ int aml_stream_register(struct aml_stream_out *amlStream)
     bool is_main_stream_exist = false;
     uint32_t nodeIndex = 0;
 
+    audio_format_t hal_internal_format = ms12_get_audio_hal_format(amlStream->hal_internal_format);
+    if (is_dolby_ms12_support_compression_format(hal_internal_format)) {
+        amlStream->stream_drc_mode = DOLBY_DRC_RF_MODE;
+        adev->drc_rf_stream_cnt++;
+        AM_LOGI(" amlStream %p hal_internal_format %#x adev->drc_rf_stream_cnt %d", amlStream, hal_internal_format, adev->drc_rf_stream_cnt);
+    }
+
     pthread_mutex_lock(&adev->streamList_MutexLock);
     if (!list_empty(&adev->stream_ListHead)) {
         struct listnode *item = NULL, *temp = NULL;
@@ -602,6 +611,13 @@ void aml_stream_unregister(struct aml_stream_out *amlStream)
     struct aml_audio_device *adev = (struct aml_audio_device *)amlStream->dev;
     bool is_main_stream_exist = false;
     uint32_t nodeIndex = 0;
+
+    audio_format_t hal_internal_format = ms12_get_audio_hal_format(amlStream->hal_internal_format);
+    if (is_dolby_ms12_support_compression_format(hal_internal_format) && (amlStream->stream_drc_mode == DOLBY_DRC_RF_MODE)) {
+        amlStream->stream_drc_mode = DOLBY_DRC_LINE_MODE;
+        adev->drc_rf_stream_cnt--;
+        AM_LOGI(" amlStream %p hal_internal_format %#x adev->drc_rf_stream_cnt %d", amlStream, hal_internal_format, adev->drc_rf_stream_cnt);
+    }
 
     pthread_mutex_lock(&adev->streamList_MutexLock);
     if (!list_empty(&adev->stream_ListHead)) {

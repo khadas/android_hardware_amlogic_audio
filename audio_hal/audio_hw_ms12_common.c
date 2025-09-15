@@ -760,16 +760,14 @@ void set_ms12_drc_parameters_for_multi_and_dap_output(struct dolby_ms12_desc *ms
     }
 }
 
-void dynamic_get_dolby_ms12_drc_parameters(struct aml_audio_device *adev, struct dolby_ms12_desc *ms12, audio_format_t format)
+void dynamic_get_dolby_ms12_drc_parameters(struct audio_stream_out *stream, struct dolby_ms12_desc *ms12, audio_format_t format)
 {
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     int drc_mode = 0;
     int drc_cut = 0;
     int drc_boost = 0;
     int dolby_ms12_drc_mode = DOLBY_DRC_RF_MODE;
     int dolby_ms12_dap_drc_mode = DOLBY_DRC_RF_MODE;
-
-    bool is_dtv_patch = is_dtv_patch_exist(adev);
-    bool is_local_out_bitstream = !is_tv_active_stream() && (adev->sink_format > AUDIO_FORMAT_PCM_16_BIT);
 
     if (!ms12) {
         ALOGE("%s() input ms12 is NULL!\n", __FUNCTION__);
@@ -779,21 +777,11 @@ void dynamic_get_dolby_ms12_drc_parameters(struct aml_audio_device *adev, struct
     if (0 == aml_audio_get_dolby_drc_mode(ms12, &drc_mode, &drc_cut, &drc_boost))
         dolby_ms12_drc_mode = drc_mode;
 
-    //1.through non-dtv patch and is_local_out_bitstream(false):
     //if non-dolby format, use the DRC Line mode;
-    //if dolby format, use the DRC RF mode;
-    //2.through dtv patch(DTV, force setting), or is_local_out_bitstream(true):
-    //all the format choose the drc same rf mode;
-    if (!(is_dtv_patch || is_local_out_bitstream) && !is_dolby_ms12_support_compression_format(format)) {
+    if (!is_dolby_ms12_support_compression_format(format)) {
         dolby_ms12_drc_mode = DOLBY_DRC_LINE_MODE;
     }
 
-    //DTG test case:1.2_Test_2 -HE-AAC_audio_decoding
-    //expect DTG Target mpeg input as 0dB level
-    //use the Line mode to avoid the -3dB lost
-    if (is_dtv_patch && (format == AUDIO_FORMAT_MP2 || format == AUDIO_FORMAT_MP3)) {
-        dolby_ms12_drc_mode = DOLBY_DRC_LINE_MODE;
-    }
     ms12->stereo_drc.boost = drc_boost;
     ms12->stereo_drc.cut = drc_cut;
     ms12->stereo_drc.mode = dolby_ms12_drc_mode;
@@ -802,19 +790,10 @@ void dynamic_get_dolby_ms12_drc_parameters(struct aml_audio_device *adev, struct
         if (0 == aml_audio_get_dolby_dap_drc_mode(ms12, &drc_mode, &drc_cut, &drc_boost))
             dolby_ms12_dap_drc_mode = drc_mode;
 
-        //1.through non-dtv patch and is_local_out_bitstream(false):
         //if non-dolby format, use the DRC Line mode;
-        //if dolby format, use the DRC RF mode;
-        //2.through dtv patch(DTV, force setting), or is_local_out_bitstream(true):
-        //all the format choose the drc same rf mode;
-        if (!(is_dtv_patch || is_local_out_bitstream) && !is_dolby_ms12_support_compression_format(format)) {
+        if (!is_dolby_ms12_support_compression_format(format)) {
             dolby_ms12_dap_drc_mode = DOLBY_DRC_LINE_MODE;
         }
-        //same as above;
-        if (is_dtv_patch && (format == AUDIO_FORMAT_MP2 || format == AUDIO_FORMAT_MP3)) {
-            dolby_ms12_dap_drc_mode = DOLBY_DRC_LINE_MODE;
-        }
-
 
         ms12->multi_dap_drc.boost = drc_boost;
         ms12->multi_dap_drc.cut = drc_cut;
@@ -824,13 +803,32 @@ void dynamic_get_dolby_ms12_drc_parameters(struct aml_audio_device *adev, struct
 }
 
 void set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
-    struct aml_audio_device *adev
+    struct audio_stream_out *stream
     , struct dolby_ms12_desc *ms12
     , audio_format_t format)
 {
-    ALOGI("%s line %d format %#x\n", __FUNCTION__, __LINE__, format);
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    audio_format_t hal_internal_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
+
     if (ms12->dolby_ms12_enable) {
-        dynamic_get_dolby_ms12_drc_parameters(adev, ms12, format);
+        ALOGI("%s line %d format %#x aml_out %p [format %#x]\n", __FUNCTION__, __LINE__, format, aml_out, aml_out->hal_internal_format);
+        dynamic_get_dolby_ms12_drc_parameters(stream, ms12, format);
+    }
+
+    if (is_dolby_ms12_support_compression_format(hal_internal_format)) {
+        ALOGI("%s line %d drc_rf_stream_cnt is %d\n", __FUNCTION__, __LINE__, adev->drc_rf_stream_cnt);
+        if ((ms12->stereo_drc.mode == DOLBY_DRC_LINE_MODE) && (adev->drc_rf_stream_cnt > 0)) {
+            ALOGI("%s line %d drc_rf_stream_cnt is %d just return, to keep PCM OUT at DRC RF mode\n", __FUNCTION__, __LINE__, adev->drc_rf_stream_cnt);
+            return ;
+        }
+    }
+    else { //pcm stream
+        if (adev->drc_rf_stream_cnt > 0) { //there is at least 1 dolby decoder active;
+            ALOGI("%s line %d aml_out %p format[%#x] drc_rf_stream_cnt is %d just return, to keep PCM OUT at DRC RF mode\n",
+                __FUNCTION__, __LINE__, aml_out, aml_out->hal_internal_format, adev->drc_rf_stream_cnt);
+            return ;
+        }
     }
 
     set_ms12_drc_parameters_for_2ch_downmix_output(ms12, ms12->stereo_drc.mode, ms12->stereo_drc.cut, ms12->stereo_drc.boost);
@@ -906,7 +904,11 @@ void pcm_data_do_pre_attenuation(const void *buffer
     , int bytes_per_sample
     )
 {
-    ALOGV("%s() dolby_ms12_enable %d is_valid_patch %d is_drc_rf_mode %d syss_target %d\n", __FUNCTION__, dolby_ms12_enable, is_valid_patch, is_drc_rf_mode,  syss_target);
+    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
+    if (adev->debug_flag) {
+        ALOGI("%s() dolby_ms12_enable %d is_valid_patch %d is_drc_rf_mode %d syss_target %d\n", __FUNCTION__, dolby_ms12_enable, is_valid_patch, is_drc_rf_mode,  syss_target);
+    }
+
     if (dolby_ms12_enable && is_valid_patch && is_drc_rf_mode) {
         float pre_attenuation = DbToAmpl((float)syss_target);
         apply_volume(pre_attenuation, (void *)buffer, bytes_per_sample, bytes);

@@ -684,6 +684,7 @@ struct aml_audio_device {
     audio_manual_set_t manual_encoding_format[AUDIO_PROFILE_ITEM_NUM];  /*refer to AUDIO_ENCODING_FORMAT_E*/
     char country_name[4];
     pthread_mutex_t cmd_ease_lock;
+    int drc_rf_stream_cnt;
 };
 
 
@@ -1030,6 +1031,7 @@ struct aml_stream_out {
     int flag_print_done;
     void *limiter;
     float last_pcm_attenuation;
+    int stream_drc_mode;
 };
 
 #ifdef LOWPOWER_DSP_FFV

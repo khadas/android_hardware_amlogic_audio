@@ -2625,7 +2625,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
 
     if (ms12->dolby_ms12_enable) {
         set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
-            adev
+            stream
             , ms12
             , aml_out->hal_internal_format);
     }
@@ -2669,7 +2669,7 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
 
     if (ms12->dolby_ms12_enable) {
         set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
-            adev
+            stream
             , ms12
             , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format when stream is end.
             );
