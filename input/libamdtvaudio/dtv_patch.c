@@ -1096,46 +1096,7 @@ void update_dtv_audio_instance_format_info(struct aml_dtv_audio_instance *instan
     if (aml_dev->debug_flag > 0)
         AM_LOGI("in_format %0x chanmask %0x sample_rate %d",instance->in_format, instance->in_chanmask, instance->input_sample_rate);
 }
-float dtv_get_volume_on_non_TV_device(struct aml_stream_out *aml_out)
-{
-    struct aml_audio_device *adev = aml_out->dev;
 
-    float out_gain = 1.0f;
-
-    if (is_TV(adev)) {
-        return out_gain;
-    }
-
-    /* For dev->mix case, eg: dtv -> usb card. We control the volume in in_read function. */
-    if (!adev->dev2mix_patch) {
-        out_gain = adev->sink_gain[aml_audio_device_get_single_device(adev->cur_out_devices)];
-    }
-    if (aml_out->offload_mute && is_tv_stream_out(aml_out)) {
-        out_gain = 0.0f;
-    }
-    /*
-    for tv case, volume control it in audio_hal_data_processing
-    for non tv case, dtv stream vol control in dolby_ms12_set_main_volume
-    */
-    if (!is_TV(adev) && !adev->enable_soundbar_mode) {
-        if (is_dtv_stream_out(&aml_out->stream)) {
-            //when Dolby MS12 use not 1.0 volume "-sys_prim_mixgain <3 int>
-            //the PCM Render can not output at a same volume for both DDP and AC4.
-            //AC4 should use the 1.0 volume and control the volume through the PCM output.
-            //After add this patch, the Bitstream output volume will always 1.0,
-            //its volume should be control by the Sink Device.
-            if (!is_AC4_stream_with_pcm_sink_on_stb(aml_out)) {
-                //out_gain *= aml_out->volume_l;
-            }
-            else {
-                out_gain = 1.0f;
-            }
-            //aml_out->stream.set_volume(&aml_out->stream, out_gain, out_gain);
-            aml_out->ms12_vol_ctrl = true;
-        }
-    }
-    return out_gain;
-}
 void update_dtv_audio_decoder_runtime_params(struct aml_stream_out *aml_out, aml_dtv_audiopara_t *dtv_audio_info)
 {
     aml_dec_t *aml_dec = aml_out->aml_dec;
@@ -1239,11 +1200,11 @@ void update_dtv_audio_decoder_runtime_params(struct aml_stream_out *aml_out, aml
 #endif
     }
     dtv_audio_info->source_gain = dtv_patch_get_source_gain_by_address(dtv_audio_info->address_id);
-    float dtv_vol = dtv_audio_info->volume * dtv_get_volume_on_non_TV_device(aml_out) * dtv_audio_info->source_gain;
+    /*f or u and m ,use source gain to control stream gain */
+    float dtv_vol = dtv_audio_info->volume * dtv_audio_info->source_gain;
     if (aml_out->volume_l != dtv_vol) {
         AM_LOGI("aml_out->volume_l %f dtv_audio_info->volume %f ", aml_out->volume_l, dtv_audio_info->volume);
-        aml_out->volume_l = aml_out->volume_r = dtv_vol;
-        aml_out->stream.set_volume(&aml_out->stream, aml_out->volume_l, aml_out->volume_r);
+        aml_out->stream.set_volume(&aml_out->stream, dtv_vol, dtv_vol);
     }
 }
 

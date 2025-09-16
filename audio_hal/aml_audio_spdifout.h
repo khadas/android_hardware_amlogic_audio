@@ -112,7 +112,8 @@ int aml_audio_spdifout_get_delay(void *phandle);
 */
 int aml_audio_spdifout_config_earc_ca(void *phandle, int channel_mask);
 
-int aml_audio_spdifout_get_status(void *phandle);
+int aml_audio_get_spdifout_mute_status(void *phandle);
+
 
 /**
 * @brief get the spdif handle current sample num which consumed by the function:aml_audio_spdifout_process()
