@@ -103,7 +103,7 @@ bool is_PureOTT_active(struct aml_audio_device *adev);
 
 /* new & init & release & get uniq instance */
 struct audio_hw_resource_mgr *get_hw_resource_manager(struct aml_audio_device *adev);
-int init_audio_hw_resource_mgr(struct aml_audio_device *adev, struct aml_mixer_handle *mixer_ctrl);
+int init_audio_hw_resource_mgr(struct aml_audio_device *adev);
 void destroy_hw_resource_mgr(struct aml_audio_device *adev);
 
 #endif

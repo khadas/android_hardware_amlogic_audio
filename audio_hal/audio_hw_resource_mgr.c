@@ -899,26 +899,21 @@ int confirm_chip_type(audio_hw_resource_mgr *mgr)
 }
 */
 
-int init_audio_hw_resource_mgr(struct aml_audio_device *adev, struct aml_mixer_handle *mixer_ctrl)
+int init_audio_hw_resource_mgr(struct aml_audio_device *adev)
 {
     audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
-    if (mixer_ctrl == NULL) {
-        AM_LOGE("Error, alsa mixer ctrl = NULL, return!");
-        return -EINVAL;
-    }
+    int retry_count = 0;
+    int ret = 0;
 
     if (!mgr) {
         AM_LOGE("Error, hw_source_mgr = NULL!");
-        return -EINVAL;
+        ret = -EINVAL;
+        goto err;
     }
 
-    int ret = 0;
-
     mgr->adev = adev;
-    mgr->mixer_ctrl = mixer_ctrl;
     mgr->ar = audio_route_init(adev->card, MIXER_XML_PATH);
     /* some external codec init time last longer, wait 1s before timeout */
-    int retry_count = 0;
     while (mgr->ar == NULL)
     {
         usleep(20 * 1000); // 20MS
@@ -931,8 +926,16 @@ int init_audio_hw_resource_mgr(struct aml_audio_device *adev, struct aml_mixer_h
     if (mgr->ar == NULL) {
         AM_LOGE("audio route init failed");
         ret = -EINVAL;
+        goto err;
     }
 
+    ret = open_mixer_handle(&adev->alsa_mixer);
+    if (ret < 0) {
+        AM_LOGE("Error, alsa mixer ctrl open failed, return!");
+        goto err;
+    }
+
+    mgr->mixer_ctrl = &adev->alsa_mixer;
     mgr->active_inport = INPORT_NULL;
     mgr->active_outport = OUTPORT_NULL;
 
@@ -943,6 +946,10 @@ int init_audio_hw_resource_mgr(struct aml_audio_device *adev, struct aml_mixer_h
 
     confirm_platform_type(mgr);
     AM_LOGI("OK");
+    return ret;
+
+err:
+    destroy_hw_resource_mgr(adev);
     return ret;
 }
 
@@ -958,9 +965,10 @@ void destroy_hw_resource_mgr(struct aml_audio_device *adev)
         audio_route_free(mgr->ar);
         mgr->ar = NULL;
     }
+    close_mixer_handle(&adev->alsa_mixer);
 
     pthread_mutex_destroy(&mgr->lock);
-    free(mgr);
+    aml_audio_free(mgr);
     adev->hw_resource_mgr = NULL;
     AM_LOGI("done");
 }

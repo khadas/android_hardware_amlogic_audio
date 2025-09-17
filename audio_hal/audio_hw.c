@@ -8367,8 +8367,6 @@ static int adev_close(hw_device_t *device)
     destroy_hw_resource_mgr(adev);
 
     destroy_patch_manager(adev);
-
-    close_mixer_handle(&adev->alsa_mixer);
     /** done **/
 
     mmap_audio_free_manager(adev->mmap_audio_manager);
@@ -8842,9 +8840,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->card = card;
     aml_bluetooth_audio_adev_open(adev);
 
-    /* 1st open mixer ctrl for audio hal */
-    open_mixer_handle(&adev->alsa_mixer);
-
     //init mediasync handle and id to default.
     aml_mediasync_init(adev->mediasync);
 
@@ -8863,7 +8858,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
     /* some external codec init time last longer, wait 1s before timeout */
     /*coverity[sleep]*/
-    if (init_audio_hw_resource_mgr(adev, &adev->alsa_mixer) < 0) {
+    if (init_audio_hw_resource_mgr(adev) < 0) {
         ALOGE("%s() line:%d error! audio route init failed", __func__, __LINE__);
         ret = -EINVAL;
         goto err_adev;
