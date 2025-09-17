@@ -561,6 +561,11 @@ int sound_trigger_open_for_streaming()
 {
     struct amlogic_sound_trigger_device *stdev = &a_stdev;
     struct pcm_open_config* sound_trigger_config = get_pcm_open_config_sound_trigger();
+
+    if (!sound_trigger_config) {
+        ALOGE("%s %d get config fail\n", __func__, __LINE__);
+        return -1;
+    }
     stdev->open_config.card = sound_trigger_config->card;
     stdev->open_config.device = sound_trigger_config->device;
     stdev->open_config.flags = sound_trigger_config->flags;

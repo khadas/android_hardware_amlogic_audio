@@ -32,9 +32,14 @@
 int sound_trigger_open(struct aml_stream_in *in, unsigned int port, unsigned int card)
 {
     struct aml_audio_device *adev = in->dev;
+    int ret;
 
     unsigned int alsa_device = alsa_device_update_pcm_index_dsp(port, CAPTURE);
-    send_pcm_open_config_dsp(card, alsa_device, PCM_IN | PCM_NONEBLOCK, &in->config);
+    ret = send_pcm_open_config_dsp(card, alsa_device, PCM_IN | PCM_NONEBLOCK, &in->config);
+    if (ret) {
+        ALOGE("%s: send pcm open config fail", __func__);
+        return -EIO;
+    }
     if (!adev->dsp_ffv->sound_trigger_open_for_streaming) {
         ALOGE("%s: No handle to sound trigger HAL", __func__);
         return -EIO;

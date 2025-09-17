@@ -69,42 +69,94 @@ void* pcm_open_dsp(unsigned int card,
     ALOGI("%s, %d, card=%u device=%u flags=%x channel=%d rate=%d card = %u format=%u period_size=%d period_count=%d\n",
             __func__, __LINE__, card, device, flags, rpc_config.channels, rpc_config.rate, card, rpc_config.format, rpc_config.period_size, rpc_config.period_count);
 
-    if (sound_trigger_hdl == NULL)
+    if (sound_trigger_hdl == NULL) {
+        if (open_config == NULL) {
+            ALOGE("%s %d open_config is NULL\n", __func__, __LINE__);
+            goto err;
+        }
         sound_trigger_hdl = pcm_client_open(card, device, flags, &rpc_config);
-    else
+        if (sound_trigger_hdl == NULL) {
+            ALOGE("%s %d pcm_client_open failed\n", __func__, __LINE__);
+            goto err;
+        }
+
+        open_config->Shmsize = pcm_client_frame_to_bytes(sound_trigger_hdl, rpc_config.period_size);
+        open_config->hShmBuf = AML_MEM_Allocate(open_config->Shmsize);
+        if (open_config->hShmBuf == NULL) {
+            ALOGE("%s %d AML_MEM_Allocate failed\n", __func__, __LINE__);
+            goto err;
+        }
+
+        open_config->buf = AML_MEM_GetVirtAddr(open_config->hShmBuf);
+        if (open_config->buf == NULL) {
+            ALOGE("%s %d AML_MEM_GetVirtAddr failed\n", __func__, __LINE__);
+            goto err;
+        }
+        open_config->phybuf = AML_MEM_GetPhyAddr(open_config->hShmBuf);
+    } else
         ALOGI("sound_trigger_hdl is exist %p\n", sound_trigger_hdl);
 
     if (get_sound_trigger_cmd() == SOUND_TRIGGER_DEFAULT)
         send_ffv_suspend_status(0, false);
 
     return sound_trigger_hdl;
+
+err:
+    if (sound_trigger_hdl) {
+        pcm_client_close(sound_trigger_hdl);
+        sound_trigger_hdl = NULL;
+    }
+    if (open_config && open_config->hShmBuf) {
+        AML_MEM_Free(open_config->hShmBuf);
+        open_config->hShmBuf = NULL;
+        aml_audio_free(open_config);
+        open_config = NULL;
+    }
+    return NULL;
 }
 
-void send_pcm_open_config_dsp(unsigned int card,
+int send_pcm_open_config_dsp(unsigned int card,
         unsigned int device,
         unsigned int flags,
         struct pcm_config *config)
 {
-    if (open_config == NULL)
+    if (open_config == NULL) {
         open_config = aml_audio_malloc(sizeof(struct pcm_open_config));
+        if (open_config == NULL) {
+            ALOGE("open_config malloc fail\n");
+            return -EIO;
+        }
+    }
     open_config->card = card;
     open_config->device = device;
     open_config->flags = flags;
     open_config->config = config;
+    return 0;
 }
 
 struct pcm_open_config*  get_pcm_open_config_sound_trigger()
 {
+    if (open_config == NULL) {
+        ALOGE("%s open_config is NULL\n", __func__);
+        return NULL;
+    }
     struct pcm_open_config* sound_trigger_config = open_config;
     return sound_trigger_config;
 }
 
 int pcm_close_dsp(void* hdl)
 {
-    int ret;
-    aml_audio_free(open_config);
-    open_config = NULL;
-    ret = pcm_client_close(hdl);
+    int ret = 0;
+
+    if (open_config && open_config->hShmBuf) {
+        AML_MEM_Free(open_config->hShmBuf);
+        open_config->hShmBuf = NULL;
+        aml_audio_free(open_config);
+        open_config = NULL;
+    }
+
+    if (hdl)
+        ret = pcm_client_close(hdl);
     sound_trigger_hdl = NULL;
     // Notify DSP that ffv has been turned off
     aml_enable_ffv_to_dsp(false);
@@ -113,6 +165,10 @@ int pcm_close_dsp(void* hdl)
 
 uint32_t pcm_client_bytes_to_frame_dsp(int sound_trigger_hdl_num, uint32_t bytes)
 {
+    if (open_config == NULL) {
+        ALOGE("%s open_config is NULL\n", __func__);
+        return 0;
+    }
     void* hdl = open_config->dsp_pcm_handles[sound_trigger_hdl_num];
     return pcm_client_bytes_to_frame(hdl, bytes);
 }
@@ -127,32 +183,34 @@ int alsa_device_update_pcm_index_dsp(int alsaPORT, int stream)
 
 int pcm_read_dsp(void* hdl, void *data, unsigned int bytes)
 {
-    int ret = 0;
-    if (hdl == NULL) {
-        ALOGE("%s %d hdl is NULL\n", __func__, __LINE__);
+    if (hdl == NULL || open_config == NULL) {
+        ALOGE("%s %d hdl or open_config is NULL\n", __func__, __LINE__);
         return -1;
     }
-    uint32_t fr = pcm_client_bytes_to_frame(hdl, bytes);
-    void* hShmBuf;
-    hShmBuf = AML_MEM_Allocate(bytes);
-    if (hShmBuf == NULL) {
-        ALOGE("%s %d AML_MEM_Allocate failed\n", __func__, __LINE__);
-        return -1;
+    uint32_t total_fr = pcm_client_bytes_to_frame(hdl, bytes);
+    uint32_t total_fr_read = 0;
+    uint32_t need_fr_read = 0;
+    int frames_read = 0;
+
+    while (total_fr > total_fr_read) {
+        if (total_fr - total_fr_read >= open_config->Shmsize)
+            need_fr_read = open_config->Shmsize;
+        else
+            need_fr_read = total_fr - total_fr_read;
+
+        frames_read = pcm_client_readi(hdl, open_config->phybuf, need_fr_read);
+        if (frames_read < 0) {
+            ALOGE("%s %d pcm_client_readi failed\n", __func__, __LINE__);
+            return -1;
+        }
+        AML_MEM_Invalidate(open_config->phybuf, pcm_client_frame_to_bytes(hdl, frames_read));
+        memcpy((char *)data + pcm_client_frame_to_bytes(hdl, total_fr_read),
+            open_config->buf, pcm_client_frame_to_bytes(hdl, frames_read));
+
+        total_fr_read += frames_read;
     }
-    void *buf = AML_MEM_GetVirtAddr(hShmBuf);
 
-    if (buf == NULL) {
-        ALOGE("%s %d AML_MEM_GetVirtAddr failed\n", __func__, __LINE__);
-        return -1;
-    }
-    void *phybuf = AML_MEM_GetPhyAddr(hShmBuf);
-
-    ret = pcm_client_readi(hdl, phybuf, fr);
-    AML_MEM_Invalidate(phybuf, bytes);
-
-    memcpy(data, buf, bytes);
-    AML_MEM_Free(hShmBuf);
-    return ret;
+    return pcm_client_frame_to_bytes(hdl, total_fr_read);
 }
 
 int dumper_close(dumper_t *p)
@@ -276,6 +334,11 @@ int fetch_suspend_data_from_dsp(void* buf)
 
 void pcm_get_delay_frames_dsp(int sound_trigger_hdl_num, unsigned int *avail_dsp)
 {
+    if (open_config == NULL) {
+        ALOGE("%s open_config is NULL\n", __func__);
+        *avail_dsp = 0;
+        return;
+    }
     void* hdl = open_config->dsp_pcm_handles[sound_trigger_hdl_num];
     *avail_dsp = pcm_client_get_delay_frames(hdl);
 }
@@ -295,6 +358,10 @@ void send_ffv_suspend_status(int sound_trigger_hdl_num, bool ffv_suspend_status)
     vad_awe_wakeup_dsp param = {1, 1, 1, 0};
 
     if (ffv_suspend_status) {
+        if (open_config == NULL) {
+            ALOGE("%s open_config is NULL\n", __func__);
+            return;
+        }
         void* hdl = open_config->dsp_pcm_handles[sound_trigger_hdl_num];
         struct tAmlPcmCtx* pcm_hdl = (struct tAmlPcmCtx*)hdl;
 

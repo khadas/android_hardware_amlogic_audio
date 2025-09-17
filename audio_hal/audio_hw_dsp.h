@@ -33,6 +33,10 @@ struct pcm_open_config {
     unsigned int flags;
     struct pcm_config *config;
     void* dsp_pcm_handles[MAX_MODELS];
+    void* hShmBuf;
+    void* buf;
+    void* phybuf;
+    unsigned int Shmsize; //allocate share memory size
 };
 
 typedef uint64_t xpointer;
@@ -45,7 +49,7 @@ typedef struct {
 } __attribute__((packed)) vad_awe_wakeup_dsp;
 
 
-void send_pcm_open_config_dsp(unsigned int card,
+int send_pcm_open_config_dsp(unsigned int card,
         unsigned int device,
         unsigned int flags,
         struct pcm_config *config);
