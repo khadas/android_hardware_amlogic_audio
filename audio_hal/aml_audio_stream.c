@@ -1771,6 +1771,10 @@ void tv_set_ease(struct aml_stream_out *out, int ease_mode)
                     } else {
                         duration_ms = property_get_int32("vendor.media.audio.dtv.fadeout.us", AUDIO_FADEOUT_STB_DURATION_US) / 1000;
                     }
+
+                    if (out->is_dtv_src_stream) {
+                       duration_ms += 20; //pending 20ms for dtv case to compensate  one frame decoding output
+                    }
                     out->ease_config.ease_mode = EaseOut;
                     out->ease_config.duration_ms = duration_ms;
                     aml_audio_sleep((duration_ms + 10)* 1000);
@@ -1783,7 +1787,9 @@ void tv_set_ease(struct aml_stream_out *out, int ease_mode)
                 } else {
                     if (aml_dev->audio_ease) {
                         float vol_now = aml_audio_ease_get_current_volume(out->audio_stream_ease);
-                        need_do_fade = (vol_now == 0.0f);
+                        ALOGI("%s vol_now %f ",__FUNCTION__, vol_now);
+                        /*now pause and resume alsa trigger the easing function, the vol_now may > 0*/
+                        need_do_fade = (vol_now != 1.0f || out->ease_config.ease_mode != Invalid);
                     }
                 }
                 if (!need_do_fade) {
