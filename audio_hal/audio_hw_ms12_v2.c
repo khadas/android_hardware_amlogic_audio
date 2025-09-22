@@ -1116,6 +1116,7 @@ static void ms12_reset_all_spdifout(struct dolby_ms12_desc *ms12) {
         struct bitstream_out_desc * bitstream_out = &ms12->bitstream_out[i];
         if (bitstream_out->spdifout_handle) {
             aml_audio_spdifout_reset_hdmitx(bitstream_out->spdifout_handle);
+            bitstream_out->is_restart = true;
 
         }
     }
@@ -2738,6 +2739,7 @@ write_again:
         spdif_config.data_ch      = data_ch;
         spdif_config.output_flag = output_flag;
         bitstream_desc->sample_rate = spdif_config.rate;
+        bitstream_desc->is_restart = true;
         ret = aml_audio_spdifout_open(&bitstream_desc->spdifout_handle, &spdif_config);
         if (ret != 0) {
             pthread_mutex_unlock(&adev->bitstream_lock);
@@ -2916,6 +2918,7 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
                 spdif_config.data_ch = 2;
                 bitstream_out->sample_rate = spdif_config.rate;
                 bitstream_out->is_bypass_ms12 = aml_out->ms12_dec_handle->is_bypass_ms12;
+                bitstream_out->is_restart = true;
                 ret = aml_audio_spdifout_open(&bitstream_out->spdifout_handle, &spdif_config);
                 if (ret != 0) {
                     pthread_mutex_unlock(&adev->bitstream_lock);
@@ -2995,6 +2998,7 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
         }
 #ifdef ENABLE_DVB_PATCH
         if (is_dtv_stream_out(stream) && aml_out->dtvsync_enable) {
+            bool alsa_status = true;
             aml_dtvsync_t *aml_dtvsync = (aml_dtvsync_t *)aml_out->hwsync->mediasync;
             int spdifout_duration = get_aml_audio_spdifout_duration(bitstream_out->spdifout_handle);
             if (adev->debug_flag > 1) {
@@ -3003,6 +3007,22 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
             if (spdifout_duration > 0) {
                 int cur_bitstream_pts = spdifout_duration * MILLISECOND_2_PTS;
                 aml_dtvsync->out_end_apts = aml_dtvsync->out_start_apts + cur_bitstream_pts;
+            }
+            /*need reset mediasync after hdmi hot plug*/
+            if (bitstream_out->is_restart) {
+                 ALOGI("%s spdif_handle_reset  mediasync", __func__);
+                 pthread_mutex_lock(&aml_dtvsync->ms_lock);
+                 ret = mediasync_wrap_reset(aml_dtvsync->mediasync);
+                 pthread_mutex_unlock(&aml_dtvsync->ms_lock);
+                 bitstream_out->is_restart = false;
+            }
+            alsa_status = aml_audio_spdifout_get_status(bitstream_out->spdifout_handle);
+            if (alsa_status != aml_out->alsa_running_status) {
+                ALOGI("%s alsa_running_status[%p] change from %d to %d", __func__, aml_out, aml_out->alsa_running_status, alsa_status);
+                aml_out->alsa_running_status = alsa_status;
+                 pthread_mutex_lock(&aml_dtvsync->ms_lock);
+                 ret = mediasync_wrap_setParameter(aml_dtvsync->mediasync, MEDIASYNC_KEY_ALSAREADY, &aml_out->alsa_running_status);
+                 pthread_mutex_unlock(&aml_dtvsync->ms_lock);
             }
         }
 #endif
@@ -3161,6 +3181,7 @@ int dolby_truehd_bypass_process(struct audio_stream_out *stream, void *buffer, s
                 spdif_config.channel_mask = AUDIO_CHANNEL_OUT_7POINT1;
                 spdif_config.data_ch = 8;
                 bitstream_out->sample_rate = spdif_config.rate;
+                bitstream_out->is_restart = true;
                 ret = aml_audio_spdifout_open(&bitstream_out->spdifout_handle, &spdif_config);
                 if (ret != 0) {
                     ALOGE("%s open spdif out failed\n", __func__);
@@ -3287,6 +3308,7 @@ int mat_bypass_process(struct audio_stream_out *stream, void *buffer, size_t byt
                 spdif_config.channel_mask = AUDIO_CHANNEL_OUT_7POINT1;
                 spdif_config.data_ch = 8;
                 bitstream_out->sample_rate = spdif_config.rate;
+                bitstream_out->is_restart = true;
                 ret = aml_audio_spdifout_open(&bitstream_out->spdifout_handle, &spdif_config);
                 if (ret != 0) {
                     ALOGE("%s open spdif out failed\n", __func__);

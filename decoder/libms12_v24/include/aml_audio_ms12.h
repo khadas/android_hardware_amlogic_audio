@@ -129,6 +129,7 @@ struct bitstream_out_desc {
     void *spdifout_handle;
     int  need_drop_frame;
     bool is_bypass_ms12;
+    bool is_restart;
 };
 
 typedef struct drc_param {
