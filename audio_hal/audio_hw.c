@@ -3976,6 +3976,10 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
         break;
     case AUDIO_DEVICE_OUT_WIRED_HEADSET:
     case AUDIO_DEVICE_OUT_WIRED_HEADPHONE:
+        if (enable) {
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, 300 /*ms*/);
+            aml_audio_sleep(10 * 1000);//sleep  10ms to keep cmd msg done.
+        }
         do_output_device_routing(adev, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, enable);
         break;
     case AUDIO_DEVICE_OUT_SPDIF:
