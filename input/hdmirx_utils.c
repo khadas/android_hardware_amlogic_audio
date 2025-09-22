@@ -62,7 +62,7 @@
 #define EDID_LENGTH_OF_MS12 9
 #define EDID_LENGTH_OF_DTS 6
 #define EDID_LENGTH_OF_DDP_LICENSE 6
-#define EDID_LENGTH_OF_NULL 3
+#define EDID_LENGTH_OF_PCM 3
 #define EDID_LENGTH_OF_MPEGH 3
 
 char sad_str_default[5][5] = {
@@ -80,7 +80,7 @@ static char edid_of_ddp_license[EDID_LENGTH_OF_DDP_LICENSE] = {0x15, 0x07, 0x50,
 static char edid_of_dts_m6[EDID_LENGTH_OF_DTS] = {0x3e, 0x1e, 0xc0, 0x5f, 0x7e, 0x01};
 static char edid_of_dtsx[EDID_LENGTH_OF_DTS] = {0x3e, 0x1e, 0xc0, 0x5f, 0x7e, 0x07};
 static char edid_of_mpegh[EDID_LENGTH_OF_MPEGH] = {0x7B, 0x04, 0x58};
-static char edid_of_null[EDID_LENGTH_OF_NULL] = {0x00, 0x00, 0x00};
+static char edid_of_pcm[EDID_LENGTH_OF_PCM] = {0x09, 0x7f, 0x07};
 
 struct audio_format_code_list {
     AML_HDMI_FORMAT_E  id;
@@ -671,12 +671,9 @@ int update_edid_after_edited_audio_sad(struct audio_hw_device *dev)
                 available_edid_len += SAD_SIZE;
             }
         }
-        /* Skip PCM SAD */
-        memmove((EDID_cur_array + TLV_HEADER_SIZE - SAD_SIZE) , EDID_cur_array, available_edid_len);
-        available_edid_len -= SAD_SIZE;
-        for (int cnt = 0; cnt < EDID_ARRAY_MAX_LEN; cnt++) {
-            ALOGV("%s line %d EDID_cur_array(%d) [%#x]\n",  __func__, __LINE__, cnt, EDID_cur_array[cnt]);
-        }
+
+        /* Add head size space */
+        memmove((EDID_cur_array + TLV_HEADER_SIZE) , EDID_cur_array, available_edid_len);
 
         /* DDP TB35 case:passthrough_edid_not_duplicate_mat_pcm */
         /* when DDP Library inside, EDID should ignore MAT after DUT is connected to eARC.*/
@@ -984,6 +981,9 @@ void update_edid_information(struct aml_audio_device *adev)
     int edid_dbg = get_debug_value(AML_DEBUG_AUDIOHAL_EDID);
 
 
+    memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_pcm, EDID_LENGTH_OF_PCM);
+    i += EDID_LENGTH_OF_PCM;
+
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
         if (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_Y) {
             memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_ms12_config_Y, EDID_LENGTH_OF_MS12);
@@ -1013,14 +1013,6 @@ void update_edid_information(struct aml_audio_device *adev)
     if (adev->mpegh_decode_enable == 1) {
         memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_mpegh, EDID_LENGTH_OF_MPEGH);
         i += EDID_LENGTH_OF_MPEGH;
-    }
-
-    /* If there is no supported licence, the default edid should only support pcm stream. */
-    /* Use zero value to clear edid information that updated by hdmirx on kernel side when boot the TV device. */
-    /* If do this process, the kernel will update the edid again and only support pcm stream. */
-    if (i == 0) {
-        memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_null, EDID_LENGTH_OF_NULL);
-        i += EDID_LENGTH_OF_NULL;
     }
 
     edid_length = i;

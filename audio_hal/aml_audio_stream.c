@@ -950,8 +950,6 @@ void aml_decoder_info_dump(struct aml_audio_device *adev, int fd)
     dprintf(fd, "             \t-lib64: %d\n", get_file_size("/odm/lib64/libHwAudio_dtshd.so"));
 }
 
-#define PCM_EDID_LENGTH 3
-char pcm_edid_info[PCM_EDID_LENGTH] = {0x09, 0x7f, 0x07};
 int aml_dev_dump_edid_info(struct aml_audio_device *aml_dev, int fd)
 {
     struct hdmi_capability_manager *mgr = get_hdmi_capability_manager(aml_dev);
@@ -960,9 +958,6 @@ int aml_dev_dump_edid_info(struct aml_audio_device *aml_dev, int fd)
     int ret = -1;
 
     memcpy(EDID_audio_array, edid_string, EDID_ARRAY_MAX_LEN);
-    memmove(EDID_audio_array + TLV_HEADER_SIZE + PCM_EDID_LENGTH, EDID_audio_array + TLV_HEADER_SIZE,
-            EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE - PCM_EDID_LENGTH);
-    memcpy(EDID_audio_array + TLV_HEADER_SIZE, pcm_edid_info, PCM_EDID_LENGTH);
 
     dprintf(fd, "\n-------------[AML_HAL] hdmirx edid info-----------------------\n");
     dprintf(fd, "\n Default edid array : ");
