@@ -48,6 +48,17 @@ static audio_resample_func_t * get_resample_function(resample_type_t resample_ty
 
     return NULL;
 }
+static bool check_resample_config_valid(const audio_resample_config_t *resample_config)
+{
+     if (resample_config->channels == 0 ||
+        resample_config->input_sr <= 0 ||
+        resample_config->output_sr == 0) {
+        ALOGE("Invalid resample config\n");
+        return false;
+    } else {
+       return true;
+    }
+}
 
 int aml_audio_resample_init(aml_audio_resample_t ** ppaml_audio_resample, resample_type_t resample_type, const audio_resample_config_t *resample_config)
 {
@@ -61,9 +72,7 @@ int aml_audio_resample_init(aml_audio_resample_t ** ppaml_audio_resample, resamp
         return -1;
     }
 
-    if (resample_config->channels == 0 ||
-        resample_config->input_sr == 0 ||
-        resample_config->output_sr == 0) {
+    if (!check_resample_config_valid(resample_config)) {
         ALOGE("Invalid resample config\n");
         return -1;
     }
