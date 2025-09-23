@@ -1313,7 +1313,7 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
      */
     if (instance->dtvsync.last_package_pts != DTVSYNC_INIT_PTS &&
         ((data_arrive_jitter_ms >= DTV_AUDIO_DATA_JITTERMS_THRESHOLD &&
-        data_es_cache_ms <= DTV_AUDIO_DATA_JITTERMS_THRESHOLD) ||
+        data_es_cache_ms <= 0) ||
         (data_pts_jitter_ms >= AUDIO_PTS_DISCONTINUE_THRESHOLD / 90))) {
         if (eDolbyMS12Lib == aml_dev->dolby_lib_type_last) {
             if (!instance->dtv_stream_out.stream_out->is_decoder_muted) {
