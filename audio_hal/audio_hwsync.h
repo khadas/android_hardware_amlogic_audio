@@ -185,6 +185,7 @@ typedef struct  audio_hwsync {
     float play_rate;
     bool end_of_hwsync_frame;
     uint64_t dtv_dec_offset_base;  /*save the dtv input offset, which is related with PTS*/
+    int hw_sync_status;/*save thec process status that get from the mediaysnc policy*/
 } audio_hwsync_t;
 static inline bool hwsync_header_valid(uint8_t *header)
 {

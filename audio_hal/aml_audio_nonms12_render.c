@@ -114,7 +114,13 @@ ssize_t aml_audio_digital_output(struct audio_stream_out *stream, void **spdifou
     if (data_info->data_len <= 0) {
         return -1;
     }
-
+ #ifdef ENABLE_DVB_PATCH
+    if (is_dtv_stream_out(stream)) {
+        if (aml_out->hwsync->hw_sync_status == DTVSYNC_AUDIO_DROP) {
+           return ret;
+        }
+    }
+#endif
     //current stream not write spdif alsa, if there had active raw stream.
     ret = aml_check_spdif_write_policy(aml_out);
     if (ret != AML_WRITE_POLICY_APPROVAL) {

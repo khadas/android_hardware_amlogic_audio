@@ -2671,6 +2671,7 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
 #ifdef ENABLE_DVB_PATCH
         if (is_dtv_stream_out(stream)) {
             dtvsync_process_res ret = dtv_audio_sync_non_ms12_process_wrapper(stream, abuffer);
+            out->hwsync->hw_sync_status = ret;
             if (ret == DTVSYNC_AUDIO_DROP) {
                return bytes;
             }
