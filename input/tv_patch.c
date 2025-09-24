@@ -691,6 +691,9 @@ void *audio_patch_input_threadloop(void *data)
             patch->input_teardown_over = false;
         }
     }
+    /* If quit input thread, there is no need to wait data for output thread. */
+    pthread_cond_signal(&patch->cond);
+
     /* converity[deref_after_free] */
     adev_close_input_stream(patch->dev, &in->stream);
     if (patch->in_buf) {
