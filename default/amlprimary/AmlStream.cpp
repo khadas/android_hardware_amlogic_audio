@@ -139,6 +139,12 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
         ::android::status_t halstatus = mHWStreamOut->stop(mHWStreamOut);
         return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->stop",halstatus);
     }
+    if (!mIsInput && !mIsPrimaryOutput) {
+        usleep(30 * 1000);
+        LOG(DEBUG) << __func__ <<  ":drain call mHWStreamOut->flush";
+        ::android::status_t halstatus = mHWStreamOut->flush(mHWStreamOut);
+        return AmlAidlConversion::analyzeStatus("mHWStreamOut","mHWStreamOut->flush",halstatus,{ENOSYS});
+    }
     return ::android::OK;
 }
 
