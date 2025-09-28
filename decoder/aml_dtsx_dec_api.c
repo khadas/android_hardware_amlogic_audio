@@ -2667,7 +2667,7 @@ int dtsx_decoder_flush(aml_dec_t *aml_dec) {
         return -1;
     }
     dtsx_dec_t *dtsx_dec = (dtsx_dec_t *)aml_dec;
-    ring_buffer_clear(&dtsx_dec->input_ring_buf);
+    ring_buffer_reset(&dtsx_dec->input_ring_buf);
     dtsx_dec->remain_size = 0;
     dtsx_dec->frame_info.syncword = 0;
     dtsx_dec->frame_info.syncword_pos = 0;

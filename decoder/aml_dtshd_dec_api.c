@@ -1135,7 +1135,7 @@ int dca_decoder_flush(aml_dec_t *aml_dec) {
         return -1;
     }
     struct dca_dts_dec *dts_dec = (struct dca_dts_dec *)aml_dec;
-    ring_buffer_clear(&dts_dec->input_ring_buf);
+    ring_buffer_reset(&dts_dec->input_ring_buf);
     dts_dec->remain_size = 0;
     dts_dec->half_frame_remain_size = 0;
     dts_dec->frame_info.syncword = 0;
