@@ -300,36 +300,6 @@ int aml_mpegh_parser_internal (aml_mpegh_parser *parser, const void *input, int3
     int debug   = parser->debug_enable;
     AM_LOGV("enter");
 
-    /*for local play,new data input need cache into working buffer first.*/
-    if (parser->need_input) {
-        if (0 != parser->working_start) {
-            if (debug) {
-                AM_LOGI("start:%d, pos:%d, size:%d", parser->working_start, parser->working_pos, parser->working_end);
-            }
-            working_remain = parser->working_end - parser->working_start;
-            memmove(parser->working_buf, parser->working_buf + parser->working_start, working_remain);
-            parser->working_pos  -= parser->working_start;
-            parser->working_start = 0;
-            parser->working_end   = working_remain;
-        }
-
-        if (MAX_MPEGH_FRAME_LENGTH < (input_len + parser->working_end)) {
-            if (debug) {
-                AM_LOGI("working_buf overflow, input_len:%d + working_end:%d > %d, drop lens:%d!", input_len, parser->working_end, MAX_MPEGH_FRAME_LENGTH, input_len);
-            }
-            processed = input_len;
-            mpegh_reset_parser(parser);
-            ret = -1;
-            goto finish;
-        }
-        memcpy((parser->working_buf + parser->working_end), input, input_len);
-        parser->working_end += input_len;
-        parser->need_input = 0;
-        if (debug) {
-            AM_LOGI("start:%d, pos:%d, size:%d", parser->working_start, parser->working_pos, parser->working_end);
-        }
-    }
-
     // State machine processing loop‌
     while (processed < input_len) {
         if (debug) {
