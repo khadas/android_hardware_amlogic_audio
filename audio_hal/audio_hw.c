@@ -9296,6 +9296,7 @@ err_adev:
     aml_audio_device_destroy(&adev->out_device);
     aml_audio_device_destroy(&adev->cur_out_devices);
     aml_audio_free(adev);
+    g_adev = NULL;
 err:
     pthread_mutex_unlock(&adev_mutex);
     return ret;
