@@ -187,7 +187,7 @@ void dtv_audio_sync_nonms12_pts_update(struct audio_stream_out *stream, dec_data
         decoder_latency = DDP_DECODER_CACHE + decoder_remain_cache;
     }
     aml_dec->out_frame_pts = aml_dec->in_frame_pts + (90 * aml_dec->out_frames /(dec_pcm_data->data_sr / 1000));
-    aml_dec->out_frames += dec_pcm_data->data_len / (int)(audio_bytes_per_sample(get_primary_out_format(adev)) * dec_pcm_data->data_ch);
+    aml_dec->out_frames += dec_pcm_data->data_len / (int)(audio_bytes_per_sample(dec_pcm_data->data_format) * dec_pcm_data->data_ch);
     if (get_debug_value(AML_DEBUG_AUDIOHAL_AUT)) {
        ALOGI("pes_pts: %" PRIx64 ", frame_pts: %" PRIx64 ", pcm[len:%d, pcm_dur:%dms, total_dur:%dms].",\
            aml_dec->in_frame_pts, aml_dec->out_frame_pts, dec_pcm_data->data_len,\
