@@ -2266,7 +2266,7 @@ int dolby_ms12_system_process(
                 ms12->dolby_ms12_ptr
                 , buffer
                 , bytes
-                , aml_out->hal_format
+                , aml_out->hal_internal_format
                 , aml_out->hal_ch
                 , mixer_default_samplerate);
         if (dolby_ms12_input_bytes > 0) {
@@ -2337,7 +2337,7 @@ int dolby_ms12_deep_buffer_process(
                 ms12->dolby_ms12_ptr
                 , buffer
                 , bytes
-                , aml_out->hal_format
+                , aml_out->hal_internal_format
                 , aml_out->hal_ch
                 , mixer_default_samplerate);
         if (dolby_ms12_input_bytes > 0) {

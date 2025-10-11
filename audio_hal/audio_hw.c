@@ -109,7 +109,7 @@
 #include "audio_mediasync_wrap.h"
 #include "audio_mpegh.h"
 #include "atv_tuner_hal_audio_wrapper.h"
-
+#include "aml_audio_limiter.h"
 
 #define ENABLE_NANO_NEW_PATH 1
 #if ENABLE_NANO_NEW_PATH
@@ -3334,7 +3334,13 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         out->hal_channel_mask = config->channel_mask;
         out->hal_rate = config->sample_rate;
         out->hal_format = config->format;
-        out->hal_internal_format = out->hal_format;
+
+        if (out->hal_format == AUDIO_FORMAT_PCM_FLOAT) {
+            AM_LOGI("later hal will convert float_pcm to int32_pcm");
+            out->hal_internal_format = AUDIO_FORMAT_PCM_32_BIT;
+        } else {
+            out->hal_internal_format = out->hal_format;
+        }
 
         out->config = pcm_config_out;
         out->config.channels = audio_channel_count_from_out_mask(config->channel_mask);
@@ -3345,6 +3351,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
             out->config.format = PCM_FORMAT_S16_LE;
             break;
         case AUDIO_FORMAT_PCM_32_BIT:
+        case AUDIO_FORMAT_PCM_FLOAT:
             out->config.format = PCM_FORMAT_S32_LE;
             break;
         default:
@@ -6941,8 +6948,13 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
 
     if (adev->debug_flag) {
         enter_ns = aml_audio_get_systime_ns();
-        AM_LOGD("io %d: out:%p size:%zu, dolby_lib_type:%d, frame_size:%zu, deep_buf:%d", aml_out->io_handle, aml_out,
-            bytes, adev->dolby_lib_type, frame_size, is_deep_buf);
+        AM_LOGD("io %d: out:%p size:%zu, dolby_lib_type:%d, frame_size:%zu, deep_buf:%d, limiter %s", aml_out->io_handle, aml_out,
+            bytes, adev->dolby_lib_type, frame_size, is_deep_buf, aml_out->limiter ? "enable" : "disable");
+    }
+
+    if (aml_out->limiter) {
+        aml_audio_limiter_process(aml_out->limiter, buffer, aml_out->hal_internal_format, \
+                    buffer, aml_out->hal_format, aml_out->hal_ch, in_frames);
     }
 
     if ((aml_out->stream_status == STREAM_HW_WRITING) && hw_mix) {
@@ -7928,6 +7940,23 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
         && (aml_out->hal_ch == 2) && !(flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ)) {
         aml_out->input_cache_frames = 0;
         aml_out->input_start_threshold = DEFAULT_PLAYBACK_PERIOD_SIZE * (PLAYBACK_PERIOD_COUNT - 1);
+
+        // limiter audioflinger float32 pcm to normal 1.0f range, then convert to int32 pcm
+        if (aml_out->hal_format == AUDIO_FORMAT_PCM_FLOAT) {
+            aml_out->limiter = aml_audio_limiter_new(aml_out->hal_format);
+        }
+        if (aml_out->limiter) {
+            ret = aml_audio_limiter_set(aml_out->limiter, 1.0f, 1, AML_NORMAL_MIXER_RELEASE_TIME_MS, NORMAL_MIXER_MIN_BUFFER_FRAMES/8);
+            if (ret != 0) {
+                ALOGE("%s : aml_audio_limiter_set fail", __func__);
+                aml_audio_limiter_free(aml_out->limiter);
+                aml_out->limiter = NULL;
+                aml_out->hal_internal_format = aml_out->hal_format;
+                ALOGE("%s fallback to format %d", __func__, aml_out->hal_format);
+            } else {
+                aml_audio_limiter_enable(aml_out->limiter, true);
+            }
+        }
     }
 
     if (adev->useAudioMixer) {
@@ -8099,6 +8128,11 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
     // usb deep buffer
     if ((aml_out->flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER) && eDolbyMS12Lib == adev->dolby_lib_type) {
         dolby_ms12_deep_buffer_reset(stream);
+    }
+
+    if (aml_out->limiter != NULL) {
+        aml_audio_limiter_free(aml_out->limiter);
+        aml_out->limiter = NULL;
     }
 
     if (aml_out->streamType == STREAM_PCM_HWSYNC) {

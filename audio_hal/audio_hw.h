@@ -1020,6 +1020,7 @@ struct aml_stream_out {
     struct tv_stream_param tv_param;
     int audio_dbg_trigger;
     int flag_print_done;
+    void *limiter;
 };
 
 #ifdef LOWPOWER_DSP_FFV

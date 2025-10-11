@@ -2006,9 +2006,14 @@ int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, s
     int8_t *curr_detect_ptr = NULL;
     uint64_t had_detected_time_ms = 0;
 
-    if (!audio_is_linear_pcm(out->hal_format)) {
+    if (out->is_normal_pcm) {
+        // primary output format, may be changed from float to int32; should use hal_internal_format
+        hal_format = out->hal_internal_format;
+    }
+
+    if (!audio_is_linear_pcm(hal_format)) {
         if (out->aml_dec == NULL) {
-            AM_LOGE("not support audio format 0x%x (without decode)", out->hal_format);
+            AM_LOGE("not support audio format 0x%x (without decode)", hal_format);
             return -1;
         } else {
             dec_data_info_t *p_dec_info = &out->aml_dec->dec_pcm_data;

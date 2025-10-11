@@ -422,6 +422,7 @@ int aml_audio_limiter_set(void *limiter, float peak_level, int attack_time __unu
         case 256:
             lim->release_delay = 2;
             break;
+        case 120:
         case 128:
             lim->release_delay = 3;
             break;
