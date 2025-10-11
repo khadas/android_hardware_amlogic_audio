@@ -14,12 +14,14 @@
  * limitations under the License.
  */
 
-#include <vector>
-
 #define LOG_TAG "AHAL_AmlModule"
+// You can enable VERBOSE logging as follows:
+// adb shell setprop log.tag.AHAL_AmlModule V
+#define LOG_NDEBUG 0
+#include <vector>
 #include <Utils.h>
 #include <android-base/logging.h>
-
+#include <utils/Log.h>
 #include "core-impl/AmlModule.h"
 #include "core-impl/AmlStream.h"
 #include "core-impl/AmlTelephony.h"
@@ -1207,7 +1209,7 @@ ndk::ScopedAStatus AmlModule::getVendorParameters(const std::vector<std::string>
            mIsConnectingOutputDevice = false;
         }
     }
-    LOG(VERBOSE) << __func__ << "halKeys: " << halKeys.keysToString();
+    ALOGV("%s() halKeys:%s", __func__, halKeys.keysToString().c_str());
     String8 paramsAndValues;
     char* halValues = mHWDevice->get_parameters(mHWDevice, halKeys.keysToString().c_str());
     if (halValues != NULL) {
@@ -1222,7 +1224,7 @@ ndk::ScopedAStatus AmlModule::getVendorParameters(const std::vector<std::string>
             vendorparameter.ext.setParcelable(vendorparametervalue);
             _aidl_return->push_back(vendorparameter);
         }
-        LOG(VERBOSE) << __func__ << "_aidl_return" << ::android::internal::ToString(*_aidl_return);
+        ALOGV("%s() _aidl_return:%s", __func__, ::android::internal::ToString(*_aidl_return).c_str());
         return ndk::ScopedAStatus::ok();
     } else {
         paramsAndValues.clear();
@@ -1233,10 +1235,10 @@ ndk::ScopedAStatus AmlModule::getVendorParameters(const std::vector<std::string>
 
 ndk::ScopedAStatus AmlModule::setVendorParameters(const std::vector<VendorParameter>& in_parameters,
                                                bool in_async) {
-    LOG(VERBOSE) << __func__ << ": parameter count " << in_parameters.size() << ", async: " << in_async;
     if (Module::setVendorParameters(in_parameters,in_async).isOk()) {
         return ndk::ScopedAStatus::ok();
     }
+    ALOGV("%s() in_parameters:%s", __func__,::android::internal::ToString(in_parameters).c_str());
     AudioParameter param;
     for (const auto& p : in_parameters) {
         std::optional<VendorParameter> VendorParamvalue;
@@ -1250,7 +1252,7 @@ ndk::ScopedAStatus AmlModule::setVendorParameters(const std::vector<VendorParame
         }
         param.add(String8(p.id.c_str()),String8(VendorParamvalue->id.c_str()));
     }
-    LOG(VERBOSE) << __func__ << "param: " << param.toString();
+    ALOGV("%s() set_parameters:%s", __func__,param.toString().c_str());
     mHWDevice->set_parameters(mHWDevice, param.toString().c_str());
     return ndk::ScopedAStatus::ok();
 }

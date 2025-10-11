@@ -187,6 +187,7 @@ cc_binary {
         "audio.primary.amlogic",
         "libfaad",
         "libmad",
+        "libaudioparameterparseramlogic",
     ],
     static_libs: [
         "libaudioserviceexampleimpl",
