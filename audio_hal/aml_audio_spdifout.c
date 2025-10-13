@@ -754,8 +754,9 @@ int aml_audio_spdifout_process(void *phandle, void *buffer, size_t byte)
 
             channel_layout_swap_center_lfe(output_buffer, output_buffer_bytes, spdifout_phandle->out_data_ch, spdifout_phandle->audio_format);
         }
-
+        pthread_mutex_lock(&aml_dev->alsa_pcm_lock);
         ret = aml_alsa_output_write_new(alsa_handle, output_buffer, output_buffer_bytes);
+        pthread_mutex_unlock(&aml_dev->alsa_pcm_lock);
     }
 
     return ret;

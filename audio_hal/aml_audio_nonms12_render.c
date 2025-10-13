@@ -286,11 +286,15 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 adev->sink_format_changed = false;
 
                 if (aml_out->spdifout_handle != NULL) {
+                    pthread_mutex_lock(&adev->alsa_pcm_lock);
                     aml_audio_spdifout_close(aml_out->spdifout_handle);
+                    pthread_mutex_unlock(&adev->alsa_pcm_lock);
                     aml_out->spdifout_handle = NULL;
                 }
                 if (aml_out->spdifout2_handle != NULL) {
+                    pthread_mutex_lock(&adev->alsa_pcm_lock);
                     aml_audio_spdifout_close(aml_out->spdifout2_handle);
+                    pthread_mutex_unlock(&adev->alsa_pcm_lock);
                     aml_out->spdifout2_handle = NULL;
                 }
             }
