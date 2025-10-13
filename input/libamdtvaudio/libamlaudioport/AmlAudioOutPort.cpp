@@ -125,10 +125,10 @@ ssize_t     AmlAudioOutPort::write(const void* buffer, size_t size, bool blockin
 }
 #endif
 status_t AmlAudioOutPort::setParameters(const String8& keyValuePairs) {
-      status_t err = NO_ERROR;
-      std::vector<VendorParameter> set_params;
-      String8 paramsAndValues;
-      if (!keyValuePairs.empty()) {
+    status_t err = NO_ERROR;
+    std::vector<VendorParameter> set_params;
+    String8 paramsAndValues;
+    if (!keyValuePairs.empty()) {
         paramsAndValues.setTo(keyValuePairs);
         AudioParameter VendorPara(paramsAndValues);
         for (int i = 0; i <  static_cast<int>(VendorPara.size()); i++) {
@@ -139,9 +139,9 @@ status_t AmlAudioOutPort::setParameters(const String8& keyValuePairs) {
             vendorparameter.ext.setParcelable(vendorparametervalue);
             set_params.push_back(vendorparameter);
         }
-        return err;
     } else {
         paramsAndValues.clear();
+        ALOGE("keyValuePairs is empty, return ");
         return err;
     }
     module->setVendorParameters(set_params,true);
