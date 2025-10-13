@@ -3251,7 +3251,7 @@ int aml_get_stream_dump_file_name(audio_format_t audio_format, char *file_name)
     }
     else if (is_dts_format(audio_format)) {
         snprintf(audio_type, 32, "%s", "dts");
-    } else if (audio_format & AUDIO_FORMAT_IAMF) {
+    } else if ((audio_format & AUDIO_FORMAT_IAMF) == AUDIO_FORMAT_IAMF ) {
         snprintf(audio_type, 32, "%s", "iamf");
     } else {
         snprintf(audio_type, 32, "%s", "pcm");

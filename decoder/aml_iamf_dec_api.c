@@ -15,8 +15,8 @@
  */
 
 #define LOG_TAG "aml_audio_iamf_dec"
-//#define LOG_NDEBUG 0
-
+#define LOG_NDEBUG 0
+//adb shell setprop log.tag.aml_audio_iamf_dec V
 #include <inttypes.h>
 #include <stdint.h>
 #include <dlfcn.h>
@@ -408,7 +408,7 @@ static int iamf_decoder_process(aml_dec_t * aml_dec, unsigned char* buffer, int 
 
     if (dec_pcm_data->data_len && get_debug_value(AML_DUMP_AUDIOHAL_DECODER)) {
         char file_name[128] = { 0 };
-        snprintf(file_name, 128, "%p.iamf_output.pcm", iamf_dec);
+        snprintf(file_name, 128, "/data/vendor/audiohal/%p.iamf_output.pcm", iamf_dec);
         aml_dump_audio_bitstreams(file_name, dec_pcm_data->buf, dec_pcm_data->data_len);
     }
 
@@ -448,6 +448,19 @@ int iamf_decoder_config(aml_dec_t * aml_dec, aml_dec_config_type_t config_type, 
     return 0;
 }
 
+static int iamf_decoder_flush(aml_dec_t * aml_dec)
+{
+    aml_iamf_dec *iamf_dec= (aml_iamf_dec *)aml_dec;
+    dec_data_info_t * dec_pcm_data = NULL;
+    if (iamf_dec != NULL) {
+        iamf_dec->remain_size =0;
+        dec_pcm_data = &aml_dec->dec_pcm_data;
+        dec_pcm_data->data_len = 0;
+    }
+    ALOGI("%s success", __func__);
+    return 0;
+}
+
 aml_dec_func_t *get_iamf_dec_func_handle(void)
 {
     aml_dec_func_t *amlDcvFunc = NULL;
@@ -459,6 +472,7 @@ aml_dec_func_t *get_iamf_dec_func_handle(void)
         amlDcvFunc->f_process    = iamf_decoder_process;
         amlDcvFunc->f_config     = iamf_decoder_config;
         amlDcvFunc->f_info       = iamf_decoder_getinfo;
+        amlDcvFunc->f_flush      = iamf_decoder_flush;
     } else {
         AM_LOGE(" calloc amlDcvFunc:%p failed", amlDcvFunc);
         amlDcvFunc = NULL;
@@ -473,4 +487,5 @@ aml_dec_func_t aml_iamf_func = {
     .f_process              = iamf_decoder_process,
     .f_config               = iamf_decoder_config,
     .f_info                 = iamf_decoder_getinfo,
+    .f_flush                = iamf_decoder_flush,
 };
