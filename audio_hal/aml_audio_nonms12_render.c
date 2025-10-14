@@ -804,12 +804,21 @@ bool aml_decoder_output_compatible(struct audio_stream_out *stream, audio_format
         }
     } else if (is_dts_format(aml_out->aml_dec->format)) {
         if (adev->dts_lib_type == eDTSXLib) {
-            /* DTSX currently only supports one IEC61937 raw outputs.
-             * According to the edid, @audio_format_t in Android audio only defines the difference between AUDIO_FORMAT_DTS
-             * and AUDIO_FORMAT_DTS_HD, while DTS-HD EDID vsdb has four situations(0x0/0x1/0x3/0x7 see input\include\hdmirx_utils.h).
-             * To simplify the process, the decoder is reinitialized every time.
-             * */
-            return false;
+            if (aml_audio_device_contains_out_arc(adev->cur_out_devices)
+                || aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
+                /* DTSX currently only supports one IEC61937 raw outputs.
+                 * According to the edid, @audio_format_t in Android audio only defines the difference between AUDIO_FORMAT_DTS
+                 * and AUDIO_FORMAT_DTS_HD, while DTS-HD EDID vsdb has four situations(0x0/0x1/0x3/0x7 see input\include\hdmirx_utils.h).
+                 * To simplify the process, the decoder is reinitialized every time.
+                 */
+                is_compatible = false;
+            } else {
+                ///< Devices that only support PCM do not need to re-init DTSX decoder when changing settings. By default, DTSX always outputs both PCM and DTS.
+                is_compatible = true;
+            }
+        } else {
+            ///< By default, DTS M6 always outputs both PCM and DTS.
+            is_compatible = true;
         }
     }
 
