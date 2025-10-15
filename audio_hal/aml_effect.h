@@ -30,7 +30,7 @@ extern int aml_audio_effects_manager_set_parameters(struct aml_audio_device *ade
 extern int aml_audio_effects_manager_get_parameters(struct aml_audio_device *adev, const char *parms, char *output_buf, uint32_t output_max_len);
 extern int aml_audio_effects_manager_init();
 extern int aml_audio_effects_manager_deinit();
-extern int aml_audio_effects_manager_on_primary_stream_open(struct aml_audio_device *adev);
+extern int aml_audio_effects_manager_on_fm_stream_open(struct aml_audio_device *adev);
 extern int aml_audio_effects_manager_on_primary_stream_close(struct aml_audio_device *adev);
 #ifdef __cplusplus
 }

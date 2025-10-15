@@ -19,6 +19,7 @@
 
 #include "audio_hw.h"
 #include "aml_audio_stream_base.h"
+#include "aml_effect.h"
 
 #define STUB_DEFAULT_SAMPLE_RATE   48000
 #define STUB_DEFAULT_AUDIO_FORMAT  AUDIO_FORMAT_PCM_16_BIT
@@ -308,6 +309,7 @@ int adev_open_dummy_output_stream(struct audio_hw_device *dev,
 {
     ALOGI("+%s() dev:%p io:%d, devices:0x%x, address:%s flags:0x%x", __func__, dev, handle, devices, address, flags);
     *stream_out = NULL;
+    struct aml_audio_device *adev = (struct aml_audio_device *)dev;
     struct dummy_stream_out *out =
             (struct dummy_stream_out *)calloc(1, sizeof(struct dummy_stream_out));
     if (!out)
@@ -355,6 +357,11 @@ int adev_open_dummy_output_stream(struct audio_hw_device *dev,
     *stream_out = &out->stream;
     out->total_write_frames = 0;
     clock_gettime(CLOCK_MONOTONIC, &out->last_write_ts);
+    if (adev->fm_output_stream != &out->stream) {
+        // rebuild effect after primary reopen
+        adev->fm_output_stream = &out->stream;
+        aml_audio_effects_manager_on_fm_stream_open(adev);
+    }
     return 0;
 }
 
@@ -366,7 +373,10 @@ void adev_close_dummy_output_stream(struct audio_hw_device *dev,
     if (!dev || !stream) {
         return;
     }
+    struct aml_audio_device *adev = (struct aml_audio_device *)dev;
+    // remove effect after primary reopen
+    aml_audio_effects_manager_on_primary_stream_close(adev);
+    adev->fm_output_stream = nullptr;
 
     free(stream);
 }
-

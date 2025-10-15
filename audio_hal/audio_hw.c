@@ -3612,12 +3612,6 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         adev->active_outputs[out->streamType] = out;
     }
 
-    if (flags == AUDIO_OUTPUT_FLAG_PRIMARY) {
-        adev->primary_output_stream = out;
-        // rebuild effect after primary reopen
-        aml_audio_effects_manager_on_primary_stream_open(adev);
-    }
-
     *stream_out = &out->stream;
     adev->debug_flag = aml_audio_get_debug_flag();
     out->ac4_pres_group_idx = -1; //-ac4_pres_group_idx default -1
@@ -3696,12 +3690,6 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     AM_LOGI("io %d: out:%p dev:%s flags:%#x, streamType:%s", out->io_handle, out,
         aml_audio_device_to_string(out->out_device, strBuf), out->flags, streamType2Str(out->streamType));
-
-    if (out->flags == AUDIO_OUTPUT_FLAG_PRIMARY) {
-        // remove effect after primary reopen
-        aml_audio_effects_manager_on_primary_stream_close(adev);
-        adev->primary_output_stream = nullptr;
-    }
 
     adev->atmos_indicator_status = false;
     if (out->restore_hdmitx_selection) {

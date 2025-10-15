@@ -121,6 +121,7 @@ static int32_t split_first_equal(const std::string &input, std::string &out_key,
 
 static int aml_audio_effects_handle_setup_params(struct aml_audio_device *adev, std::string key, std::string value) {
     int ret = -1;
+    // ALOGD("%s +++", __FUNCTION__);
     AmlLegacyEffect::aml_effect_type_e type = AmlLegacyEffect::AML_EFFECT_BALANCE;
     do {
         if (key.find(effect_type_name[type] + "_setup") != std::string::npos) {
@@ -145,9 +146,9 @@ static int aml_audio_effects_handle_setup_params(struct aml_audio_device *adev, 
                 effect_uuid_t lcUuid;
                 AmlLegacyEffect::stringToUuid(AmlLegacyEffect::amlEffectUUids[type], &lcUuid);
                 effect_session->mEffectMap[type]->createEffect(&lcUuid, 0, 0, 0);
-                if (adev->primary_output_stream != nullptr && adev->primary_output_stream->stream.common.add_audio_effect != nullptr) {
-                    adev->primary_output_stream->stream.common.add_audio_effect(
-                        &adev->primary_output_stream->stream.common, effect_session->mEffectMap[type]->getHandle());
+                if (adev->fm_output_stream != nullptr && adev->fm_output_stream->common.add_audio_effect != nullptr) {
+                    adev->fm_output_stream->common.add_audio_effect(
+                        &adev->fm_output_stream->common, effect_session->mEffectMap[type]->getHandle());
                 }
                 effect_session->mEffectMap[type]->enable(true);
             }
@@ -156,9 +157,9 @@ static int aml_audio_effects_handle_setup_params(struct aml_audio_device *adev, 
             // teardown
             if (effect_session->mEffectMap.contains(type) == true) {
                 effect_session->mEffectMap[type]->enable(false);
-                if (adev->primary_output_stream != nullptr && adev->primary_output_stream->stream.common.remove_audio_effect != nullptr) {
-                    adev->primary_output_stream->stream.common.remove_audio_effect(
-                        &adev->primary_output_stream->stream.common, effect_session->mEffectMap[type]->getHandle());
+                if (adev->fm_output_stream != nullptr && adev->fm_output_stream->common.remove_audio_effect != nullptr) {
+                    adev->fm_output_stream->common.remove_audio_effect(
+                        &adev->fm_output_stream->common, effect_session->mEffectMap[type]->getHandle());
                 }
                 effect_session->mEffectMap.erase(type);
             }
@@ -168,11 +169,13 @@ static int aml_audio_effects_handle_setup_params(struct aml_audio_device *adev, 
         ALOGE("effect type:%s not found in effect_map", key.c_str());
     }
     ALOGV("handle setup params, ret: %d", ret);
+    // ALOGD("%s ---", __FUNCTION__);
     return ret;
 }
 
 static int aml_audio_effects_handle_set_params(struct aml_audio_device *adev, std::string key, std::string value) {
     int ret = -1;
+    // ALOGD("%s +++", __FUNCTION__);
     AmlLegacyEffect::aml_effect_type_e type = AmlLegacyEffect::AML_EFFECT_BALANCE;
     do {
         if (key.find(effect_type_name[type]) != std::string::npos) {
@@ -220,6 +223,7 @@ static int aml_audio_effects_handle_set_params(struct aml_audio_device *adev, st
         ALOGE("effect type:%s not found in effect_map", key.c_str());
     }
     ALOGV("handle set params, ret: %d", ret);
+    // ALOGD("%s ---", __FUNCTION__);
     return ret;
 }
 
@@ -232,12 +236,15 @@ int aml_audio_effects_manager_set_parameters(struct aml_audio_device *adev, cons
         // ALOGD("invalid parameters: %s", parms);
         return -1;
     }
+    // ALOGD("%s +++", __FUNCTION__);
     AmlEffectPthreadLock __lock(&adev->native_postprocess.lock);
+    ALOGD("%s get postprocess lock success", __FUNCTION__);
     if (key.find("setup") != std::string::npos) {
         ret = aml_audio_effects_handle_setup_params(adev, key, value);
     } else {
         ret = aml_audio_effects_handle_set_params(adev, key, value);
     }
+    // ALOGD("%s ---", __FUNCTION__);
     return ret;
 }
 
@@ -245,6 +252,7 @@ int aml_audio_effects_manager_get_parameters(struct aml_audio_device *adev, cons
     AudioEffectSession *effect_session = get_effect_session();
     int32_t ret = -1;
     std::string key, value;
+    // ALOGD("%s +++", __FUNCTION__);
     ALOGV("+%s() parms:%s", __func__, parms);
     int splitRet = split_first_equal(parms, key, value);
     if (splitRet < 0 || key.empty() || value.empty() || key.find("effect_") == std::string::npos) {
@@ -308,6 +316,7 @@ int aml_audio_effects_manager_get_parameters(struct aml_audio_device *adev, cons
         ALOGE("effect type:%s not found in effect_map", key.c_str());
     }
     ALOGV("-%s() parms:%s, ret:%d", __func__, parms, ret);
+    // ALOGD("%s ---", __FUNCTION__);
     return ret;
 }
 
@@ -327,11 +336,11 @@ int aml_audio_effects_manager_deinit() {
     return 0;
 }
 
-int aml_audio_effects_manager_on_primary_stream_open (struct aml_audio_device *adev) {
+int aml_audio_effects_manager_on_fm_stream_open (struct aml_audio_device *adev) {
     AmlEffectPthreadLock __lock(&adev->native_postprocess.lock);
     AudioEffectSession *effect_session = get_effect_session();
-    if (adev->primary_output_stream == NULL) {
-        ALOGE("primary_output_stream is NULL");
+    if (adev->fm_output_stream == NULL) {
+        ALOGE("fm_output_stream is NULL");
         return -1;
     }
     if (effect_session == nullptr || effect_session->mEffectMap.empty() == true) {
@@ -339,8 +348,8 @@ int aml_audio_effects_manager_on_primary_stream_open (struct aml_audio_device *a
         return -1;
     }
     for (auto effect: effect_session->mEffectMap) {
-        adev->primary_output_stream->stream.common.add_audio_effect(
-                        &adev->primary_output_stream->stream.common, effect.second->getHandle());
+        adev->fm_output_stream->common.add_audio_effect(
+                        &adev->fm_output_stream->common, effect.second->getHandle());
     }
     return 0;
 }
@@ -348,8 +357,8 @@ int aml_audio_effects_manager_on_primary_stream_open (struct aml_audio_device *a
 int aml_audio_effects_manager_on_primary_stream_close (struct aml_audio_device *adev) {
     AmlEffectPthreadLock __lock(&adev->native_postprocess.lock);
     AudioEffectSession *effect_session = get_effect_session();
-    if (adev->primary_output_stream == NULL) {
-        ALOGE("primary_output_stream is NULL");
+    if (adev->fm_output_stream == NULL) {
+        ALOGE("fm_output_stream is NULL");
         return -1;
     }
     if (effect_session == nullptr || effect_session->mEffectMap.empty() == true) {
@@ -357,8 +366,8 @@ int aml_audio_effects_manager_on_primary_stream_close (struct aml_audio_device *
         return -1;
     }
     for (auto effect: effect_session->mEffectMap) {
-        adev->primary_output_stream->stream.common.remove_audio_effect(
-                        &adev->primary_output_stream->stream.common, effect.second->getHandle());
+        adev->fm_output_stream->common.remove_audio_effect(
+                        &adev->fm_output_stream->common, effect.second->getHandle());
     }
     return 0;
 }

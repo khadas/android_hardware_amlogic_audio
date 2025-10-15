@@ -13,10 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
-#include "system/audio_effect.h"
-#include <cerrno>
-#include <cstdint>
 #define LOG_TAG "AHAL_AmlStream"
 #include <android-base/logging.h>
 #include <android-base/properties.h>
@@ -306,16 +302,63 @@ ndk::ScopedAStatus AmlStream::setConnectedDevices(
 ndk::ScopedAStatus AmlStream::getVendorParameters(
         const std::vector<std::string>& in_ids, std::vector<VendorParameter>* _aidl_return) {
     AudioParameter halKeys;
+    bool isQueryEffect = false;
+    int effectType = AmlEffectHalAidl::AML_EFFECT_UNKNOWN;
     for (const auto& id : in_ids) {
-         halKeys.addKey(String8(id.c_str()));
+        if (id.find("aml_effect")!= std::string::npos) {
+            if (id.find("Hpeq")!= std::string::npos) {
+                effectType = AmlEffectHalAidl::AML_EFFECT_HPEQ;
+            } else if (id.find("Balance")!= std::string::npos) {
+                effectType = AmlEffectHalAidl::AML_EFFECT_BALANCE;
+            } else if (id.find("TrebleBass")!= std::string::npos) {
+                effectType = AmlEffectHalAidl::AML_EFFECT_TREBLE_BASS;
+            } else if (id.find("VirtualSurround")!= std::string::npos) {
+                effectType = AmlEffectHalAidl::AML_EFFECT_VIRTUAL_SURROUND;
+            } else if (id.find("DPE")!= std::string::npos) {
+                effectType = AmlEffectHalAidl::AML_EFFECT_DPE;
+            } else if (id.find("DAP")!= std::string::npos) {
+                effectType = AmlEffectHalAidl::AML_EFFECT_DAP;
+            } else if (id.find("VirtualX")!= std::string::npos) {
+                effectType = AmlEffectHalAidl::AML_EFFECT_VIRTUALX;
+            }
+            // else if (id.find("DBX")!= std::string::npos) {
+            //    effectType = AmlEffectHalAidl::AML_EFFECT_DBX;
+            //}
+            if (effectType != AmlEffectHalAidl::AML_EFFECT_UNKNOWN) {
+                isQueryEffect = true;
+                ALOGD("id:%s, effectType:%d",id.c_str(),effectType);
+                break;
+            }
+        }
+        halKeys.addKey(String8(id.c_str()));
     }
     String8 paramsAndValues;
     char* halValues;
-    if (mIsInput) {
-        halValues = mHWStreamIn->common.get_parameters(&mHWStreamIn->common,halKeys.keysToString().c_str());
-    } else {
-        halValues = mHWStreamOut->common.get_parameters(&mHWStreamOut->common, halKeys.keysToString().c_str());
+    std::string strEffectValues("ret=");
+    if (isQueryEffect) {
+        bool isEffectAdd = false;
+        std::unique_lock<std::mutex> __lock(mEffectMutex);
+        for (auto effect: mEffectClientsMap) {
+            if (effect.second->getType() == effectType) {
+                strEffectValues += "1";
+                isEffectAdd = true;
+                break;
+            }
+        }
+        __lock.unlock();
+        if (isEffectAdd == false) {
+            strEffectValues += "0";
+        }
+        halValues = strdup(strEffectValues.c_str());
+        ALOGD("getVendorParameters ret:%s", strEffectValues.c_str());
+    } else{
+        if (mIsInput) {
+            halValues = mHWStreamIn->common.get_parameters(&mHWStreamIn->common,halKeys.keysToString().c_str());
+        } else {
+            halValues = mHWStreamOut->common.get_parameters(&mHWStreamOut->common, halKeys.keysToString().c_str());
+        }
     }
+
     if (halValues != NULL) {
         paramsAndValues.setTo(halValues);
         free(halValues);
@@ -498,6 +541,7 @@ int AmlStream::nativeCommand(void* userData, int type, uint32_t cmdCode, uint32_
 
 ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::hardware::audio::effect::IEffect>& effect)
 {
+    ALOGD("%s: +++", __func__);
     std::lock_guard<std::mutex> lock(mEffectMutex);
 
     if (effect == nullptr) {
@@ -549,7 +593,7 @@ ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::h
         mVirtualxEffect = amlEffectClient;
     }
 
-    ALOGD("%s: effect: %s, addr: %p, key: %p, remaining effects: %zu ",
+    ALOGD("%s ---: effect: %s, addr: %p, key: %p, remaining effects: %zu ",
         __func__,  amlEffectClient->getEffectName().c_str(), effect.get(),  key.get(), mEffectClientsMap.size());
     return ndk::ScopedAStatus::ok();
 }
