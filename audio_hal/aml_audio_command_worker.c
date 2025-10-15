@@ -34,6 +34,7 @@ typedef struct aml_cmdtimer_info{
     int cmdTimerId;
     int cmdDevice;
     bool isUnmute;
+    void *pPrivObj;
 } aml_cmdtimer_info_t;
 
 typedef struct aml_cmd_info{
@@ -69,6 +70,7 @@ static const char* cmdType2Str(aml_cmd_type_t type)
     ENUM_TYPE_TO_STR(AML_CMD_TYPE_DELAY_MUTE)
     ENUM_TYPE_TO_STR(AML_CMD_TYPE_DELAY_UNMUTE)
     ENUM_TYPE_TO_STR(AML_CMD_TYPE_MUTE_DELAY_UNMUTE)
+    ENUM_TYPE_TO_STR(AML_CMD_TYPE_DELAY_EASEIN)
     ENUM_TYPE_TO_STR(AML_CMD_TYPE_MAX)
     ENUM_TYPE_TO_STR_END
 }
@@ -162,6 +164,30 @@ static bool is_contain_cmddevice_in_active_devices(void *pHandle, int cmdDevice)
 {
     return aml_audio_device_contains(pHandle, cmdDevice);
 }
+
+static void aml_audio_command_ease_timer_callback(union sigval sigv)
+{
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    aml_audio_command_worker_t *pAudioCmdWorker = (aml_audio_command_worker_t *)adev->aml_command_worker;
+    unsigned int timerId = sigv.sival_int;
+    aml_cmdtimer_info_t *pCmdTimerInfo = get_timer_info_from_timer_id(pAudioCmdWorker, timerId);
+    void *pPrivObj = pCmdTimerInfo->pPrivObj;
+
+    pthread_mutex_lock(&pAudioCmdWorker->cmdMutexLock);
+    //do ease action
+    aml_command_process_easein(pPrivObj);
+
+    if (pAudioCmdWorker->debugFlag > 1)
+        AM_LOGI(" sigv.sival_int:%d pPrivObj:%p,   execute cmd, callback time-out period:%d ms", sigv.sival_int, pPrivObj, (int)((aml_audio_get_systime() - pAudioCmdWorker->handleDelayCmdSysTime)/1000LL));
+    pthread_mutex_unlock(&pAudioCmdWorker->cmdMutexLock);
+
+    pCmdTimerInfo->pPrivObj = NULL;
+    pCmdTimerInfo->cmdTimerId = -1;
+    pCmdTimerInfo->cmdDevice = -1;
+    aml_audio_timer_delete(timerId);
+    return ;
+}
+
 
 /*****************************************************************************
 *   Function Name:  aml_audio_command_timer_callback
@@ -310,6 +336,51 @@ static int aml_command_process_delay_mute(aml_audio_command_worker_t *pAudioCmdW
     return 0;
 }
 
+static aml_cmdtimer_info_t *get_timer_info(aml_audio_command_worker_t *pAudioCmdWorker)
+{
+    int index = 0;
+    aml_cmdtimer_info_t *pCmdTimerInfo = pAudioCmdWorker->cmdTimerInfo;
+
+    for (index = 0; index < CMD_TIMER_INFO_NUM; ++index) {
+        if (pCmdTimerInfo[index].cmdTimerId == -1) {
+            //found the first unused position in cmdTimerInfo table.
+            break;
+        }
+    }
+
+    if (index >= CMD_TIMER_INFO_NUM) {
+        pCmdTimerInfo = NULL;
+        AM_LOGW(" index:%d timer had been used completely, return null", index);
+        return NULL;
+    }
+
+    pCmdTimerInfo = &(pAudioCmdWorker->cmdTimerInfo[index]);
+    pCmdTimerInfo->cmdDevice = 0xFF;//magic No.
+    pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_ease_timer_callback);
+    AM_LOGI(" timer create done, index:%d  cmdTimerId:%d", index, pCmdTimerInfo->cmdTimerId);
+
+    return pCmdTimerInfo;
+}
+
+
+static int aml_command_process_delay_easein(aml_audio_command_worker_t *pAudioCmdWorker, struct aml_cmd_info *pCmdInfo)
+{
+    unsigned int remaining_time = 0;
+    struct aml_audio_device *adev = (struct aml_audio_device *)pAudioCmdWorker->adev;
+    aml_cmd_delay_unmute_t *pCmdData = (aml_cmd_delay_unmute_t *)pCmdInfo->pPrivData;
+    R_CHECK_POINTER_LEGAL(-EINVAL, pCmdData, "");
+    aml_cmdtimer_info_t *pCmdTimerInfo = get_timer_info(pAudioCmdWorker);
+    R_CHECK_POINTER_LEGAL(-EINVAL, pCmdTimerInfo, "");
+    pCmdTimerInfo->pPrivObj = pCmdData->privObject;
+
+    AM_LOGI("  delay time:%u", (unsigned int)pCmdData->delayTime);
+    audio_one_shot_timer_start(pCmdTimerInfo->cmdTimerId, (unsigned int)pCmdData->delayTime);
+    pAudioCmdWorker->handleDelayCmdSysTime = aml_audio_get_systime();
+
+    return 0;
+}
+
+
 /*****************************************************************************
 *   Function Name:  aml_audio_command_process
 *   Description:    handle command.
@@ -338,6 +409,9 @@ static int aml_audio_command_process(aml_audio_command_worker_t *pAudioCmdWorker
             break;
         case AML_CMD_TYPE_MUTE_DELAY_UNMUTE:
             aml_command_process_mute_delay_unmute(pAudioCmdWorker, pCmdInfo);
+            break;
+        case AML_CMD_TYPE_DELAY_EASEIN:
+            aml_command_process_delay_easein(pAudioCmdWorker, pCmdInfo);
             break;
         default:
             break;
@@ -490,6 +564,7 @@ int aml_audio_cmd_worker_thread_create(struct aml_audio_device *adev)
     for (int i = 0; i < CMD_TIMER_INFO_NUM; ++i) {
         pCmdTimerInfo[i].cmdTimerId = -1;
         pCmdTimerInfo[i].cmdDevice = -1;
+        pCmdTimerInfo[i].pPrivObj = NULL;
     }
 
     retValue = pthread_mutex_init (&pAudioCmdWorker->cmdMutexLock, NULL);

@@ -30,6 +30,7 @@ typedef enum aml_cmd_type {
     AML_CMD_TYPE_DELAY_MUTE,
     AML_CMD_TYPE_DELAY_UNMUTE,
     AML_CMD_TYPE_MUTE_DELAY_UNMUTE,
+    AML_CMD_TYPE_DELAY_EASEIN,
     AML_CMD_TYPE_MAX,
 } aml_cmd_type_t;
 
@@ -37,6 +38,7 @@ typedef struct aml_cmd_delay_unmute{
     unsigned int delayTime;
     audio_devices_t cmdDevice;
     bool isUnmute;
+    void *privObject;
 } aml_cmd_delay_unmute_t;
 
 int aml_get_device_unmute_status(void *pCmdCtrl, int msgDevice);
@@ -45,6 +47,12 @@ int aml_audio_command_delay_unmute(void *pCmdCtrl, audio_devices_t handleDevice,
 int aml_audio_command_mute_delay_unmute(void *pCmdCtrl, audio_devices_t handleDevice, int delayTime);
 int aml_command_process_mute(void *aDev, int cmdDevice, bool isMute);
 int aml_audio_handle_command(void *pCmdCtrl, aml_cmd_type_t cmdType, void *pCmdData);
+
+
+int aml_audio_command_delay_easein(void *pCmdCtrl, void *pPrivObj, int delayTime);
+int aml_audio_command_easeout_and_delay_easein(void *pCmdCtrl, void *pPrivObj, int delayTime);
+int aml_command_process_easein(void *pPrivObj);
+
 
 int aml_audio_cmd_worker_thread_destroy(struct aml_audio_device *adev);
 int aml_audio_cmd_worker_thread_create(struct aml_audio_device *adev);

@@ -962,7 +962,6 @@ void *audio_patch_output_threadloop(void *data)
 
                 if (!is_game_mode(aml_dev, patch)) {
                     aml_dev_try_avsync(patch);
-                    ring_buffer_clear(ringbuffer);
                     if (patch->skip_frames) {
                         ALOGD("%s(), skip this period data for avsync!", __func__);
                         usleep(5);

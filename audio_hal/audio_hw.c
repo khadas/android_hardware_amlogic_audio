@@ -3991,8 +3991,8 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
     case AUDIO_DEVICE_OUT_WIRED_HEADSET:
     case AUDIO_DEVICE_OUT_WIRED_HEADPHONE:
         if (enable) {
-            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, 300 /*ms*/);
-            aml_audio_sleep(10 * 1000);//sleep  10ms to keep cmd msg done.
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, 600 /*ms*/);
+            aml_audio_sleep(10 * 1000);//sleep  10ms to keep cmd msg done and hp playback volume ease done.
         }
         do_output_device_routing(adev, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, enable);
         break;
@@ -6681,6 +6681,9 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     }
 
     if (adev->digital_audio_mode_updated) {
+        audio_devices_t is_bt_device = aml_audio_device_get_one_bt_device(adev->cur_out_devices);
+        bool is_usb_device = aml_audio_device_contains_out_usb(adev->cur_out_devices);
+
         ALOGI("%s(), digital audio mode updated, need reconfig output. %s",
             __func__, digitalAudioModeType2Str(adev->digital_audio_mode));
         need_reconfig_output = true;
@@ -6697,6 +6700,11 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         }
         if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE)) {
             aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, 300 /*ms*/);
+        }
+
+        //easeout and easein for usb/bt
+        if (is_usb_device || is_bt_device) {
+            aml_audio_command_easeout_and_delay_easein(adev->aml_command_worker, (void *)aml_out, 300 /*ms*/);
         }
     }
 

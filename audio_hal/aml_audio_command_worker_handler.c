@@ -88,3 +88,27 @@ int aml_command_process_mute(void *aDev, int cmdDevice, bool isMute)
     return 0;
 }
 
+
+
+int aml_audio_command_delay_easein(void *pCmdCtrl, void *pPrivObj, int delayTime)
+{
+    struct aml_cmd_delay_unmute *pCmdData = aml_audio_calloc(1, sizeof(struct aml_cmd_delay_unmute));
+    pCmdData->delayTime = delayTime;
+    pCmdData->privObject = pPrivObj;
+    return aml_audio_handle_command(pCmdCtrl, AML_CMD_TYPE_DELAY_EASEIN, (void *)pCmdData);
+}
+
+int aml_audio_command_easeout_and_delay_easein(void *pCmdCtrl, void *pPrivObj, int delayTime)
+{
+    tv_set_ease((struct aml_stream_out *)pPrivObj, EaseOut);
+    return aml_audio_command_delay_easein(pCmdCtrl, pPrivObj, delayTime);
+}
+
+
+int aml_command_process_easein(void *pPrivObj)
+{
+    tv_set_ease((struct aml_stream_out *)pPrivObj, EaseIn);
+    return 0;
+}
+
+

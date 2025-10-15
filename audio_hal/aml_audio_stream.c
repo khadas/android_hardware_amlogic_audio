@@ -1672,6 +1672,7 @@ void tv_do_ease(struct aml_stream_out *out, void *write_buf, size_t write_bytes)
     struct aml_audio_device *aml_dev = out->dev;
     int fade_at_where = property_get_int32("vendor.dtv.audio.fade_mode", DO_FADE_AT_HAL);
     bool is_ms12_case = (eDolbyMS12Lib == aml_dev->dolby_lib_type);
+
     switch (fade_at_where) {
         case DO_FADE_AT_ALSA:
             if (out->ease_config.ease_mode == EaseIn) {
@@ -1738,7 +1739,6 @@ void tv_set_ease(struct aml_stream_out *out, int ease_mode)
     bool need_do_fade = false;
     bool is_ms12_case = (eDolbyMS12Lib == aml_dev->dolby_lib_type);
 
-
     switch (fade_at_where) {
         case DO_FADE_AT_ALSA:
             if (ease_mode == EaseOut) {
@@ -1778,7 +1778,13 @@ void tv_set_ease(struct aml_stream_out *out, int ease_mode)
                     }
                     out->ease_config.ease_mode = EaseOut;
                     out->ease_config.duration_ms = duration_ms;
-                    aml_audio_sleep((duration_ms + 10)* 1000);
+                    if (out->is_dtv_src_stream) {
+                        //1)dtv cmd thread call this ease api, so it need sleep to keep stream thread for ease out done.
+                        //2)MM and Hdmi call this api in stream thread, no need the sleep.
+                        //Or it causes ms12 continuous underrun so that ease not work.
+                        aml_audio_sleep((duration_ms + 10)* 1000);
+                    }
+                    AM_LOGI(" out->ease_config.duration_ms:%d ms", out->ease_config.duration_ms);
                 }
             } else if (ease_mode == EaseIn) {
                 if (is_ms12_case) {
@@ -1808,6 +1814,7 @@ void tv_set_ease(struct aml_stream_out *out, int ease_mode)
                     }
                     out->ease_config.ease_mode = EaseIn;
                     out->ease_config.duration_ms = duration_ms;
+                    AM_LOGI(" out->ease_config.duration_ms:%d ms", out->ease_config.duration_ms);
                 }
             }
             break;
