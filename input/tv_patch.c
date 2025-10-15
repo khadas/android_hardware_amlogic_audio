@@ -691,6 +691,7 @@ void *audio_patch_input_threadloop(void *data)
             patch->input_teardown_over = false;
         }
     }
+    patch->output_thread_exit = 1;
     /* If quit input thread, there is no need to wait data for output thread. */
     pthread_cond_signal(&patch->cond);
 
@@ -899,7 +900,7 @@ void *audio_patch_output_threadloop(void *data)
             }
             AM_LOGI("---output handle format change done, ret:%d", ret);
         }
-        if (patch->format_change && !patch->input_teardown_over) {
+        if (!patch->output_thread_exit && patch->format_change && !patch->input_teardown_over) {
             AM_LOGI("Sleep a little to wait input handle format change over!");
             pthread_mutex_lock(&patch->mutex);
             ts_wait_time(&ts, 100000);
@@ -938,7 +939,7 @@ void *audio_patch_output_threadloop(void *data)
         pthread_mutex_lock(&patch->mutex);
         ALOGV("%s(), ringbuffer level read before wait--%d",
               __func__, get_buffer_read_space(ringbuffer));
-        if (get_buffer_read_space(ringbuffer) < (write_bytes * period_mul)) {
+        if (!patch->output_thread_exit && (get_buffer_read_space(ringbuffer) < (write_bytes * period_mul))) {
             // wait 300ms
             ALOGV("%s(),   wait 300ms    ", __func__);
             ts_wait_time(&ts, 300000);
@@ -1008,7 +1009,7 @@ void *audio_patch_output_threadloop(void *data)
         } else {
             ALOGV("%s(), no enough data in ring buffer, available data size:%d, need data size:%d", __func__,
                 get_buffer_read_space(ringbuffer), (write_bytes * period_mul));
-            if (audio_is_linear_pcm(patch->aformat)) {
+            if (!patch->output_thread_exit && audio_is_linear_pcm(patch->aformat)) {
                 usleep( (DEFAULT_PLAYBACK_PERIOD_SIZE) * 1000000 / 4 /
                     stream_config.sample_rate);
             }
