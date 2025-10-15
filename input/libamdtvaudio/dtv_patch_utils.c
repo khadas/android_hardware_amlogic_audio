@@ -375,19 +375,29 @@ AD_PACK_STATUS_T check_ad_package_status(int64_t main_pts, int64_t ad_pts, aml_d
 
             if (main_pts < ad_pts) {
                 timems_diff = (ad_pts - main_pts) / 90;
+                if (dtv_audio_info->ad_ahead_ms < timems_diff) {
+                    dtv_audio_info->ad_ahead_ms = timems_diff;
+                }
+
                 if (timems_diff >= 0) {
-                    ALOGI("ad ahead of main timems_diff %d ", timems_diff);
+                    ALOGI("ad ahead of main timems_diff %d dtv_audio_info->ad_ahead_ms %d", timems_diff, dtv_audio_info->ad_ahead_ms);
                 }
                 ad_status = AD_PACK_STATUS_HOLD;
+
             } else {
-                timems_diff = (main_pts - ad_pts) / 90;
-                if (timems_diff > hold_start_threshold_ms
-                    && timems_diff < hold_threshold_ms) {
+                if (is_aac_format && dtv_audio_info->ad_ahead_ms > (hold_start_threshold_ms / 2)) {
                     ad_status = AD_PACK_STATUS_NORMAL;
-                } else if (timems_diff >= hold_threshold_ms) {
-                    ad_status = AD_PACK_STATUS_DROP;
+                    dtv_audio_info->ad_ahead_ms = 0;
                 } else {
-                    ad_status = AD_PACK_STATUS_HOLD;
+                    timems_diff = (main_pts - ad_pts) / 90;
+                    if (timems_diff > hold_start_threshold_ms
+                        && timems_diff < hold_threshold_ms) {
+                        ad_status = AD_PACK_STATUS_NORMAL;
+                    } else if (timems_diff >= hold_threshold_ms) {
+                        ad_status = AD_PACK_STATUS_DROP;
+                    } else {
+                        ad_status = AD_PACK_STATUS_HOLD;
+                    }
                 }
             }
             break;

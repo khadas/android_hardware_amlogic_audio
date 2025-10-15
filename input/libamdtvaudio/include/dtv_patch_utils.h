@@ -196,6 +196,7 @@ typedef struct aml_dtv_audiopara {
     int media_program_id;
     int media_presentation_id;
     int ad_package_status;
+    int ad_ahead_ms;
     int media_first_lang;
     int media_second_lang;
     bool tv_mute;

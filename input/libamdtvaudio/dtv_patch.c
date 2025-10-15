@@ -1503,6 +1503,7 @@ void  clean_dtv_audio_info(aml_dtv_audiopara_t *dtv_audio_info)
     dtv_audio_info->playback_mode = NORMAL_MODE;
     dtv_audio_info->volume = 0.0f;
     dtv_audio_info->tv_mute = 0;
+    dtv_audio_info->ad_ahead_ms = 0;
 }
 
 static void set_dtv_audio_datasource(aml_dtv_audio_instance_t *instance)
