@@ -5248,8 +5248,17 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
         ALOGV("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (strstr (keys, "hal_param_audio_output_mode") ) {
-        int audio_output_mode = adev->sound_track_mode;
+#ifdef ENABLE_DVB_PATCH
+        struct aml_stream_out *dtv_stream = aml_get_dtv_stream(adev);
+        int audio_output_mode = AM_AOUT_OUTPUT_STEREO;
+        if (dtv_stream) {
+            audio_output_mode = get_dtv_sound_channel_mode_wrapper((void *)dtv_stream);
+        } else {
+            audio_output_mode =  adev->sound_track_mode;
+        }
         sprintf(temp_buf, "hal_param_audio_output_mode=%d", audio_output_mode);
+#endif
+
         ALOGD("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (strstr (keys, "hal_param_audio_is_tv") ) {

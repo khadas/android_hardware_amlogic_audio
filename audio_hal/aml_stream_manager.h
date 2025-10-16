@@ -53,7 +53,7 @@ bool aml_get_is_exist_active_stream(void);
 bool aml_get_is_exist_active_main_stream(void);
 bool aml_is_preempt_deep_buffer_stream(struct aml_stream_out *amlStream);
 void aml_check_close_ms12_output_main_stream(struct aml_stream_out *amlStream);
-
+struct aml_stream_out* aml_get_dtv_stream(struct aml_audio_device *adev);
 int aml_stream_register(struct aml_stream_out *amlStream);
 void aml_stream_unregister(struct aml_stream_out *amlStream);
 struct aml_stream_out * aml_get_main_active_stream(audio_format_t audio_format);

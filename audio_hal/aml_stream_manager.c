@@ -353,6 +353,26 @@ bool aml_get_is_exist_active_mpegh_stream(void)
 
     return retValue;
 }
+struct aml_stream_out* aml_get_dtv_stream(struct aml_audio_device *adev)
+{
+    if (!adev || list_empty(&adev->stream_ListHead)) {
+        return nullptr;
+    }
+
+    struct listnode *item = NULL, *temp = NULL;
+    struct stream_infos *ptmp = NULL;
+
+    list_for_each_safe(item, temp, &adev->stream_ListHead) {
+        ptmp = (struct stream_infos *)item;
+        struct aml_stream_out *pOutStream = (struct aml_stream_out *)ptmp->pStream;
+
+        if (pOutStream && pOutStream->is_dtv_src_stream) {
+            return pOutStream;
+        }
+    }
+
+    return nullptr;
+}
 
 bool aml_is_preempt_deep_buffer_stream(struct aml_stream_out *amlStream)
 {
