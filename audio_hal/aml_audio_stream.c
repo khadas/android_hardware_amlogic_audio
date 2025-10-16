@@ -2086,3 +2086,43 @@ void aml_stream_restore_ms12_output(struct aml_audio_device *adev)
         }
     }
 }
+
+static audio_format_t in_get_format(const struct audio_stream *stream)
+{
+    struct aml_stream_in *in = (struct aml_stream_in *)stream;
+
+    ALOGV("%s(%p) in->hal_format=%d", __FUNCTION__, in, in->hal_format);
+    return in->hal_format;
+}
+
+int adjust_ch_realloc(struct aml_stream_in *in, int channel_count, void** read_buf, size_t* read_bytes)
+{
+    size_t num_read_buff_bytes = in->config.channels * (*read_bytes) / channel_count;
+
+    if (in->adjust_ch_size < num_read_buff_bytes) {
+        in->adjust_ch_buf = aml_audio_realloc(in->adjust_ch_buf, num_read_buff_bytes);
+        if (!in->adjust_ch_buf) {
+            AM_LOGE("malloc fail");
+            return -ENOMEM;
+        }
+        in->adjust_ch_size = num_read_buff_bytes;
+    }
+    *read_buf = in->adjust_ch_buf;
+    *read_bytes = num_read_buff_bytes;
+    return 0;
+}
+
+void adjust_ch_process(struct aml_stream_in *in, int channel_count, void* read_buf, void* out_buf, size_t read_bytes)
+{
+    if (get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
+        aml_dump_audio_bitstreams("/data/vendor/audiohal/alsa_read_original.raw",
+            read_buf, read_bytes);
+    }
+    audio_format_t audio_format = in_get_format(&(in->stream.common));
+    unsigned sample_size_in_bytes = audio_bytes_per_sample(audio_format);
+
+    adjust_channels(read_buf, in->config.channels,
+                    out_buf, channel_count,
+                    sample_size_in_bytes, read_bytes);
+}
+

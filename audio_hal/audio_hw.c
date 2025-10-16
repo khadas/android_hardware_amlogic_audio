@@ -2224,6 +2224,7 @@ int start_input_stream(struct aml_stream_in *in)
     unsigned int port = PORT_I2S;
     unsigned int alsa_device = 0;
     int ret = 0;
+    int channel_count = audio_channel_count_from_in_mask(in->hal_channel_mask);
 
     ret = choose_stream_pcm_config(in);
     if (ret < 0)
@@ -2305,6 +2306,11 @@ int start_input_stream(struct aml_stream_in *in)
         in->resampler->reset(in->resampler);
         in->frames_in = 0;
     }
+
+    if ((channel_count != in->config.channels) && (channel_count != 0))
+        in->adjust_ch = true;
+    else
+        in->adjust_ch = false;
 
     return 0;
 }
@@ -2759,6 +2765,10 @@ static ssize_t in_read_from_hw(struct audio_stream_in *stream, void* buffer, siz
     int channel_count = audio_channel_count_from_in_mask(in->hal_channel_mask);
     size_t in_frames = bytes / audio_stream_in_frame_size(&in->stream);
     size_t cur_in_bytes, cur_in_frames;
+    void* read_buf = buffer;
+    void* out_buf = buffer;
+    size_t read_bytes = bytes;
+
     ALOGV("%s(): stream: %p, source: %d, bytes %zu in_frames:%zu in->devices %0x", __func__, in, in->source, bytes, in_frames, in->device);
 
     if (bytes == 0)
@@ -2844,16 +2854,24 @@ static ssize_t in_read_from_hw(struct audio_stream_in *stream, void* buffer, siz
 
         } else {
 
+            if (in->adjust_ch) {
+                ret = adjust_ch_realloc(in, channel_count, &read_buf, &read_bytes);
+                if (ret < 0) {
+                    ALOGE("adjust_ch_realloc failed\n");
+                    goto exit;
+                }
+            }
+
             if (in->resampler) {
-                ret = read_frames(in, buffer, in_frames);
+                ret = read_frames(in, read_buf, in_frames);
             } else {
                 /*coverity[sleep]*/
 #ifdef LOWPOWER_DSP_FFV
                 if (in->device & AUDIO_DEVICE_IN_BUILTIN_MIC) {
-                    ret = sound_trigger_read(in, buffer, bytes);
+                    ret = sound_trigger_read(in, read_buf, read_bytes);
                 } else {
 #endif
-                    ret = aml_alsa_input_read(stream, buffer, bytes);
+                    ret = aml_alsa_input_read(stream, read_buf, read_bytes);
 #ifdef LOWPOWER_DSP_FFV
                 }
 #endif
@@ -2861,6 +2879,8 @@ static ssize_t in_read_from_hw(struct audio_stream_in *stream, void* buffer, siz
             if (ret < 0)
                 goto exit;
             //DoDumpData(buffer, bytes, CC_DUMP_SRC_TYPE_INPUT);
+            if (in->adjust_ch && (ret >= 0))
+                adjust_ch_process(in, channel_count, read_buf, out_buf, read_bytes);
         }
     }
 
@@ -5543,11 +5563,7 @@ static int choose_stream_pcm_config(struct aml_stream_in *in)
     struct aml_audio_device *adev = in->dev;
     int ret = 0;
 
-    if (in->device & AUDIO_DEVICE_IN_ALL_SCO) {
-        memcpy(&in->config, &pcm_config_bt, sizeof(pcm_config_bt));
-        if (adev->bt_wbs)
-            in->config.rate = VX_WB_SAMPLING_RATE;
-    } else if (in->device & AUDIO_DEVICE_IN_HDMI || in->device & AUDIO_DEVICE_IN_HDMI_ARC) {
+    if (in->device & AUDIO_DEVICE_IN_HDMI || in->device & AUDIO_DEVICE_IN_HDMI_ARC) {
         // do nothing.
     } else if (in->device & AUDIO_DEVICE_IN_BLUETOOTH_BLE) {
         return -EINVAL;
@@ -5571,6 +5587,13 @@ static int choose_stream_pcm_config(struct aml_stream_in *in)
     }
     /* TODO: modify alsa config by params */
     update_alsa_config(in);
+
+    /* bt record must use pcm_config_bt config*/
+    if (in->device & AUDIO_DEVICE_IN_ALL_SCO) {
+        memcpy(&in->config, &pcm_config_bt, sizeof(pcm_config_bt));
+        if (adev->bt_wbs)
+            in->config.rate = VX_WB_SAMPLING_RATE;
+    }
 
     return 0;
 }
@@ -5891,6 +5914,11 @@ void adev_close_input_stream(struct audio_hw_device *dev,
     if (in->resampler) {
         release_resampler(in->resampler);
         in->resampler = NULL;
+    }
+
+    if (in->adjust_ch_buf) {
+        aml_audio_free(in->adjust_ch_buf);
+        in->adjust_ch_buf = NULL;
     }
 
     pthread_mutex_lock (&in->lock);

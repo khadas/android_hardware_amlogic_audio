@@ -617,6 +617,9 @@ bool aml_stream_wait_callback_finish(struct aml_audio_device *adev, struct aml_s
 void aml_stream_delete_timer(struct aml_audio_device *adev, struct aml_stream_out *out);
 int set_stream_out_mute(struct aml_stream_out *aml_out, bool mute_flag);
 
+int adjust_ch_realloc(struct aml_stream_in *in, int channel_count, void** read_buf, size_t* read_bytes);
+void adjust_ch_process(struct aml_stream_in *in, int channel_count, void* read_buf, void* out_buf, size_t read_bytes);
+
 /* restore ms12 output for cases like global mic */
 void aml_stream_restore_ms12_output(struct aml_audio_device *adev);
 int aml_dev_dump_edid_info(struct aml_audio_device *aml_dev, int fd);

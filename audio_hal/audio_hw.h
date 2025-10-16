@@ -1082,6 +1082,9 @@ struct aml_stream_in {
     struct dsp_ffv_in *dsp_ffv_in_t;
 #endif
     struct tv_stream_param tv_param;
+    void* adjust_ch_buf;
+    unsigned int adjust_ch_size;
+    bool adjust_ch;
 };
 typedef  int (*do_standby_func)(struct aml_stream_out *out);
 typedef  int (*do_startup_func)(struct aml_stream_out *out);
