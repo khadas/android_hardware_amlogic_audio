@@ -1308,7 +1308,7 @@ static int out_pause_new (struct audio_stream_out *stream)
     struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
     bool is_standby = aml_out->standby;
     int ret = 0;
-
+    aml_out->aml_stream_status = AML_STREAM_PAUSE;
     AM_LOGI("io: %d: out:%p pause:%d dolby_type:%d continuous:%d hw_sync:%d ms12_enable:%d", aml_out->io_handle,
           stream, aml_out->pause_status, aml_dev->dolby_lib_type, aml_dev->continuous_audio_mode,
           aml_out->hw_sync_mode, aml_dev->ms12.dolby_ms12_enable);
@@ -1427,7 +1427,7 @@ static int out_resume_new (struct audio_stream_out *stream)
     struct dolby_ms12_desc *ms12 = &(aml_dev->ms12);
     struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
     int ret = 0;
-
+    aml_out->aml_stream_status = AML_STREAM_RESUME;
     AM_LOGI("io %d: out:%p standby:%d, pause_status:%d", aml_out->io_handle, stream, aml_out->standby, aml_out->pause_status);
     aml_audio_trace_int("out_resume_new", 1);
     pthread_mutex_lock(&aml_dev->lock);
@@ -1528,7 +1528,7 @@ static int out_flush_new (struct audio_stream_out *stream)
     out->last_timestamp_valid = false;
     out->trace_last_write_time_ms = 0;
     out->hwsync_process_count = 0;
-
+    out->aml_stream_status = AML_STREAM_FLUSH;
     aml_audio_trace_int("out_flush_new", 1);
     out->write_count = 0;
     out->flush_time = aml_audio_get_systime() / 1000; //us --> ms
@@ -3833,11 +3833,13 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         if (!ret) {
             ALOGI("%s: finish releasing patch", __func__);
         }
+        adev->active_outputs[STREAM_DTV_TUNER] = NULL;
     }
 #endif
 #endif
     if (is_atv_tuner_framework_stream(stream)) {
         disable_atv_patch_for_tuner_framework(stream);
+        adev->active_outputs[STREAM_ATV_TUNER] = NULL;
     }
 
     if (out->spdifenc_init) {
@@ -6236,6 +6238,7 @@ int out_standby_new(struct audio_stream *stream)
     struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
     int status;
     bool is_hdmi_connecting = is_HDMI_connected(aml_dev);
+    aml_out->aml_stream_status = AML_STREAM_STANDBY;
     /*when it is speaker output, we need support standby function*/
     bool need_schedule = !is_hdmi_connecting || aml_dev->low_power;
     void *expand_mixer = aml_out->ms12_expand_mixer;
@@ -6301,7 +6304,6 @@ int out_standby_new(struct audio_stream *stream)
     } else {
         // do something.
     }
-
 
     AM_LOGD("io %d: out:%p streamType:%s exit", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
     aml_audio_trace_int("out_standby_new", 0);
@@ -7735,7 +7737,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     struct aml_audio_device *adev = aml_out->dev;
     int64_t enter_time_us = 0;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
-
+    aml_out->aml_stream_status = AML_STREAM_WRITE;
     // cts ,in insert 0 state, the write will be blocked,so return
     if (aml_out->is_insert_zero_data) {
         struct timespec current_timestamp;
@@ -8165,6 +8167,7 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
     aml_out->card = adev->card;
     aml_out->hwsync_parsed_frames_sum = 0;
     aml_out->streamTypeIndex = 0;
+    aml_out->aml_stream_status = AML_STREAM_STANDBY;
 
     if (audio_is_linear_pcm(aml_out->hal_format) && aml_out->is_normal_pcm
         && (aml_out->hal_ch == 2) && !(flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ)) {
@@ -8260,11 +8263,15 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
     aml_out->report_latency = 0;
     if (dtv_tuner_framework(*stream_out)) {
         enable_dtv_patch_for_tuner_framework_wrapper(config, *stream_out);
+        aml_out->streamType = STREAM_DTV_TUNER;
+        adev->active_outputs[STREAM_DTV_TUNER] = aml_out;
     }
 #endif
 #endif
     if (is_atv_tuner_framework_stream(*stream_out)) {
        enable_atv_patch_for_tuner_framework(*stream_out);
+       aml_out->streamType = STREAM_ATV_TUNER;
+       adev->active_outputs[STREAM_ATV_TUNER] = aml_out;
     }
     aml_out->codec_type = get_codec_type(aml_out->hal_internal_format);
     aml_out->switch_nonms12_check = is_bypass_dolbyms12(*stream_out);

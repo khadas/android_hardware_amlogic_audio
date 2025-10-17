@@ -38,6 +38,7 @@
 #include "dtv_private_object.h"
 #include "tv_private_object.h"
 #include "aml_audio_device_manager.h"
+#include "atv_tuner_hal_audio_wrapper.h"
 
 struct patch_manager;
 typedef int (*create_patch_t)(struct patch_manager *, int, audio_devices_t, audio_devices_t, int, audio_patch_handle_t *);
@@ -770,6 +771,43 @@ static bool is_contain_d2d_patch(struct aml_audio_device *adev, struct audio_pat
     return false;
 }
 
+struct aml_stream_out * find_amloutstream_by_iohand(struct aml_audio_device *adev, int io_handle)
+{
+    for (int i=0; i < STREAM_TYPE_MAX; i++ ) {
+        if (adev->active_outputs[i] && adev->active_outputs[i]->io_handle == io_handle) {
+           return adev->active_outputs[i];
+        }
+    }
+    return NULL;
+}
+
+bool is_non_primarystream_active(struct aml_audio_device *adev,int io_handle)
+{
+    struct listnode *node = NULL;
+    struct audio_patch_set *patch_set_tmp = NULL;
+    struct audio_patch *patch_tmp = NULL;
+    struct patch_manager *pm_tmp = adev->patch_manager;
+    bool ret = false;
+    acquire_patchlist_mgr_lock(pm_tmp);
+    list_for_each(node, &pm_tmp->patch_list) {
+        patch_set_tmp = node_to_item(node, struct audio_patch_set, list_node);
+        patch_tmp = &patch_set_tmp->audio_patch;
+        if (patch_tmp->sources[0].type == AUDIO_PORT_TYPE_MIX && patch_tmp->sinks[0].type == AUDIO_PORT_TYPE_DEVICE &&
+            patch_tmp->sinks[0].ext.device.type != AUDIO_DEVICE_OUT_FM &&
+            patch_tmp->sources[0].ext.mix.handle != io_handle) {
+            struct aml_stream_out *aml_out = find_amloutstream_by_iohand(adev, patch_tmp->sources[0].ext.mix.handle);
+            if (aml_out && (aml_out->aml_stream_status == AML_STREAM_WRITE ||
+                            dtv_tuner_framework(&aml_out->stream) || is_atv_tuner_framework_stream(&aml_out->stream))) {
+                AM_LOGI("%s()  aml_out = %p aml_out->io_handle = %d iswriting :%d isdtv:%d isatv:%d ", __func__, aml_out, aml_out->io_handle,
+                        aml_out->aml_stream_status == AML_STREAM_WRITE, dtv_tuner_framework(&aml_out->stream), is_atv_tuner_framework_stream(&aml_out->stream));
+                ret = true;
+            }
+        }
+    }
+    release_patchlist_mgr_lock(pm_tmp);
+    return ret;
+}
+
 static void patch_mgr_routing_by_audio_patch(struct aml_audio_device* adev, struct audio_patch *patch) {
     R_CHECK_POINTER_LEGAL(, patch,)
     void* temp_devices = NULL;
@@ -911,6 +949,12 @@ static struct audio_patch_set *register_audio_patch(struct audio_hw_device *dev,
        Routing devices is obtained by dev->dev sinks. */
     if (sinks[0].type == AUDIO_PORT_TYPE_DEVICE &&
         !(sources->type == AUDIO_PORT_TYPE_MIX && is_contain_d2d_patch(aml_dev, NULL))) {
+        struct aml_stream_out *aml_out = find_amloutstream_by_iohand(aml_dev, patch_new->sources[0].ext.mix.handle);
+        if (aml_out && aml_out->flags == AUDIO_OUTPUT_FLAG_PRIMARY &&
+            is_non_primarystream_active(aml_dev, patch_new->sources[0].ext.mix.handle)) {
+            AM_LOGI("non primary output stream are active, primary output patch not routing");
+            return patch_set_new;
+        }
         patch_mgr_routing_by_audio_patch(aml_dev, patch_new);
     }
     return patch_set_new;

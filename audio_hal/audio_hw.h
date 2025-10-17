@@ -263,8 +263,9 @@ typedef enum stream_type {
     STREAM_RAW_PATCH        = 6,
     STREAM_PCM_MMAP         = 7,
     STREAM_PCM_DEEP_BUF     = 8,
-
-    STREAM_TYPE_MAX      = 9,
+    STREAM_DTV_TUNER        = 9,
+    STREAM_ATV_TUNER        = 10,
+    STREAM_TYPE_MAX         = 11,
 } stream_type_t;
 
 typedef enum alsa_device {
@@ -283,6 +284,19 @@ typedef enum audio_stream_status {
     STREAM_PAUSED,
     STREAM_STATUS_MAX
 } stream_status_t;
+
+/* aml_stream_status indicates which interface has been called */
+typedef enum aml_stream_status {
+    AML_STREAM_STANDBY = 0,
+    AML_STREAM_START,
+    AML_STREAM_WRITE,
+    AML_STREAM_PAUSE,
+    AML_STREAM_RESUME,
+    AML_STREAM_STOP,
+    AML_STREAM_DRAIN,
+    AML_STREAM_FLUSH,
+} aml_stream_status_t;
+
 
 /*foreground stream type for direct or offload,
 **it is mainly for marking lastest stream in AudioHal,
@@ -847,6 +861,7 @@ struct aml_stream_out {
     alsa_device_t device;
     ssize_t (*write)(struct audio_stream_out *stream, void *abuffer);
     stream_status_t stream_status;
+    aml_stream_status_t aml_stream_status;
     audio_format_t hal_internal_format;
     audio_format_t hal_dec_pcm_format;   /*the audio pcm data format after decoder*/
     bool dual_output_flag;
@@ -1130,11 +1145,11 @@ struct aml_stream_in {
 typedef  int (*do_standby_func)(struct aml_stream_out *out);
 typedef  int (*do_startup_func)(struct aml_stream_out *out);
 
-inline int continuous_mode(struct aml_audio_device *adev)
+static inline int continuous_mode(struct aml_audio_device *adev)
 {
     return adev->continuous_audio_mode;
 }
-inline bool direct_continuous(struct audio_stream_out *stream)
+static inline bool direct_continuous(struct audio_stream_out *stream)
 {
     struct aml_stream_out *out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = out->dev;
@@ -1144,7 +1159,7 @@ inline bool direct_continuous(struct audio_stream_out *stream)
         return false;
     }
 }
-inline bool primary_continuous(struct audio_stream_out *stream)
+static inline bool primary_continuous(struct audio_stream_out *stream)
 {
     struct aml_stream_out *out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = out->dev;
@@ -1314,7 +1329,7 @@ static inline int hwsync_lpcm_active(struct aml_audio_device *adev)
     return is_hwsync_lpcm;
 }
 
-inline struct aml_stream_out *direct_active(struct aml_audio_device *adev)
+static inline struct aml_stream_out *direct_active(struct aml_audio_device *adev)
 {
     int i = 0;
     struct aml_stream_out *out = NULL;

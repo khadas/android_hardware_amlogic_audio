@@ -3648,6 +3648,7 @@ char *show_audio_output_flags(audio_output_flags_t x, char *s, size_t len)
     V(TELEPHONY_TX,         0x10000)    \
     V(LINE,                 0x20000)    \
     V(HDMI_ARC,             0x40000)    \
+    V(HDMI_EARC,            0x40001)    \
     V(SPDIF,                0x80000)    \
     V(FM,                   0x100000)   \
     V(AUX_LINE,             0x200000)   \
