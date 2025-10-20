@@ -132,6 +132,7 @@ struct dca_dts_dec {
     unsigned char *sample_convert_buf;
     int sample_convert_buf_size;
     dca_decoder_func_t dcaHandle;
+    int output_bitwidth;
 };
 
 int dca_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t * dec_config);

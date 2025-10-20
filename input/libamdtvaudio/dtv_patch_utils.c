@@ -512,6 +512,8 @@ audio_format_t aml_fmt_convert_to_android_fmt(int aml_fmt)
             return AUDIO_FORMAT_AC4;
         case ACODEC_FMT_DRA:
             return AUDIO_FORMAT_DRA;
+        case ACODEC_FMT_DTS:
+            return AUDIO_FORMAT_DTS;
         case ACODEC_FMT_NULL:
             return AUDIO_FORMAT_INVALID;
         default:

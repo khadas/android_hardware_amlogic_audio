@@ -604,6 +604,15 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         if (out_buf.bytes > 0) {
                             data_info.audio_format = out_buf.format;
                             data_info.channel_mask = audio_channel_out_mask_from_count(dec_pcm_data->data_ch);
+#ifdef ENABLE_DVB_PATCH
+                            if (is_dtv_stream_out(stream)) {
+                                dtvsync_process_res ret = dtv_audio_sync_non_ms12_process_wrapper(stream, abuffer);
+                                aml_out->hwsync->hw_sync_status = ret;
+                                if (ret == DTVSYNC_AUDIO_DROP) {
+                                   return bytes;
+                                }
+                            }
+#endif
                             ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, out_buf.data, out_buf.bytes, &data_info);
                         }
                     }
@@ -959,7 +968,7 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
         aml_dtsx_config_t *dtsx_config = &dec_config->dtsx_config;
         dtsx_config->digital_raw = AML_DEC_CONTROL_CONVERT;
         dtsx_config->is_dtscd = aml_out->is_dtscd;
-        if ((aml_out->hal_format == AUDIO_FORMAT_IEC61937 || is_tv_stream_out(aml_out)) && !dtsx_config->is_dtscd) {
+        if ((aml_out->hal_format == AUDIO_FORMAT_IEC61937 || aml_out->is_tv_src_stream) && !dtsx_config->is_dtscd) {
             dtsx_config->is_iec61937 = true;
         } else {
             dtsx_config->is_iec61937 = false;
@@ -1017,7 +1026,7 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
         aml_dca_config_t * dts_config = &dec_config->dca_config;
         dts_config->digital_raw = AML_DEC_CONTROL_CONVERT;
         dts_config->is_dtscd = aml_out->is_dtscd;
-        if ((aml_out->hal_format == AUDIO_FORMAT_IEC61937 || is_tv_stream_out(aml_out)) && !dts_config->is_dtscd) {
+        if ((aml_out->hal_format == AUDIO_FORMAT_IEC61937 || aml_out->is_tv_src_stream) && !dts_config->is_dtscd) {
             dts_config->is_iec61937 = true;
         } else {
             dts_config->is_iec61937 = false;

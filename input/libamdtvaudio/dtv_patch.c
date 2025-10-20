@@ -620,6 +620,12 @@ static ssize_t dtv_audio_package_write(struct package *p_package,
         audioBuffer->apts = p_package->pts;
     }
 
+    /*if these format can't be supported by ms12, we can bypass it*/
+    if (aml_dev->dolby_lib_type == eDolbyMS12Lib && stream_out->switch_nonms12_check) {
+        switch_to_nonms12_case(aml_dev);
+        stream_out->restore_dolby_lib_type = true;
+        ALOGI("bypass ms12 change dolby dcv lib type");
+    }
     if (aml_dev->debug_flag) {
         ALOGD("AD pid %d fade %d  pan %d mixing_level %d advol %d package_pts %"PRIx64" package_ad_pts %"PRIx64"",
             dtv_audio_info->ad_pid,  dtv_audio_info->ad_fade, dtv_audio_info->ad_pan,dtv_audio_info->mixing_level, dtv_audio_info->advol_level,p_package->pts,p_package->ad_pts);

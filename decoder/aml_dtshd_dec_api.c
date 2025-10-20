@@ -654,6 +654,7 @@ int dca_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_config)
     dts_dec->is_dtscd    = dca_config->is_dtscd;
     dts_dec->digital_raw = dca_config->digital_raw;
     dts_dec->is_iec61937 = dca_config->is_iec61937;
+    dts_dec->output_bitwidth = dca_config->output_bw;
     aml_dec->frame_cnt = 0;
     aml_dec->format = dca_config->format;
     dts_dec->stream_type = 0;
@@ -847,6 +848,14 @@ int dca_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int byt
     dts_dec = (struct dca_dts_dec *)aml_dec;
     input_rbuffer = &dts_dec->input_ring_buf;
     dec_pcm_data = &aml_dec->dec_pcm_data;
+    if (dts_dec->output_bitwidth == 16) {
+       dec_pcm_data->data_format = AUDIO_FORMAT_PCM_16_BIT;
+    } else if (dts_dec->output_bitwidth == 32 || dts_dec->output_bitwidth == 24){
+       dec_pcm_data->data_format = AUDIO_FORMAT_PCM_32_BIT;
+    } else {
+        ALOGW("unsupport output_bitwidth %d output 16bit pcm", dts_dec->output_bitwidth);
+        dec_pcm_data->data_format = AUDIO_FORMAT_PCM_16_BIT;
+    }
     dec_raw_data = &aml_dec->dec_raw_data;
     dts_dec->outlen_pcm = 0;
     dts_dec->stream_type = TYPE_DTS;
