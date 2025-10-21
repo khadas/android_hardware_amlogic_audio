@@ -1760,6 +1760,7 @@ void tv_set_ease(struct aml_stream_out *out, int ease_mode)
                 }
                 if (!need_do_fade) {
                     ALOGI("%s()skip fade out", __func__);
+                    out->ease_config.ease_mode = Invalid;
                     break;
                 } else {
                     if (is_TV(aml_dev)) {
@@ -1793,6 +1794,7 @@ void tv_set_ease(struct aml_stream_out *out, int ease_mode)
                     }
                 }
                 if (!need_do_fade) {
+                   out->ease_config.ease_mode = Invalid;
                    ALOGI("%s()skip fade in", __func__);
                 } else {
                      if (is_TV(aml_dev)) {
