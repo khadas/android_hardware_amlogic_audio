@@ -8756,14 +8756,7 @@ static int adev_set_device_connected_state_v7(struct audio_hw_device *dev,
             }
         }
         if (port->ext.device.type & AUDIO_DEVICE_OUT_HDMI_ARC) {
-            int earc_tx_type = aml_audio_earctx_get_type(aml_dev);
-            AM_LOGI("current connect: %s", (earc_tx_type == ATTEND_TYPE_EARC) ? "earc" : "arc");
-            if (earc_tx_type == ATTEND_TYPE_EARC && connected) {
-                // when the EARC is connected, the SAD of the EARC needs to updated.
-                update_earc_sad(dev);
-            } else {
-                read_hdmi_arc_info(dev, port->extra_audio_descriptors, port->num_extra_audio_descriptors, connected);
-            }
+            read_hdmi_arc_info(dev, port->extra_audio_descriptors, port->num_extra_audio_descriptors, connected);
             if (connected) {
                 // we also that updating SAD is over when the ARC is connected.
                 aml_dev->is_arc_updating_sad = false;

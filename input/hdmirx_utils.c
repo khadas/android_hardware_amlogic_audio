@@ -369,6 +369,11 @@ static void update_DTS_decoding_cap_for_dts_and_dtshd_sad(char *target_EDID_arra
             break;
     }
 
+    if (*target_edid_len > (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE)) {
+        AM_LOGE("The sad info size is wrong. Sad size %d", *target_edid_len);
+        return;
+    }
+
     memcpy(EDID_cur_array, target_EDID_array, *target_edid_len + TLV_HEADER_SIZE);
     ///< Use the TV's dts/dts-hd edid to replace the part in the AVR.
     for (int n = 0; n < *target_edid_len / SAD_SIZE; n++) {
@@ -824,14 +829,18 @@ void read_hdmi_arc_info(struct audio_hw_device *dev,
 
     int edid_dbg = get_debug_value(AML_DEBUG_AUDIOHAL_EDID);
 
-    if (size == 0) {
-        AM_LOGW("audio_descriptor special AVR pcm only. length:%d", size);
-    } else if (size > 1) { // arc
+    if (size > 0) {
         for (int i = 0; i < size; i++) {
             if (edid_dbg) {
                 AM_LOGD("audio_descriptors[%d].descriptor:%s descriptor_length %d",
                     i,audio_descriptors[i].descriptor, audio_descriptors[i].descriptor_length);
             }
+            /* it isn't Short Audio Descriptors */
+            if (audio_descriptors[i].descriptor_length != 3)
+                continue;
+            /* skip 3 bytes which is for pcm format */
+            if (((audio_descriptors[i].descriptor[0] >> 3) & 0xf) == 0x1)
+                continue;
             for (int j = 0; j < audio_descriptors[i].descriptor_length; j++) {
                 if (length >= EXTRA_AUDIO_DESCRIPTOR_SIZE * AUDIO_PORT_MAX_EXTRA_AUDIO_DESCRIPTORS) {
                     AM_LOGE("sad descriptor_length too large: 0x%x", length);
@@ -840,17 +849,8 @@ void read_hdmi_arc_info(struct audio_hw_device *dev,
                 descriptor[length++] = audio_descriptors[i].descriptor[j];
             }
         }
-    } else if (size == 1) { // earc
-        length = audio_descriptors[0].descriptor_length;
-        if (edid_dbg) {
-            AM_LOGD("audio_descriptors[0].descriptor:%s descriptor_length %d",
-                audio_descriptors[0].descriptor, audio_descriptors[0].descriptor_length);
-        }
-        if (length > EXTRA_AUDIO_DESCRIPTOR_SIZE) {
-            AM_LOGE("sad descriptor_length:%d too large", audio_descriptors[0].descriptor_length);
-            return;
-        }
-        memcpy(descriptor, &audio_descriptors[0].descriptor[0], length);
+    } else {
+        AM_LOGW("audio_descriptor special AVR pcm only. length:%d", size);
     }
 
     // 1. set the arc hdmi info.
@@ -925,44 +925,6 @@ void read_hdmi_arc_info(struct audio_hw_device *dev,
     } else {// clear all sads
         clear_arc_format_info(dev);
     }
-}
-
-void update_earc_sad(struct audio_hw_device *dev)
-{
-    struct aml_audio_device *adev = (struct aml_audio_device *) dev;
-    struct audio_extra_audio_descriptor audio_descriptors = {};
-    struct aml_arc_hdmi_desc * hdmi_descs = get_arc_hdmi_cap(adev);
-    char cds[AUDIO_HAL_CHAR_MAX_LEN] = {0};
-
-    earctx_fetch_cds(&adev->alsa_mixer, cds, 0, hdmi_descs);
-
-    char *p;
-    int cnt = 0;
-
-    p = strtok(cds, ",");
-    while (p != NULL) {
-        int value = atoi(p);
-        if (value > 255) {
-            AM_LOGW("invalid sad value:%d, set default 255.", value);
-            value = 255;
-        }
-        if (cnt >= EXTRA_AUDIO_DESCRIPTOR_SIZE) {
-            AM_LOGE("invalid sad index break.");
-            return;
-        }
-        audio_descriptors.descriptor[cnt] = (uint8_t)value;
-        p = strtok(NULL, ",");
-        cnt++;
-    }
-    audio_descriptors.descriptor_length = cnt;
-
-    if (get_debug_value(AML_DEBUG_AUDIOHAL_EDID)) {
-        AM_LOGD("sad cnt: %d ", cnt);
-        for (int i = 0; i < audio_descriptors.descriptor_length; i++) {
-            AM_LOGD("%d ", audio_descriptors.descriptor[i]);
-        }
-    }
-    read_hdmi_arc_info(dev, &audio_descriptors, 1, true);
 }
 #endif
 

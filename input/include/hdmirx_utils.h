@@ -174,8 +174,6 @@ int update_edid_after_edited_audio_sad(struct audio_hw_device *dev);
  */
 void read_hdmi_arc_info(struct audio_hw_device *dev,
         const struct audio_extra_audio_descriptor *audio_descriptors, uint32_t size, bool connected);
-
-void update_earc_sad(struct audio_hw_device *dev);
 #endif
 
 
