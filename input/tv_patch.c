@@ -506,9 +506,16 @@ void *audio_patch_input_threadloop(void *data)
                 in->tv_param.read_mul_factor = EAC3_MULTIPLIER;
             else
                 in->tv_param.read_mul_factor = HBR_MULTIPLIER;
-        } else if (patch->aformat == AUDIO_FORMAT_E_AC3 || patch->aformat == AUDIO_FORMAT_DTS_HD) {
+        } else if (patch->aformat == AUDIO_FORMAT_E_AC3) {
             period_mul = 1;
             in->tv_param.read_mul_factor = EAC3_MULTIPLIER;
+        } else if (patch->aformat == AUDIO_FORMAT_DTS_HD) {
+            if (patch->param_config.hdmi_in_samplerate <= 48000) {
+                in->tv_param.read_mul_factor = 2;
+            } else {
+                in->tv_param.read_mul_factor = EAC3_MULTIPLIER;
+            }
+            period_mul = 1;
         } else {
             period_mul = 1;
             in->tv_param.read_mul_factor = 2;
@@ -764,8 +771,11 @@ int teardown_output_format_change(struct aml_audio_patch *patch, struct audio_st
             /* For DTS-HD case, needs enlarge buffer and start threshold to anti-xrun */
             patch->dts_pcm_config.period_count = 12;
             patch->dts_pcm_config.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
-            // The maximum dts-hd frame duration is 4096 frames, needs to be greater than this to avoid underruns at the start.
-            patch->dts_pcm_config.start_threshold = 4608; // 4096 + 512
+            /* The maximum dts-hd frame duration is 4096 frames, needs to be greater than this to avoid underruns at the start.
+             * When the 44.1K bitstream is resampled and aligned, the maximum frame size becomes 4608,
+             * so the final adjusted value is 4864 = 4096 + 512 + 256.
+             */
+            patch->dts_pcm_config.start_threshold = 4864;
         } else {
             // reset to default
             patch->dts_pcm_config.period_count = DEFAULT_PLAYBACK_PERIOD_CNT;

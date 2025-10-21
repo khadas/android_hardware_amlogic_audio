@@ -49,8 +49,8 @@
 #include <audio_utils/format.h>
 
 
-#define AML_DEC_FRAGMENT_FRAMES     (512)
-#define AML_DEC_MAX_FRAMES          (AML_DEC_FRAGMENT_FRAMES * 4)
+#define AML_DEC_FRAGMENT_FRAMES     (1024)
+#define AML_DEC_MAX_FRAMES          (AML_DEC_FRAGMENT_FRAMES * 2)
 
 typedef enum eDTSLibType {
     eDTSNull  = 0,
@@ -370,17 +370,9 @@ int aml_decoder_process(aml_dec_t *aml_dec, unsigned char*buffer, int bytes, int
 {
     int ret = -1;
     aml_dec_func_t *dec_fun = NULL;
-    int fill_bytes = 0;
-    int parser_raw = 0;
-    int offset = 0;
-    int n_bytes_spdifdec_consumed = 0;
-    void *payload_addr = NULL;
-    int32_t n_bytes_payload = 0;
-    unsigned char *spdif_src = NULL;
-    int spdif_offset = 0;
-    int frame_size = 0;
-    int fragment_size = 0;
-    int pcm_to_raw_rate_multiply = 1;
+    size_t pcm_frames = 0, bytes_per_pcm_frame = 0;
+    size_t raw_frames = 0, bytes_per_raw_frame = 0;
+    size_t fragment_frames = 0;
     dec_data_info_t * dec_pcm_data = &aml_dec->dec_pcm_data;
     dec_data_info_t * dec_raw_data = &aml_dec->dec_raw_data;
     dec_data_info_t * raw_in_data  = &aml_dec->raw_in_data;
@@ -398,23 +390,26 @@ int aml_decoder_process(aml_dec_t *aml_dec, unsigned char*buffer, int bytes, int
     }
     /*if we have fragment size output*/
     if (aml_dec->fragment_left_size > 0) {
-        ALOGV("[%s:%d] fragment_left_size=%d ", __func__, __LINE__, aml_dec->fragment_left_size);
-        frame_size = audio_bytes_per_sample(dec_pcm_data->data_format) * dec_pcm_data->data_ch;
-        pcm_to_raw_rate_multiply = (dec_raw_data->data_ch / dec_pcm_data->data_ch) * pcm_to_raw_rate_multiply;
-        pcm_to_raw_rate_multiply = (dec_raw_data->data_sr / dec_pcm_data->data_sr) * pcm_to_raw_rate_multiply;
-        fragment_size = AML_DEC_FRAGMENT_FRAMES * frame_size;
-        memmove(dec_pcm_data->buf, (unsigned char *)dec_pcm_data->buf + fragment_size, aml_dec->fragment_left_size);
-        memmove(dec_raw_data->buf,
-                (unsigned char *)dec_raw_data->buf + fragment_size * pcm_to_raw_rate_multiply,
-                aml_dec->fragment_left_size * pcm_to_raw_rate_multiply);
+        AM_LOGV("fragment_left_size=%d", aml_dec->fragment_left_size);
 
-        if (aml_dec->fragment_left_size >= fragment_size) {
-            dec_pcm_data->data_len = fragment_size;
-            dec_raw_data->data_len = fragment_size * pcm_to_raw_rate_multiply;
-            aml_dec->fragment_left_size -= fragment_size;
+        bytes_per_pcm_frame = audio_bytes_per_sample(dec_pcm_data->data_format) * dec_pcm_data->data_ch;
+        bytes_per_raw_frame = audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT) * dec_raw_data->data_ch;
+        fragment_frames = AML_DEC_FRAGMENT_FRAMES;
+
+        memmove(dec_pcm_data->buf,
+            (unsigned char *)dec_pcm_data->buf + fragment_frames * bytes_per_pcm_frame,
+            aml_dec->fragment_left_size * bytes_per_pcm_frame);
+        memmove(dec_raw_data->buf,
+                (unsigned char *)dec_raw_data->buf + fragment_frames * bytes_per_raw_frame,
+                aml_dec->fragment_left_size * bytes_per_raw_frame);
+
+        if (aml_dec->fragment_left_size >= fragment_frames) {
+            dec_pcm_data->data_len = fragment_frames * bytes_per_pcm_frame;
+            dec_raw_data->data_len = fragment_frames * bytes_per_raw_frame;
+            aml_dec->fragment_left_size -= fragment_frames;
         } else {
-            dec_pcm_data->data_len = aml_dec->fragment_left_size;
-            dec_raw_data->data_len = aml_dec->fragment_left_size * pcm_to_raw_rate_multiply;
+            dec_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_pcm_frame;
+            dec_raw_data->data_len = aml_dec->fragment_left_size * bytes_per_raw_frame;
             aml_dec->fragment_left_size = 0;
         }
         *used_bytes = 0;
@@ -436,18 +431,21 @@ int aml_decoder_process(aml_dec_t *aml_dec, unsigned char*buffer, int bytes, int
         aml_dec_info_t dec_info = {0};
         get_audio_decoder_info(dec_info, aml_dec);
     }
-    frame_size = audio_bytes_per_sample(dec_pcm_data->data_format) * dec_pcm_data->data_ch;
-    pcm_to_raw_rate_multiply = (dec_raw_data->data_ch / dec_pcm_data->data_ch) * pcm_to_raw_rate_multiply;
-    pcm_to_raw_rate_multiply = (dec_raw_data->data_sr / dec_pcm_data->data_sr) * pcm_to_raw_rate_multiply;
 
+    bytes_per_pcm_frame = audio_bytes_per_sample(dec_pcm_data->data_format) * dec_pcm_data->data_ch;
+    pcm_frames = dec_pcm_data->data_len / bytes_per_pcm_frame;
+    bytes_per_raw_frame = audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT) * dec_raw_data->data_ch;
+    raw_frames = dec_raw_data->data_len / bytes_per_raw_frame;
+    AM_LOGV("pcm_frames:%zu pcm_len:%d raw_frames:%zu raw_len:%d",
+        pcm_frames, dec_pcm_data->data_len, raw_frames, dec_raw_data->data_len);
     /*one decoded frame length is too big, we need separate it*/
-    if ((dec_pcm_data->data_len >= AML_DEC_MAX_FRAMES * frame_size) &&
+    if ((pcm_frames >= AML_DEC_MAX_FRAMES) &&
         (dec_raw_data->data_format == AUDIO_FORMAT_IEC61937) &&
-        (dec_raw_data->data_len == (dec_pcm_data->data_len * pcm_to_raw_rate_multiply))) {
-        fragment_size = AML_DEC_FRAGMENT_FRAMES * frame_size;
-        aml_dec->fragment_left_size = dec_pcm_data->data_len - fragment_size;
-        dec_pcm_data->data_len = fragment_size;
-        dec_raw_data->data_len = fragment_size * pcm_to_raw_rate_multiply;
+        (pcm_frames == raw_frames)) {
+        fragment_frames = AML_DEC_FRAGMENT_FRAMES;
+        aml_dec->fragment_left_size = pcm_frames - fragment_frames;
+        dec_pcm_data->data_len = fragment_frames * bytes_per_pcm_frame;
+        dec_raw_data->data_len = fragment_frames * bytes_per_raw_frame;
     }
 
     if (ret >= 0 ) {

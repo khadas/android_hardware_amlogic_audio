@@ -55,8 +55,6 @@
 #define ALSA_DELAY_THRESHOLD_MS    (32)
 // Compensate : MS12 mixer size(256 sample) + DD output, sometimes dd will underrun.
 #define ALSA_DELAY_COMPENSATE_MS   (10)
-//The maximum dts-hd frame duration is 4096 frames(This equates to 85ms at 48k sample rate.).
-#define ALSA_DELAY_THRESHOLD_FOR_DTS_MS    (85)
 
 #define ALSA_OUTPUT_PCM_FILE     "/data/vendor/audiohal/alsa_pcm_write.raw"
 #define ALSA_OUTPUT_SPDIF_FILE   "/data/vendor/audiohal/alsa_spdif_write"
@@ -99,7 +97,7 @@ static size_t pcm_write_insert_zero(struct pcm *pcm, size_t bytes) {
     return 0;
 }
 
-static void alsa_write_rate_control(struct audio_stream_out *stream, size_t bytes  __unused, audio_format_t out_format) {
+static void alsa_write_rate_control(struct audio_stream_out *stream, size_t write_frames, audio_format_t out_format) {
 
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
@@ -108,11 +106,12 @@ static void alsa_write_rate_control(struct audio_stream_out *stream, size_t byte
     struct snd_pcm_status status;
     int sample_rate = MM_FULL_POWER_SAMPLING_RATE;
     int rate_multiply = 1;
-    uint64_t frame_ms = 0;
+    uint64_t sleep_frame_ms = 0;
     uint64_t delay_threshold_ms = 0;
     snd_pcm_sframes_t frames = 0;
     int ret = 0;
     bool b_output_ac3 = false;
+    uint64_t total_buffer_frames = 0;
     switch (out_format) {
     case AUDIO_FORMAT_E_AC3:
         frame_size = AUDIO_EAC3_FRAME_SIZE;
@@ -132,6 +131,7 @@ static void alsa_write_rate_control(struct audio_stream_out *stream, size_t byte
     pcm_ioctl(aml_out->pcm, SNDRV_PCM_IOCTL_STATUS, &status);
 
     if (status.state == PCM_STATE_RUNNING) {
+        total_buffer_frames = pcm_get_buffer_size(aml_out->pcm);
         ret = pcm_ioctl(aml_out->pcm, SNDRV_PCM_IOCTL_DELAY, &frames);
         if (ret < 0) {
             ALOGE ("cannot alsa_write_rate_control \n");
@@ -152,22 +152,23 @@ static void alsa_write_rate_control(struct audio_stream_out *stream, size_t byte
             delay_threshold_ms += ALSA_DELAY_COMPENSATE_MS;
         }
 
-        frame_ms = (uint64_t)frames * 1000LL/ (sample_rate * rate_multiply);
-        if (is_dts_format(aml_out->hal_internal_format) && (frame_ms > ALSA_DELAY_THRESHOLD_FOR_DTS_MS)) {
+        sleep_frame_ms = (uint64_t)frames * 1000LL/ (sample_rate * rate_multiply);
+        if (is_dts_format(aml_out->hal_internal_format) && (write_frames > (total_buffer_frames - frames))) {
             /*we will go to sleep, unlock mutex*/
+            sleep_frame_ms = (uint64_t)(write_frames - (total_buffer_frames - frames)) * 1000LL/ (sample_rate * rate_multiply);
             if (pthread_mutex_unlock(&adev->alsa_pcm_lock) == 0) {
                 mutex_lock_status = 1;
             }
-            aml_audio_sleep((frame_ms - ALSA_DELAY_THRESHOLD_FOR_DTS_MS) * 1000);
+            aml_audio_sleep(sleep_frame_ms * 1000);
             if (mutex_lock_status) {
                 pthread_mutex_lock(&adev->alsa_pcm_lock);
             }
-        } else if (!is_dts_format(aml_out->hal_internal_format) && (frame_ms > delay_threshold_ms)) {
+        } else if (!is_dts_format(aml_out->hal_internal_format) && (sleep_frame_ms > delay_threshold_ms)) {
             /*we will go to sleep, unlock mutex*/
             if (pthread_mutex_unlock(&adev->alsa_pcm_lock) == 0) {
                 mutex_lock_status = 1;
             }
-            aml_audio_sleep((frame_ms - delay_threshold_ms) * 1000);
+            aml_audio_sleep((sleep_frame_ms - delay_threshold_ms) * 1000);
             if (mutex_lock_status) {
                 pthread_mutex_lock(&adev->alsa_pcm_lock);
             }
@@ -526,7 +527,7 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
     if ((adev->continuous_audio_mode == 1) && (eDolbyMS12Lib == adev->dolby_lib_type)) {
         //alsa_write_rate_control(stream, bytes, aml_out->alsa_output_format);
     } else if (is_dts_format(aml_out->hal_internal_format)) {
-        alsa_write_rate_control(stream, bytes, aml_out->alsa_output_format);
+        alsa_write_rate_control(stream, pcm_bytes_to_frames(aml_out->pcm, bytes), aml_out->alsa_output_format);
     }
 
     aml_out->alsa_write_cnt++;
@@ -763,7 +764,8 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
 
             nodata_count++;
             if (nodata_count >= WAIT_COUNT_MAX) {
-                //AM_LOGW("read timeout, in:%p read_bytes:%zu need:%zu", in, read_bytes, bytes);
+                AM_LOGW("read timeout, in:%p read_bytes:%zu need:%zu read_mul_factor:%d",
+                    in, read_bytes, bytes, in->tv_param.read_mul_factor);
                 memset((void*)buffer, 0, bytes);
                 return -ENODATA;
             }

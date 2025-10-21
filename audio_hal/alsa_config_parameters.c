@@ -70,7 +70,11 @@ static void get_dts_hardware_config_parameters(
     hardware_config->rate = rate;
     hardware_config->period_count = 8;
     hardware_config->period_size = PERIOD_SIZE;
-    hardware_config->start_threshold = 4608;
+    /* The maximum dts-hd frame duration is 4096 frames, needs to be greater than this to avoid underruns at the start.
+     * When the 44.1K bitstream is resampled and aligned, the maximum frame size becomes 4608,
+     * so the final adjusted value is 4864 = 4096 + 512 + 256.
+     */
+    hardware_config->start_threshold = 4864;
     hardware_config->avail_min = 0;
 
     return ;
