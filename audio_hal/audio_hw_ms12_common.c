@@ -677,6 +677,20 @@ void set_ms12_app_pcm_acmod_lfe(struct dolby_ms12_desc *ms12, audio_channel_mask
     }
 }
 
+void set_ms12_app_start_threshold(struct dolby_ms12_desc *ms12, int frame_num)
+{
+    char param[64];
+
+    if (frame_num <= 0 || frame_num >= 6144) {
+        ALOGI("%s : invalid frame_num %d", __func__, frame_num);
+        return;
+    }
+    memset(param, 0, sizeof(param));
+    sprintf(param, "%s %d", "-app_start_threshold", frame_num);
+    if ((strlen(param)) > 0 && ms12) {
+        aml_ms12_update_runtime_params(ms12, param);
+    }
+}
 
 #ifndef AUDIO_HAL_DISABLE_MS12
 void set_ms12_drc_boost_value_for_2ch_downmixed_output(struct dolby_ms12_desc *ms12, int boost)

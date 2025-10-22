@@ -9353,6 +9353,9 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     create_async_write_thread();
     if (get_media_aaudio_enable_status()) {
         adev->mmap_audio_manager = mmap_audio_new_manager(eDolbyMS12Lib == adev->dolby_lib_type);
+        if (eDolbyMS12Lib == adev->dolby_lib_type) {
+            set_ms12_app_start_threshold(&adev->ms12, mmap_audio_get_write_frame(adev->mmap_audio_manager) * 2);
+        }
     }
     aml_init_zero_detect_list(&adev->zero_data_detect_list);
     adev->hal_post_mixer = aml_fast_mixer_new();

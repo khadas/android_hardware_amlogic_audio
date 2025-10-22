@@ -130,6 +130,7 @@ void set_ms12_ext_pcm_acmod_lfe(struct dolby_ms12_desc *ms12, audio_channel_mask
 void set_ms12_sys_pcm_acmod_lfe(struct dolby_ms12_desc *ms12, audio_channel_mask_t channel_mask);
 
 void set_ms12_app_pcm_acmod_lfe(struct dolby_ms12_desc *ms12, audio_channel_mask_t channel_mask);
+void set_ms12_app_start_threshold(struct dolby_ms12_desc *ms12, int frame_num);
 
 /*update drc/cut/boost for stereo pcm output*/
 void set_ms12_drc_boost_value_for_2ch_downmixed_output(struct dolby_ms12_desc *ms12, int boost);

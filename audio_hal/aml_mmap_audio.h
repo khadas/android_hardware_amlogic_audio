@@ -87,5 +87,6 @@ bool mmap_audio_has_active_client(void *pstManager);
 int mmap_audio_max_client_num();
 void mmap_audio_set_netflix_stream_mute(void *pstManager, bool mute);
 void mmap_stream_wait_stop_complete(struct aml_stream_out *out);
+int mmap_audio_get_write_frame(void *pstManager);
 
 #endif

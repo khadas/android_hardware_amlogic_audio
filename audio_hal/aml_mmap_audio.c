@@ -42,11 +42,17 @@
 #include "aml_fast_mixer.h"
 
 #define MMAP_SAMPLE_RATE_HZ             (48000)
-#define MMAP_BUFFER_BURSTS_NUM          (4)
 
-#define MMAP_WRITE_SIZE_FRAME           (384) // 8ms
-#define MMAP_WRITE_PERIOD_TIME_MS       (MMAP_WRITE_SIZE_FRAME * MSEC_PER_SEC / MMAP_SAMPLE_RATE_HZ)
-#define MMAP_WRITE_PERIOD_TIME_NANO     (MMAP_WRITE_SIZE_FRAME * NSEC_PER_SEC / MMAP_SAMPLE_RATE_HZ)
+#define MMAP_BUFFER_BURSTS_NUM              (4)
+#define MMAP_WRITE_SIZE_FRAME               (384) // 8 ms
+#define MMAP_WRITE_PERIOD_TIME_MS           (MMAP_WRITE_SIZE_FRAME * MSEC_PER_SEC / MMAP_SAMPLE_RATE_HZ)
+#define MMAP_WRITE_PERIOD_TIME_NANO         (MMAP_WRITE_SIZE_FRAME * NSEC_PER_SEC / MMAP_SAMPLE_RATE_HZ)
+
+#define MMAP_MS12_BUFFER_BURSTS_NUM         (6)
+#define MMAP_MS12_WRITE_SIZE_FRAME          (256) // 5.33 ms
+#define MMAP_MS12_WRITE_PERIOD_TIME_MS      (MMAP_MS12_WRITE_SIZE_FRAME * MSEC_PER_SEC / MMAP_SAMPLE_RATE_HZ)
+#define MMAP_MS12_WRITE_PERIOD_TIME_NANO    (MMAP_MS12_WRITE_SIZE_FRAME * NSEC_PER_SEC / MMAP_SAMPLE_RATE_HZ)
+
 
 #define MMAP_INPUT_FILE                  "/data/vendor/audiohal/pcm_mmap"
 
@@ -57,9 +63,9 @@
 #define AML_MS12_SCHEDULE_FRAMES                 256
 #define MMAP_THREAD_SCHEDULE_MAX_DELAY_FRAMES    192   // 4 ms
 #if (MMAP_THREAD_SCHEDULE_MAX_DELAY_FRAMES >= AML_MS12_SCHEDULE_FRAMES)
-#define MMAP_POST_MIX_START_THRESHOLD_FRAMES  (MMAP_WRITE_SIZE_FRAME * 2)
+#define MMAP_POST_MIX_START_THRESHOLD_FRAMES  (MMAP_MS12_WRITE_SIZE_FRAME * 2)
 #else
-#define MMAP_POST_MIX_START_THRESHOLD_FRAMES  (MMAP_WRITE_SIZE_FRAME * 2 - (AML_MS12_SCHEDULE_FRAMES - MMAP_THREAD_SCHEDULE_MAX_DELAY_FRAMES))
+#define MMAP_POST_MIX_START_THRESHOLD_FRAMES  (MMAP_MS12_WRITE_SIZE_FRAME * 2 - (AML_MS12_SCHEDULE_FRAMES - MMAP_THREAD_SCHEDULE_MAX_DELAY_FRAMES))
 #endif
 
 
@@ -142,12 +148,12 @@ static void *outMmapThread(void *pArg) {
     u64BufferFrameNs = pstManager->u64WritePeriodTimeNano * pstManager->s32BufferBurstNum;
 
     /*
-     * If cpux_affinity_support, mmap audio and ms12 will bind to apu(cpux).
-     * Sometimes(e.g. atmos playback start playing) ms12 will occupy apu about 20ms+,
+     * Sometimes(e.g. atmos playback start playing) ms12 will occupy apu about 10ms+,
      * resulting in mmap audio can not be scheduled in time.
      * So it is necessary to set mmap audio(IO thread) to high priority, avoid scheduling delay too long.
     */
     sched_priority = AUDIO_FIFO_THREAD_HIGH_PRIORITY;
+
     /* init enable config of hwmixer flow from json */
     if (adev->board_config.aaudio_hwmixer_enable) {
         pstManager->bEnableHwmixerFlow = true;
@@ -757,9 +763,15 @@ void* mmap_audio_new_manager(bool is_ms12)
     }
     pthread_mutex_init(&pstManager->mutex, NULL);
     pstManager->bMs12 = is_ms12;
-    pstManager->s32WriteSizeFrame = MMAP_WRITE_SIZE_FRAME;
-    pstManager->s32BufferBurstNum = MMAP_BUFFER_BURSTS_NUM;
-    pstManager->u64WritePeriodTimeNano = MMAP_WRITE_PERIOD_TIME_NANO;
+    if (is_ms12) {
+        pstManager->s32WriteSizeFrame = MMAP_MS12_WRITE_SIZE_FRAME;
+        pstManager->s32BufferBurstNum = MMAP_MS12_BUFFER_BURSTS_NUM;
+        pstManager->u64WritePeriodTimeNano = MMAP_MS12_WRITE_PERIOD_TIME_NANO;
+    } else {
+        pstManager->s32WriteSizeFrame = MMAP_WRITE_SIZE_FRAME;
+        pstManager->s32BufferBurstNum = MMAP_BUFFER_BURSTS_NUM;
+        pstManager->u64WritePeriodTimeNano = MMAP_WRITE_PERIOD_TIME_NANO;
+    }
     pstManager->bNetflixStreamMute = false;
 
     if (is_ms12) {
@@ -1650,4 +1662,14 @@ void mmap_stream_wait_stop_complete(struct aml_stream_out *out)
         retry_count --;
         AM_LOGI("wait client %d stop done", pstMmapClient->s32AllocId);
     }
+}
+
+int mmap_audio_get_write_frame(void *pstManager)
+{
+    aml_mmap_audio_manager_st *pstMmapManager = pstManager;
+
+    if (pstMmapManager == NULL) {
+        return 0;
+    }
+    return pstMmapManager->s32WriteSizeFrame;
 }
