@@ -8781,6 +8781,12 @@ static int adev_set_device_connected_state_v7(struct audio_hw_device *dev,
         } else {
             if (port->ext.device.type & AUDIO_DEVICE_OUT_HDMI_ARC ||
                 port->ext.device.type & AUDIO_DEVICE_OUT_HDMI) {
+                if (dts_stream_active(aml_dev) && port->ext.device.type & AUDIO_DEVICE_OUT_HDMI_ARC) {
+                    // mute and unmute speaker for switching speaker noise.
+                    // this fix is dts signal for SWPL-236138
+                    aml_audio_command_mute_delay_unmute(aml_dev->aml_command_worker, AUDIO_DEVICE_OUT_SPEAKER, 500 /*ms*/);
+                }
+
                 /*if there is no active stream, switch to standby mode*/
                 if (!aml_get_is_exist_active_stream()) {
                     aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_STANDBY);
