@@ -171,6 +171,7 @@
 #define IEC61937_PAPB (0xf8724e1f)
 
 #define DDP_FRAME_MAX_NUMBLK (6)
+#define MS12_PROCESS_FRAME  256
 
 /*this enum should be same with ms12 lib*/
 typedef enum {
@@ -1094,6 +1095,7 @@ int get_ms12_main_dec_info(struct audio_stream_out *stream, Aml_MS12_DecInfo_t *
 
 void ms12_close_all_spdifout(struct dolby_ms12_desc *ms12) {
     int i = 0;
+    bool drop_enable = false;
     struct aml_audio_device *adev = adev_get_handle();
     pthread_mutex_lock(&adev->bitstream_lock);
     for (i = 0; i < BITSTREAM_OUTPUT_CNT; i++) {
@@ -1102,6 +1104,9 @@ void ms12_close_all_spdifout(struct dolby_ms12_desc *ms12) {
             ALOGI("%s id=%d spdif handle =%p", __func__, i, bitstream_out->spdifout_handle);
             aml_audio_spdifout_close(bitstream_out->spdifout_handle);
             bitstream_out->spdifout_handle = NULL;
+            drop_enable = true;
+            aml_fast_mixer_config(adev->hal_post_mixer, AML_FAST_MIXER_CFG_TYPE_DROP, &drop_enable);
+            ms12->output_stable_count = MS12_OUTPUT_STABLE_COUNTER;
         }
         memset(bitstream_out, 0, sizeof(struct bitstream_out_desc));
     }
@@ -5006,32 +5011,30 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
         }
     }
 
-    if (adev->ms12_post_mixer && ms12_info) {
+    if (adev->hal_post_mixer && ms12_info && audio_is_linear_pcm(output_format)) {
         struct audioCfg config;
-        enum MS12_PCM_TYPE select_type = NORMAL_LPCM;
+        aml_fast_mixer_pcm_t pcm_type = AML_FAST_MIXER_PCM_STEREO;
 
-        if (is_HDMI_connected(adev)
-            && adev->sink_max_channels >= 6
-            && audio_is_linear_pcm(adev->sink_format)
-            && ms12->mch_output_enable) {
-            select_type = MC_LPCM;
-        } else {
-            if (is_dolbyms12_dap_enable(aml_out)) {
-                select_type = DAP_LPCM;
-            } else {
-                select_type = NORMAL_LPCM;
-            }
+        switch (ms12_info->pcm_type) {
+            case MC_LPCM:
+                pcm_type = AML_FAST_MIXER_PCM_MULTI_CH;
+                break;
+            case DAP_LPCM:
+                pcm_type = AML_FAST_MIXER_PCM_EFFECT;
+                break;
+            case NORMAL_LPCM:
+                pcm_type = AML_FAST_MIXER_PCM_STEREO;
+                break;
+            default:
+                break;
         }
-
-        if (audio_is_linear_pcm(output_format) && (ms12_info->pcm_type == select_type)) {
-            memset(&config, 0, sizeof(config));
-            config.sampleRate = ms12_info->output_sr;
-            config.channelCnt = ms12_info->output_ch;
-            config.channelMask = audio_channel_out_mask_from_count(config.channelCnt);
-            config.format = ms12_info->data_type;
-            config.frame_size = audio_bytes_per_frame(config.channelCnt, config.format);
-            aml_fast_mixer_mixing(adev->ms12_post_mixer, buffer, size, &config);
-        }
+        memset(&config, 0, sizeof(config));
+        config.sampleRate = ms12_info->output_sr;
+        config.channelCnt = ms12_info->output_ch;
+        config.channelMask = audio_channel_out_mask_from_count(config.channelCnt);
+        config.format = ms12_info->data_type;
+        config.frame_size = audio_bytes_per_frame(config.channelCnt, config.format);
+        aml_fast_mixer_mixing(adev->hal_post_mixer, buffer, size, &config, pcm_type);
     }
 
     if (audio_is_linear_pcm(output_format) && ms12_info) {
@@ -5314,14 +5317,14 @@ int ms12_content_process_callback(void *priv_data, void *info) {
     return ret;
 }
 
-static void dolby_ms12_sleep(struct aml_audio_device *adev, struct dolby_ms12_desc *ms12, int alsa_delay_frame)
+static int dolby_ms12_sleep(struct aml_audio_device *adev, struct dolby_ms12_desc *ms12, int alsa_delay_frame, int req_sleep_us)
 {
     int sleep_time_us = 1000;
     int drop_enable = false;
     struct aml_stream_out *ms12_out = NULL;
 
     if (ms12 == NULL || adev == NULL) {
-        return;
+        return 0;
     }
     ms12_out = adev->ms12_out;
 
@@ -5329,13 +5332,20 @@ static void dolby_ms12_sleep(struct aml_audio_device *adev, struct dolby_ms12_de
         if (!ms12_out->alsa_running_status) {
             drop_enable = true;
             ms12_out->alsa_output_stable = false;
-            aml_fast_mixer_config(adev->ms12_post_mixer, AML_FAST_MIXER_CFG_TYPE_DROP, &drop_enable);
+            aml_fast_mixer_config(adev->hal_post_mixer, AML_FAST_MIXER_CFG_TYPE_DROP, &drop_enable);
         } else if (alsa_delay_frame > 0 && (alsa_delay_frame >= ms12->alsa_limit_frame * 0.8)) {
             if (!ms12_out->alsa_output_stable) {
-                drop_enable = false;
-                aml_fast_mixer_config(adev->ms12_post_mixer, AML_FAST_MIXER_CFG_TYPE_DROP, &drop_enable);
+                if (ms12->output_stable_count > 0) {
+                    ms12->output_stable_count--;
+                }
+
+                if (ms12->output_stable_count <= 0) {
+                    drop_enable = false;
+                    aml_fast_mixer_config(adev->hal_post_mixer, AML_FAST_MIXER_CFG_TYPE_DROP, &drop_enable);
+                    ms12_out->alsa_output_stable = true;
+                    ms12->output_stable_count = 0;
+                }
             }
-            ms12_out->alsa_output_stable = true;
         }
     }
 
@@ -5343,7 +5353,7 @@ static void dolby_ms12_sleep(struct aml_audio_device *adev, struct dolby_ms12_de
         if (ms12->scheduler_sleep_enable != true) {
             set_ms12_scheduler_sleep(ms12, true);
         }
-        return;
+        return 0;
     } else {
         if (ms12->scheduler_sleep_enable != false) {
             set_ms12_scheduler_sleep(ms12, false);
@@ -5352,9 +5362,13 @@ static void dolby_ms12_sleep(struct aml_audio_device *adev, struct dolby_ms12_de
 
     if (ms12->scheduler_run_count <= 300) {
         // ms12 output is not stable, use default value
-    } else if (adev->aaudio_low_latency == true) {
+    } else if (adev->aaudio_low_latency == true || is_tv_game_mode(adev)) {
         // low_latency mode, need alsa buffer level more stable.
-        sleep_time_us = 1000;
+        if (req_sleep_us >= 0 && req_sleep_us <= ms12->alsa_limit_frame * 1000 / 48) {
+            sleep_time_us = req_sleep_us;
+        } else {
+            sleep_time_us = 1000;
+        }
     } else if (alsa_delay_frame > ms12->alsa_limit_frame/2) {
         sleep_time_us = 2000;
     } else if (alsa_delay_frame <= 6*48) {
@@ -5365,6 +5379,88 @@ static void dolby_ms12_sleep(struct aml_audio_device *adev, struct dolby_ms12_de
     if (sleep_time_us > 0) {
         usleep(sleep_time_us);
     }
+    return sleep_time_us;
+}
+
+static inline bool ms12_post_mix_active(struct aml_audio_device *adev)
+{
+    if ((adev->is_netflix || adev->is_xbox) && adev->aaudio_low_latency) {
+        return true;
+    } else if (is_tv_game_mode(adev)) {
+        return true;
+    }
+    return false;
+}
+
+static int ms12_post_mix_first_stage(void *fast_mixer, struct aml_audio_device *adev, int alsa_frame)
+{
+    int readframe = 0;
+    const struct dolby_ms12_desc *ms12 = &(adev->ms12);
+
+    if (ms12_post_mix_active(adev) && alsa_frame <= ms12->alsa_limit_frame) {
+        readframe = aml_fast_mixer_inports_read(fast_mixer, MS12_PROCESS_FRAME);
+    }
+    return readframe;
+}
+
+static int ms12_post_mix_last_stage(void *fast_mixer, struct aml_audio_device *adev, int readframe, int64_t *p_last_time_us)
+{
+    bool active = false;
+    bool dynamic_sleep = false;
+    int req_sleep_us = 1000;
+    int alsa_frame = 0;
+    int limit_frame = 0;
+    int debug_value = get_debug_value(AML_DEBUG_AUDIOHAL_FAST_MIXER);
+    int warn_time_us = 0;
+    const int MAX_DIFF_US = 500 * 1000;
+
+    int64_t last_system_us = 0;
+    int64_t curr_system_us = 0;
+    int64_t diff_time_us = 0;
+    const struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    const struct aml_stream_out *ms12_out = adev->ms12_out;
+
+    if (aml_fast_mixer_get_data_used(fast_mixer)) {
+        aml_fast_mixer_inports_invalid(fast_mixer);
+        aml_fast_mixer_set_data_used(fast_mixer, false);
+        active = true;
+    }
+    if (readframe <= 0 || !ms12_post_mix_active(adev)) {
+        return req_sleep_us;
+    }
+
+    limit_frame = ms12->alsa_limit_frame;
+    alsa_frame = aml_alsa_output_get_delayframe((struct audio_stream_out*)ms12_out);
+    if (!ms12_out->alsa_running_status) {
+        alsa_frame = 0;
+        ALOGI("%s alsa is not running", __func__);
+    }
+
+    if (alsa_frame > limit_frame) {
+        req_sleep_us = (alsa_frame - limit_frame) * 1000 / 48;
+    } else {
+        req_sleep_us = 0;
+    }
+    curr_system_us = aml_audio_get_systime_ns()/1000;
+    diff_time_us = curr_system_us - *p_last_time_us;
+    *p_last_time_us = curr_system_us;
+
+    if (debug_value) {
+        ALOGI("%s alsa_frame %d, limit_frame %d, req_sleep_us %d", __func__, alsa_frame, limit_frame, req_sleep_us);
+        ALOGI("%s : diff system time us %lld, active %d", __func__, diff_time_us, active);
+    }
+
+    warn_time_us = limit_frame * 3 * 1000 / 5 / 48;  // 60% of limit frame duration time
+    if (diff_time_us >= warn_time_us &&  diff_time_us < MAX_DIFF_US) {
+        ALOGE("sleep time_us(%lld) is too large !", diff_time_us);
+        aml_audio_trace_int("last_ms12_sleep", *p_last_time_us);
+        aml_audio_trace_int("sleep_time_check", 1);
+
+        if (get_debug_value(AML_DEBUG_AUDIOHAL_TRACE)) {
+            property_set(AML_TRACE_STREAM_ZERO_PROP, "1");
+        }
+    }
+    return req_sleep_us;
 }
 
 static void *dolby_ms12_threadloop(void *data)
@@ -5375,6 +5471,15 @@ static void *dolby_ms12_threadloop(void *data)
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     int sem_value = 0;
     int ret = 0;
+    int64_t last_system_us = 0;
+    int readframe = 0;
+    int req_sleep_us = 0;
+
+    // currently, aml_alsa_output_get_delayframe is not very precisely.
+    // OTT : 2ch 32bit, 64 samples
+    //  TV : 8ch 32bit, 16 samples
+    const int ALSA_JITTER_FRAME = 64;
+
     if (ms12 == NULL) {
         ALOGE("%s ms12 pointer invalid!", __FUNCTION__);
         goto Error;
@@ -5406,10 +5511,23 @@ static void *dolby_ms12_threadloop(void *data)
             if (audio_continuous_standby_check(ms12->continuous_standby_handle)) {
                 audio_continuous_standby_run(ms12->continuous_standby_handle, delayframe);
             } else {
+
+                if (delayframe >= ALSA_JITTER_FRAME) {
+                    /*
+                     * reduce alsa jitter frame, in order to
+                     * (1) read data in time, rather than delay.
+                     * (2) avoid an unnecessary sleep and thread switching.
+                    */
+                    delayframe -= ALSA_JITTER_FRAME;
+                }
+                readframe = ms12_post_mix_first_stage(adev->hal_post_mixer, adev, delayframe);
+
                 dolby_ms12_set_alsa_delay_frame(delayframe);
                 dolby_ms12_scheduler_run(ms12->dolby_ms12_ptr);
+                req_sleep_us = ms12_post_mix_last_stage(adev->hal_post_mixer, adev, readframe, &last_system_us);
+
                 ms12->scheduler_run_count++;
-                dolby_ms12_sleep(adev, ms12, delayframe);
+                dolby_ms12_sleep(adev, ms12, delayframe, req_sleep_us);
             }
         } else {
             ALOGE("%s() ms12->dolby_ms12_ptr is NULL, fatal error!", __FUNCTION__);

@@ -57,6 +57,8 @@
 // Increase alsa buffer level to reduce audio gap probability.
 #define MS12_ALSA_NETFLIX_DEFAULT_LIMIT_FRAME  1280 // 26 ms
 
+#define MS12_OUTPUT_STABLE_COUNTER        7         // 37.33ms (256*7/48)
+
 /**
  *  @brief Supported channel modes, independent on module or codec.
  */

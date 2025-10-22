@@ -354,6 +354,7 @@ struct dolby_ms12_desc {
     int alsa_limit_frame;
     bool scheduler_sleep_enable;
     uint64_t scheduler_run_count;
+    int output_stable_count;
 
     void * deep_buf_virtual_buf_handle;
     struct timespec  deep_buf_audio_timestamp;

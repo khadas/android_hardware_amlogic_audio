@@ -34,6 +34,15 @@ typedef enum AML_FAST_MIX_TYPE {
     AML_FAST_MIX_TYPE_MAX,
 } aml_fast_mix_type_t;
 
+typedef enum AML_FAST_MIXER_PCM {
+    AML_FAST_MIXER_PCM_STEREO = 0,
+    AML_FAST_MIXER_PCM_EFFECT,
+    AML_FAST_MIXER_PCM_MULTI_CH,
+
+    AML_FAST_MIXER_PCM_MAX,
+} aml_fast_mixer_pcm_t;
+
+
 typedef enum AML_FAST_MIXER_CONFIG_TYPE {
     AML_FAST_MIXER_CFG_TYPE_DROP = 0,
 
@@ -58,7 +67,7 @@ typedef struct aml_fast_mixer_inport_param {
     bool disable_fading;
     int start_threshold_frame;
     int buffer_frame_count;
-    int (*read_callback)(void *callback_data, void* buffer, int bytes);
+    int (*read_callback)(void *callback_data, bool drop_enable, void* buffer, int bytes);
     void *callback_data;
 } aml_fast_mixer_inport_param_st;
 
@@ -123,7 +132,7 @@ int aml_fast_mixer_inport_write(void *fast_mixer, int port_id, void *buffer, int
 int aml_fast_mixer_inport_flush(void *fast_mixer, int port_id);
 
 /* main stream mix with input ports */
-int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes, const struct audioCfg *mix_config);
+int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes, const struct audioCfg *mix_config, const aml_fast_mixer_pcm_t pcm_type);
 
 /* fast mixer config */
 int aml_fast_mixer_config(void *fast_mixer, aml_fast_mixer_cfg_type_t cfg_type, void* value);
@@ -131,5 +140,20 @@ int aml_fast_mixer_config(void *fast_mixer, aml_fast_mixer_cfg_type_t cfg_type, 
 void aml_fast_mixer_inport_set_mute(void *fast_mixer, int port_id, bool mute);
 
 void aml_fast_mixer_inport_set_volume(void *fast_mixer, int port_id, float volume);
+
+/* fast mixer output is stable */
+bool aml_fast_mixer_output_is_stable(void *fast_mixer);
+
+/* input port data pre read */
+int aml_fast_mixer_inports_read(void *fast_mixer, int request_frame);
+
+/* input port data invalid after data used */
+int aml_fast_mixer_inports_invalid(void *fast_mixer);
+
+/* get input port data used status */
+bool aml_fast_mixer_get_data_used(const void *fast_mixer);
+
+/* set input port data used status */
+void aml_fast_mixer_set_data_used(void *fast_mixer, bool used);
 
 #endif /* __AML_FAST_MIXER_H__ */

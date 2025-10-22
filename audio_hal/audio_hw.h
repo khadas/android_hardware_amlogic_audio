@@ -519,6 +519,7 @@ struct aml_audio_device {
     int tsync_fd;
     bool raw_to_pcm_flag;
     bool is_netflix;
+    bool is_xbox;
 
     int need_reset_ringbuffer;
 
@@ -664,7 +665,7 @@ struct aml_audio_device {
     bool is_alsa_device_conflict;
     bool is_dtg_case;//dtg case at the UK
     void *zero_data_detect_list;
-    void *ms12_post_mixer;
+    void *hal_post_mixer;
     void *aml_command_worker;
     void *mpegh_ui_persistencemem;
     int mpegh_ui_persistencememsize;

@@ -683,7 +683,7 @@ int outMmapDeInit(struct aml_stream_out *out)
     R_CHECK_POINTER_LEGAL(-1, pstMmapManager, "");
 
     mmap_audio_unregister_client(pstMmapManager, out->mmap_audio_client_id);
-    mmap_audio_enable_post_mix(pstMmapManager, out->mmap_audio_client_id, adev->ms12_post_mixer, false);
+    mmap_audio_enable_post_mix(pstMmapManager, out->mmap_audio_client_id, adev->hal_post_mixer, false);
 
     if (pstParam->pu8MmapAddr && pstParam->pu8MmapAddr != MAP_FAILED) {
         munmap(pstParam->pu8MmapAddr, pstParam->u32BufferSize);

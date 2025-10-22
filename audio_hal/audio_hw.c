@@ -3769,7 +3769,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         bool last_low_latency_mode = adev->aaudio_low_latency;
 
         if (out->aaudio_low_latency && eDolbyMS12Lib == adev->dolby_lib_type) {
-            mmap_audio_enable_post_mix(adev->mmap_audio_manager, out->mmap_audio_client_id, adev->ms12_post_mixer, false);
+            mmap_audio_enable_post_mix(adev->mmap_audio_manager, out->mmap_audio_client_id, adev->hal_post_mixer, false);
         }
         ret = outMmapDeInit(out);
         if (ret == 0 && out->aaudio_low_latency) {
@@ -8528,9 +8528,9 @@ static int adev_close(hw_device_t *device)
 
     mmap_audio_free_manager(adev->mmap_audio_manager);
     adev->mmap_audio_manager = NULL;
-    if (adev->ms12_post_mixer != NULL) {
-        aml_fast_mixer_free(adev->ms12_post_mixer);
-        adev->ms12_post_mixer = NULL;
+    if (adev->hal_post_mixer != NULL) {
+        aml_fast_mixer_free(adev->hal_post_mixer);
+        adev->hal_post_mixer = NULL;
     }
 
 #ifdef ADD_AUDIO_DELAY_INTERFACE
@@ -9335,9 +9335,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         adev->mmap_audio_manager = mmap_audio_new_manager(eDolbyMS12Lib == adev->dolby_lib_type);
     }
     aml_init_zero_detect_list(&adev->zero_data_detect_list);
-    if (eDolbyMS12Lib == adev->dolby_lib_type) {
-        adev->ms12_post_mixer = aml_fast_mixer_new();
-    }
+    adev->hal_post_mixer = aml_fast_mixer_new();
 
     //adev_open_sys_resource_mgr(adev);
 

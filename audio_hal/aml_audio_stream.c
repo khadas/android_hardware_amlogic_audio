@@ -503,7 +503,7 @@ void get_sink_format(struct audio_stream_out *stream)
             set_ms12_alsa_limit_frame(&adev->ms12, MS12_ALSA_LOW_LIMIT_FRAME);
 
             if (aml_out->aaudio_low_latency) {
-                mmap_audio_enable_post_mix(adev->mmap_audio_manager, aml_out->mmap_audio_client_id, adev->ms12_post_mixer, true);
+                mmap_audio_enable_post_mix(adev->mmap_audio_manager, aml_out->mmap_audio_client_id, adev->hal_post_mixer, true);
             }
         }
 #endif
