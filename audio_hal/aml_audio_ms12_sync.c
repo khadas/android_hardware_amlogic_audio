@@ -1580,9 +1580,9 @@ int aml_audio_get_ms12_presentation_position(const struct audio_stream_out *stre
     }
     char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     if (is_show_tuning_info) {
-        ALOGI("[%s]cur_devices %s out->hal_internal_format %x adev->ms12.sink_format %x adev->continuous_audio_mode %d \n",
+        ALOGI("[%s]cur_devices %s out->hal_internal_format %x adev->sink_format %x adev->continuous_audio_mode %d \n",
                 __func__, aml_audio_device_to_string(adev->cur_out_devices, strBuf), out->hal_internal_format,
-                adev->ms12.sink_format, adev->continuous_audio_mode);
+                adev->sink_format, adev->continuous_audio_mode);
         ALOGI("[%s]adev->atmos_lock_flag %d\n",
                 __func__, adev->atoms_lock_flag);
         ALOGI("[%s]  *frames:%"PRIu64"  frame_latency %d\n",__func__, *frames, frame_latency);
@@ -1853,7 +1853,7 @@ int aml_audio_dtv_get_ms12_latency(struct audio_stream_out *stream,bool is_show_
     int32_t tuning_frame_delay = 0;
 
     tuning_frame_delay = 48 * dtv_get_ms12_latency_offset(
-        stream, aml_audio_device_get_single_device(adev->cur_out_devices), out->hal_internal_format, adev->ms12.sink_format,is_show_tuning_info);
+        stream, aml_audio_device_get_single_device(adev->cur_out_devices), out->hal_internal_format, adev->sink_format,is_show_tuning_info);
 
     latency_frames = tuning_frame_delay;
     if (is_TV(adev)) {
