@@ -656,6 +656,10 @@ void *audio_patch_input_threadloop(void *data)
                     ret = ring_buffer_write(ringbuffer, buffer, bytes_avail, UNCOVER_WRITE);
                     if (ret != bytes_avail) {
                         ALOGE("%s(), write buffer fails!", __func__);
+                    } else {
+                        if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+                            aml_dump_audio_bitstreams("/data/vendor/audiohal/tv_input_ringbuf.raw", patch->in_buf, bytes_avail);
+                        }
                     }
                     aml_audio_trace_int("input_thread_write2buf", 0);
 

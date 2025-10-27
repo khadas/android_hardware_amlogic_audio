@@ -732,18 +732,24 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
         if (in->is_tv_src_stream) {
             if (in->tv_param.patch && in->tv_param.patch->input_thread_exit) {
                 memset((void*)buffer, 0, bytes);
-                return 0;
+                read_bytes = bytes;
+                ret = 0;
+                goto exit;
             }
         }
 
         pcm_handle = in->pcm;
         if (pcm_handle == NULL) {
             ALOGE("%s pcm_handle is NULL", __FUNCTION__);
-            return -1;
+            ret = -1;
+            goto exit;
         }
 
         ret = pcm_read(pcm_handle, (unsigned char *)buffer + read_bytes, bytes - read_bytes);
         if (ret >= 0) {
+            if (get_debug_value(AML_DUMP_AUDIOHAL_IN) && pcm_handle != NULL) {
+                aml_dump_audio_bitstreams("/data/vendor/audiohal/alsa_read.raw", buffer, ret);
+            }
             nodata_count = 0;
             read_bytes += ret;
             if (in->is_tv_src_stream && in->tv_param.patch)
@@ -754,7 +760,8 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
             ALOGD("%s:%d, pcm_read fail, ret:%#x, error info:%s",
                 __func__, __LINE__, ret, strerror(errno));
             memset((void*)buffer,0,bytes);
-            return ret;
+            read_bytes = bytes;
+            goto exit;
         } else {
             /* For some input device, the input stream sample rate and channel can't response the real data size,
                so add a multiply factor */
@@ -764,14 +771,22 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
 
             nodata_count++;
             if (nodata_count >= WAIT_COUNT_MAX) {
-                AM_LOGW("read timeout, in:%p read_bytes:%zu need:%zu read_mul_factor:%d",
+                AM_LOGI("read timeout, in:%p read_bytes:%zu need:%zu read_mul_factor:%d",
                     in, read_bytes, bytes, in->tv_param.read_mul_factor);
                 memset((void*)buffer, 0, bytes);
-                return -ENODATA;
+                read_bytes = bytes;
+                ret = 0;
+                goto exit;
             }
         }
     }
-    return 0;
+
+exit:
+    if (get_debug_value(AML_DUMP_AUDIOHAL_IN) && pcm_handle != NULL) {
+        aml_dump_audio_bitstreams("/data/vendor/audiohal/input_read.raw", buffer, read_bytes);
+    }
+
+    return ret;
 }
 
 int aml_alsa_input_flush(struct audio_stream_in *stream)
