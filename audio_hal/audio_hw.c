@@ -8550,6 +8550,7 @@ static int adev_close(hw_device_t *device)
 
     aml_destroy_stream_manager(adev);
     pthread_mutex_destroy(&adev->streamList_MutexLock);
+    pthread_mutex_destroy(&adev->bt_output.lock);
 
     destroy_async_write_thread();
     aml_deinit_zero_detect_list(&adev->zero_data_detect_list);
@@ -9324,6 +9325,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->address = NULL;
     adev->usb = NULL;
     pthread_mutex_init(&adev->usb_lock, NULL);
+    pthread_mutex_init(&adev->bt_output.lock, NULL);
     adev->effect_ctrl.dap_enable = 0;
     adev->effect_ctrl.vx_enable = 0;
     adev->effect_ctrl.effect_mode = EFFECT_MODE_OFF;
