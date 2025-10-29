@@ -70,6 +70,8 @@ int sound_trigger_close(struct aml_stream_in *in)
 int sound_trigger_to_suspend(struct aml_stream_in *in)
 {
     struct aml_audio_device *adev = in->dev;
+
+    ALOGI("%s cmd=%d", __func__, get_sound_trigger_cmd());
     if ((get_sound_trigger_cmd() == SOUND_TRIGGER_CLOSE_DEVICE) && (in->device & AUDIO_DEVICE_IN_BUILTIN_MIC)) {
         int ret = sound_trigger_close(in);
         if (ret != 0)
@@ -78,7 +80,6 @@ int sound_trigger_to_suspend(struct aml_stream_in *in)
     }
     if ((in->dsp_ffv_in_t->sound_trigger_handle > 0) && (in->device & AUDIO_DEVICE_IN_BUILTIN_MIC)) {
         send_ffv_suspend_status(in->dsp_ffv_in_t->sound_trigger_handle, true);
-        adev->dsp_ffv->signal_thread = true;
         set_sound_trigger_cmd(SOUND_TRIGGER_DEFAULT);
     }
     return 0;
@@ -138,9 +139,6 @@ void dsp_ffv_stream_init(struct aml_stream_in *in)
     in->dsp_ffv_in_t = aml_audio_calloc(1, sizeof(struct dsp_ffv_in));
     in->dsp_ffv_in_t->fetch_buffer = NULL;
     in->dsp_ffv_in_t->sound_trigger_handle = 0;
-    if ((in->device & AUDIO_DEVICE_IN_BUILTIN_MIC) && adev->dsp_ffv->signal_thread) {
-        adev->dsp_ffv->signal_thread = false;
-    }
 }
 
 void dsp_ffv_stream_deinit(struct aml_stream_in *in)
@@ -204,14 +202,11 @@ void dsp_ffv_dev_deinit(struct aml_audio_device *adev)
         aml_audio_free(adev->dsp_ffv);
 }
 
-void get_vwe_wakeup_event(struct aml_audio_device *adev)
+void get_vwe_wakeup_event(void)
 {
-    if (adev->dsp_ffv->signal_thread) {
-        callback_wakeup_event();
-        set_sound_trigger_cmd(SOUND_TRIGGER_WAKEUP_KEYWORD);
-    } else {
-        set_sound_trigger_cmd(SOUND_TRIGGER_DEFAULT);
-    }
+    ALOGI("%s", __func__);
+    callback_wakeup_event();
+    set_sound_trigger_cmd(SOUND_TRIGGER_WAKEUP_KEYWORD);
 }
 
 

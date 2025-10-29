@@ -8874,7 +8874,7 @@ static int adev_uevent_callback(int uevent_type) {
             break;
         case UEVENT_TYPE_VMODE_GET:
 #ifdef LOWPOWER_DSP_FFV
-            get_vwe_wakeup_event(adev);
+            get_vwe_wakeup_event();
 #endif
             break;
         default:
