@@ -108,6 +108,7 @@
 #define MS12_PCM_FRAME_SIZE         (6144)
 #define MS12_DD_FRAME_SIZE          (6144)
 #define MS12_DDP_FRAME_SIZE         (24576)
+#define MS12_MAT_FRAME_SIZE         (61440)
 
 #define DUMP_MS12_OUTPUT_SPEAKER_PCM     0x1
 #define DUMP_MS12_OUTPUT_SPDIF_PCM       0x2
@@ -383,6 +384,60 @@ static void ms12_spdif_encoder(void * in_buf, int in_size, audio_format_t output
 
     return;
 }
+
+
+static void ms12_mat_encoder(struct dolby_ms12_desc *ms12, void * in_buf, int in_size, void *out_buf, int * out_size) {
+    uint16_t iec61937_pa = 0xf872;
+    uint16_t iec61937_pb = 0x4e1f;
+    uint16_t iec61937_pc = 0x16;
+    uint16_t iec61937_pd = 0;
+    uint16_t preamble[4] = { 0 };
+    int offset  = 0;
+    bool bmat_sync = 0;
+    char * in_data = (char *)in_buf;
+
+    if (in_size <= 0) {
+        *out_size = 0;
+        return;
+    }
+    //ALOGI("%s %d %d %d %d  offset =%d", __func__, in_data[0], in_data[1],in_data[2],in_data[3], ms12->iec_mat_offset);
+    /* if it is the sync word of MAT, it means the beginning of MAT*/
+    if ((in_data[0] == 0x7) && (in_data[1] == 0x9e)) {
+        bmat_sync = 1;
+    }
+
+    if (ms12->iec_mat_offset == 0 && !bmat_sync) {
+        *out_size = 0;
+        ALOGI("%s drop botton half mat frame", __func__);
+        return;
+    }
+
+    /*copy the IEC header*/
+    if (ms12->iec_mat_offset == 0 && bmat_sync) {
+        memset(out_buf, 0, MS12_MAT_FRAME_SIZE);
+        ms12->iec_mat_offset += sizeof(preamble);
+        memcpy((char *)out_buf + sizeof(preamble), (void *)in_buf, in_size);
+        ms12->iec_mat_offset += in_size;
+        *out_size = 0;
+    } else {
+        memcpy((char *)out_buf + ms12->iec_mat_offset, (void *)in_buf, in_size);
+        ms12->iec_mat_offset += in_size;
+        iec61937_pd = ms12->iec_mat_offset - sizeof(preamble);
+        /*add IEC header*/
+        preamble[0] = iec61937_pa;
+        preamble[1] = iec61937_pb;
+        preamble[2] = iec61937_pc;
+        preamble[3] = iec61937_pd;
+        memcpy(out_buf, (void *)preamble, sizeof(preamble));
+        endian16_convert((char *)out_buf + sizeof(preamble), iec61937_pd);
+        *out_size = MS12_MAT_FRAME_SIZE;
+        ms12->iec_mat_offset = 0;
+    }
+    //ALOGI("%s output size=%d", __func__, *out_size);
+
+    return;
+}
+
 
 /*
  *@brief dump ms12 output data
@@ -1569,6 +1624,11 @@ int get_the_dolby_ms12_prepared(
         goto Err_Iec61937_Calloc;
     }
 
+    ms12->iec61937_mat_buf = aml_audio_calloc(1, MS12_MAT_FRAME_SIZE);
+    if (ms12->iec61937_mat_buf == NULL) {
+        goto Err_Iec61937_Calloc;
+    }
+
     /*coverity[missing_lock]*/
     ret = ring_buffer_init(&ms12->spdif_ring_buffer, ms12->dolby_ms12_out_max_size);
     if (ret != 0) {
@@ -1661,6 +1721,11 @@ Err_Iec61937_Calloc:
         aml_audio_free(ms12->iec61937_ddp_buf);
         ms12->iec61937_ddp_buf = NULL;
     }
+if (ms12->iec61937_mat_buf) {
+    aml_audio_free(ms12->iec61937_mat_buf);
+    ms12->iec61937_mat_buf = NULL;
+}
+
 Err_Ms12_Config:
     aml_ms12_cleanup(ms12);
 Err_Timer_Create:
@@ -2644,6 +2709,10 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
         aml_audio_free(ms12->iec61937_ddp_buf);
         ms12->iec61937_ddp_buf = NULL;
     }
+    if (ms12->iec61937_mat_buf) {
+        aml_audio_free(ms12->iec61937_mat_buf);
+        ms12->iec61937_mat_buf = NULL;
+    }
     if (ms12->scaletempo) {
         hal_scaletempo_release((struct scale_tempo *)ms12->scaletempo);
         ms12->scaletempo = NULL;
@@ -2736,10 +2805,7 @@ write_again:
             spdif_config.sub_format   = output_format;
         }
         spdif_config.rate = sample_rate;
-        /*for mat output, the rate should be 768 and 2ch, here we set 192, driver will convert to 768*/
-        if (output_format == AUDIO_FORMAT_MAT) {
-            spdif_config.rate = sample_rate * 4;
-        }
+
         spdif_config.channel_mask = ch_mask;
         spdif_config.data_ch      = data_ch;
         spdif_config.output_flag = output_flag;
@@ -2750,6 +2816,9 @@ write_again:
             pthread_mutex_unlock(&adev->bitstream_lock);
             ALOGE("open spdif out failed\n");
             return ret;
+        }
+        if (spdif_config.sub_format == AUDIO_FORMAT_MAT) {
+            ms12->iec_mat_offset == 0;
         }
         //bitstream_desc->is_bypass_ms12 = ms12->is_bypass_ms12;
         /*for bypass case, we drop some data at the beginning to make sure it is stable*/
@@ -3993,6 +4062,7 @@ int hbr_bitstream_output(void *buffer, void *priv_data, size_t size, audio_forma
     bool bmat_sync = 0;
     int data_ch = 8;
     int data_ch_mask = AUDIO_CHANNEL_OUT_7POINT1;
+    int out_size = 0;
 
     if (adev->debug_flag > 1) {
         ALOGI("+%s() size %zu,dual_output = %d, optical_format = 0x%x, sink_format = 0x%x out total=%d main in=%d",
@@ -4054,10 +4124,18 @@ int hbr_bitstream_output(void *buffer, void *priv_data, size_t size, audio_forma
             data_ch_mask = AUDIO_CHANNEL_OUT_STEREO;
         }
     }
-    aml_audio_trace_int("aml_mat_bitstream_output", size);
-    ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, data_format, data_format, DDP_OUTPUT_SAMPLE_RATE, data_ch, data_ch_mask, buffer, size, output_flag);
-    aml_audio_trace_int("aml_mat_bitstream_output", 0);
 
+    if (data_format == AUDIO_FORMAT_MAT) {
+        ms12_mat_encoder(ms12, buffer, size, ms12->iec61937_mat_buf, &out_size);
+
+        aml_audio_trace_int("aml_mat_bitstream_output", out_size);
+        ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, AUDIO_FORMAT_IEC61937, AUDIO_FORMAT_MAT, MAT_OUTPUT_SAMPLE_RATE, data_ch, data_ch_mask, ms12->iec61937_mat_buf, out_size, output_flag);
+        aml_audio_trace_int("aml_mat_bitstream_output", 0);
+    } else {
+        aml_audio_trace_int("aml_hbr_bitstream_output", size);
+        ret = aml_ms12_spdif_output_new(stream_out, bitstream_out, data_format, data_format, DDP_OUTPUT_SAMPLE_RATE, data_ch, data_ch_mask, buffer, size, output_flag);
+        aml_audio_trace_int("aml_hbr_bitstream_output", 0);
+    }
     /*if it is the mat sync header, it is half of the frame, it will be cached in spdif encoder*/
     if (bmat_sync == 0)
         ms12_update_system_current_write_timestamp((struct audio_stream_out *)aml_out);
