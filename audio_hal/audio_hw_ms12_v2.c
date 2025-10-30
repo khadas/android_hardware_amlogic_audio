@@ -5447,12 +5447,12 @@ static int ms12_post_mix_last_stage(void *fast_mixer, struct aml_audio_device *a
 
     if (debug_value) {
         ALOGI("%s alsa_frame %d, limit_frame %d, req_sleep_us %d", __func__, alsa_frame, limit_frame, req_sleep_us);
-        ALOGI("%s : diff system time us %lld, active %d", __func__, diff_time_us, active);
+        ALOGI("%s : diff system time us %" PRId64 ", active %d", __func__, diff_time_us, active);
     }
 
     warn_time_us = limit_frame * 3 * 1000 / 5 / 48;  // 60% of limit frame duration time
     if (diff_time_us >= warn_time_us &&  diff_time_us < MAX_DIFF_US) {
-        ALOGE("sleep time_us(%lld) is too large !", diff_time_us);
+        ALOGE("sleep time_us(%" PRId64 ") is too large !", diff_time_us);
         aml_audio_trace_int("last_ms12_sleep", *p_last_time_us);
         aml_audio_trace_int("sleep_time_check", 1);
 
