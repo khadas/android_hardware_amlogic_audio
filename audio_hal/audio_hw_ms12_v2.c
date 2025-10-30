@@ -4535,6 +4535,7 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
     int delay_pts_diff = 0;
     int adjust_ms = 0;
     bool disable_adjust = false;
+    bool skip_update_pts = false;
     int64_t  system_time_diff_ms = 0;
 
     struct timespec ts;
@@ -4641,8 +4642,31 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
         }
     }
 
+    // Reduce the frequency of mediasync io control, to save little cpu loading
+    if (aml_out->hwsync->first_apts_flag) {
+        aml_stream_speed_info_t *speed_info = &aml_out->speed_info;
+        aml_audio_speed_post_delay_t *p_post_delay = &speed_info->post_delay;
+        bool speed_transitioning = false;
 
-    aml_audio_hwsync_audio_process(aml_out->hwsync, new_apts, &adjust_ms);
+        if (p_post_delay->transitioning || !is_float_equal(p_post_delay->next_speed, speed_info->speed)) {
+            speed_transitioning = true;
+        }
+        if (speed_transitioning) {
+            aml_out->hwsync_process_count = 0;
+        } else {
+            aml_out->hwsync_process_count += 1;
+            if (aml_out->hwsync_process_count > 25 && (aml_out->hwsync_process_count % 4) != 0) {
+                skip_update_pts = true;
+            }
+        }
+    } else {
+        aml_out->hwsync_process_count = 0;
+    }
+
+
+    if (!skip_update_pts) {
+        aml_audio_hwsync_audio_process(aml_out->hwsync, new_apts, &adjust_ms);
+    }
 
     /*pts is bigger than pts, we need wait some time*/
     // SWPL-171731 : netflix stream playing --> press HOME key, then video/pcr slowly stop.
@@ -5738,6 +5762,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     if (is_float_equal(ms12_dec->tempo_speed, 0)) {
         ms12_dec->tempo_speed = 1.0f;
     }
+    ms12_dec->is_tempo_cbk_register = false;
     ALOGI("%s ms12_dec->tempo_speed = %f", __FUNCTION__, ms12_dec->tempo_speed);
 
 #ifdef ENABLE_DVB_PATCH
@@ -5940,12 +5965,15 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     } else
 #endif
     {
-        aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_TEMPO, ms12_tempo_callback, (void *)stream);
+        // Delay to the time of out_set_playback_rate_parameters
+        if (!is_float_equal(speed_info->speed, 1.0f) && !is_float_equal(speed_info->speed, 0.0f)) {
+            aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_TEMPO, ms12_tempo_callback, (void *)stream);
+        }
     }
 
 
     if (aml_out->is_netflix_src_stream) {
-        set_ms12_decoder_sleep_time(stream, 2000);
+        set_ms12_decoder_sleep_time(stream, 4000);
     }
 
     if (is_asdk_test) {

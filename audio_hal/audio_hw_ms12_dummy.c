@@ -669,6 +669,12 @@ void set_ms12_alsa_limit_frame(struct dolby_ms12_desc *ms12 __unused, int limit_
     return;
 }
 
+int ms12_tempo_callback(void *priv_data __unused, void *info __unused)
+{
+    return 0;
+}
+
+
 #ifndef AUDIO_HAL_DISABLE_MS12
 void set_ms12_dap_tuning_dat(struct dolby_ms12_desc *ms12, char *dat_path)
 {

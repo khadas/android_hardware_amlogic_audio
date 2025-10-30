@@ -329,7 +329,12 @@ int aml_ms12_decoder_getparameter(struct dolby_ms12_desc *ms12_desc, struct dolb
 }
 
 int aml_ms12_decoder_register_callback(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle, int callback_type, void *callback, void *priv_data) {
-    return dolby_ms12_decoder_register_callback(ms12_desc->dolby_ms12_ptr, dec_handle->dec_id, callback_type, callback, priv_data);
+    int ret = dolby_ms12_decoder_register_callback(ms12_desc->dolby_ms12_ptr, dec_handle->dec_id, callback_type, callback, priv_data);
+
+    if (callback_type == MS12_CODEC_CALLBACK_TEMPO && ret == 0 && dec_handle && callback) {
+        dec_handle->is_tempo_cbk_register = true;
+    }
+    return ret;
 }
 
 int aml_ms12_decoder_unregister_callback(struct dolby_ms12_desc *ms12_desc, struct dolby_ms12_dec_desc *dec_handle, int callback_type) {

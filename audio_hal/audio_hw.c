@@ -308,6 +308,15 @@ int out_set_playback_rate_parameters(struct audio_stream_out *stream,
 
 #ifndef AUDIO_HAL_DISABLE_MS12
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
+        int ret = 0;
+        struct dolby_ms12_dec_desc *ms12_dec = out->ms12_dec_handle;
+        if (!ms12_dec->is_tempo_cbk_register
+            && !is_float_equal(speed_info->speed, 1.0f)
+            && !is_float_equal(speed_info->speed, 0.0f)) {
+            ret = aml_ms12_decoder_register_callback(&adev->ms12, ms12_dec, MS12_CODEC_CALLBACK_TEMPO, ms12_tempo_callback, (void *)out);
+            ALOGI("%s stream %p aml_ms12_decoder_register_callback TEMPO, ret %d", __func__, out, ret);
+        }
+
         set_dolby_ms12_main_speed(stream, (double)playbackRate->mSpeed);
         ALOGI("%s(), aml_out->output_speed %f", __FUNCTION__,playbackRate->mSpeed);
     }
@@ -1386,6 +1395,7 @@ exit:
     aml_out->hwsync_parsed_frames_sum_paused = aml_out->hwsync_parsed_frames_sum;
     aml_out->last_payload_offset = 0;
     aml_out->last_hwsync_header_pts = 0;
+    aml_out->hwsync_process_count = 0;
 
     if (aml_out->speed_info.speed_handle) {
         aml_audio_speed_init_post_delay(&aml_out->speed_info.post_delay, 48000);
@@ -1489,6 +1499,7 @@ static int out_resume_new (struct audio_stream_out *stream)
     }
 
     aml_out->write_status = false;
+    aml_out->hwsync_process_count = 0;
     ALOGI("%s(), stream[%p] write_status set to false", __func__, aml_out);
 
 exit:
@@ -1520,6 +1531,7 @@ static int out_flush_new (struct audio_stream_out *stream)
     out->last_frames_when_paused = 0;
     out->last_timestamp_valid = false;
     out->trace_last_write_time_ms = 0;
+    out->hwsync_process_count = 0;
 
     aml_audio_trace_int("out_flush_new", 1);
     out->write_count = 0;

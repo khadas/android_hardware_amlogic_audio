@@ -409,6 +409,7 @@ struct dolby_ms12_dec_desc {
     int resume_state;
     bool need_resume;
     bool need_resync; /*handle from pause to resume sync*/
+    bool is_tempo_cbk_register;
 };
 
 /*

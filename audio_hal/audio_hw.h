@@ -813,6 +813,7 @@ struct aml_stream_out {
     /* recorded for wraparound print info */
     unsigned last_dsp_frame;
     audio_hwsync_t *hwsync;
+    int hwsync_process_count;
     struct timespec timestamp;
     struct timespec lasttimestamp;
     stream_type_t streamType;
