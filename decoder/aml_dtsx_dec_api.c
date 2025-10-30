@@ -1524,6 +1524,7 @@ int dtsx_decoder_release_patch(aml_dec_t *aml_dec)
     adev->dts_x.stream_type = DTSXDECSTRMTYPE_UNKNOWN;
     adev->dts_x.is_headphone_x = 0;
 
+    ring_buffer_reset(&adev->dts_x.spdif_ring_buffer);
     aml_dec->frame_cnt = 0;
 
     if (aml_dec->decFunc) {
