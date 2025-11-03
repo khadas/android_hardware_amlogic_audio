@@ -53,8 +53,9 @@ int aml_strstr(char *mystr,char *substr);
 uint64_t aml_get_systime_us(void);
 
 /* reconfig usb period size by vendor property */
-#define USB_DEFAULT_PERIOD_US                (10 * 1000)
-unsigned int aml_usb_reconfig_period_size(unsigned int base_period_size, unsigned int sample_rate);
+#define USB_DEFAULT_PERIOD_US                (5 * 1000)
+#define USB_KARAOKE_DEFAULT_PERIOD_US        (10 * 1000)
+unsigned int aml_usb_reconfig_period_size(unsigned int base_period_size, unsigned int sample_rate, bool isKaraoke);
 
 /*
  * compare float value with fabs

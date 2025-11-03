@@ -679,7 +679,7 @@ static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
 
     /*re config period size by vendor*/
     unsigned int vendor_period_size = aml_usb_reconfig_period_size(in->proxy.alsa_config.period_size,
-                                                                   in->proxy.alsa_config.rate);
+                                                                   in->proxy.alsa_config.rate, true);
     in->proxy.alsa_config.period_size = vendor_period_size;
     in->proxy.alsa_config.period_count *= 2; // default period_count from proxy is 2
     AM_LOGI("usb vendor_period_size = %d period_count = %d",

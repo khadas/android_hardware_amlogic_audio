@@ -365,10 +365,17 @@ static uint32_t in_get_input_frames_lost (struct audio_stream_in *stream __unuse
     return 0;
 }
 
-static int in_get_capture_position(const struct audio_stream_in *stream __unused,
-                                   int64_t *frames __unused, int64_t *time __unused)
+static int in_get_capture_position(const struct audio_stream_in *stream,
+                                   int64_t *frames, int64_t *time)
 {
-    return 0;
+    struct stream_in *in = (struct stream_in *)stream; // discard const qualifier
+    stream_lock(&in->lock);
+
+    const alsa_device_proxy *proxy = &in->proxy;
+    const int ret = proxy_get_capture_position(proxy, frames, time);
+
+    stream_unlock(&in->lock);
+    return ret;
 }
 
 static int in_get_active_microphones(const struct audio_stream_in *stream __unused,
@@ -441,7 +448,9 @@ static ssize_t in_read(struct audio_stream_in *stream, void* buffer, size_t byte
 #ifdef SUPPORT_KARAOKE
     struct kara_manager *karaoke = &usb_device->karaoke;
     kara_record_type_t record_type = KARA_RECORD_TYPE_MIC_ORIGINAL; // default original
-    karaoke_set_mic_record(karaoke, true);
+    if (!karaoke_get_mic_record(karaoke)) {
+        karaoke_set_mic_record(karaoke, true);
+    }
     if (karaoke_get_on(karaoke) || karaoke_get_start(karaoke)) {
         /* recorder need free usb mic when karaoke on */
         if (!in->standby) {
@@ -727,7 +736,7 @@ int adev_open_usb_input_stream(struct usb_audio_device *hw_dev,
 
             /*re config period size by vendor*/
             unsigned int vendor_period_size = aml_usb_reconfig_period_size(in->proxy.alsa_config.period_size,
-                                                                           in->proxy.alsa_config.rate);
+                                                                           in->proxy.alsa_config.rate, false);
             in->proxy.alsa_config.period_size = vendor_period_size;
             AM_LOGI("usb reconfig period_size = %d", in->proxy.alsa_config.period_size);
 

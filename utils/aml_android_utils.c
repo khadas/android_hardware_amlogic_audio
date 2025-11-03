@@ -238,14 +238,19 @@ static unsigned int round_to_16_mult(unsigned int size)
 /*
  * Returns the period size based on the supplied sample rate and ro.vendor.audio.usb.period_us
  */
-unsigned int aml_usb_reconfig_period_size(unsigned int base_period_size, unsigned int sample_rate)
+unsigned int aml_usb_reconfig_period_size(unsigned int base_period_size, unsigned int sample_rate, bool isKaraoke)
 {
-    ALOGD("%s:base_period_size:%d, sample_rate:%d", __func__, base_period_size, sample_rate);
+    ALOGD("%s:base_period_size:%d, sample_rate:%d, isKaraoke:%d", __func__, base_period_size, sample_rate, isKaraoke);
     if (0 == base_period_size || 0 == sample_rate) {
         return base_period_size;
     }
 
-    unsigned int period_us = property_get_int32("ro.vendor.audio.usb.period_us", USB_DEFAULT_PERIOD_US);
+    unsigned int period_us = 0;
+    if (!isKaraoke) {
+        period_us = property_get_int32("ro.vendor.audio.usb.period_us", USB_DEFAULT_PERIOD_US);
+    } else {
+        period_us = property_get_int32("ro.vendor.audio.usb.karaoke.period_us", USB_KARAOKE_DEFAULT_PERIOD_US);
+    }
     unsigned int num_sample_frames = ((uint64_t)sample_rate * period_us) / 1000000;
     if (num_sample_frames < base_period_size) {
         num_sample_frames = base_period_size;
