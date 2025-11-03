@@ -668,6 +668,7 @@ struct aml_audio_device {
     void *mpegh_ui_persistencemem;
     int mpegh_ui_persistencememsize;
     void *mpegh_base64_encode_mem;
+    pthread_mutex_t mpegh_uimanager_lock;
     char first_preferred_lang[4];
     char second_preferred_lang2[4];
     pcm_record_delay_t aml_pcm_record_delay;

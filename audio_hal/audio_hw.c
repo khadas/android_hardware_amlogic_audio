@@ -7809,7 +7809,9 @@ ssize_t out_write_new(struct audio_stream_out *stream,
                     if (get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
                         aml_dump_audio_bitstreams(AML_MPEGH_UIMANAGER_INPUT_FILE_DUMP_DIR, tmpABuffer->pData, tmpABuffer->size);
                     }
+                    pthread_mutex_lock(&adev->mpegh_uimanager_lock);
                     int val = aml_mpegh_uimanager_process(stream, tmpABuffer, &asiupdate);
+                    pthread_mutex_unlock(&adev->mpegh_uimanager_lock);
                     if (val != 0) {
                         AM_LOGE("aml_mpegh_uimanager_process error");
                         break;
@@ -8564,6 +8566,8 @@ static int adev_close(hw_device_t *device)
     aml_destroy_stream_manager(adev);
     pthread_mutex_destroy(&adev->streamList_MutexLock);
     pthread_mutex_destroy(&adev->bt_output.lock);
+    pthread_mutex_destroy(&adev->mpegh_uimanager_lock);
+
 
     destroy_async_write_thread();
     aml_deinit_zero_detect_list(&adev->zero_data_detect_list);
@@ -9327,6 +9331,10 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
     if (pthread_mutex_init(&adev->streamList_MutexLock, NULL)) {
         AM_LOGE(" pthread_mutex_init(streamList_MutexLock) failed");
+        goto Err_init_MuteLock;
+    }
+    if (pthread_mutex_init(&adev->mpegh_uimanager_lock, NULL)) {
+        AM_LOGE(" pthread_mutex_init(mpegh_uimanager_lock) failed");
         goto Err_init_MuteLock;
     }
 

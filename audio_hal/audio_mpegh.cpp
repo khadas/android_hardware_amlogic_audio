@@ -58,7 +58,7 @@ int base64_encode(const unsigned char* input, int input_length, struct aml_audio
     int enc_len = 4 * ((input_length + 2) / 3);
     adev->mpegh_base64_encode_mem = aml_audio_realloc(adev->mpegh_base64_encode_mem, enc_len + 1);
     char * enc_buf = (char*)adev->mpegh_base64_encode_mem;
-    int i, j = 0;
+    int i = 0, j = 0;
 
     for (i; i < input_length; i += 3) {
         int val = (input[i] << 16);
@@ -304,6 +304,7 @@ int aml_uimanager_close(struct aml_audio_device *adev, void *handle)
         aml_dump_audio_bitstreams("/data/vendor/audiohal/mpegh_ui_persistency.txt", adev->mpegh_ui_persistencemem, adev->mpegh_ui_persistencememsize);
     }
     aml_mpegh_uimanager_close(uioper);
+    uioper = NULL;
     return 0;
 }
 
@@ -321,9 +322,18 @@ int set_MPEGH_parameters(struct aml_audio_device *adev, struct str_parms *parms)
     //set persistency ctx
     if (str_parms_has_key(parms, "mpegh_persistency_ctx")) {
         char *mpegh_persictency_buf = (char *)aml_audio_calloc(1, (BASE64_BUFSIZE + 1));
+        aml_stream_out * aml_out = aml_get_main_active_stream(AUDIO_FORMAT_MPEGH);
         ret = str_parms_get_str(parms, "mpegh_persistency_ctx", mpegh_persictency_buf, (BASE64_BUFSIZE + 1));
         if (ret >= 0) {
-            ret = aml_mpegh_savepersistencememory(adev, (void*)mpegh_persictency_buf, BASE64_BUFSIZE);
+            if (aml_out) {
+                pthread_mutex_lock(&adev->mpegh_uimanager_lock);
+                aml_mpegh_uimanager_close(aml_out->mpegh_uimanager_handle);
+                aml_out->mpegh_uimanager_handle = NULL;
+                ret = aml_mpegh_savepersistencememory(adev, (void*)mpegh_persictency_buf, BASE64_BUFSIZE);
+                pthread_mutex_unlock(&adev->mpegh_uimanager_lock);
+            } else {
+                ret = aml_mpegh_savepersistencememory(adev, (void*)mpegh_persictency_buf, BASE64_BUFSIZE);
+            }
             AM_LOGD("set mpegh persistency ctx:, ret:%d", ret);
         }
         aml_audio_free(mpegh_persictency_buf);
