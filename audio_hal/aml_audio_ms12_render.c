@@ -405,6 +405,11 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                     aml_out->hal_dec_pcm_format = dec_pcm_data->data_format;
                     aml_audio_ms12_process_wrapper(stream, dec_data, dec_pcm_data->data_len);
                 }
+
+                if ((aml_out->hal_format & AUDIO_FORMAT_IAMF) == AUDIO_FORMAT_IAMF && dec_used_size > 0 && !aml_out->hw_sync_mode) {
+                    return_bytes = dec_used_size;
+                    break;
+                }
             } while ((left_bytes > 0) || aml_dec->fragment_left_size);
         }
     }

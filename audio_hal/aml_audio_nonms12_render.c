@@ -796,6 +796,11 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 }
             }
             memset(outPcmBuffer, 0, sizeof(aml_audio_buffer_t));
+
+            if ((aml_out->hal_format & AUDIO_FORMAT_IAMF) == AUDIO_FORMAT_IAMF && dec_used_size > 0 && !aml_out->hw_sync_mode) {
+                return_bytes = dec_used_size;
+                break;
+            }
         } while ((left_bytes > 0) || aml_dec->fragment_left_size || try_again);
     }
 

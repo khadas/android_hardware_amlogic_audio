@@ -6855,8 +6855,6 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         need_reconfig_output = false;
     }
 
-    aml_out->input_bytes_size += write_bytes;
-
     /*
      *when disable_pcm_mixing is true, the 7.1ch DD+ could not be process with Dolby MS12
      *the HDMI-In or Spdif-In is special with IEC61937 format, other input need packet with spdif-encoder.
@@ -6878,8 +6876,6 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     } else {
         ret = aml_audio_nonms12_render(stream, abuffer);
     }
-
-
     if (write_bytes > 0 && aml_out->streamType == STREAM_PCM_HWSYNC && !aml_out->is_insert_zero_data) {
         if (eDolbyMS12Lib == adev->dolby_lib_type) {
             audio_one_shot_timer_start(aml_out->timer_id, AML_HWSYNC_STREAM_TIMER_RENDER_DELAY);
@@ -6903,6 +6899,11 @@ exit:
         }
     }
 
+    if ((aml_out->hal_format & AUDIO_FORMAT_IAMF) == AUDIO_FORMAT_IAMF && ret > 0) {
+        return_bytes = ret;
+        write_bytes = ret;
+    }
+    aml_out->input_bytes_size += write_bytes;
     if (adev->debug_flag) {
         int64_t leave_time_us = aml_audio_get_systime();
         ALOGI("%s return %d!, cost time %d ms\n", __FUNCTION__, return_bytes, (int)((leave_time_us - enter_time_us)/1000LL));
