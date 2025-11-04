@@ -36,6 +36,7 @@ cc_library {
         "libutils",
         "liblog",
         "libamaudioutils_boot",
+        "libtinyalsa",
     ],
     include_dirs: [
         "hardware/amlogic/audio/utils/include",
