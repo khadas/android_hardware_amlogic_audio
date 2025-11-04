@@ -6055,6 +6055,12 @@ int do_output_standby_l(struct audio_stream *stream)
             aml_audio_spdifout_stop(out->spdifout2_handle);
             //out->spdifout2_handle = NULL;
         }
+
+        //release alsa device of out stream for bypass ms12 case.
+        //for example tunnel play 96k aac stream.
+        if (out->switch_nonms12_check) {
+            aml_alsa_output_close((struct audio_stream_out *)out);
+        }
     }
 
     out->stream_status = STREAM_STANDBY;
