@@ -8687,7 +8687,7 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
             aml_dev->spdif_enable,
             aml_dev->spdif_coexist_other
             );
-        if (aml_dev->spdif_enable && ((outport == OUTPORT_SPEAKER && aml_dev->spdif_coexist_other) || (outport == OUTPORT_SPDIF))) {
+        if (aml_dev->spdif_enable && (((outport == OUTPORT_SPEAKER || outport == OUTPORT_HEADPHONE) && aml_dev->spdif_coexist_other) || (outport == OUTPORT_SPDIF))) {
             if (!is_float_equal(pre_sink_gain, 0.0) && is_float_equal(cur_sink_gain, 0.0)) {
                 set_output_device_mute(aml_dev, AUDIO_DEVICE_OUT_SPDIF, true, true);
             }
