@@ -6345,6 +6345,11 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
 
         if (!is_bypass_dolbyms12(stream) && (reset_decoder == true)) {
             pthread_mutex_lock(&adev->lock);
+            if (eDolbyMS12Lib != adev->dolby_lib_type || adev->switching_dolby_lib) {
+                ALOGI("%s dolby lib is changing", __func__);
+                pthread_mutex_unlock(&adev->lock);
+                return;
+            }
             if (!ms12->dolby_ms12_enable) {
                 adev_ms12_prepare((struct audio_hw_device *)adev);
             }
@@ -6872,7 +6877,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
          * Need config MS12 if its not enabled.
          * Since MS12 is essential for main input.
          */
-        if (!adev->ms12.dolby_ms12_enable && !is_bypass_dolbyms12(stream)) {
+        if (!adev->ms12.dolby_ms12_enable && !is_bypass_dolbyms12(stream) && !adev->switching_dolby_lib) {
             ALOGI("ms12 is not enabled, reconfig it");
             need_reconfig_output = true;
             need_reset_decoder = true;
