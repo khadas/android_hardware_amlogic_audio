@@ -46,6 +46,7 @@
 #include "audio_usb_hal.h"
 #include "aml_malloc_debug.h"
 #include "aml_android_utils.h"
+#include "aml_audio_resample_manager.h"
 
 static void stream_lock_init(struct stream_lock *lock) {
     pthread_mutex_init(&lock->lock, (const pthread_mutexattr_t *) NULL);

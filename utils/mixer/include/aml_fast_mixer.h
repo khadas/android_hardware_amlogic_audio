@@ -25,6 +25,7 @@
 #include <audio_data_process.h>
 #include "aml_audio_resample_manager.h"
 #include "aml_alsa_mixer.h"
+#include "aml_hwmixer_handle.h"
 
 typedef enum AML_FAST_MIX_TYPE {
     AML_FAST_MIX_TYPE_SW = 0,
