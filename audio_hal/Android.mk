@@ -190,6 +190,7 @@ include $(BUILD_PREBUILT)
         libbase \
         libfmq \
         libamlaudiomixer \
+        libaudiofoundation \
         libprocessgroup
 
     LOCAL_STATIC_LIBRARIES += \

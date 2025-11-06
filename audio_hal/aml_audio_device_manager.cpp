@@ -19,16 +19,17 @@
 
 #include <system/audio.h>
 
-#include <unordered_set>
 #include <string>
-
+#include <media/AudioContainers.h>
 #include "aml_audio_device_manager.h"
 extern "C" {
 #include "audio_hw.h"
 #include "audio_hw_utils.h"
 }
 using namespace std;
-
+using android::DeviceTypeSet;
+using android::deviceTypesToBitMask;
+using android::deviceTypesToString;
 
 int32_t aml_audio_device_create(void** ppHandle) {
     R_CHECK_POINTER_LEGAL(-1, ppHandle,);
@@ -36,14 +37,14 @@ int32_t aml_audio_device_create(void** ppHandle) {
         AM_LOGE("the device has been created.");
         return -1;
     }
-    *ppHandle = new std::unordered_set<audio_devices_t>();
+    *ppHandle = new DeviceTypeSet();
     return 0;
 }
 
 int32_t aml_audio_device_destroy(void** ppHandle) {
     R_CHECK_POINTER_LEGAL(-1, ppHandle,);
     R_CHECK_POINTER_LEGAL(-1, *ppHandle, "the device has been destroyed.");
-    unordered_set<audio_devices_t>* pDevSet = static_cast<unordered_set<audio_devices_t>*>(*ppHandle);
+    DeviceTypeSet* pDevSet = static_cast<DeviceTypeSet*>(*ppHandle);
     *ppHandle = NULL;
     delete pDevSet;
     return 0;
@@ -51,30 +52,30 @@ int32_t aml_audio_device_destroy(void** ppHandle) {
 
 int32_t aml_audio_device_add(void* pHandle, audio_devices_t device) {
     R_CHECK_POINTER_LEGAL(-1, pHandle,);
-    unordered_set<audio_devices_t>* pDevSet = static_cast<unordered_set<audio_devices_t>*>(pHandle);
+    DeviceTypeSet* pDevSet = static_cast<DeviceTypeSet*>(pHandle);
     pDevSet->insert(device);
     return 0;
 }
 
 int32_t aml_audio_device_remove(void* pHandle, audio_devices_t device) {
     R_CHECK_POINTER_LEGAL(-1, pHandle,);
-    unordered_set<audio_devices_t>* pDevSet = static_cast<unordered_set<audio_devices_t>*>(pHandle);
+    DeviceTypeSet* pDevSet = static_cast<DeviceTypeSet*>(pHandle);
     pDevSet->erase(device);
     return 0;
 }
 
 bool aml_audio_device_contains(void* pHandle, audio_devices_t device) {
     R_CHECK_POINTER_LEGAL(false, pHandle,);
-    unordered_set<audio_devices_t>* pDevSet = static_cast<unordered_set<audio_devices_t>*>(pHandle);
+    DeviceTypeSet* pDevSet = static_cast<DeviceTypeSet*>(pHandle);
     return pDevSet->find(device) != pDevSet->end();
 }
 
 bool aml_audio_device_contains_all(void* pHandle, void* pTargetHandle) {
     R_CHECK_POINTER_LEGAL(false, pHandle,);
     R_CHECK_POINTER_LEGAL(false, pTargetHandle,);
-    unordered_set<audio_devices_t>* pDevSet1 = static_cast<unordered_set<audio_devices_t>*>(pHandle);
-    unordered_set<audio_devices_t>* pTargetDevSet = static_cast<unordered_set<audio_devices_t>*>(pTargetHandle);
-    if (pTargetDevSet->size() == 0) {
+    DeviceTypeSet* pDevSet1 = static_cast<DeviceTypeSet*>(pHandle);
+    DeviceTypeSet* pTargetDevSet = static_cast<DeviceTypeSet*>(pTargetHandle);
+    if (pTargetDevSet->empty()) {
         AM_LOGW("target devices size is 0, return false");
         return false;
     }
@@ -89,24 +90,16 @@ bool aml_audio_device_contains_all(void* pHandle, void* pTargetHandle) {
 bool aml_audio_device_equal(void* pHandle1, void* pHandle2) {
     R_CHECK_POINTER_LEGAL(false, pHandle1,);
     R_CHECK_POINTER_LEGAL(false, pHandle2,);
-    unordered_set<audio_devices_t>* pDevSet1 = static_cast<unordered_set<audio_devices_t>*>(pHandle1);
-    unordered_set<audio_devices_t>* pDevSet2 = static_cast<unordered_set<audio_devices_t>*>(pHandle2);
-    if (pDevSet1->size() != pDevSet2->size()) {
-        return false;
-    }
-    for (const audio_devices_t& elem : *pDevSet1) {
-        if (pDevSet2->find(elem) == pDevSet2->end()) {
-            return false;
-        }
-    }
-    return true;
+    DeviceTypeSet* pDevSet1 = static_cast<DeviceTypeSet*>(pHandle1);
+    DeviceTypeSet* pDevSet2 = static_cast<DeviceTypeSet*>(pHandle2);
+    return (*pDevSet1 == *pDevSet2);
 }
 
 int32_t aml_audio_device_assign(void* pHandle1Dst, void* pHandleSrc) {
     R_CHECK_POINTER_LEGAL(-1, pHandle1Dst,);
     R_CHECK_POINTER_LEGAL(-1, pHandleSrc,);
-    unordered_set<audio_devices_t>* pDevSetDst = static_cast<unordered_set<audio_devices_t>*>(pHandle1Dst);
-    unordered_set<audio_devices_t>* pDevSetSrc = static_cast<unordered_set<audio_devices_t>*>(pHandleSrc);
+    DeviceTypeSet* pDevSetDst = static_cast<DeviceTypeSet*>(pHandle1Dst);
+    DeviceTypeSet* pDevSetSrc = static_cast<DeviceTypeSet*>(pHandleSrc);
     pDevSetDst->clear();
     pDevSetDst->insert(pDevSetSrc->begin(), pDevSetSrc->end());
     return 0;
@@ -114,36 +107,30 @@ int32_t aml_audio_device_assign(void* pHandle1Dst, void* pHandleSrc) {
 
 audio_devices_t aml_audio_device_to_mask(void* pHandle) {
     R_CHECK_POINTER_LEGAL(AUDIO_DEVICE_NONE, pHandle,);
-    unordered_set<audio_devices_t>* pDevSet = static_cast<unordered_set<audio_devices_t>*>(pHandle);
-
-    int32_t allDevice = 0;
-    for (const audio_devices_t& device : *pDevSet) {
-        allDevice |= device;
-    }
-    return (audio_devices_t)allDevice;
+    DeviceTypeSet* pDevSet = static_cast<DeviceTypeSet*>(pHandle);
+    return deviceTypesToBitMask(*pDevSet);
 }
 
 audio_devices_t aml_audio_device_get_one_ext_device(void* pHandle) {
     R_CHECK_POINTER_LEGAL(AUDIO_DEVICE_OUT_SPEAKER, pHandle,);
-    unordered_set<audio_devices_t>* pDevSet = static_cast<unordered_set<audio_devices_t>*>(pHandle);
-    if (pDevSet->size() == 0) {
+    DeviceTypeSet pDevSet = *static_cast<DeviceTypeSet*>(pHandle);
+    if (pDevSet.empty()) {
         return AUDIO_DEVICE_OUT_SPEAKER;
-    } else if (pDevSet->size() == 1) {
-        if (*(pDevSet->begin()) == AUDIO_DEVICE_OUT_FM) {
+    } else if (pDevSet.size() == 1) {
+        if (*pDevSet.begin() == AUDIO_DEVICE_OUT_FM) {
             return AUDIO_DEVICE_OUT_SPEAKER;
         } else {
-            return *(pDevSet->begin());
+            return *pDevSet.begin();
         }
-    } else if (pDevSet->size() == 2) {
-        unordered_set<audio_devices_t> temp(*pDevSet);
-        if (aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_SPDIF)) {
-            temp.erase(AUDIO_DEVICE_OUT_SPDIF);
-            return *(temp.begin());
-        } else if (aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_HDMI)) {
+    } else if (pDevSet.size() == 2) {
+        if (aml_audio_device_contains(&pDevSet, AUDIO_DEVICE_OUT_SPDIF)) {
+            pDevSet.erase(AUDIO_DEVICE_OUT_SPDIF);
+            return *pDevSet.begin();
+        } else if (aml_audio_device_contains(&pDevSet, AUDIO_DEVICE_OUT_HDMI)) {
             // Hdmitx does not coexist with other devices, if there is coexist hdmitx
             // in cur_devices, use the another device.
-            temp.erase(AUDIO_DEVICE_OUT_HDMI);
-            return *(temp.begin());
+            pDevSet.erase(AUDIO_DEVICE_OUT_HDMI);
+            return *pDevSet.begin();
         } else {
             AM_LOGW("two devices now, return default speaker.");
             return AUDIO_DEVICE_OUT_SPEAKER;
@@ -151,7 +138,7 @@ audio_devices_t aml_audio_device_get_one_ext_device(void* pHandle) {
     } else {
         char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
         AM_LOGW("devices nums:%zu invalid, devices:%s, return default speaker.",
-            pDevSet->size(), aml_audio_device_to_string(pHandle, strBuf));
+            pDevSet.size(), aml_audio_device_to_string(&pDevSet, strBuf));
     }
     return AUDIO_DEVICE_OUT_SPEAKER;
 }
@@ -161,7 +148,7 @@ audio_devices_t aml_audio_device_get_one_ext_device(void* pHandle) {
 // Always call : operator new(unsigned int) -> je_malloc,
 // Replace by C style function, to save tiny/poor cpu loading.
 audio_devices_t aml_audio_device_get_one_bt_device(void* pHandle) {
-    const vector<audio_devices_t> btDevices = {
+    const std::vector<audio_devices_t> btDevices = {
         AUDIO_DEVICE_OUT_BLUETOOTH_A2DP,
         AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES,
         AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER,
@@ -211,13 +198,13 @@ enum OUT_PORT aml_audio_device_get_single_device(void* pHandle) {
 
 int32_t aml_audio_device_get_size(void* pHandle) {
     R_CHECK_POINTER_LEGAL(0, pHandle,);
-    return static_cast<unordered_set<audio_devices_t>*>(pHandle)->size();
+    return static_cast<DeviceTypeSet*>(pHandle)->size();
 }
 
 const char* aml_audio_device_to_string(void* pHandle, char* strBuf) {
     R_CHECK_POINTER_LEGAL("strBuf is NULL", strBuf,);
     R_CHECK_POINTER_LEGAL("Invalid device handle", pHandle,);
-    unordered_set<audio_devices_t>* pDevSet = static_cast<unordered_set<audio_devices_t>*>(pHandle);
+    DeviceTypeSet* pDevSet = static_cast<DeviceTypeSet*>(pHandle);
     string tempStr = "";
     for (audio_devices_t device : *pDevSet) {
         tempStr += audioDevType2Str(device);
@@ -247,22 +234,15 @@ void aml_audio_output_routing(struct aml_audio_device* adev, void* output_device
     char str2Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     AM_LOGI("routing: %s -> %s", aml_audio_device_to_string(adev->cur_out_devices, str1Buf),
         aml_audio_device_to_string(output_device, str2Buf));
-    unordered_set<audio_devices_t>* pPreDev = static_cast<unordered_set<audio_devices_t>*>(adev->cur_out_devices);
-    unordered_set<audio_devices_t>* pCurDev = static_cast<unordered_set<audio_devices_t>*>(output_device);
-    void* temp_devices = NULL;
-    aml_audio_device_create(&temp_devices);
-    unordered_set<audio_devices_t>* pTempDev = static_cast<unordered_set<audio_devices_t>*>(temp_devices);
-    for (audio_devices_t device : *pPreDev) {
-        aml_audio_device_add(temp_devices, device);
-    }
-    for (audio_devices_t device : *pTempDev) {
+    DeviceTypeSet* pPreDev = static_cast<DeviceTypeSet*>(adev->cur_out_devices);
+    DeviceTypeSet* pCurDev = static_cast<DeviceTypeSet*>(output_device);
+    DeviceTypeSet tempPrevDevices = *pPreDev;
+    for (const audio_devices_t& device : tempPrevDevices) {
         if (pCurDev->find(device) == pCurDev->end()) {
             aml_audio_outport_enable(adev, device, false);
         }
     }
-    aml_audio_device_destroy(&temp_devices);
-
-    for (audio_devices_t device : *pCurDev) {
+    for (const audio_devices_t& device : *pCurDev) {
         if (pPreDev->find(device) == pPreDev->end()) {
             aml_audio_outport_enable(adev, device, true);
         }
