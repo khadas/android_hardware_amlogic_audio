@@ -1424,7 +1424,9 @@ void *audio_dtv_patch_output_threadloop(void *data)
             aml_out->audio_stream_ease->start_volume   = 0.0;
             aml_out->audio_stream_ease->target_volume  = 0.0;
         }
-        tv_set_ease(aml_out, EaseIn);
+
+        if (!dtv_audio_info->tv_mute)
+            tv_set_ease(aml_out, EaseIn);
     }
 
     AM_LOGI("path_index %d create a output stream %p success now!!!\n ", dtv_audio_info->demux_id, stream_out);
