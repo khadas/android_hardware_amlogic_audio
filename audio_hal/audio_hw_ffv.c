@@ -35,7 +35,7 @@ int sound_trigger_open(struct aml_stream_in *in, unsigned int port, unsigned int
     int ret;
 
     unsigned int alsa_device = alsa_device_update_pcm_index_dsp(port, CAPTURE);
-    ret = send_pcm_open_config_dsp(card, alsa_device, PCM_IN | PCM_NONEBLOCK, &in->config);
+    ret = send_pcm_open_config_dsp(card, alsa_device, PCM_IN | PCM_NONBLOCK, &in->config);
     if (ret) {
         ALOGE("%s: send pcm open config fail", __func__);
         return -EIO;
