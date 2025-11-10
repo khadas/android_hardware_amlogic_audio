@@ -988,13 +988,24 @@ dtvsync_queue:
 
             if (dtv_audio_info->playback_mode == NORMAL_MODE) {
                 audio_queue_info.isworkingchannel = true;
+                if (Dtvsync->playback_mode == CACHE_MODE) {
+                     bool alsa_status = true;
+                     aml_dtvsync_setParameter(Dtvsync, MEDIASYNC_KEY_ALSAREADY, &alsa_status);
+                     ALOGI("playback mode switch from %d to %d", Dtvsync->playback_mode, dtv_audio_info->playback_mode);
+                     Dtvsync->playback_mode = dtv_audio_info->playback_mode;
+                }
             } else {
                 audio_queue_info.isworkingchannel = false;
+                if (Dtvsync->playback_mode == NORMAL_MODE) {
+                    aml_dtvsync_reset(Dtvsync);
+                    ALOGI("playback mode switch from %d to %d", Dtvsync->playback_mode, dtv_audio_info->playback_mode);
+                    Dtvsync->playback_mode = dtv_audio_info->playback_mode;
+                }
                 if (dtv_package->pts) {
                     audio_queue_info.duration = (int)(dtv_audio_instance->last_queue_es_apts - dtv_package->pts);
                 }
                 if (!dtv_package_is_empty(dtv_audio_instance->dtv_package_list)) {
-                   dtv_package_list_flush(dtv_audio_instance->dtv_package_list);
+                    dtv_package_list_flush(dtv_audio_instance->dtv_package_list);
                 }
             }
             audio_queue_info.tunit = MEDIASYNC_UNIT_PTS;
@@ -1603,6 +1614,7 @@ static void set_dtv_audio_mediasync(aml_dtvsync_t *dtvsync, aml_dtv_audiopara_t 
            AM_LOGI("mediasync create failed\n");
        else {
            dtvsync->mediasync_id = dtv_audio_info->media_sync_id;
+           dtvsync->playback_mode = dtv_audio_info->playback_mode;
            ALOGI("path_id:%d,dtvsync media_sync_id=%d, init cur_outapts: %" PRId64 "\n", path_id, dtvsync->mediasync_id, dtvsync->cur_outapts);
            mediasync_wrap_setParameter(dtvsync->mediasync, MEDIASYNC_KEY_ISOMXTUNNELMODE, &audio_sync_mode);
            mediasync_wrap_bindInstance(dtvsync->mediasync, dtvsync->mediasync_id, MEDIA_AUDIO);

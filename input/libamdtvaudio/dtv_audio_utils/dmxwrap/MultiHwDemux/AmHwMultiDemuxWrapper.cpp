@@ -66,6 +66,7 @@ static void getAudioEsData(AmHwMultiDemuxWrapper* mDemuxWrapper, int fid, const 
        ALOGE("invalid mDemuxWrapper %p data %p", mDemuxWrapper, data);
        return;
     }
+    int es_data_len = 0;
     mEsDataInfo* mEsData = (mEsDataInfo*)aml_audio_malloc(sizeof(mEsDataInfo));;
     if (!mEsData) {
         return;
@@ -82,7 +83,7 @@ static void getAudioEsData(AmHwMultiDemuxWrapper* mDemuxWrapper, int fid, const 
            aml_audio_free(mEsData);
            return;
         }
-        mEsData->size = es_header->len;
+        es_data_len = mEsData->size = es_header->len;
         mEsData->pts = es_header->pts;
         mEsData->pts_dts_flag = es_header->pts_dts_flag;
         ALOGV("es_header->pts_dts_flag %0x",es_header->pts_dts_flag);
@@ -101,7 +102,7 @@ static void getAudioEsData(AmHwMultiDemuxWrapper* mDemuxWrapper, int fid, const 
     {
         //TSPMutex::Autolock l(mDemuxWrapper->mAudioEsDataQueueLock);
         mDemuxWrapper->queueEsData(mDemuxWrapper->mAudioEsDataQueue,mEsData);
-        mDemuxWrapper->mDemuxEsDataCacheSize += mEsData->size;
+        mDemuxWrapper->mDemuxEsDataCacheSize += es_data_len;
         //ALOGI("mDemuxWrapper->mDemuxEsDataCacheSize %d mDemuxWrapper %p",mDemuxWrapper->mDemuxEsDataCacheSize,mDemuxWrapper);
         if (mDemuxWrapper->mDemuxEsDataCacheSize >= mDemuxWrapper->mDemuxEsDataCacheMaxThreshold) {
             ALOGW("mDemuxEsDataCacheSize : %d > mDemuxEsDataCacheMaxThreshold %d, too much data, clear it.", mDemuxWrapper->mDemuxEsDataCacheSize, mDemuxWrapper->mDemuxEsDataCacheMaxThreshold);

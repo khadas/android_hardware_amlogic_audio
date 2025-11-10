@@ -66,6 +66,7 @@ typedef struct  aml_dtvsync {
     pthread_mutex_t ms_lock;
     uint64_t last_package_pts;
     uint64_t last_lookup_apts;
+    int playback_mode;
 } aml_dtvsync_t;
 
 void* aml_dtvsync_create(aml_dtvsync_t *p_dtvsync);

@@ -262,6 +262,11 @@ bool aml_dtvsync_audioprocess(aml_dtvsync_t *p_dtvsync, int64_t apts, int64_t cu
     bool ret = false;
     if (p_dtvsync) {
         pthread_mutex_lock(&p_dtvsync->ms_lock);
+        if (p_dtvsync->playback_mode == CACHE_MODE) {
+            ALOGW("CACHE_MODE should not output");
+            pthread_mutex_unlock(&p_dtvsync->ms_lock);
+            return false;
+        }
         ret = mediasync_wrap_AudioProcess(p_dtvsync->mediasync, apts, cur_apts, tunit, asyncPolicy);
 #if 0
      if (property_get_bool("vendor.dtv.audio.debug.audiopolicy", false)) {
