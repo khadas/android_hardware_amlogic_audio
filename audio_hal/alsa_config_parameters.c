@@ -176,7 +176,7 @@ static void get_mpegh_hardware_config_parameters(
     hardware_config->format = PCM_FORMAT_S16_LE;
     hardware_config->rate = rate;
     hardware_config->period_count = PLAYBACK_PERIOD_COUNT;
-    hardware_config->period_size = PERIOD_SIZE * 2;
+    hardware_config->period_size = PERIOD_SIZE * 3 * 2;
     hardware_config->start_threshold = hardware_config->period_size * hardware_config->period_count / 2;
     hardware_config->avail_min = 0;
 
