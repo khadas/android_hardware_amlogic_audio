@@ -1045,9 +1045,9 @@ static void* audio_type_parse_threadloop(void *data)
                         AM_LOGW("overflow buffer read_cnt:%d ret:%d period_bytes:%d need:%d", read_back, ret, audio_type_status->period_bytes, read_bytes);
                         read_back = audio_type_status->period_bytes;
                     } else {
-                        read_back += pcm_frames_to_bytes(audio_type_status->in, ret);;
+                        read_back += pcm_frames_to_bytes(audio_type_status->in, ret);
                     }
-                } else if (ret != -EAGAIN) {
+                } else if (errno != EAGAIN) {
                     ALOGD("%s:%d, pcm_read fail, ret:%#x, error info:%s",
                         __func__, __LINE__, ret, strerror(errno));
                     memset(audio_type_status->parse_buffer + 3, 0, read_bytes);

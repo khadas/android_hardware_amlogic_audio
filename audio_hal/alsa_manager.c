@@ -753,7 +753,7 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
             int ret_bytes = pcm_frames_to_bytes(pcm_handle, ret);
 
             if (get_debug_value(AML_DUMP_AUDIOHAL_IN) && pcm_handle != NULL) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/alsa_read.raw", buffer, ret_bytes);
+                aml_dump_audio_bitstreams("/data/vendor/audiohal/alsa_read.raw", (char *)buffer + read_bytes, ret_bytes);
             }
 
             nodata_count = 0;
@@ -762,7 +762,7 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
                 in->tv_param.patch->data_read_from_alsa += ret_bytes;
             ALOGV("pcm_handle:%p, ret:%d read_bytes:%zu, bytes:%zu ",
             pcm_handle, ret, read_bytes, bytes);
-        } else if (ret != -EAGAIN) {
+        } else if (errno != EAGAIN) {
             ALOGD("%s:%d, pcm_read fail, ret:%#x, error info:%s",
                 __func__, __LINE__, ret, strerror(errno));
             memset((void*)buffer,0,bytes);
