@@ -2830,7 +2830,7 @@ ssize_t out_write_dtv_stream_for_tunerframework(struct audio_stream_out *stream,
                 /*when switch to ad track, audio hal receive AUDIO_BROADCAST_AUDIO_DESCRIPTION event,
                 AUDIO_BROADCAST_AUDIO_DESCRIPTION means   dtv ad info changed, need enable ad function*/
                 if (current_metadata_unit->stream_id != 0) {
-                    if ((current_metadata_unit->stream_id & 0xff) != dmx_info->ad_pid) {
+                    if ((current_metadata_unit->stream_id & 0xffff) != dmx_info->ad_pid) {
                         AM_LOGI("stream_id  %d ad_pid %d", current_metadata_unit->stream_id, dmx_info->ad_pid);
                         int  dmx_id  = (current_metadata_unit->stream_id >> 16)& 0xF;//demux id
                         dmx_info->ad_pid = current_metadata_unit->stream_id & 0xFFFF;
