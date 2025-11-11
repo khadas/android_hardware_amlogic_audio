@@ -2580,6 +2580,9 @@ int android_fmt_convert_to_dmx_fmt(audio_format_t android_fmt) {
             return ACODEC_FMT_AC4;
         case AUDIO_FORMAT_DRA:
             return ACODEC_FMT_DRA;
+        case AUDIO_FORMAT_DTS_HD:
+        case AUDIO_FORMAT_DTS:
+            return ACODEC_FMT_DTS;
         default:
             return ACODEC_FMT_NULL;
     }
