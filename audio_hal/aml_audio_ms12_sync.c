@@ -1311,12 +1311,20 @@ static int get_nonms12_output_latency(audio_format_t output_format, bool is_show
         prop_name = AVSYNC_NONMS12_STB_DDPOUT_LATENCY_PROPERTY;
         break;
     }
+    case AUDIO_FORMAT_MPEGH:
+    case AUDIO_FORMAT_MPEGH_BL_L3:
+    case AUDIO_FORMAT_MPEGH_BL_L4:
+    case AUDIO_FORMAT_MPEGH_LC_L3:
+    case AUDIO_FORMAT_MPEGH_LC_L4: {
+        latency_ms = AVSYNC_NONMS12_STB_MPEGHOUT_LATENCY;
+        prop_name = AVSYNC_NONMS12_STB_MPEGHOUT_LATENCY_PROPERTY;
+        break;
+    }
     default:
         break;
     }
 
     latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
-
     return latency_ms;
 }
 

@@ -247,10 +247,12 @@
 #define  AVSYNC_NONMS12_STB_PCMOUT_LATENCY                     (0)
 #define  AVSYNC_NONMS12_STB_DDOUT_LATENCY                      (0)
 #define  AVSYNC_NONMS12_STB_DDPOUT_LATENCY                     (-15) //through HDMI,  target is [-40, 40]
+#define  AVSYNC_NONMS12_STB_MPEGHOUT_LATENCY                   (170) ////through HDMI,  target is [-60, 40]
 
 #define  AVSYNC_NONMS12_STB_PCMOUT_LATENCY_PROPERTY            "vendor.media.audio.hal.nonms12.stb.pcmout"
 #define  AVSYNC_NONMS12_STB_DDOUT_LATENCY_PROPERTY             "vendor.media.audio.hal.nonms12.stb.ddout"
 #define  AVSYNC_NONMS12_STB_DDPOUT_LATENCY_PROPERTY            "vendor.media.audio.hal.nonms12.stb.ddpout"
+#define  AVSYNC_NONMS12_STB_MPEGHOUT_LATENCY_PROPERTY          "vendor.media.audio.hal.nonms12.stb.mpeghout"
 
 
 

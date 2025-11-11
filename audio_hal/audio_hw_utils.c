@@ -1455,6 +1455,17 @@ int aml_audio_get_hdmi_latency_offset(audio_format_t source_format,
                   */
                  latency_ms = 45; /*TB44 v1.2, DDP(DDP with Direct), target [-40, 40]*/
              }
+        } else if (is_mpegh_format(source_format)) {//taregt [-60, 40]
+            latency_ms = -70;
+
+            /*Test Procedures for Set-Top-Box Device Profile requirements:
+            A MPEG-H audio sink (soundbar or AVR) that receives MPEG-H bitstream introduces a fixed delay of 250 ms from HDMI
+            input to its acoustics output, while having a (low delay) video passthrough. Therefore, a MPEG-H audio source (like a STB)
+            that outputs MPEG-H bitstream, needs to introduce a 250 ms video delay to compensate for the audio delay introduced
+            by the sink.*/
+            if (is_mpegh_format(sink_format)) {
+                latency_ms = -190;//
+            }
         }
     }
 
