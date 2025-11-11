@@ -77,7 +77,7 @@ struct hfp_module {
     struct pcm *hfp_sco_rx;
     struct pcm *hfp_sco_tx;
     struct pcm *hfp_pcm_rx;
-    struct pcm *hfp_pcm_rx_sub;
+    bool hfp_pcm_rx_sub;
     struct pcm *hfp_pcm_tx;
     float  hfp_volume;
     float  mic_volume;
@@ -128,5 +128,5 @@ extern struct pcm_config pcm_config_hfp;
 extern struct pcm_config pcm_config_hfp_hfp_rx;
 
 bool if_hfp_running(struct aml_stream_out *hfp_out, struct audio_stream_out *stream, size_t bytes);
-bool if_hfp_running_submix(output_port *port, int bytes);
+bool if_hfp_running_submix(bool port_active);
 #endif

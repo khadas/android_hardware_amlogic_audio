@@ -35,7 +35,6 @@
 #include "aml_dump_debug.h"
 #include "aml_audio_spdifout.h"
 #include "tv_patch_ctrl.h"
-#include "aml_hfp.h"
 #include "aml_mmap_audio.h"
 #include "amlAudioMixer.h"
 #include "dolby_lib_api.h"
@@ -395,46 +394,53 @@ int set_inport_padding_size(input_port *port, size_t bytes)
     return 0;
 }
 
-static ssize_t multi_aaudio_input_port_read(input_port *port, void *buffer, int bytes)
+static ssize_t ui_audio_inport_write(input_port *port, const void *buffer __unused, int bytes __unused)
 {
     int ret = 0;
-    void *bufptr = NULL;
-    size_t buflen = 0;
-    size_t copy_bytes = 0;
+    struct audioCfg new_cfg = {0};
     int process_bytes = 0;
+    int write_size_frame = 0;
+    int buffer_burst_num = 0;
     void *mmap_audio_manager = NULL;
     struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
 
-    R_CHECK_POINTER_LEGAL(-EINVAL, port, "");
-    R_CHECK_POINTER_LEGAL(-EINVAL, buffer, "");
-    R_CHECK_POINTER_LEGAL(-EINVAL, adev, "");
+    R_CHECK_POINTER_LEGAL(0, port, "");
+    R_CHECK_POINTER_LEGAL(0, adev, "");
     mmap_audio_manager = adev->mmap_audio_manager;
-    if (!mmap_audio_has_active_client(mmap_audio_manager)) {
-        AM_LOGV("aaudio is inactive");
+    if (mmap_audio_writer_should_standby(mmap_audio_manager)) {
+        AM_LOGV("ui audio is inactive");
         port->port_status = PAUSED;
         return 0;
     } else {
         port->port_status = ACTIVE;
     }
 
-    mmap_audio_process_data(mmap_audio_manager, port->data_buf_frame_cnt);
-    bufptr = port->data;
-    buflen = port->data_len_bytes;
+    mmap_audio_get_burst_info(mmap_audio_manager, &write_size_frame, &buffer_burst_num);
+    if (write_size_frame != port->data_buf_frame_cnt) {
+        AM_LOGE("write_frame don't match inport(%d %zu)", write_size_frame, port->data_buf_frame_cnt);
+        return 0;
+    }
 
-    process_bytes = mmap_audio_merge_data(mmap_audio_manager, &port->cfg, bufptr, buflen);
+    if (mmap_audio_prepare_merge(mmap_audio_manager, &new_cfg) != 0) {
+        AM_LOGE("mmap_audio_prepare_merge fail");
+        return 0;
+    }
+    if (memcmp(&port->cfg, &new_cfg, sizeof(new_cfg))) {
+        AM_LOGI("channelMask update 0x%x -> 0x%x", port->cfg.channelMask, new_cfg.channelMask);
+        memcpy(&port->cfg, &new_cfg, sizeof(new_cfg));
+        ring_buffer_clear(port->r_buf);
+    }
+
+    mmap_audio_process_data(mmap_audio_manager, port->data_buf_frame_cnt);
+    process_bytes = mmap_audio_merge_data_to_rbuffer(mmap_audio_manager, &port->cfg, port->r_buf);
     if (process_bytes > 0) {
         port->consumed_bytes += process_bytes;
-        copy_bytes = process_bytes;
-        if (copy_bytes > bytes) {
-            copy_bytes = bytes;
-        }
-        memcpy(buffer, bufptr, copy_bytes);
     }
-    return copy_bytes;
+    return process_bytes;
 }
 
 
-int multi_aaudio_get_inport_avail_size(input_port *port)
+static int ui_audio_inport_get_avail_size(input_port *port)
 {
     int ret = 0;
     size_t req_buf_bytes = 0;
@@ -449,13 +455,6 @@ int multi_aaudio_get_inport_avail_size(input_port *port)
     R_CHECK_POINTER_LEGAL(-EINVAL, port, "");
     R_CHECK_POINTER_LEGAL(-EINVAL, adev, "");
     mmap_audio_manager = adev->mmap_audio_manager;
-    if (!mmap_audio_has_active_client(mmap_audio_manager)) {
-        AM_LOGV("aaudio is inactive");
-        port->port_status = PAUSED;
-        return 0;
-    } else {
-        port->port_status = ACTIVE;
-    }
 
     mmap_audio_get_burst_info(mmap_audio_manager, &write_size_frame, &buffer_burst_num);
     if (write_size_frame != port->data_buf_frame_cnt) {
@@ -463,27 +462,37 @@ int multi_aaudio_get_inport_avail_size(input_port *port)
         return 0;
     }
 
-    if (mmap_audio_prepare_merge(mmap_audio_manager, &new_cfg, adev->is_netflix) != 0) {
-        AM_LOGE("mmap_audio_prepare_merge fail");
-        return 0;
-    }
-    if (memcmp(&port->cfg, &new_cfg, sizeof(new_cfg))) {
-        AM_LOGI("channelMask update 0x%x -> 0x%x", port->cfg.channelMask, new_cfg.channelMask);
-        memcpy(&port->cfg, &new_cfg, sizeof(new_cfg));
-    }
-
+    // prepare for the data buffer
     req_buf_bytes = write_size_frame * port->cfg.frame_size;
     ret = aml_audio_check_and_realloc((void **)&port->data, &port->data_len_bytes, req_buf_bytes);
     if ((ret != 0) || (port->data == NULL)) {
-        AM_LOGE("allocate aaudio_buf(%zu bytes) failed", req_buf_bytes);
+        AM_LOGE("allocate data buf(%zu bytes) failed", req_buf_bytes);
         return 0;
     }
 
-    return port->data_len_bytes;
+    return get_buffer_read_space(port->r_buf);
 }
 
-uint32_t multi_aaudio_inport_get_latency_frames(input_port *port) {
+uint32_t ui_audio_inport_get_latency_frames(input_port *port) {
     return port->data_buf_frame_cnt;
+}
+
+static bool ui_audio_inport_is_active(input_port *port)
+{
+    void *mmap_audio_manager = NULL;
+    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
+
+    R_CHECK_POINTER_LEGAL(false, port, "");
+    R_CHECK_POINTER_LEGAL(false, adev, "");
+    mmap_audio_manager = adev->mmap_audio_manager;
+    if (mmap_audio_writer_should_standby(mmap_audio_manager)) {
+        AM_LOGV("ui audio is inactive");
+        port->port_status = PAUSED;
+        return false;
+    } else {
+        port->port_status = ACTIVE;
+    }
+    return true;
 }
 
 static void mix_cfg_to_config(struct audio_config *config, const struct audioCfg* cfg)
@@ -510,7 +519,7 @@ input_port *new_input_port(
         audio_output_flags_t flags,
         float volume,
         bool direct_on,
-        bool is_multi_aaudio)
+        bool is_ui_audio)
 {
     input_port *port = NULL;
     struct ring_buffer *ringbuf = NULL;
@@ -538,11 +547,6 @@ input_port *new_input_port(
         goto err_data;
     }
 
-    if (is_multi_aaudio) {
-        enPortType = AML_MIXER_INPUT_PORT_MULTI_AAUDIO;
-        goto multi_aaudio_init;
-    }
-
     ringbuf = aml_audio_calloc(1, sizeof(struct ring_buffer));
     if (!ringbuf) {
         AM_LOGE("no memory");
@@ -552,8 +556,10 @@ input_port *new_input_port(
     struct audio_config aConfig;
     mix_cfg_to_config(&aConfig, audCfg);
     enPortType = get_input_port_type(&aConfig, flags);
-    // system buffer larger than direct to cache more for mixing?
-    if (enPortType == AML_MIXER_INPUT_PORT_PCM_SYSTEM) {
+    if (is_ui_audio) {
+        input_port_rbuf_size = thunk_size * 4;
+    } else if (enPortType == AML_MIXER_INPUT_PORT_PCM_SYSTEM) {
+        // system buffer larger than direct to cache more for mixing?
         input_port_rbuf_size = thunk_size * SYS_BUFF_CNT;
     } else if (AML_MIXER_INPUT_PORT_PCM_DIRECT == enPortType) {
         input_port_rbuf_size = thunk_size * DIRECT_BUFF_CNT;
@@ -579,7 +585,6 @@ input_port *new_input_port(
         port->inport_start_threshold = input_port_rbuf_size * 3 / 4;
     }
 
-multi_aaudio_init:
     port->enInPortType = enPortType;
     //port->format = config->format;
     port->r_buf = ringbuf;
@@ -589,18 +594,20 @@ multi_aaudio_init:
     port->data_len_bytes = thunk_size;
     port->buffer_len_ns = (int64_t)(input_port_rbuf_size / port->cfg.frame_size) * 1000000000LL / port->cfg.sampleRate;
     port->start_threshold_ns = (int64_t)(port->inport_start_threshold / port->cfg.frame_size) * 1000000000LL / port->cfg.sampleRate;
-    if (is_multi_aaudio) {
+    if (is_ui_audio) {
         port->first_read = false;
-        port->read = multi_aaudio_input_port_read;
-        port->write = NULL;
-        port->rbuf_avail = multi_aaudio_get_inport_avail_size;
-        port->get_latency_frames = multi_aaudio_inport_get_latency_frames;
+        port->read = input_port_read;
+        port->write = ui_audio_inport_write;
+        port->rbuf_avail = ui_audio_inport_get_avail_size;
+        port->get_latency_frames = ui_audio_inport_get_latency_frames;
+        port->is_active = ui_audio_inport_is_active;
     } else {
         port->first_read = true;
         port->read = input_port_read;
         port->write = input_port_write;
         port->rbuf_avail = get_inport_avail_size;
         port->get_latency_frames = inport_get_latency_frames;
+        port->is_active = NULL;
     }
     port->port_status = STOPPED;
     port->is_hwsync = false;
@@ -800,17 +807,6 @@ static int output_port_start(output_port *port)
     pcm_cfg.period_size = DEFAULT_PLAYBACK_PERIOD_SIZE;
     pcm_cfg.period_count = DEFAULT_PLAYBACK_PERIOD_CNT;
     pcm_cfg.start_threshold = pcm_cfg.period_size * pcm_cfg.period_count / 2;
-    if (is_aaudio_low_latency_mode() && adev->is_netflix) {
-        pcm_cfg.period_size = LOW_LATENCY_PLAYBACK_NETFLIX_PERIOD_SIZE;
-        pcm_cfg.period_count = LOW_LATENCY_PLAYBACK_NETFLIX_PERIOD_COUNT;
-        pcm_cfg.start_threshold = pcm_cfg.period_size * pcm_cfg.period_count / 2;
-    }
-
-    if (tv_obj->is_gamemode) {
-        pcm_cfg.period_size = LOW_LATENCY_PLAYBACK_PERIOD_SIZE;
-        pcm_cfg.period_count = GAME_MODE_PLAYBACK_PERIOD_COUNT;
-        pcm_cfg.start_threshold = pcm_cfg.period_size * 2;
-    }
 
     port->alsa_buffer_frames = pcm_cfg.period_size * pcm_cfg.period_count;
     //pcm_cfg.stop_threshold = pcm_cfg.period_size * pcm_cfg.period_count - 128;
@@ -1107,6 +1103,7 @@ static ssize_t output_port_write_alsa(output_port *port, void *buffer, int bytes
 {
     int bytes_to_write = bytes;
     int ret = 0;
+    bool request_start = false;
     uint32_t timeout_cnt = 0;
     struct amlAudioMixer *audio_mixer = port->audio_mixer;
     struct tv_private_object *tv_obj = get_tv_object(audio_mixer->adev);
@@ -1118,40 +1115,12 @@ static ssize_t output_port_write_alsa(output_port *port, void *buffer, int bytes
         return bytes;
     }
 
-    /* do hfp related when hfp write, for submix default frame_size 32 */
-    if (if_hfp_running_submix(port, bytes)) {
-        if (port->pcm_handle) {
-            output_port_standby(port);
-            port->pcm_handle = NULL;
-        }
-        usleep(bytes * 1000000 / 32 / 48000);
-        return bytes;
-    }
-
-    if (tv_obj->gamemode_reconfig_alsa) {
-        output_port_close_alsa(port);
+    if (port->pcm_handle == NULL) {
         output_port_start(port);
-        tv_obj->gamemode_reconfig_alsa = false;
-        input_port *in_port = aml_get_inport(audio_mixer->adev);
-        if (in_port) {
-            ring_buffer_reset(in_port->r_buf);
-        }
     }
-
-    if (port->pcm_handle == NULL)
-        output_port_start(port);
 
     if (!port->pcm_handle)
         return bytes;
-
-    if (pcm_is_ready(port->pcm_handle)) {
-        struct snd_pcm_status status;
-
-        pcm_ioctl(port->pcm_handle, SNDRV_PCM_IOCTL_STATUS, &status);
-        if (status.state == PCM_STATE_XRUN) {
-            AM_LOGD("alsa underrun");
-        }
-    }
 
     if (port->pcm_restart) {
         //fix for speaker noise when switch out device from speaker to arc SWPL-228996
@@ -1166,7 +1135,6 @@ static ssize_t output_port_write_alsa(output_port *port, void *buffer, int bytes
         pcm_stop(port->pcm_handle);
         AM_LOGI("restart pcm device for same src");
         port->pcm_restart = false;
-        mixer_reset_virtual_buf(port->audio_mixer, true);
     }
 
     /* hwmixer switch output device if need */
@@ -1176,6 +1144,34 @@ static ssize_t output_port_write_alsa(output_port *port, void *buffer, int bytes
             pcm_stop(port->pcm_handle);                    // 4.stop main stream
             hwmixer_mgr_switch_outdev();                   // 5.switch output device
         }
+    }
+
+    if (pcm_is_ready(port->pcm_handle)) {
+        struct snd_pcm_status status;
+        int delay_frames = 0;
+        int ret2 = 0;
+
+        pcm_ioctl(port->pcm_handle, SNDRV_PCM_IOCTL_STATUS, &status);
+        if (status.state == PCM_STATE_XRUN) {
+            AM_LOGD("alsa underrun");
+        }
+        if (status.state != PCM_STATE_RUNNING && port->alsa_limit_frame > 0) {
+            AM_LOGD("status.state %d, alsa_limit_frame %d", status.state, port->alsa_limit_frame);
+
+            ret2 = pcm_ioctl(port->pcm_handle, SNDRV_PCM_IOCTL_DELAY, &delay_frames);
+            if (ret2 == 0) {
+                if (delay_frames >= port->alsa_limit_frame) {
+                    request_start = true;
+                }
+            }
+        }
+    }
+    port->write_cnt++;
+
+    if (port->write_cnt % 120 == 0) {
+        snd_pcm_sframes_t frames = 0;
+        ret = pcm_ioctl(port->pcm_handle, SNDRV_PCM_IOCTL_DELAY, &frames);
+        ALOGI("%s delay_ms =%ld", __func__, frames/48);
     }
 
     do {
@@ -1232,6 +1228,14 @@ static ssize_t output_port_write_alsa(output_port *port, void *buffer, int bytes
         bytes_to_write -= written;
     } while (bytes_to_write > 0);
 
+    if (request_start) {
+        request_start = false;
+        if (pcm_start(port->pcm_handle) == 0) {
+            AM_LOGI("pcm_start ok !");
+        } else {
+            AM_LOGE("pcm_start fail !");
+        }
+    }
     return bytes;
 }
 
@@ -1516,29 +1520,60 @@ int free_output_port(output_port *port)
     return 0;
 }
 
+
+static int multich_output_port_start(output_port *mc_port)
+{
+    spdif_config_t spdif_config = { 0 };
+    int ret = 0;
+    R_CHECK_POINTER_LEGAL(-EINVAL, mc_port, "");
+
+    spdif_config.audio_format = mc_port->cfg.format;
+    //spdif_config.sub_format   = sub_format;
+    spdif_config.rate = mc_port->cfg.sampleRate;
+    spdif_config.channel_mask = mc_port->cfg.channelMask;
+    spdif_config.data_ch = mc_port->cfg.channelCnt;
+    spdif_config.output_flag = AML_AUDIO_FLAG_PCM_TO_EARC;
+    ret = aml_audio_spdifout_open(&mc_port->spdifout_handle, &spdif_config);
+    if (ret == 0) {
+        mc_port->port_status = ACTIVE;
+    }
+    AM_LOGI("ok");
+
+    return ret;
+}
+
 static ssize_t multich_output_port_write(output_port *mc_port, void *buffer, int bytes)
 {
     R_CHECK_POINTER_LEGAL(-EINVAL, mc_port, "");
     R_CHECK_POINTER_LEGAL(-EINVAL, mc_port->spdifout_handle, "");
-    struct timespec ts_start;
-    struct timespec ts_end;
+    struct timespec ts_start = {0};
+    struct timespec ts_end = {0};
     int delay_ms = 0;
     int duration_ms = 0;
     ssize_t ret = 0;
+    bool is_running = false;
     int64_t system_time_diff_ms = 0;
     int calculate_delay_ms = 0;
-    bool is_running = false;
+
+    if (mc_port->spdifout_handle == NULL) {
+        multich_output_port_start(mc_port);
+    }
 
     if (mc_port->pcm_restart) {
         aml_audio_spdifout_reset_hdmitx(mc_port->spdifout_handle);
         AM_LOGI("restart mc pcm device");
         mc_port->pcm_restart = false;
     }
+    mc_port->write_cnt++;
 
     delay_ms = aml_audio_spdifout_get_delay(mc_port->spdifout_handle);
     if (delay_ms < 0) {
         delay_ms = 0;
     }
+    if (mc_port->write_cnt % 120 == 0) {
+        ALOGD("%s delay_ms =%d", __func__, delay_ms);
+    }
+
     clock_gettime(CLOCK_MONOTONIC, &ts_start);
     ret = aml_audio_spdifout_process(mc_port->spdifout_handle, buffer, bytes);
     is_running = aml_audio_spdifout_get_status(mc_port->spdifout_handle);
@@ -1546,7 +1581,6 @@ static ssize_t multich_output_port_write(output_port *mc_port, void *buffer, int
         int delay_frames = delay_ms * 48;
         AM_LOGD("not running, delay_frames %d, alsa_limit_frame %d", delay_frames, mc_port->alsa_limit_frame);
 
-        // dynamic start alsa to control alsa buffer level.
         if (delay_frames >= mc_port->alsa_limit_frame) {
             if (aml_audio_spdifout_start(mc_port->spdifout_handle) == 0) {
                 AM_LOGI("aml_audio_spdifout_start ok !");
@@ -1568,27 +1602,6 @@ static ssize_t multich_output_port_write(output_port *mc_port, void *buffer, int
         mc_port->alsa_delay_ms = calculate_delay_ms;
     }
     mc_port->alsa_delay_ts = ts_end;
-    return ret;
-}
-
-static int multich_output_port_start(output_port *mc_port)
-{
-    spdif_config_t spdif_config = { 0 };
-    int ret = 0;
-    R_CHECK_POINTER_LEGAL(-EINVAL, mc_port, "");
-
-    spdif_config.audio_format = mc_port->cfg.format;
-    //spdif_config.sub_format   = sub_format;
-    spdif_config.rate = mc_port->cfg.sampleRate;
-    spdif_config.channel_mask = mc_port->cfg.channelMask;
-    spdif_config.data_ch = mc_port->cfg.channelCnt;
-    spdif_config.output_flag = AML_AUDIO_FLAG_PCM_TO_EARC;
-    ret = aml_audio_spdifout_open(&mc_port->spdifout_handle, &spdif_config);
-    if (ret == 0) {
-        mc_port->port_status = ACTIVE;
-    }
-    AM_LOGI("ok");
-
     return ret;
 }
 

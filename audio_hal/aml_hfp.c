@@ -131,9 +131,8 @@ bool if_hfp_running(struct aml_stream_out *hfp_out, struct audio_stream_out *str
      }
 }
 
-bool if_hfp_running_submix(output_port *port, int bytes) {
-    hfpmod.hfp_pcm_rx_sub = port->pcm_handle;
-    UNUSED(bytes);
+bool if_hfp_running_submix(bool port_active) {
+    hfpmod.hfp_pcm_rx_sub = port_active;
     if (!hfpmod.is_hfp_running) {
         return false;
     } else {
@@ -547,7 +546,7 @@ static int32_t start_hfp(struct aml_audio_device *adev,
     }
     adev->enable_hfp = true;
     /* maybe for sync issue */
-    while (NULL != hfpmod.hfp_pcm_rx_sub) {
+    while (false != hfpmod.hfp_pcm_rx_sub) {
              AM_LOGE("wait to PCM_STATE_SETUP");
              aml_audio_sleep(1000);
     }

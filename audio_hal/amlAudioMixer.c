@@ -58,6 +58,8 @@
 #ifdef ENABLE_DVB_PATCH
 #include "dtv_patch_dtvsync.h"
 #endif
+#include "aml_fast_mixer.h"
+#include "aml_hfp.h"
 
 #ifdef ENABLE_AUTOMOTIVE_AUDIO_FUNCTION
 #include "../automotive/aml_channel_index.h"
@@ -77,6 +79,20 @@ const char *submix_state_2_string[SUBMIX_SCHEDULER_MAX] = {
 #define DUMP_AUDIOMIXER_OUTDUMP         0x0040
 
 #define AML_MIXER_INPUT_BUF_PCM_NS          (48000000LL)
+
+// submix internal control info
+typedef struct aml_mixer_control {
+    bool low_latency_mode;
+    bool reset_virtual_buf;
+    bool output_enable;
+    bool output_close;
+    bool restart;
+    bool alsa_running;
+
+    bool output_hold;
+    int req_out_frames;
+    int alsa_limit_frame;
+} aml_mixer_control_st;
 
 
 static int get_audiomixer_dump_enable(int dump_type) {
@@ -285,8 +301,55 @@ int init_mixer_multi_aaudio_input_port(struct amlAudioMixer *audio_mixer,
         mixerInputType2Str(in_port->enInPortType), MIXER_FRAME_COUNT);
     audio_mixer->in_ports[port_index] = in_port;
     audio_mixer->inportsMasks |= 1 << port_index;
-    audio_mixer->multi_aaudio_port_index = port_index;
+    audio_mixer->ui_audio_port_index = port_index;
     return 0;
+}
+
+
+static int mixer_ui_audio_avail_frames(struct amlAudioMixer *audio_mixer)
+{
+    int port_index = -1;
+    int frame_size = 0;
+    int avail_bytes = 0;
+    int avail_frames = 0;
+    input_port *in_port = NULL;
+
+    port_index = audio_mixer->ui_audio_port_index;
+    if (port_index < 0 || port_index >= NR_INPORTS) {
+        AM_LOGE("invalid port_index %d", port_index);
+        return avail_frames;
+    }
+    in_port = audio_mixer->in_ports[port_index];
+    if (in_port == NULL) {
+        AM_LOGE("in_port is NULL");
+        return avail_frames;
+    }
+
+    avail_bytes = get_buffer_read_space(in_port->r_buf);
+    frame_size = in_port->cfg.frame_size;
+    if (avail_bytes == 0 || frame_size == 0) {
+        return 0;
+    }
+    avail_frames = avail_bytes / frame_size;
+    return avail_frames;
+}
+
+static bool mixer_ui_audio_active(struct amlAudioMixer *audio_mixer)
+{
+    int port_index = -1;
+    input_port *in_port = NULL;
+
+    port_index = audio_mixer->ui_audio_port_index;
+    if (port_index < 0 || port_index >= NR_INPORTS) {
+        AM_LOGE("invalid port_index %d", port_index);
+        return false;
+    }
+    in_port = audio_mixer->in_ports[port_index];
+    if (in_port == NULL || in_port->is_active == NULL) {
+        AM_LOGE("in_port or is_active is NULL");
+        return false;
+    }
+    return in_port->is_active(in_port);
 }
 
 
@@ -582,6 +645,7 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
     audio_format_t mixing_out_format = audio_mixer->cfg.format;
     uint32_t mixing_out_rate = audio_mixer->cfg.sampleRate;
     aml_pcm_mixing_st  *p_cur_mixer = NULL;
+    aml_mixer_control_st *p_control = audio_mixer->control_info;
 
     if (audio_mixer->type == SUB_MIXER_NORMAL) {
         p_cur_mixer = &audio_mixer->stereo_mixer;
@@ -704,6 +768,7 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
         alsa_delay_ts = mc_out_port->alsa_delay_ts;
     }
     pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
+    p_control->alsa_running = alsa_status;
 
     // update timestamp info
     pthread_mutex_lock(&audio_mixer->outport_delay_locks[port_index]);
@@ -721,7 +786,7 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
             continue;
         }
         aml_out = (struct aml_stream_out *)in_port->notify_cbk_data;
-        if ((aml_out == NULL) || aml_out->standby || in_port->first_read) {
+        if ((aml_out == NULL) || aml_out->standby || aml_out->is_closing || in_port->first_read) {
             continue;
         }
         if (alsa_status != aml_out->alsa_running_status) {
@@ -1083,6 +1148,78 @@ int mixer_flush_inport(struct amlAudioMixer *audio_mixer, uint8_t port_index)
     return reset_input_port(in_port);
 }
 
+static int mixer_ui_audio_read(struct amlAudioMixer *audio_mixer, int frame_num)
+{
+    int ret = 0;
+    void *buffer = NULL;
+    input_port *in_port = NULL;
+    int frame_size = 0;
+    int avail_frame = 0;
+    int req_read_size = 0;
+    int port_index = audio_mixer->ui_audio_port_index;
+
+    if (port_index < 0 || port_index >= NR_INPORTS) {
+        AM_LOGE("invalid port_index %d", port_index);
+        return -1;
+    }
+    in_port = audio_mixer->in_ports[port_index];
+    if (in_port == NULL) {
+        AM_LOGE("in_port is NULL");
+        return -1;
+    }
+    frame_size = in_port->cfg.frame_size;
+    if (frame_size <= 0) {
+        AM_LOGE("invalid frame_size %d", frame_size);
+        return -1;
+    }
+
+    avail_frame = in_port->rbuf_avail(in_port) / frame_size;
+    req_read_size = frame_num * frame_size;
+
+    if (in_port->data_valid) {
+        AM_LOGI("data already valid");
+        return frame_num;
+    }
+    if (avail_frame <= 0) {
+        AM_LOGV("without avail data");
+        return -1;
+    }
+    if (avail_frame < frame_num) {
+        AM_LOGI("not enough data, avail %d, request %d", avail_frame, frame_num);
+        return 0;
+    }
+    if (in_port->data_len_bytes < req_read_size) {
+        AM_LOGE("data buffer too small, data_len_bytes %zu, req_read_size %d", in_port->data_len_bytes, req_read_size);
+        return 0;
+    }
+
+    ret = mixer_read_inport(audio_mixer, in_port->ID, in_port->data, req_read_size);
+    if (ret == req_read_size) {
+        update_inport_avail(in_port, frame_num);
+    }
+    return req_read_size;
+}
+
+static int mixer_ui_audio_write_loop(struct amlAudioMixer *audio_mixer)
+{
+    int written_bytes = 0;
+    input_port *in_port = NULL;
+    int port_index = audio_mixer->ui_audio_port_index;
+
+    if (port_index < 0 || port_index >= NR_INPORTS) {
+        AM_LOGE("invalid port_index %d", port_index);
+        return 0;
+    }
+    in_port = audio_mixer->in_ports[port_index];
+    if (in_port == NULL) {
+        AM_LOGE("in_port is NULL");
+        return 0;
+    }
+
+    written_bytes = in_port->write(in_port, NULL, 0);
+    return written_bytes;
+}
+
 static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
 {
     unsigned int masks = audio_mixer->inportsMasks;
@@ -1097,6 +1234,12 @@ static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
         aml_mixer_input_port_type_e type = in_port->enInPortType;
         process_port_msg(in_port);
         port_state state = get_inport_state(in_port);
+
+        // ui audio processing is simple(without fade in/out, flush or pause)
+        if (type == AML_MIXER_INPUT_PORT_UI_AUDIO) {
+            mixer_ui_audio_read(audio_mixer, MIXER_FRAME_COUNT);
+            continue;
+        }
 
         if (type == AML_MIXER_INPUT_PORT_PCM_DIRECT) {
             //if in pausing states, don't retrieve data
@@ -1197,8 +1340,8 @@ static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
             }
         } else {
             struct aml_audio_device     *adev = audio_mixer->adev;
-            // MULTI_AAUDIO always has data when it active
-            if (adev->debug_flag && type != AML_MIXER_INPUT_PORT_MULTI_AAUDIO) {
+            // UI AUDIO port always has data when it active
+            if (adev->debug_flag && type != AML_MIXER_INPUT_PORT_UI_AUDIO) {
                 AM_LOGD("port:%d ring buffer data is not enough", in_port->ID);
             }
         }
@@ -1308,6 +1451,14 @@ void mixer_enable_multich_output(struct amlAudioMixer *audio_mixer, bool enable)
     pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
 }
 
+static void mixer_set_port_alsa_limit_frame(output_port *outport, int alsa_frame)
+{
+    if (outport == NULL || alsa_frame <= 0) {
+        return;
+    }
+    outport->alsa_limit_frame = alsa_frame;
+}
+
 /*
  * 2ch pcm output always exist, multi-ch pcm output is additional and dependent with sink device.
 */
@@ -1326,6 +1477,7 @@ static int mixer_config_multich_output(struct amlAudioMixer *audio_mixer, struct
     bool input_port_empty = true;
     const MIXER_OUTPUT_PORT port_index = MIXER_OUTPUT_PORT_MULTI_PCM;
     struct aml_arc_hdmi_desc* hdmi_descs = get_arc_hdmi_cap(adev);
+    aml_mixer_control_st *p_control = audio_mixer->control_info;
 
     sink_max_channels = hdmi_descs->pcm_fmt.max_channels;
     if (is_TV(adev)) {
@@ -1351,8 +1503,8 @@ static int mixer_config_multich_output(struct amlAudioMixer *audio_mixer, struct
         if (in_port == NULL) {
             continue;
         }
-        if (in_port->enInPortType == AML_MIXER_INPUT_PORT_MULTI_AAUDIO && in_port->port_status == PAUSED) {
-            // multi aaudio port always exist, no need to check when it pause
+        if (in_port->enInPortType == AML_MIXER_INPUT_PORT_UI_AUDIO && in_port->port_status == PAUSED) {
+            // ui audio port always exist, no need to check when it pause
             continue;
         }
 
@@ -1422,9 +1574,11 @@ static int mixer_config_multich_output(struct amlAudioMixer *audio_mixer, struct
             }
             audio_mixer->out_ports[port_index] = mc_out_port;
             mc_out_port->start(mc_out_port);
+            mixer_set_port_alsa_limit_frame(mc_out_port, p_control->alsa_limit_frame);
         } else {
             if (mc_out_port->port_status != ACTIVE) {
                 mc_out_port->start(mc_out_port);
+                mixer_set_port_alsa_limit_frame(mc_out_port, p_control->alsa_limit_frame);
             }
         }
     }else if (mc_out_port) {
@@ -1460,7 +1614,11 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
     void                        *mixed_data_ptr = NULL;
     int                         mixed_data_size = 0;
     output_port                 *mc_out_port = NULL;
-    struct aml_arc_hdmi_desc * hdmi_descs = get_arc_hdmi_cap(adev);
+    struct aml_arc_hdmi_desc    *hdmi_descs = get_arc_hdmi_cap(adev);
+    struct audioCfg             *p_config = NULL;
+    aml_fast_mixer_pcm_t         pcm_type = AML_FAST_MIXER_PCM_STEREO;
+    void                        *post_mixer = adev->hal_post_mixer;
+    aml_mixer_control_st        *p_control = audio_mixer->control_info;
 
     MIXER_OUTPUT_PORT port_index = mixer_get_cur_outport(audio_mixer, &out_port);
     if (port_index == MIXER_OUTPUT_PORT_INVAL) {
@@ -1470,6 +1628,7 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
     R_CHECK_POINTER_LEGAL(-1, out_port, "");
     pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
     mixer_config_multich_output(audio_mixer, &out_port->cfg);
+    mixer_set_port_alsa_limit_frame(out_port, p_control->alsa_limit_frame);
 
     if (p_ch_mux_mixer->mixed_buf) {
          memset(p_ch_mux_mixer->mixed_buf, 0, p_ch_mux_mixer->mixed_buf_size);
@@ -1544,6 +1703,10 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
     mc_out_port = audio_mixer->out_ports[MIXER_OUTPUT_PORT_MULTI_PCM];
     mixed_data_ptr  = p_multich_mixer->mixed_buf;
     mixed_data_size = p_multich_mixer->mixed_buf_size;
+    p_config = &p_multich_mixer->cfg;
+    pcm_type = AML_FAST_MIXER_PCM_MULTI_CH;
+    aml_fast_mixer_mixing(post_mixer, mixed_data_ptr, mixed_data_size, p_config, pcm_type);
+
     if (mixed_data_ptr && mc_out_port && mc_out_port->port_status != STOPPED) {
         if (mixed_data_size > mc_out_port->data_buf_len) {
             AM_LOGE("mixed_data_size too large(%d > %zu), truncate", mixed_data_size, mc_out_port->data_buf_len);
@@ -1558,6 +1721,10 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
     if (p_2ch_mixer->mixed_buf) {
         mixed_data_ptr  = p_2ch_mixer->mixed_buf;
         mixed_data_size = p_2ch_mixer->mixed_buf_size;
+        p_config = &p_2ch_mixer->cfg;
+        pcm_type = AML_FAST_MIXER_PCM_STEREO;
+        aml_fast_mixer_mixing(post_mixer, mixed_data_ptr, mixed_data_size, p_config, pcm_type);
+
         if (mixed_data_size > out_port->data_buf_len) {
             AM_LOGE("mixed_data_size too large(%d > %zu), truncate", mixed_data_size, out_port->data_buf_len);
             mixed_data_size = out_port->data_buf_len;
@@ -1587,6 +1754,11 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
     } else {
         mixed_data_size = 0;
         AM_LOGE("No available running mixer, mixer_data_size = 0!");
+    }
+
+    if (aml_fast_mixer_get_data_used(post_mixer)) {
+        aml_fast_mixer_inports_invalid(post_mixer);
+        aml_fast_mixer_set_data_used(post_mixer, false);
     }
 
     if (get_audiomixer_dump_enable(DUMP_AUDIOMIXER_OUTDUMP)) {
@@ -1639,32 +1811,168 @@ static bool is_submix_disable(struct amlAudioMixer *audio_mixer) {
     return false;
 }
 
-static void mixer_config_low_latency_mode(struct amlAudioMixer *audio_mixer,
-                    bool low_latency, struct audio_virtual_buf **ppstVirtualBuffer)
+static int mixer_outport_standby(struct amlAudioMixer *audio_mixer)
 {
+    output_port *out_port = NULL;
     output_port *mc_out_port = NULL;
-    const MIXER_OUTPUT_PORT port_index = MIXER_OUTPUT_PORT_MULTI_PCM;
-    if (audio_mixer->aaudio_low_latency == low_latency) {
-        return;
+    MIXER_OUTPUT_PORT port_index = mixer_get_cur_outport(audio_mixer, &out_port);
+    if (port_index == MIXER_OUTPUT_PORT_INVAL) {
+        AM_LOGE("%s :mixer_get_cur_outport is fail", __func__);
+        return -1;
     }
+    R_CHECK_POINTER_LEGAL(-1, out_port, "");
 
-    AM_LOGI("change aaudio_low_latency to %d", low_latency);
-    audio_mixer->aaudio_low_latency = low_latency;
-
-    // Restart alsa output port to reduce buffer level
-    mixer_outport_pcm_restart(audio_mixer);
-
-    // Standby mc_out_port, latter it will restart by mixer_config_multich_output
-    pthread_mutex_lock(&audio_mixer->outport_locks[port_index]);
-    mc_out_port = audio_mixer->out_ports[port_index];
-    if (audio_mixer->mc_out_enable && mc_out_port) {
+    out_port->standby(out_port);
+    mc_out_port = audio_mixer->out_ports[MIXER_OUTPUT_PORT_MULTI_PCM];
+    if (mc_out_port) {
         mc_out_port->standby(mc_out_port);
     }
     pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
+    return 0;
+}
 
-    if (ppstVirtualBuffer && *ppstVirtualBuffer) {
-        audio_virtual_buf_close((void **)ppstVirtualBuffer);
-        *ppstVirtualBuffer = NULL;
+static int mixer_outport_pcm_restart(struct amlAudioMixer *audio_mixer)
+{
+    output_port *out_port = NULL;
+    output_port *mc_out_port = NULL;
+    aml_mixer_control_st *p_control = audio_mixer->control_info;
+    MIXER_OUTPUT_PORT port_index = mixer_get_cur_outport(audio_mixer, &out_port);
+    if (port_index == MIXER_OUTPUT_PORT_INVAL) {
+        AM_LOGE("%s :mixer_get_cur_outport is fail", __func__);
+        return -1;
+    }
+    R_CHECK_POINTER_LEGAL(-1, out_port, "");
+    /*
+    * tdm and spdif have same source for HDMI.
+    * Here need to restart pcm/tdm device when select audio source tdm to HDMITx.
+    * Or the sink device will no sound when it just only support pcm.
+    */
+    outport_pcm_restart(out_port);
+    mc_out_port = audio_mixer->out_ports[MIXER_OUTPUT_PORT_MULTI_PCM];
+    if (mc_out_port) {
+        outport_pcm_restart(mc_out_port);
+        mixer_set_port_alsa_limit_frame(mc_out_port, p_control->alsa_limit_frame);
+    }
+    pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
+    return 0;
+}
+
+static int mixer_get_cur_outport_latency_frames(struct amlAudioMixer *audio_mixer)
+{
+    MIXER_OUTPUT_PORT port_index = audio_mixer->cur_output_port_type;
+    output_port *out_port = NULL;
+    int latency_frames = 0;
+    R_CHECK_PARAM_LEGAL(-1, port_index, MIXER_OUTPUT_PORT_STEREO_PCM, MIXER_OUTPUT_PORT_NUM - 1, "");
+
+    out_port = audio_mixer->out_ports[port_index];
+    if (out_port == NULL) {
+        AM_LOGW("out_port is null");
+        return 0;
+    }
+    latency_frames = outport_get_latency_frames(out_port);
+    return latency_frames;
+}
+
+/*
+ * Scenarios :
+ * 1. Submix disable -> enable : manually pcm_start to control alsa buffer level.
+ * 2. Submix restart           : manually pcm_start to control alsa buffer level.
+ * 3. normal mode -> low latency mode : output hold on, to reduce alsa buffer water level.
+ * 4. low latency mode -> normal mode : output accelerate, to increase alsa buffer water level.
+*/
+static void mixer_process_events(struct amlAudioMixer *audio_mixer)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
+    bool low_latency = false;
+    bool output_enable = false;
+    bool restart = false;
+    bool alsa_level_check = false;
+    int diff_frame = 0;
+    int alsa_limit_frame = 0;
+    const int ALSA_HOLD_MIN_FRAME = 48 *  3;  //  3 ms
+    const int ALSA_ACCE_MIN_FRAME = 48 * -5;  // -5 ms
+    const int ALSA_LEVEL_CHECK_FREQ = 20;
+    aml_mixer_control_st *p_control = audio_mixer->control_info;
+
+    // disable -> enable status
+    output_enable = !is_submix_disable(audio_mixer);
+    if (output_enable && (p_control->output_enable == false)) {
+        restart = true;
+        ALOGI("%s output_enable", __func__);
+    }
+    p_control->output_enable = output_enable;
+
+    /* do hfp related when hfp write*/
+    if (if_hfp_running_submix(!p_control->output_close)) {
+        if (!p_control->output_close) {
+            ALOGI("%s if_hfp_running_submix, output_close", __func__);
+            mixer_outport_standby(audio_mixer);
+        }
+        p_control->output_close = true;
+        return;
+    } else {
+        if (p_control->output_close) {
+            restart = true;
+            ALOGI("%s output_open", __func__);
+        }
+        p_control->output_close = false;
+    }
+
+    if (restart) {
+        p_control->restart = true;
+    }
+
+    // may be trigger by mixer_output_restart
+    if (p_control->restart) {
+        // check low latency/normal mode next time.
+        p_control->reset_virtual_buf = true;
+        mixer_outport_pcm_restart(audio_mixer);
+        ALOGI("%s restart", __func__);
+        p_control->restart = false;
+        return;
+    }
+
+    // low latency or normal mode check
+    if (adev->aaudio_low_latency || is_tv_game_mode(adev)) {
+        low_latency = true;
+    }
+    if (low_latency) {
+        alsa_limit_frame = 16 * 48;   // 16ms
+    } else {
+        alsa_limit_frame = 24 * 48;   // 24ms
+    }
+    p_control->alsa_limit_frame = alsa_limit_frame;
+
+    if (p_control->low_latency_mode != low_latency) {
+        AM_LOGI("change low_latency_mode to %d", low_latency);
+        alsa_level_check = true;
+    } else {
+        // normal mode, routine check alsa buffer level
+        if (!low_latency
+            && p_control->alsa_running
+            && (audio_mixer->run_count % ALSA_LEVEL_CHECK_FREQ == 0)) {
+            alsa_level_check = true;
+        }
+    }
+    p_control->low_latency_mode = low_latency;
+
+    p_control->output_hold = false;
+    p_control->req_out_frames = MIXER_FRAME_COUNT;
+    if (alsa_level_check) {
+        int curr_alsa_frame = mixer_get_cur_outport_latency_frames(audio_mixer);
+
+        if (curr_alsa_frame > 0) {
+            diff_frame = curr_alsa_frame - alsa_limit_frame;
+            if (diff_frame >= ALSA_HOLD_MIN_FRAME) {
+                p_control->output_hold = true;
+            } else if (diff_frame <= ALSA_ACCE_MIN_FRAME) {
+                bool ui_audio_active = mixer_ui_audio_active(audio_mixer);
+                int ui_audio_frames = mixer_ui_audio_avail_frames(audio_mixer);
+                if (!low_latency && (!ui_audio_active || ui_audio_frames >= MIXER_FRAME_COUNT)) {
+                    p_control->req_out_frames += MIXER_FRAME_COUNT;
+                }
+            }
+        }
     }
 }
 
@@ -1675,6 +1983,7 @@ static void *mixer_threadloop(void *data)
     struct audio_virtual_buf    *pstVirtualBuffer = NULL;
     struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
     uint64_t buffer_frame_ns = 0;
+    aml_mixer_control_st *p_control = NULL;
 
     AM_LOGI("begin create thread");
     if (audio_mixer->mixing_enable == 0) {
@@ -1685,18 +1994,11 @@ static void *mixer_threadloop(void *data)
     audio_mixer->exit_thread = 0;
     audio_mixer->run_count = 0;
     audio_mixer->reset_virtual_buf = false;
+    p_control = audio_mixer->control_info;
     prctl(PR_SET_NAME, "amlAudioMixer");
     aml_audio_set_cpu_affinity(true);
     aml_set_thread_sched_priority("amlAudioMixer", audio_mixer->out_mixer_tid, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY);
     while (!audio_mixer->exit_thread) {
-        mixer_config_low_latency_mode(audio_mixer, adev->aaudio_low_latency, &pstVirtualBuffer);
-
-        if (audio_mixer->reset_virtual_buf) {
-            audio_virtual_buf_close((void **)&pstVirtualBuffer);
-            audio_mixer->reset_virtual_buf = false;
-            pstVirtualBuffer = NULL;
-        }
-
         if (audio_mixer->submix_scheduler_state == SUBMIX_SCHEDULER_STANDBY) {
             int sem_value = 0;
             int ret = 0;
@@ -1717,32 +2019,53 @@ static void *mixer_threadloop(void *data)
 
 
         if (pstVirtualBuffer == NULL) {
-            if (audio_mixer->aaudio_low_latency) {
-                buffer_frame_ns = MIXER_WRITE_PERIOD_TIME_NANO * 3;
-            } else {
-                buffer_frame_ns = MIXER_WRITE_PERIOD_TIME_NANO * 4;
-            }
+            buffer_frame_ns = MIXER_WRITE_PERIOD_TIME_NANO * 4;
             audio_virtual_buf_open((void **)&pstVirtualBuffer, "mixer_thread",
                     buffer_frame_ns, buffer_frame_ns, 0, 0);
             audio_virtual_buf_process((void *)pstVirtualBuffer, buffer_frame_ns);
         }
 
-        pthread_mutex_lock(&audio_mixer->lock);
-        mixer_inports_read(audio_mixer);
-        pthread_mutex_unlock(&audio_mixer->lock);
-
-        audio_virtual_buf_process((void *)pstVirtualBuffer, MIXER_WRITE_PERIOD_TIME_NANO);
-        pthread_mutex_lock(&audio_mixer->lock);
-        notify_mixer_input_avail(audio_mixer);
-        mixer_do_mixing_16bit(audio_mixer);
-        pthread_mutex_unlock(&audio_mixer->lock);
-
-        if (!is_submix_disable(audio_mixer)) {
-            pthread_mutex_lock(&audio_mixer->lock);
-            mixer_output_write(audio_mixer);
-            mixer_update_tstamp(audio_mixer);
-            pthread_mutex_unlock(&audio_mixer->lock);
+        mixer_process_events(audio_mixer);
+        if (p_control->low_latency_mode) {
+            aml_fast_mixer_inports_read(adev->hal_post_mixer, MIXER_FRAME_COUNT);
         }
+        mixer_ui_audio_write_loop(audio_mixer);
+
+        while (p_control->req_out_frames > 0) {
+            if (p_control->output_hold) {
+                // do Not output data, to reduce alsa buffer level;
+                AM_LOGI("output hold");
+                break;
+            }
+
+            pthread_mutex_lock(&audio_mixer->lock);
+            mixer_inports_read(audio_mixer);
+            pthread_mutex_unlock(&audio_mixer->lock);
+
+            pthread_mutex_lock(&audio_mixer->lock);
+            notify_mixer_input_avail(audio_mixer);
+            mixer_do_mixing_16bit(audio_mixer);
+            pthread_mutex_unlock(&audio_mixer->lock);
+
+            if (p_control->output_enable && !p_control->output_close) {
+                pthread_mutex_lock(&audio_mixer->lock);
+                mixer_output_write(audio_mixer);
+                mixer_update_tstamp(audio_mixer);
+                pthread_mutex_unlock(&audio_mixer->lock);
+            }
+            p_control->req_out_frames -= MIXER_FRAME_COUNT;
+            if (p_control->req_out_frames > 0) {
+                AM_LOGI("output accelerate");
+            }
+        }
+
+        if (p_control->reset_virtual_buf) {
+            audio_virtual_buf_reset((void *)pstVirtualBuffer);
+            p_control->reset_virtual_buf = false;
+            audio_virtual_buf_process((void *)pstVirtualBuffer, buffer_frame_ns);
+        }
+        audio_virtual_buf_process((void *)pstVirtualBuffer, MIXER_WRITE_PERIOD_TIME_NANO);
+
         audio_mixer->run_count++;
         adev->debug_flag = aml_audio_get_debug_flag();
     }
@@ -2024,6 +2347,11 @@ struct amlAudioMixer *newAmlAudioMixer(struct aml_audio_device *adev, struct aud
         AM_LOGE("Invalid mixer type:%d", audio_mixer->type);
         goto err_state;
     }
+    audio_mixer->control_info = aml_audio_calloc(1, sizeof(aml_mixer_control_st));
+    if (audio_mixer->control_info == NULL) {
+        ALOGE("%s calloc %zu bytes fail", __func__, sizeof(aml_mixer_control_st));
+        goto err_state;
+    }
 
     audio_mixer->inportsMasks = 0;
     audio_mixer->inportsAvailMasks = (1 << NR_INPORTS) - 1;
@@ -2031,7 +2359,7 @@ struct amlAudioMixer *newAmlAudioMixer(struct aml_audio_device *adev, struct aud
     pthread_mutex_init(&audio_mixer->lock, NULL);
     pthread_mutex_init(&audio_mixer->inport_lock, NULL);
 
-    audio_mixer->multi_aaudio_port_index = -1;
+    audio_mixer->ui_audio_port_index = -1;
     if (get_media_aaudio_enable_status()) {
         memset(&aaudio_config, 0, sizeof(aaudio_config));
         aaudio_config.sample_rate = 48000;
@@ -2082,10 +2410,12 @@ void freeAmlAudioMixer(struct amlAudioMixer *audio_mixer)
     pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
     deinit_multich_mixer_buffer(audio_mixer);
 
-    if (audio_mixer->multi_aaudio_port_index >= 0) {
-        delete_mixer_input_port(audio_mixer, audio_mixer->multi_aaudio_port_index);
-        audio_mixer->multi_aaudio_port_index = -1;
+    if (audio_mixer->ui_audio_port_index >= 0) {
+        delete_mixer_input_port(audio_mixer, audio_mixer->ui_audio_port_index);
+        audio_mixer->ui_audio_port_index = -1;
     }
+    aml_audio_free(audio_mixer->control_info);
+    audio_mixer->control_info = NULL;
 
     for (int i = 0; i < MIXER_OUTPUT_PORT_NUM; i++) {
         pthread_mutex_destroy(&audio_mixer->outport_locks[i]);
@@ -2133,27 +2463,21 @@ int mixer_set_padding_size(
     return set_inport_padding_size(in_port, padding_bytes);
 }
 
-int mixer_outport_pcm_restart(struct amlAudioMixer *audio_mixer)
+int mixer_output_restart(struct amlAudioMixer *audio_mixer)
 {
-    output_port *out_port = NULL;
-    output_port *mc_out_port = NULL;
-    MIXER_OUTPUT_PORT port_index = mixer_get_cur_outport(audio_mixer, &out_port);
-    if (port_index == MIXER_OUTPUT_PORT_INVAL) {
-        AM_LOGE("%s :mixer_get_cur_outport is fail", __func__);
+    aml_mixer_control_st *p_control = NULL;
+
+    if (audio_mixer == NULL) {
+        AM_LOGE("audio_mixer is NULL");
         return -1;
     }
-    R_CHECK_POINTER_LEGAL(-1, out_port, "");
-    /*
-    * tdm and spdif have same source for HDMI.
-    * Here need to restart pcm/tdm device when select audio source tdm to HDMITx.
-    * Or the sink device will no sound when it just only support pcm.
-    **/
-    outport_pcm_restart(out_port);
-    mc_out_port = audio_mixer->out_ports[MIXER_OUTPUT_PORT_MULTI_PCM];
-    if (mc_out_port) {
-        outport_pcm_restart(mc_out_port);
+    p_control = audio_mixer->control_info;
+    if (p_control == NULL) {
+        AM_LOGE("control_info is NULL");
+        return -1;
     }
-    pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
+
+    p_control->restart = true;
     return 0;
 }
 
@@ -3017,7 +3341,7 @@ int subMixingOutputRestart(struct aml_audio_device *adev)
     audio_mixer = adev->mixerData;
     R_CHECK_POINTER_LEGAL(-EINVAL, audio_mixer, "");
 
-    return mixer_outport_pcm_restart(audio_mixer);
+    return mixer_output_restart(audio_mixer);
 }
 
 static int subMixingOutMsg(struct aml_audio_device *adev, PORT_MSG msg, void *info, int info_len)

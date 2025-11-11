@@ -59,7 +59,7 @@ typedef enum AML_MIXER_INPUT_PORT_TYPE{
     AML_MIXER_INPUT_PORT_PCM_SYSTEM     = 0,
     AML_MIXER_INPUT_PORT_PCM_DIRECT     = 1,
     AML_MIXER_INPUT_PORT_PCM_MMAP       = 2,
-    AML_MIXER_INPUT_PORT_MULTI_AAUDIO   = 3,
+    AML_MIXER_INPUT_PORT_UI_AUDIO       = 3,
     //AML_MIXER_INPUT_PORT_BITSTREAM_RAW  = 4,
 
     AML_MIXER_INPUT_PORT_BUTT           = 4,
@@ -127,6 +127,7 @@ typedef struct INPUT_PORT {
     int (*on_input_avail_cbk)(void *data);
     void *meta_data_cbk_data;
     /*meta_data_cbk_t*/void * meta_data_cbk; //these cbk can be deleted later.
+    bool (*is_active)(struct INPUT_PORT *port);
     float volume;
     struct fade_out fout;
     struct listnode msg_list;
@@ -209,6 +210,7 @@ typedef struct OUTPUT_PORT {
     struct timespec alsa_delay_ts;
     uint32_t alsa_delay_ms;
     int alsa_limit_frame;
+    uint32_t write_cnt;
 } output_port;
 
 bool is_inport_valid(aml_mixer_input_port_type_e index);
@@ -229,7 +231,7 @@ input_port *new_input_port(
         audio_output_flags_t flags,
         float volume,
         bool direct_on,
-        bool is_multi_aaudio);
+        bool is_ui_audio);
 int set_inport_padding_size(input_port *port, size_t bytes);
 int reset_input_port(input_port *port);
 int resize_input_port_buffer(input_port *port, uint buf_size);

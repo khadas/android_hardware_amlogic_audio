@@ -3810,7 +3810,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     if (out->flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ) {
         bool last_low_latency_mode = adev->aaudio_low_latency;
 
-        if (out->aaudio_low_latency && eDolbyMS12Lib == adev->dolby_lib_type) {
+        if (out->aaudio_low_latency) {
             mmap_audio_enable_post_mix(adev->mmap_audio_manager, out->mmap_audio_client_id, adev->hal_post_mixer, false);
         }
         ret = outMmapDeInit(out);
@@ -3830,6 +3830,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
                 set_ms12_full_dap_disable(&adev->ms12, false);
             }
             audiohal_send_msg_2_ms12(&adev->ms12, MS12_MESG_TYPE_RESET_MS12_ENCODER);
+            set_ms12_alsa_limit_frame(&adev->ms12, MS12_ALSA_DEFAULT_LIMIT_FRAME);
         }
 #endif
         ALOGI("when close aaudio stream, send STANDBY msg to submix & ms12");

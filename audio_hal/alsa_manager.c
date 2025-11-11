@@ -457,6 +457,8 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
     int ret = 0;
     struct pcm_config *config = &aml_out->config;
     int debug_enable = aml_audio_get_alsa_debug();
+    bool request_start = false;
+    int delay_frames = 0;
 
     if (aml_out->pcm == NULL) {
         ALOGE("%s: pcm is null", __func__);
@@ -472,6 +474,9 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
             ALOGI("%s alsa_running_status[%p] change from %d to %d", __func__, aml_out, aml_out->alsa_running_status, alsa_status);
             aml_out->alsa_running_status = alsa_status;
             aml_out->alsa_status_changed = true;
+        }
+        if (!alsa_status) {
+            request_start = true;
         }
 
         if (get_debug_value(AML_DUMP_AUDIOHAL_OUT)) {
@@ -516,6 +521,7 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
             /*ms12 continuous mode need stable alsa output*/
             if (eDolbyMS12Lib == adev->dolby_lib_type)
             {
+                request_start = true;
                 frames =  frames > 1024 ? 1024 : frames;
                 pcm_write_insert_zero(aml_out->pcm, pcm_frames_to_bytes(aml_out->pcm, frames));
                 ALOGI("%s need insert %ld frames\n",__func__, frames);
@@ -539,6 +545,12 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
         ret = pcm_ioctl(aml_out->pcm, SNDRV_PCM_IOCTL_DELAY, &frames);
         ALOGI("alsa format =0x%x delay frames =%ld total frames=%" PRId64 "", aml_out->alsa_output_format, frames, aml_out->alsa_write_frames);
     }
+    if (request_start) {
+        ret = pcm_ioctl(aml_out->pcm, SNDRV_PCM_IOCTL_DELAY, &delay_frames);
+        if (ret != 0) {
+            delay_frames = 0;
+        }
+    }
 
     if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT) && (aml_out->is_tv_platform == false)) {
         check_audio_level("alsa_write", buffer, bytes);
@@ -558,6 +570,22 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
         /* if pcm is in suspend status, we should prepare then write */
         if (strstr(err_str, "pipe") > 0)
             pcm_ioctl(aml_out->pcm, SNDRV_PCM_IOCTL_PREPARE);
+    }
+
+    // Patch for tinyalsa_new mmap start threshold incorrect issue.
+    if (request_start) {
+        const struct pcm_config *p_pcm_info = pcm_get_config(aml_out->pcm);
+        int buf_delay_frames = delay_frames + pcm_bytes_to_frames(aml_out->pcm, bytes);
+
+        if (p_pcm_info && buf_delay_frames >= p_pcm_info->start_threshold) {
+            int ret2 = pcm_start(aml_out->pcm);
+            if (ret2 != 0) {
+                ALOGE("%s pcm_start fail, err=%d (buf_delay_frames %d)", __func__, ret2, buf_delay_frames);
+            } else {
+                request_start = false;
+                ALOGI("%s pcm_start ok (buf_delay_frames %d)", __func__, buf_delay_frames);
+            }
+        }
     }
 
     /* hwmix set main stream ready to notice sub stream */

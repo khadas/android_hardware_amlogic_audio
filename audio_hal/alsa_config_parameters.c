@@ -247,12 +247,7 @@ static void get_pcm_hardware_config_parameters(
     if (is_netflix && is_aaudio_low_latency_mode()) {
         hardware_config->period_size = LOW_LATENCY_PLAYBACK_NETFLIX_PERIOD_SIZE;
         hardware_config->period_count = LOW_LATENCY_PLAYBACK_NETFLIX_PERIOD_COUNT;
-        if (adev && eDolbyMS12Lib == adev->dolby_lib_type) {
-            // currently ms12 llp mode alsa buffer : about 768 frames
-            hardware_config->start_threshold = hardware_config->period_size * 3;
-        } else {
-            hardware_config->start_threshold = hardware_config->period_size * 4;
-        }
+        hardware_config->start_threshold = hardware_config->period_size * 4;
     }
 
     return ;

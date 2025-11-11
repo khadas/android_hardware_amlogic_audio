@@ -103,7 +103,8 @@ struct amlAudioMixer {
     struct timespec outport_delay_ts[MIXER_OUTPUT_PORT_NUM];
     uint32_t outport_delay_ms[MIXER_OUTPUT_PORT_NUM];
     pthread_mutex_t outport_delay_locks[MIXER_OUTPUT_PORT_NUM];
-    int multi_aaudio_port_index;
+    int ui_audio_port_index;
+    void *control_info;
 
     //using which one of aml_pcm_mixing_st
     int type;
@@ -177,7 +178,6 @@ int mixer_set_padding_size(
         uint8_t port_index,
         int padding_bytes);
 int mixer_set_continuous_output(struct amlAudioMixer *audio_mixer, bool continuous_output);
-int mixer_outport_pcm_restart(struct amlAudioMixer *audio_mixer);
 void mixer_dump(int s32Fd, const struct aml_audio_device *pstAmlDev);
 void mixer_using_alsa_device_dump(int s32Fd, const struct aml_audio_device *pstAmlDev);
 bool has_hwsync_stream_running(void *stream);
