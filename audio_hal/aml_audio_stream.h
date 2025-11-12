@@ -619,6 +619,7 @@ int set_stream_out_mute(struct aml_stream_out *aml_out, bool mute_flag);
 
 int adjust_ch_realloc(struct aml_stream_in *in, int channel_count, void** read_buf, size_t* read_bytes);
 void adjust_ch_process(struct aml_stream_in *in, int channel_count, void* read_buf, void* out_buf, size_t read_bytes);
+void netflix_stream_apply_attenuation(struct aml_stream_out *out, void* buffer, int bytes);
 
 /* restore ms12 output for cases like global mic */
 void aml_stream_restore_ms12_output(struct aml_audio_device *adev);

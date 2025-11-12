@@ -2135,3 +2135,83 @@ void adjust_ch_process(struct aml_stream_in *in, int channel_count, void* read_b
                     sample_size_in_bytes, read_bytes);
 }
 
+
+// For Netflix  :  VOL-INTER-AUDIO-PROFILE-UIAUDIO-HEAAC-AL1
+static inline float get_netflix_pcm_attenuation(void)
+{
+    return DbToAmpl(-7);
+}
+
+static void do_netflix_pcm_attenuation(struct aml_stream_out *out, void* buffer, int bytes)
+{
+    float pcm_attenuation = get_netflix_pcm_attenuation();
+    if (get_debug_value(AML_DEBUG_AUDIOHAL_DEBUG)) {
+        AM_LOGI("stream %p, type %d, pcm_attenuation %f", out, out->streamType, pcm_attenuation);
+    }
+
+    if (out->hal_internal_format == AUDIO_FORMAT_PCM_16_BIT) {
+        apply_volume(pcm_attenuation, (void *)buffer, 2, bytes);
+    } else if (out->hal_internal_format == AUDIO_FORMAT_PCM_32_BIT) {
+        apply_volume(pcm_attenuation, (void *)buffer, 4, bytes);
+    } else {
+        ALOGE("%s not support pcm_attenuation format %d", __func__, out->hal_internal_format);
+    }
+}
+
+void netflix_stream_apply_attenuation(struct aml_stream_out *out, void* buffer, int bytes)
+{
+    float pcm_attenuation = 1.0f;
+    float last_pcm_attenuation = out->last_pcm_attenuation;
+    struct aml_audio_device *adev = out->dev;
+
+    if (!audio_is_linear_pcm(out->hal_format)
+        || !audio_is_linear_pcm(out->hal_internal_format)
+        || adev->ms12.dolby_ms12_enable) {
+        ALOGV("%s return", __func__);
+        return;
+    }
+
+    if (out->streamType == STREAM_PCM_NORMAL) {
+        if (adev->is_netflix) {
+            pcm_attenuation = get_netflix_pcm_attenuation();
+        } else {
+            pcm_attenuation = 1.0f;
+        }
+        if (out->audiomixer_standby) {
+            last_pcm_attenuation = pcm_attenuation;
+        }
+
+        if (is_float_equal(last_pcm_attenuation, pcm_attenuation)) {
+            if (!is_float_equal(pcm_attenuation, 1.0f)) {
+                do_netflix_pcm_attenuation(out, (void *)buffer, bytes);
+            }
+        } else {
+            int i = 0;
+            int sample_size = 2;
+            const int FIXED_CHANNELS = 2;
+            float last_volume[FIXED_CHANNELS];
+            float curr_volume[FIXED_CHANNELS];
+
+            for (i = 0; i < FIXED_CHANNELS; i++) {
+                last_volume[i] = last_pcm_attenuation;
+                curr_volume[i] = pcm_attenuation;
+            }
+            if (out->hal_internal_format == AUDIO_FORMAT_PCM_32_BIT) {
+                sample_size = 4;
+            }
+
+            if (get_debug_value(AML_DEBUG_AUDIOHAL_DEBUG)) {
+                AM_LOGI("last %f, current %f", last_pcm_attenuation, pcm_attenuation);
+            }
+            apply_volume_fade(last_volume, curr_volume, (void *)buffer, sample_size, FIXED_CHANNELS, bytes);
+        }
+        out->last_pcm_attenuation = pcm_attenuation;
+        return;
+    }
+
+    // For direct or offload pcm streams, only netflix source apply pcm attenuation
+    if (out->is_netflix_src_stream) {
+        do_netflix_pcm_attenuation(out, (void *)buffer, bytes);
+    }
+    return;
+}

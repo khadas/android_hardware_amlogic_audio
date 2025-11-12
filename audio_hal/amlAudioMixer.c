@@ -2757,6 +2757,8 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
     last_volume[0]   = out->last_volume_l;
     last_volume[1]   = out->last_volume_r;
 
+    netflix_stream_apply_attenuation(out, (void *)buffer, bytes);
+
     if (audioBuffer) {
         buffer = audioBuffer->pData;
         bytes = audioBuffer->size;

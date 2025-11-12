@@ -3568,6 +3568,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     speed_info->hwsync_force_update = true;
     out->tuning_latency_ms = 0;
     out->stream_compensate_latency = 0;
+    out->last_pcm_attenuation = 1.0f;
 
     clock_gettime(CLOCK_MONOTONIC, &out->last_info_timestamp);
     clock_gettime(CLOCK_MONOTONIC, &out->last_avsync_timestamp);

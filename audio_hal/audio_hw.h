@@ -1026,6 +1026,7 @@ struct aml_stream_out {
     int audio_dbg_trigger;
     int flag_print_done;
     void *limiter;
+    float last_pcm_attenuation;
 };
 
 #ifdef LOWPOWER_DSP_FFV
