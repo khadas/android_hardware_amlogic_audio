@@ -444,7 +444,7 @@ int audio_type_parse(audio_type_parse_t *status, void *buffer, size_t bytes, int
     int pos_sync_word = -1, pos_dtscd_sync_word = -1;
     char *temp_buffer = (char*)buffer;
     enum audio_type AudioType = LPCM;
-    uint32_t *tmp_pc;
+    uint32_t *tmp_pc = NULL;
     uint32_t pc = 0;
     uint32_t tmp = 0;
     static unsigned int _dts_cd_sync_count = 0;
@@ -507,9 +507,22 @@ int audio_type_parse(audio_type_parse_t *status, void *buffer, size_t bytes, int
             *package_size = 4096 * 4;
             break;
         case IEC61937_MPEGH:
+            /* The operation mode of an IEC 61937 transmission is specified by the Pc word of the
+             * header. The bits 0 – 6 specify the payload type and operation mode.
+             *      - Bits 0 – 4 of Pc set to decimal 25 and bits 5 – 6 of Pc set to decimal 0 specify
+             *          MPEG-H 3D Audio and
+             *      - bits 0 – 4 of Pc set to decimal 25 and bits 5 – 6 of Pc set to decimal 1 specify
+             *          MPEG-H 3D Audio high bitrate (HBR). In case of MPEG-H 3D Audio HBR bits
+             *          11 – 12 of Pc specify the multiple (2, 4, 8 or 16) of the data rate compared to
+             *          non-HBR mode.
+             */
             AudioType = MPEGH;
-            // Defined in IEC61937-13
             *package_size = 1024 * 4;
+            if ((pc>>5)&0x3) {//is HBR
+                tmp = (pc>>11)&0x3;
+                *package_size = *package_size << (tmp+1);
+                AM_LOGV("is_HBR(%d) multiple(%d) *package_size(%d)", (pc>>5)&0x3, 1 << (tmp+1), *package_size);
+            }
             break;
         default:
             AudioType = LPCM;

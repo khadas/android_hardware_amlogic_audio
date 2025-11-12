@@ -1081,7 +1081,7 @@ void update_edid_information(struct aml_audio_device *adev)
     }
 
     if (adev->mpegh_decode_enable == 1) {
-        memcpy(&sad[TLV_HEADER_SIZE + i], &config->edid_array[EDID_MPEGH][0], size_array[EDID_MPEGH]);
+        memcpy(&sad[TLV_HEADER_SIZE + i], edid_array_ptr[EDID_MPEGH], size_array[EDID_MPEGH]);
         i += size_array[EDID_MPEGH];
     }
 

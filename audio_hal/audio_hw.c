@@ -9210,6 +9210,8 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     } else {
         adev->dts_decode_enable = dts_lib_decode_enable();
     }
+
+    adev->mpegh_decode_enable = mpegh_lib_decode_enable();
     adev->is_ms12_tuning_dat = is_ms12_tuning_dat_in_dut();
     /* convert MS to data buffer length need to cache */
     adev->spk_tuning_lvl = (spdif_tuning_latency * bytes_per_frame * MM_FULL_POWER_SAMPLING_RATE) / 1000;

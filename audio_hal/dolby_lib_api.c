@@ -551,13 +551,13 @@ int dts_lib_decode_enable() {
     hDtsLibHandle  = dlopen(DTS_HD_LIB_PATH_A, RTLD_NOW);
     ALOGI("%s, 32bit lib:%s, hDtsLibHandle:%p\n", __FUNCTION__, DTS_HD_LIB_PATH_A, hDtsLibHandle);
 
-    //open 32bit so failed, here try to open the 64bit dolby dcv so.
+    //open 32bit so failed, here try to open the 64bit dts so.
     if (hDtsLibHandle == NULL) {
         hDtsLibHandle = dlopen(DTS_HD_LIB64_PATH_A, RTLD_NOW);
         if (hDtsLibHandle != NULL) {
             s_aml_so_type = AML_SO_TYPE_64bit;
         }
-        ALOGI("%s, 64bit lib:%s, hDolbyDcvLibHandle:%p\n", __FUNCTION__, DTS_HD_LIB64_PATH_A, hDtsLibHandle);
+        ALOGI("%s, 64bit lib:%s, hDtsLibHandle:%p\n", __FUNCTION__, DTS_HD_LIB64_PATH_A, hDtsLibHandle);
     } else {
         s_aml_so_type = AML_SO_TYPE_32bit;
     }
@@ -591,6 +591,40 @@ int dts_lib_decode_enable() {
         } else {
             enable = 0;
         }
+    }
+
+    ALOGI("%s %d, enable:%d\n", __FUNCTION__, __LINE__, enable);
+    return enable;
+}
+
+int mpegh_lib_decode_enable()
+{
+    int enable = 0;
+    void *hMpeghLibHandle = NULL;
+    int ret = 0;
+
+    //try to open lib see if it's OK?
+    s_aml_so_type = AML_SO_TYPE_NONE;
+    hMpeghLibHandle  = dlopen(MPEGH_LIB_PATH_A, RTLD_NOW);
+    ALOGI("%s, 32bit lib:%s, hMpeghLibHandle:%p\n", __FUNCTION__, MPEGH_LIB_PATH_A, hMpeghLibHandle);
+
+    //open 32bit so failed, here try to open the 64bit mpegh so.
+    if (hMpeghLibHandle == NULL) {
+        hMpeghLibHandle = dlopen(MPEGH_LIB64_PATH_A, RTLD_NOW);
+        if (hMpeghLibHandle != NULL) {
+            s_aml_so_type = AML_SO_TYPE_64bit;
+        }
+        ALOGI("%s, 64bit lib:%s, hMpeghLibHandle:%p\n", __FUNCTION__, MPEGH_LIB64_PATH_A, hMpeghLibHandle);
+    } else {
+        s_aml_so_type = AML_SO_TYPE_32bit;
+    }
+
+    if (hMpeghLibHandle != NULL)
+    {
+        enable = 1;
+        dlclose(hMpeghLibHandle);
+        hMpeghLibHandle = NULL;
+        ALOGI("%s,FOUND libcdkMpeghDecoder lib\n", __FUNCTION__);
     }
 
     ALOGI("%s %d, enable:%d\n", __FUNCTION__, __LINE__, enable);

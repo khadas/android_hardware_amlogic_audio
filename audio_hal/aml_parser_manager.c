@@ -231,7 +231,8 @@ static bool _is_need_sub_parser(aml_parser_t *pAmlParser, void *pParserHandle)
         **the other case is hwsync parser of raw data.
         */
         if (pParserHandle == pParserInfos[i].pHandle
-            && ((pParserInfos[i].type == AML_PARSER_HWSYNC && is_raw_parser_support(pAmlParser->parserConfig.dataFormat.format)))) {
+            && ((pParserInfos[i].type == AML_PARSER_HWSYNC && is_raw_parser_support(pAmlParser->parserConfig.dataFormat.format))
+            || (pParserInfos[i].type == AML_PARSER_IEC && is_mpegh_format(pAmlParser->parserConfig.dataFormat.subFormat)))) {
             retValue = true ;
             break;
         }
@@ -333,6 +334,70 @@ static void aml_parser_destroy_cache_memory(aml_parser_t *pAmlParser)
     pthread_mutex_unlock(&pAmlParser->memoryLock);
 }
 
+static int _create_parser_and_config_parserinfo(aml_parser_t *pAmlParser, audio_format_t inFormat, bool isHwsyncParser)
+{
+    int retValue = -1;
+    void *pParserHandle = NULL;
+    int type = AML_PARSER_INVALID, parserType = AML_PARSER_INVALID;
+    aml_parser_func_t *pParserFunc = NULL;
+    parser_config_t *pParserConfig = &(pAmlParser->parserConfig);
+    aml_audio_buffer_t *aBuffer = NULL;
+
+    aBuffer = (struct aml_audio_buffer *)aml_audio_calloc(1, sizeof(aml_audio_buffer_t));
+    if (aBuffer == NULL) {
+        AM_LOGE("init parser failed, errno:%d %s\n", errno, strerror(errno));
+        retValue = -1;
+        goto err_alloc_aBuffer;
+    }
+
+    pParserFunc = _get_dynamic_parser_function(pAmlParser, inFormat, isHwsyncParser);
+    if (pParserFunc) {
+        //It is for unify f_init interface.
+        if (pParserConfig->isHwsyncFlag) {
+            pParserHandle = (void *)pParserConfig->pAmlStream;
+        }
+        retValue = pParserFunc->f_init(&pParserHandle, pParserConfig);
+    } else {
+        AM_LOGE("get pParserFunc failed, errno:%d %s\n", errno, strerror(errno));
+        retValue = -1;
+        goto err_calloc_pFunc;
+
+    }
+    if (retValue < 0) {
+        AM_LOGE("init parser failed, errno:%d %s\n", errno, strerror(errno));
+        retValue = -1;
+        goto err_init_parser;
+    }
+    type = _convert_format_to_parser_type(inFormat, isHwsyncParser);
+    if (type < 0) {
+        AM_LOGE("_convert_format_to_parser_type failed,type = %d\n",type);
+        retValue = -1;
+        goto err_init_parser;
+    }
+    parserType = type;
+    pAmlParser->parserInfos[type].type= parserType;
+    pAmlParser->parserInfos[type].pFunc = pParserFunc;
+    pAmlParser->parserInfos[type].pHandle = pParserHandle;
+    pAmlParser->parserInfos[type].AudioBuffer = (void *)aBuffer;//aml_audio_buffer_t
+    AM_LOGI(" parser pFunc:%p, type:%d %s, phandle:%p",
+            pParserFunc, parserType, parserType2Str(parserType), pParserHandle);
+
+    return retValue;
+
+err_init_parser:
+    if (pParserFunc != NULL) {
+        aml_audio_free(pParserFunc);
+        pParserFunc = NULL;
+    }
+err_calloc_pFunc:
+    if (aBuffer != NULL) {
+        aml_audio_free(aBuffer);
+        aBuffer = NULL;
+    }
+err_alloc_aBuffer:
+    return retValue;
+}
+
 //maybe there are multilevel parser invoked.
 //so add this parser callbak that can handle it.
 int parser_data_callback(void *priObject, void *aBuffer, void *pParserHandle)
@@ -355,7 +420,11 @@ int parser_data_callback(void *priObject, void *aBuffer, void *pParserHandle)
         aml_parser_func_t *pSubParserFunc = NULL;
         void *pSubParserHandle = NULL;
         aml_audio_buffer_t *outAudioBuffer = NULL;
-
+        retValue = _create_parser_and_config_parserinfo(pAmlParser, inSubFormat, isHwsyncParser);
+        if (retValue < 0) {
+            AM_LOGE("_create_parser_and_config_parserinfo failed, errno:%d %s\n", errno, strerror(errno));
+            return retValue;
+        }
         //AM_LOGI(" pParserHandle:%p  buffer:%p bytes:%zu outApts:0x%" PRIx64 " (%" PRIu64 " ms) ", pParserHandle, buffer, bytes, outApts, outApts/90);
         pAmlParser->outApts = inAudioBuffer->apts;
         pSubParserFunc = pAmlParser->parserInfos[type].pFunc;
@@ -585,70 +654,6 @@ static void _init_parser_handles(aml_parser_t *pAmlParser)
         pAmlParser->parserInfos[i].type = AML_PARSER_INVALID;
     }
     return;
-}
-
-static int _create_parser_and_config_parserinfo(aml_parser_t *pAmlParser, audio_format_t inFormat, bool isHwsyncParser)
-{
-    int retValue = -1;
-    void *pParserHandle = NULL;
-    int type = AML_PARSER_INVALID, parserType = AML_PARSER_INVALID;
-    aml_parser_func_t *pParserFunc = NULL;
-    parser_config_t *pParserConfig = &(pAmlParser->parserConfig);
-    aml_audio_buffer_t *aBuffer = NULL;
-
-    aBuffer = (struct aml_audio_buffer *)aml_audio_calloc(1, sizeof(aml_audio_buffer_t));
-    if (aBuffer == NULL) {
-        AM_LOGE("init parser failed, errno:%d %s\n", errno, strerror(errno));
-        retValue = -1;
-        goto err_alloc_aBuffer;
-    }
-
-    pParserFunc = _get_dynamic_parser_function(pAmlParser, inFormat, isHwsyncParser);
-    if (pParserFunc) {
-        //It is for unify f_init interface.
-        if (pParserConfig->isHwsyncFlag) {
-            pParserHandle = (void *)pParserConfig->pAmlStream;
-        }
-        retValue = pParserFunc->f_init(&pParserHandle, pParserConfig);
-    } else {
-        AM_LOGE("get pParserFunc failed, errno:%d %s\n", errno, strerror(errno));
-        retValue = -1;
-        goto err_calloc_pFunc;
-
-    }
-    if (retValue < 0) {
-        AM_LOGE("init parser failed, errno:%d %s\n", errno, strerror(errno));
-        retValue = -1;
-        goto err_init_parser;
-    }
-    type = _convert_format_to_parser_type(inFormat, isHwsyncParser);
-    if (type < 0) {
-        AM_LOGE("_convert_format_to_parser_type failed,type = %d\n",type);
-        retValue = -1;
-        goto err_init_parser;
-    }
-    parserType = type;
-    pAmlParser->parserInfos[type].type= parserType;
-    pAmlParser->parserInfos[type].pFunc = pParserFunc;
-    pAmlParser->parserInfos[type].pHandle = pParserHandle;
-    pAmlParser->parserInfos[type].AudioBuffer = (void *)aBuffer;//aml_audio_buffer_t
-    AM_LOGI(" parser pFunc:%p, type:%d %s, phandle:%p",
-            pParserFunc, parserType, parserType2Str(parserType), pParserHandle);
-
-    return retValue;
-
-err_init_parser:
-    if (pParserFunc != NULL) {
-        aml_audio_free(pParserFunc);
-        pParserFunc = NULL;
-    }
-err_calloc_pFunc:
-    if (aBuffer != NULL) {
-        aml_audio_free(aBuffer);
-        aBuffer = NULL;
-    }
-err_alloc_aBuffer:
-    return retValue;
 }
 
 int aml_parser_init(aml_parser_t **ppAmlParser, parser_config_t *pConfig)

@@ -150,6 +150,7 @@ cc_library_shared {
         "libcutils",
         "libutils",
         "liblog",
+        "libamlmpeghiec",
         "libamltinyalsa",
         "libaudioutils",
         "libdroidaudiospdif",
@@ -179,6 +180,7 @@ cc_library_headers {
         "parser/include",
         "ini/include",
         "pid_controller/include",
+        "mpegh_iec/include",
     ],
 }
 
@@ -194,6 +196,7 @@ compile_multilib: "32",
     srcs: [
         "aml_audio_spdifdec.c",
         "spdifdec_test.c",
+        "mpegh_iec/iec61937_dec.cpp",
     ],
 
     shared_libs: [
@@ -210,5 +213,6 @@ compile_multilib: "32",
     local_include_dirs: [
         "include",
         "parser/include",
+        "mpegh_iec/include"
     ],
 }

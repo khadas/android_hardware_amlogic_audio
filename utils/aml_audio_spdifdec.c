@@ -24,13 +24,13 @@
 #include "aml_audio_spdifdec.h"
 #include "audio_data_process.h"
 #include <aml_dump_debug.h>
+#include "mpegh_iec/include/iec61937_dec.h"
 
 #define IEC61937_HEADER_PA_LITTLE  0xF872
 #define IEC61937_HEADER_PB_LITTLE  0x4E1F
 
 #define IEC61937_HEADER_PA_BIG     0x72F8
 #define IEC61937_HEADER_PB_BIG     0x1F4E
-
 
 #define IEC61937_DEFAULT_SIZE (6144)
 #define IEC61937_HEADER_SIZE  (8)
@@ -58,12 +58,51 @@ struct aml_spdif_decoder {
     int32_t buf_remain;
     uint32_t status;
     int32_t payload_size;
+    void * handle; //iec dec handle
 };
 
-int aml_spdif_decoder_open(void **spdifdec_handle, void *pParserConfig __unused)
+static void endian16_convert(void *buf, int size)
+{
+    int i;
+    unsigned short *p = (unsigned short *)buf;
+    for (i = 0; i < size / 2; i++, p++) {
+      *p = ((*p & 0xff) << 8) | ((*p) >> 8);
+    }
+}
+
+static int aml_audio_get_mpegh_frame(void *phandle, void **output_buf, int32_t *out_size) {
+    if (!phandle || !output_buf || !out_size) {
+        AM_LOGE("invalid param, phandle:%p, output_buf:%p, out_size:%p", phandle, output_buf, out_size);
+        return -1;
+    }
+    //aml_dump_audio_bitstreams("/data/vendor/audiohal/iec61937_decode_in_all.raw", *output_buf, *out_size);
+    struct aml_spdif_decoder *spdif_dec_handle = (struct aml_spdif_decoder *)phandle;
+    uint32_t inSize = (uint32_t)(*out_size);
+    const uint8_t* inBuf = (const uint8_t*)(*output_buf);
+    char *tmp_pa= (char*)(*output_buf);
+    //AM_LOGI("tmp_pa[0] = 0x%x%x", tmp_pa[0],tmp_pa[1]);
+    if (tmp_pa[0] == 0x72 && tmp_pa[1] == 0xf8) {
+        endian16_convert(*output_buf, *out_size);
+    }
+    HANDLE_IEC61937_DECODER h = (HANDLE_IEC61937_DECODER) spdif_dec_handle->handle;
+    IECDEC_RESULT err = iec61937_decode_feed(h, inBuf, inSize);
+    if (IECDEC_NULLPTR_ERROR == err) {
+        AM_LOGE("ERROR: %d A nullptr was provided!", err);
+    } else if (IECDEC_BUFFER_ERROR == err) {
+        AM_LOGE("ERROR: %d Not enough space to store data!", err);
+    }
+    int32_t pcm_offset = 0;
+    uint32_t iec_frame_length = 0;//1 frame = 4 bytes(2ch 16bits)
+    bool iec_frame_processed = false;
+    err = iec61937_decode_process(h, *output_buf, (uint32_t*)out_size, &pcm_offset, &iec_frame_length, &iec_frame_processed);
+    AM_LOGV("err:%d, inSize:%d, out_size:%d, pcm_offset:%d, iec_frame_length:%d, iec_frame_processed:%d",err, inSize, *out_size,\
+            pcm_offset, iec_frame_length, iec_frame_processed);
+    return 0;
+}
+
+int aml_spdif_decoder_open(void **spdifdec_handle, void *pParserConfig)
 {
     struct aml_spdif_decoder *spdif_dec_handle = NULL;
-
     spdif_dec_handle = (struct aml_spdif_decoder *)aml_audio_calloc(1, sizeof(struct aml_spdif_decoder));
     if (spdif_dec_handle == NULL) {
         ALOGE("%s handle error", __func__);
@@ -80,6 +119,19 @@ int aml_spdif_decoder_open(void **spdifdec_handle, void *pParserConfig __unused)
     spdif_dec_handle->status = SPDIF_DEC_SYNCING;
     spdif_dec_handle->buf_remain = 0;
     spdif_dec_handle->payload_size = 0;
+    if (pParserConfig) {
+        parser_config_t *pConfig = (parser_config_t *)pParserConfig;
+        if(pConfig->dataFormat.subFormat == AUDIO_FORMAT_MPEGH || pConfig->dataFormat.subFormat == AUDIO_FORMAT_MPEGH_BL_L3 ||
+           pConfig->dataFormat.subFormat == AUDIO_FORMAT_MPEGH_BL_L4 || pConfig->dataFormat.subFormat == AUDIO_FORMAT_MPEGH_LC_L3 ||
+           pConfig->dataFormat.subFormat == AUDIO_FORMAT_MPEGH_LC_L4) {
+            spdif_dec_handle->handle = (void *)iec61937_decode_open();
+            if (!spdif_dec_handle->handle) {
+                ALOGE("%s ERROR: iec61937 decoder open failed!!!", __func__);
+            } else {
+                ALOGI("%s iec61937_decoder open success!!!", __func__);
+            }
+        }
+    }
     *spdifdec_handle = spdif_dec_handle;
     ALOGI("%s exit =%p", __func__, spdif_dec_handle);
     return 0;
@@ -88,6 +140,11 @@ ERROR:
         if (spdif_dec_handle->buf) {
             aml_audio_free(spdif_dec_handle->buf);
             spdif_dec_handle->buf = NULL;
+        }
+        if (spdif_dec_handle->handle) {
+            HANDLE_IEC61937_DECODER h = (HANDLE_IEC61937_DECODER)spdif_dec_handle->handle;
+            iec61937_decode_close(h);
+            spdif_dec_handle->handle = NULL;
         }
         aml_audio_free(spdif_dec_handle);
         spdif_dec_handle = NULL;
@@ -104,6 +161,11 @@ int aml_spdif_decoder_close(void *phandle)
         if (spdif_dec_handle->buf) {
             aml_audio_free(spdif_dec_handle->buf);
             spdif_dec_handle->buf = NULL;
+        }
+        if (spdif_dec_handle->handle) {
+            HANDLE_IEC61937_DECODER h = (HANDLE_IEC61937_DECODER)spdif_dec_handle->handle;
+            iec61937_decode_close(h);
+            spdif_dec_handle->handle = NULL;
         }
         aml_audio_free(spdif_dec_handle);
         spdif_dec_handle = NULL;
@@ -205,7 +267,7 @@ static int get_iec61937_info(void *phandle, const void * buf, int32_t size, int3
     /*Data type defined in PC bits 0-6 in IEC 61937-1*/
     data_type = pc & 0x3f;
 
-    switch (data_type) {
+    switch (data_type & 0x1f) {
         case IEC61937_AC3:
         {
             *package_size = AC3_PERIOD_SIZE;
@@ -263,6 +325,16 @@ static int get_iec61937_info(void *phandle, const void * buf, int32_t size, int3
             spdif_dec_handle->format = AUDIO_FORMAT_MAT;
             break;
         }
+        case IEC61937_MPEGH:
+            *package_size = 1024 * 4;
+            if ((pc>>5)&0x3) {//is HBR
+                tmp = (pc>>11)&0x3;
+                *package_size = *package_size << (tmp+1);
+                AM_LOGI("is_HBR(%d) multiple(%d) *package_size(%d)", (pc>>5)&0x3, 1 << (tmp+1), *package_size);
+            }
+            *payload_size = pd >> 3;
+            spdif_dec_handle->format = AUDIO_FORMAT_MPEGH;
+            break;
         default:
         {
             *package_size = 0;
@@ -490,6 +562,7 @@ static int aml_spdif_decoder_addbytes
     int32_t new_buf_size = 0;
     int32_t dtshd_header_len = 0;
     int32_t dts_type4_subtype = 0;
+    int32_t iec_header_len = IEC61937_HEADER_SIZE;
     int ret = 0;
 
     if (!spdif_dec_handle || !inbuf || !spdifdec_buf || !buf_left || !buf_offset || !used_size || !out_size) {
@@ -531,6 +604,11 @@ static int aml_spdif_decoder_addbytes
         }
     }
 
+    if (spdif_dec_handle->format == AUDIO_FORMAT_MPEGH) {
+        iec_header_len = 0;
+        payload_size = package_size;
+    }
+
     /*check whether the input data has a complete payload*/
     if (payload_size == 0) {
         ALOGE("%s wrong format=%d package size =%d payload =%d", __func__, spdif_dec_handle->format, package_size, payload_size);
@@ -538,8 +616,8 @@ static int aml_spdif_decoder_addbytes
     }
 
     /*we have a complete payload*/
-    if ((spdif_dec_handle->buf_remain - IEC61937_HEADER_SIZE - dtshd_header_len + *buf_left) >= payload_size) {
-        need_size = payload_size - (spdif_dec_handle->buf_remain - IEC61937_HEADER_SIZE - dtshd_header_len);
+    if ((spdif_dec_handle->buf_remain - iec_header_len - dtshd_header_len + *buf_left) >= payload_size) {
+        need_size = payload_size - (spdif_dec_handle->buf_remain - iec_header_len - dtshd_header_len);
         if (need_size >= 0) {
             new_buf_size = spdif_dec_handle->buf_remain + need_size;
             if (new_buf_size > spdif_dec_handle->buf_size) {
@@ -558,7 +636,7 @@ static int aml_spdif_decoder_addbytes
             *buf_left = n_bytes_inbuf - *buf_offset;
             /*we may have some stuffing data, we can skip it*/
             if (*buf_left > 0) {
-                int32_t stuff_size = package_size - IEC61937_HEADER_SIZE - payload_size - dtshd_header_len;
+                int32_t stuff_size = package_size - iec_header_len - payload_size - dtshd_header_len;
                 if (stuff_size < 0) {
                     ALOGE("%s we can't get here suff size =%d", __func__, stuff_size);
                     goto DO_SYNC;
@@ -569,7 +647,7 @@ static int aml_spdif_decoder_addbytes
                     *buf_offset += *buf_left;
                 }
             }
-            *output_buf = (void*)(spdifdec_buf + IEC61937_HEADER_SIZE + dtshd_header_len);
+            *output_buf = (void*)(spdifdec_buf + iec_header_len + dtshd_header_len);
             *out_size   = payload_size;
             *used_size = *buf_offset;
             ALOGV("OK type=0x%x payload size=%d used size=%d\n", spdif_dec_handle->format, payload_size, *buf_offset);
@@ -578,7 +656,7 @@ static int aml_spdif_decoder_addbytes
             spdif_dec_handle->status = SPDIF_DEC_SYNCING;
         }else {
             /*internal buf has more data than payload, we only need part of it*/
-            *output_buf = (void*)(spdifdec_buf + IEC61937_HEADER_SIZE + dtshd_header_len);
+            *output_buf = (void*)(spdifdec_buf + iec_header_len + dtshd_header_len);
             *out_size   = payload_size;
             /*move need_size bytes back to original buf*/
             *used_size = *buf_offset + need_size;
@@ -625,8 +703,6 @@ ERROR:
 
 }
 
-
-
 int aml_spdif_decoder_process(void *phandle, const void *inbuf, int32_t n_bytes_inbuf, int32_t *used_size, void **output_buf, int32_t *out_size)
 {
     struct aml_spdif_decoder *spdif_dec_handle = (struct aml_spdif_decoder *)phandle;
@@ -657,6 +733,11 @@ int aml_spdif_decoder_process(void *phandle, const void *inbuf, int32_t n_bytes_
     }
 
     ret = aml_spdif_decoder_addbytes(phandle, inbuf, n_bytes_inbuf, spdifdec_buf, &buf_left, &buf_offset, used_size, output_buf, out_size);
+
+    if (spdif_dec_handle->format == AUDIO_FORMAT_MPEGH && *output_buf && *out_size > 0) {
+        aml_audio_get_mpegh_frame(phandle, output_buf, out_size);
+    }
+
     ALOGV("%s aml_spdif_decoder_addbytes return %d status=%d", __func__, ret, spdif_dec_handle->status);
     if (ret == 0) {
         return 0;

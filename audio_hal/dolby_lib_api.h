@@ -30,6 +30,8 @@
 #define DTS_HD_LIB64_PATH_A "/odm/lib64/libHwAudio_dtshd.so"
 #define DTS_X_LIB_PATH_A  "/odm/lib/libHwAudio_dtsx.so"
 #define DTS_X_LIB64_PATH_A  "/odm/lib64/libHwAudio_dtsx.so"
+#define MPEGH_LIB_PATH_A "/odm/lib/libcdkMpeghDecoder.so"
+#define MPEGH_LIB64_PATH_A "odm/lib64/libcdkMpeghDecoder.so"
 #else
 #define DOLBY_MS12_LIB_PATH_A "/vendor/lib/libdolbyms12.so"
 #define DOLBY_DCV_LIB_PATH_A "/vendor/lib/libHwAudio_dcvdec.so"
@@ -85,6 +87,7 @@ enum eDolbyLibType detect_dolby_lib_type(void);
 eDTSLibType_t detect_dts_lib_type(void);
 int dolby_lib_decode_enable(eDolbyLibType_t lib_type);
 int dts_lib_decode_enable();
+int mpegh_lib_decode_enable();
 char * get_ms12_path (void);
 /*
  *@brief get ms12 dap init mode value
