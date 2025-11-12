@@ -1565,6 +1565,7 @@ static void unset_dtv_audio_datasource(aml_dtv_audio_instance_t *instance)
     aml_dtv_audiopara_t *dtv_audio_info = &instance->dtv_audio_info;
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
     instance->source_release_flag = true;
+    Fast_Exit_Dmx_Audio(demux_handle);
     pthread_mutex_lock(&instance->dtv_input_mutex);
     if (is_dtv_multi_demux(aml_dev)) {
         if (demux_handle) {

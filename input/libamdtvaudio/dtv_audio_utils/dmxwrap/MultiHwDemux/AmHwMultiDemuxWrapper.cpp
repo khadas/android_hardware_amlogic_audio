@@ -236,6 +236,7 @@ AmHwMultiDemuxWrapper::AmHwMultiDemuxWrapper() {
     mDemuxPara.security_mem_level = 0;
     mDemuxPara.dsc_fd = NULL;
     Last_AD_EsData = NULL;
+    mFastExitFlag = false;
     pthread_mutex_init(&EsDataQueueMutex, NULL);
     pthread_cond_init(&EsDataQueueCond, NULL);
 }
@@ -306,7 +307,9 @@ AM_DmxErrorCode_t AmHwMultiDemuxWrapper::AmDemuxWrapperReadData(int pid, mEsData
     //(void) pid;
     //(void) mEsData;
     *mEsData = NULL;
-
+    if (mFastExitFlag) {
+        return AM_Dmx_SUCCESS;
+    }
     if (pid == mDemuxPara.vid_id) {
         TSPMutex::Autolock l(mVideoEsDataQueueLock);
         *mEsData = dequeueEsData(mVideoEsDataQueue, timeout);
@@ -336,6 +339,14 @@ AM_DmxErrorCode_t AmHwMultiDemuxWrapper::AmDemuxWrapperFlushData(int pid) {
         TSPMutex::Autolock l(mAudioADEsDataQueueLock);
         clearPendingEsData(mAudioADEsDataQueue);
     }
+    return AM_Dmx_SUCCESS;
+}
+
+AM_DmxErrorCode_t AmHwMultiDemuxWrapper::AmDemuxWrapperFastExit() {
+    mFastExitFlag = true;
+    pthread_mutex_lock(&EsDataQueueMutex);
+    pthread_cond_signal(&EsDataQueueCond);
+    pthread_mutex_unlock(&EsDataQueueMutex);
     return AM_Dmx_SUCCESS;
 }
 

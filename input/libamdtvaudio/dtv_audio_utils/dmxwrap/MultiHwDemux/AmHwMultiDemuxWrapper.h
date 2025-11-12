@@ -33,16 +33,17 @@ public:
    virtual  AM_DmxErrorCode_t AmDemuxWrapperSetSubtitleParam(int sid, int stype);
    virtual  AM_DmxErrorCode_t AmDemuxWrapperSetVideoParam(int vid, AM_AV_VFormat_t vfmt);
    virtual  AM_DmxErrorCode_t AmDemuxWrapperGetStates (int * value , int statetype);
-   virtual AM_DmxErrorCode_t  AmDemuxWrapperOpenAD(int aid, AM_AV_AFormat_t afmt, int pemode);
+   virtual  AM_DmxErrorCode_t AmDemuxWrapperOpenAD(int aid, AM_AV_AFormat_t afmt, int pemode);
    virtual  AM_DmxErrorCode_t AmDemuxWrapperStartAD();
    virtual  AM_DmxErrorCode_t AmDemuxWrapperStopAD();
    virtual  AM_DmxErrorCode_t AmDemuxWrapperCloseAD() ;
-   virtual AM_DmxErrorCode_t  AmDemuxWrapperOpenMain(int aid, AM_AV_AFormat_t afmt);
+   virtual  AM_DmxErrorCode_t AmDemuxWrapperOpenMain(int aid, AM_AV_AFormat_t afmt);
    virtual  AM_DmxErrorCode_t AmDemuxWrapperStartMain();
    virtual  AM_DmxErrorCode_t AmDemuxWrapperStopMain();
    virtual  AM_DmxErrorCode_t AmDemuxWrapperCloseMain() ;
    virtual  AM_DmxErrorCode_t AmDemuxWrapperStop(void);
    virtual  AM_DmxErrorCode_t AmDemuxWrapperClose(void);
+   virtual  AM_DmxErrorCode_t AmDemuxWrapperFastExit(void);
    virtual void AmDemuxSetNotify(const sp<TSPMessage> & msg);
    virtual sp<TSPMessage> dupNotify() const { return mNotify->dup();}
    AM_DmxErrorCode_t queueEsData(List<mEsDataInfo*>& mEsDataQueue,mEsDataInfo *mEsData) ;
@@ -63,6 +64,7 @@ public:
    ST_Aduserdata     ADuserdata;
    int              adpesmode;
    mEsDataInfo* Last_AD_EsData;
+   bool mFastExitFlag;
 
    pthread_mutex_t EsDataQueueMutex;
    pthread_cond_t  EsDataQueueCond;

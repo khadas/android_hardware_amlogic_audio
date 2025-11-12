@@ -46,4 +46,6 @@ AM_Dmx_Audio_ErrorCode_t Get_MainAudio_Es(void *demux_handle, struct mAudioEsDat
 AM_Dmx_Audio_ErrorCode_t Get_ADAudio_Es(void *demux_handle, struct mAudioEsDataInfo  **mAudioEsData, uint64_t timeout_us);
 AM_Dmx_Audio_ErrorCode_t Get_Audio_LastES_Apts(void *demux_handle , int64_t *last_queue_es_apts);
 AM_Dmx_Audio_ErrorCode_t Flush_Dmx_Audio(void *demux_handle);
+AM_Dmx_Audio_ErrorCode_t Fast_Exit_Dmx_Audio(void *demux_handle);
+
 #endif

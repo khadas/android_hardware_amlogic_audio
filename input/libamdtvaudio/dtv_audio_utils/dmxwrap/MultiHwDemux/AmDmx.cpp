@@ -415,7 +415,6 @@ void* AM_DMX_Device::dmx_data_thread(void *arg)
     {
         AM_DMX_FILTER_MASK_CLEAR(&mask);
         int id;
-
         ret = dev->drv->dvb_poll(dev, &mask, DMX_POLL_TIMEOUT);
         if (ret == AM_SUCCESS)
         {
@@ -438,7 +437,6 @@ void* AM_DMX_Device::dmx_data_thread(void *arg)
                 if (!filter->enable || !filter->used)
                     continue;
                 sec_len = BUF_SIZE;
-
 #ifndef DMX_WAIT_CB
                 pthread_mutex_lock(&dev->lock);
 #endif
@@ -467,6 +465,7 @@ void* AM_DMX_Device::dmx_data_thread(void *arg)
                         if (ret != AM_SUCCESS) {
                             ALOGE("dmx read header data err %0x ", ret );
                         } else {
+                                    ALOGI("%d",__LINE__);
                             header_es = (struct dmx_non_sec_es_header *)sec_buf;
                             sec_len = header_es->len;
                             if ((header_es->len > (BUF_SIZE - sizeof(struct dmx_non_sec_es_header)))
@@ -493,12 +492,15 @@ void* AM_DMX_Device::dmx_data_thread(void *arg)
 #ifndef DMX_WAIT_CB
                                                   pthread_mutex_unlock(&dev->lock);
 #endif
-                                                  usleep (10000);
+                                                  if  (!filter->to_be_stopped ) {
+                                                      usleep (2000);
+                                                  }
 #ifndef DMX_WAIT_CB
                                                   pthread_mutex_lock(&dev->lock);
 #endif
                                               } else {
-                                                  usleep (5000);
+                                                  if  (!filter->to_be_stopped )
+                                                      usleep (2000);
                                               }
                                           }
                                     } while (dev->enable_thread && !filter->to_be_stopped && read_len < header_es->len);
@@ -1002,7 +1004,8 @@ AM_ErrorCode_t AM_DMX_Device::AM_DMX_StopFilter(int fhandle)
         {
             /*wait sync exit receive data*/
             while (filter->receiving) {
-                usleep (5000);
+                ALOGI("%s sleep 2ms", __FUNCTION__);
+                usleep (2000);
             }
             pthread_mutex_lock(&lock);
             dmx_wait_cb();
