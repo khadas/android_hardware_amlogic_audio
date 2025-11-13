@@ -3802,11 +3802,6 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
                 set_ms12_full_dap_disable(&adev->ms12, false);
             }
             audiohal_send_msg_2_ms12(&adev->ms12, MS12_MESG_TYPE_RESET_MS12_ENCODER);
-            if (adev->is_netflix) {
-                set_ms12_alsa_limit_frame(&adev->ms12, MS12_ALSA_NETFLIX_DEFAULT_LIMIT_FRAME);
-            } else {
-                set_ms12_alsa_limit_frame(&adev->ms12, MS12_ALSA_DEFAULT_LIMIT_FRAME);  // use default limit value
-            }
         }
 #endif
         ALOGI("when close aaudio stream, send STANDBY msg to submix & ms12");
@@ -4531,10 +4526,8 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
 
             if (adev->is_netflix) {
                 set_ms12_set_compressor_profile(ms12, MS12_COMPRESSOR_CLIPPING_PROTECTION);
-                set_ms12_alsa_limit_frame(&adev->ms12, MS12_ALSA_NETFLIX_DEFAULT_LIMIT_FRAME);
             } else {
                 set_ms12_set_compressor_profile(ms12, MS12_COMPRESSOR_STANDARD_FILM);
-                set_ms12_alsa_limit_frame(&adev->ms12, MS12_ALSA_DEFAULT_LIMIT_FRAME);
             }
             mmap_audio_set_netflix_stream_mute(adev->mmap_audio_manager, !val);
 

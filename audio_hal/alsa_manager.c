@@ -1030,6 +1030,8 @@ size_t aml_alsa_output_write_new(void *handle, const void *buffer, size_t bytes)
     char file_name[128] = { 0 };
     char audio_type[32] = { 0 };
     int debug_enable = aml_audio_get_alsa_debug();
+    bool request_start = false;
+
     if (alsa_handle == NULL || alsa_handle->pcm == NULL || buffer == NULL || bytes == 0) {
         ALOGW("[%s:%d] invalid param, bytes:%zu",
             __func__, __LINE__, bytes);
@@ -1045,8 +1047,12 @@ size_t aml_alsa_output_write_new(void *handle, const void *buffer, size_t bytes)
             aml_audio_trace_int("bitstream_underrun", 0);
         }
 
-        if (status.state != PCM_STATE_RUNNING && alsa_handle->format == AUDIO_FORMAT_MAT) {
-            aml_alsa_clear_mat_buf_calcu_ms();
+        if (status.state != PCM_STATE_RUNNING) {
+            if (alsa_handle->format == AUDIO_FORMAT_MAT) {
+                aml_alsa_clear_mat_buf_calcu_ms();
+            }
+            AM_LOGW("format =0x%x status.state %d", alsa_handle->format, status.state);
+            request_start = true;
         }
     }
     if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) ||
@@ -1143,6 +1149,21 @@ size_t aml_alsa_output_write_new(void *handle, const void *buffer, size_t bytes)
         check_audio_level(audio_type, buffer, bytes);
     }
     ret = pcm_write(alsa_handle->pcm, buffer, bytes);
+
+    // Patch for tinyalsa_new mmap start threshold incorrect issue.
+    if (request_start) {
+        int buf_delay_frames = delay_frames + pcm_bytes_to_frames(alsa_handle->pcm, bytes);
+        if (buf_delay_frames >= alsa_handle->config.start_threshold) {
+            int ret2 = pcm_start(alsa_handle->pcm);
+            if (ret2 != 0) {
+                ALOGE("%s pcm_start fail, err=%d (buf_delay_frames %d)", __func__, ret2, buf_delay_frames);
+            } else {
+                request_start = false;
+                ALOGI("%s pcm_start ok (buf_delay_frames %d)", __func__, buf_delay_frames);
+            }
+        }
+    }
+
     if (ret < 0) {
         const char *err_str = pcm_get_error(alsa_handle->pcm);
         ALOGE("%s alsa write fail when drop, err=%s", __func__, err_str);
