@@ -39,7 +39,6 @@
 #include "aml_audio_report.h"
 #include "aml_audio_sysfs.h"
 #include "audio_bt_hal.h"
-#include "audio_bt_sco.h"
 #include "aml_malloc_debug.h"
 #include "spdif_encoder_api.h"
 #include "aml_audio_ms12_sync.h"
@@ -510,10 +509,7 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
         R_CHECK_RET(ret, "alloc out_16_buf size:%zu fail", bytes);
 
         audio_config_base_t in_data_config = {48000, AUDIO_CHANNEL_OUT_STEREO, AUDIO_FORMAT_PCM_16_BIT};
-        if (aml_audio_device_contains_out_sco(adev->cur_out_devices)) {
-            memcpy_by_audio_format(adev->out_16_buf, AUDIO_FORMAT_PCM_16_BIT, buffer, output_format, samples);
-            write_to_sco(adev, &in_data_config, adev->out_16_buf, samples * sizeof(int16_t));
-        } else if (bt_device != AUDIO_DEVICE_NONE || include_usb) {
+        if (bt_device != AUDIO_DEVICE_NONE || include_usb) {
             float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
             if (!is_TABLET(adev)) {
                 if (include_usb) {
@@ -572,10 +568,7 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
         R_CHECK_RET(ret, "alloc out_16_buf size:%zu fail", bytes);
 
         audio_config_base_t in_data_config = {48000, AUDIO_CHANNEL_OUT_STEREO, AUDIO_FORMAT_PCM_16_BIT};
-        if (aml_audio_device_contains_out_sco(adev->cur_out_devices)) {
-            memcpy(adev->out_16_buf, buffer, bytes);
-            write_to_sco(adev, &in_data_config, buffer, bytes);
-        } else if (bt_device != AUDIO_DEVICE_NONE || include_usb) {
+        if (bt_device != AUDIO_DEVICE_NONE || include_usb) {
             memcpy(adev->out_16_buf, buffer, bytes);
             float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
             if (!is_TABLET(adev)) {

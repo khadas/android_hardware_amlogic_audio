@@ -44,7 +44,6 @@
 
 #include "audio_hw.h"
 #include "audio_bt_hal.h"
-#include "audio_bt_sco.h"
 #include "audio_usb_hal.h"
 #include "aml_audio_timer.h"
 #include "aml_malloc_debug.h"
@@ -671,8 +670,13 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
 
     while (out_port->bytes_avail > 0) {
         // out_write_callbacks();
-        if (aml_audio_device_contains_out_sco(adev->cur_out_devices)) {
-            size_t samples = out_port->bytes_avail / audio_bytes_per_sample(mixing_out_format);
+
+        audio_devices_t bt_device = aml_audio_device_get_one_bt_device(adev->cur_out_devices);
+        bool include_usb = aml_audio_device_contains_out_usb(adev->cur_out_devices);
+        if (bt_device != AUDIO_DEVICE_NONE || include_usb) {
+            void *proc_buf = NULL;
+            size_t proc_bytes = 0;
+            int sample_size = audio_bytes_per_sample(mixing_out_format);
             if (out_port->cfg.channelCnt == 1) {
                 in_data_config.channel_mask = AUDIO_CHANNEL_OUT_MONO;
             } else if (out_port->cfg.channelCnt == 2) {
@@ -683,94 +687,67 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
                 return out_port->bytes_avail;
             }
             in_data_config.sample_rate = mixing_out_rate;
-            in_data_config.format = AUDIO_FORMAT_PCM_16_BIT;
-            ret = aml_audio_check_and_realloc((void **)&adev->out_16_buf, &adev->out_16_buf_size, out_port->bytes_avail);
-            R_CHECK_RET((int)ret, "alloc out_16_buf size:%zu fail", out_port->bytes_avail);
-            memcpy_by_audio_format(adev->out_16_buf, AUDIO_FORMAT_PCM_16_BIT, mixed_out_buffer, mixing_out_format, samples);
-            if (!is_TABLET(adev)) {
-                apply_volume(adev->sink_gain[OUTPORT_BT_SCO], adev->out_16_buf, sizeof(uint16_t),
-                    samples * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT));
-            }
-            /* free tdm resource when multichannel spk on */
-            audio_data_info_t out_data_info = { 0 };
-            out_data_info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
-            alsa_proxy_close(&out_data_info); // only free once internal or do nothing when not open
+            in_data_config.format = mixing_out_format;
 
-            ret = write_to_sco(adev, &in_data_config,  adev->out_16_buf, samples * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT));
-            if (ret < 0) {
-                ALOGE("%s write_to_sco fail when insert", __func__);
-                break;
-           }
-        } else {
-            audio_devices_t bt_device = aml_audio_device_get_one_bt_device(adev->cur_out_devices);
-            bool include_usb = aml_audio_device_contains_out_usb(adev->cur_out_devices);
-            if (bt_device != AUDIO_DEVICE_NONE || include_usb) {
-                void *proc_buf = NULL;
-                size_t proc_bytes = 0;
-                int sample_size = audio_bytes_per_sample(mixing_out_format);
-                if (out_port->cfg.channelCnt == 1) {
-                    in_data_config.channel_mask = AUDIO_CHANNEL_OUT_MONO;
-                } else if (out_port->cfg.channelCnt == 2) {
-                    in_data_config.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
-                } else {
-                    AM_LOGW("not supported channel:%d", out_port->cfg.channelCnt);
-                    pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
-                    return out_port->bytes_avail;
-                }
-                in_data_config.sample_rate = mixing_out_rate;
-                in_data_config.format = mixing_out_format;
-
-                if (mixing_out_format == AUDIO_FORMAT_PCM_16_BIT) {
-                    ret = aml_audio_check_and_realloc((void **)&adev->out_16_buf, &adev->out_16_buf_size, out_port->bytes_avail);
-                    R_CHECK_RET((int)ret, "alloc out_16_buf size:%zu fail", out_port->bytes_avail);
-                    proc_buf = adev->out_16_buf;
-                    proc_bytes = out_port->bytes_avail;
-                } else {
-                    ret = aml_audio_check_and_realloc((void **)&adev->out_32_buf, &adev->out_32_buf_size, out_port->bytes_avail);
-                    R_CHECK_RET((int)ret, "alloc out_16_buf size:%zu fail", out_port->bytes_avail);
-                    proc_buf = adev->out_32_buf;
-                    proc_bytes = out_port->bytes_avail;
-                }
-                memcpy(proc_buf, mixed_out_buffer, mixed_out_bytes);
-                float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
-                if (!is_TABLET(adev)) {
-                    if (include_usb) {
-                        volume *= adev->sink_gain[OUTPORT_USB_HEADSET];
-                    } else {
-                        if (audio_is_a2dp_out_device(bt_device)) {
-                            volume *= adev->sink_gain[OUTPORT_A2DP];
-                        }
-                        // TODO: ble audio/aid volume
-                    }
-                }
-                apply_volume(volume, proc_buf, sample_size, proc_bytes);
-                if (aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
-                    usb_check_write(adev, proc_buf, proc_bytes, &in_data_config);
-                } else {
-                    if (aml_audio_device_contains_out_le_audio(adev->cur_out_devices)
-                        && audio_mixer->submix_scheduler_state != SUBMIX_SCHEDULER_RUNNING) {
-                        // Do nothing
-                    } else {
-                        aml_bluetooth_audio_write(bt_device, &in_data_config, proc_buf, proc_bytes);
-                    }
-                }
-            }
-
-            if (audio_mixer->submix_standby) {
-                pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
-                mixer_output_startup(audio_mixer);
-                pthread_mutex_lock(&audio_mixer->outport_locks[port_index]);
-            }
-            if (out_port->pcm_handle == NULL) {
-                alsa_status = false;
+            if (mixing_out_format == AUDIO_FORMAT_PCM_16_BIT) {
+                ret = aml_audio_check_and_realloc((void **)&adev->out_16_buf, &adev->out_16_buf_size, out_port->bytes_avail);
+                R_CHECK_RET((int)ret, "alloc out_16_buf size:%zu fail", out_port->bytes_avail);
+                proc_buf = adev->out_16_buf;
+                proc_bytes = out_port->bytes_avail;
             } else {
-                pcm_ioctl(out_port->pcm_handle, SNDRV_PCM_IOCTL_STATUS, &status);
-                alsa_status = (status.state == PCM_STATE_RUNNING);
+                ret = aml_audio_check_and_realloc((void **)&adev->out_32_buf, &adev->out_32_buf_size, out_port->bytes_avail);
+                R_CHECK_RET((int)ret, "alloc out_16_buf size:%zu fail", out_port->bytes_avail);
+                proc_buf = adev->out_32_buf;
+                proc_bytes = out_port->bytes_avail;
             }
+            memcpy(proc_buf, mixed_out_buffer, mixed_out_bytes);
+            float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
+            if (!is_TABLET(adev)) {
+                if (include_usb) {
+                    volume *= adev->sink_gain[OUTPORT_USB_HEADSET];
+                } else {
+                    if (audio_is_a2dp_out_device(bt_device)) {
+                        volume *= adev->sink_gain[OUTPORT_A2DP];
+                    }
+                }
+            }
+            apply_volume(volume, proc_buf, sample_size, proc_bytes);
+            if (aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
+                usb_check_write(adev, proc_buf, proc_bytes, &in_data_config);
+            } else {
+                if (audio_is_bluetooth_out_sco_device(bt_device)) {
+                    /* free tdm resource when multichannel spk on */
+                    audio_data_info_t out_data_info = { 0 };
+                    out_data_info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
+                    alsa_proxy_close(&out_data_info); // only free once internal or do nothing when not open
+                }
+                aml_bluetooth_audio_write(bt_device, &in_data_config, proc_buf, proc_bytes);
+            }
+        }
 
-            if (mixed_out_bytes > 0) {
-                out_port->write(out_port, mixed_out_buffer, mixed_out_bytes);
-            }
+        if (audio_mixer->submix_standby) {
+            pthread_mutex_unlock(&audio_mixer->outport_locks[port_index]);
+            mixer_output_startup(audio_mixer);
+            pthread_mutex_lock(&audio_mixer->outport_locks[port_index]);
+        }
+        if (out_port->pcm_handle == NULL) {
+#ifdef ENABLE_DSP_MP_PLAYBACK_HAL
+            /*
+             * DSP mpplay has no ALSA pcm_handle. Leaving alsa_running=false
+             * disables buffer-level accelerate/hold → flatbuf underrun under
+             * mixer jitter (choppy + harsh clicks).
+             */
+            alsa_status = (out_port->dsp_mp_handle != NULL);
+#else
+            alsa_status = false;
+#endif
+        } else {
+            pcm_ioctl(out_port->pcm_handle, SNDRV_PCM_IOCTL_STATUS, &status);
+            alsa_status = (status.state == PCM_STATE_RUNNING);
+        }
+
+        if (mixed_out_bytes > 0) {
+            out_port->write(out_port, mixed_out_buffer, mixed_out_bytes);
         }
 
         //clear mixing output data size

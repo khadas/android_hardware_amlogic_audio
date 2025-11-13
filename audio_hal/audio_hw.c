@@ -124,7 +124,6 @@
 #define HDMI_LATENCY_MS 60
 
 #include "audio_bt_hal.h"
-#include "audio_bt_sco.h"
 #include "aml_malloc_debug.h"
 #ifdef ENABLE_AEC_APP
 #include "audio_aec.h"
@@ -221,14 +220,6 @@ static const struct pcm_config pcm_config_in = {
     .rate = MM_FULL_POWER_SAMPLING_RATE,
     .period_size = DEFAULT_CAPTURE_PERIOD_SIZE,
     .period_count = CAPTURE_PERIOD_COUNT,
-    .format = PCM_FORMAT_S16_LE,
-};
-
-static const struct pcm_config pcm_config_bt = {
-    .channels = 1,
-    .rate = VX_NB_SAMPLING_RATE,
-    .period_size = DEFAULT_PLAYBACK_PERIOD_SIZE,
-    .period_count = PLAYBACK_PERIOD_COUNT,
     .format = PCM_FORMAT_S16_LE,
 };
 
@@ -2307,7 +2298,9 @@ int start_input_stream(struct aml_stream_in *in)
         adev->in_device &= ~AUDIO_DEVICE_IN_ALL;
         adev->in_device |= in->device;
     }
-
+    if (in->device & AUDIO_DEVICE_IN_ALL_SCO) {
+        return 0;
+    }
     card = alsa_device_get_card_index();
     port = select_port_by_device(in);
     /* check to update alsa device by port */
@@ -2948,7 +2941,18 @@ static ssize_t in_read_from_hw(struct audio_stream_in *stream, void* buffer, siz
                     ret = sound_trigger_read(in, read_buf, read_bytes);
                 } else {
 #endif
-                    ret = aml_alsa_input_read(stream, read_buf, read_bytes);
+                    if (in->device & AUDIO_DEVICE_IN_ALL_SCO) {
+                        struct audio_config_base config;
+                        config.sample_rate = in->requested_rate;
+                        config.channel_mask = in->hal_channel_mask;
+                        config.format = in->hal_format;
+                        ret = aml_bluetooth_audio_read(AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET, &config, read_buf, read_bytes);
+                        if (ret > 0) {
+                            ret = 0;
+                        }
+                    } else {
+                        ret = aml_alsa_input_read(stream, read_buf, read_bytes);
+                    }
 #ifdef LOWPOWER_DSP_FFV
                 }
 #endif
@@ -3009,8 +3013,8 @@ static ssize_t in_read(struct audio_stream_in *stream, void* buffer, size_t byte
     if (in->device & AUDIO_DEVICE_IN_BUILTIN_MIC)
         sum = in_read_from_fetch_buf(stream, buffer, bytes);
 #endif
-    sum += in_read_from_hw(stream, (void *)((char*)buffer + sum), bytes - sum);
 
+    sum += in_read_from_hw(stream, (void *)((char*)buffer + sum), bytes - sum);
     return sum;
 }
 
@@ -4055,13 +4059,17 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
     case AUDIO_DEVICE_OUT_BLE_BROADCAST:
         if (enable) {
             aml_audio_command_mute_delay_unmute(adev->aml_command_worker, device, 300 /*ms*/);
+        } else {
+            aml_audio_device_remove(adev->cur_out_devices, device);
+            set_output_device_mute(adev, device, true, false/*no fade*/);
         }
         break;
     case AUDIO_DEVICE_OUT_BLUETOOTH_SCO:
     case AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET:
         if (!enable) {
-            close_btSCO_device(adev);
+            aml_audio_device_remove(adev->cur_out_devices, device);
         }
+        set_output_device_mute(adev, device, !enable, false/*no fade*/);
         break;
     case AUDIO_DEVICE_OUT_USB_HEADSET:
     case AUDIO_DEVICE_OUT_USB_DEVICE:
@@ -4179,9 +4187,9 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                 set_output_device_avail(adev, device, true);
                 clear_arc_cached_edid(adev);
                 adev->hdmi_connect_triggered = true;
-            } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP || device == AUDIO_DEVICE_OUT_HEARING_AID ||
-                       device == AUDIO_DEVICE_OUT_BLE_HEADSET || device == AUDIO_DEVICE_OUT_BLE_SPEAKER ||
-                       device == AUDIO_DEVICE_OUT_BLE_BROADCAST) {
+            } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP || device & AUDIO_DEVICE_OUT_ALL_SCO ||
+                       device == AUDIO_DEVICE_OUT_HEARING_AID || device == AUDIO_DEVICE_OUT_BLE_HEADSET ||
+                       device == AUDIO_DEVICE_OUT_BLE_SPEAKER || device == AUDIO_DEVICE_OUT_BLE_BROADCAST) {
                 aml_bluetooth_audio_open(device);
             } else if (device & AUDIO_DEVICE_OUT_ALL_USB) {
                 if (adev->address != NULL) {
@@ -4191,6 +4199,10 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                 AM_LOGI("connect device:0x%x address=%p/'%s'", device, adev->address, adev->address);
             }
             aml_audio_device_add(adev->out_device, device);
+        } else {
+            if (audio_is_bluetooth_in_sco_device(device)) {
+                aml_bluetooth_audio_open(device);
+            }
         }
     } else {
         if (audio_is_output_device(device)) {
@@ -4204,9 +4216,9 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                     if (attend_type != ATTEND_TYPE_EARC && attend_type != ATTEND_TYPE_ARC)
                         aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_HDMI_ARC_AUDIO_ENABLE, false);
                 }
-            } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP || device == AUDIO_DEVICE_OUT_HEARING_AID ||
-                       device == AUDIO_DEVICE_OUT_BLE_HEADSET || device == AUDIO_DEVICE_OUT_BLE_SPEAKER ||
-                       device == AUDIO_DEVICE_OUT_BLE_BROADCAST) {
+            } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP || device & AUDIO_DEVICE_OUT_ALL_SCO ||
+                       device == AUDIO_DEVICE_OUT_HEARING_AID || device == AUDIO_DEVICE_OUT_BLE_HEADSET ||
+                       device == AUDIO_DEVICE_OUT_BLE_SPEAKER || device == AUDIO_DEVICE_OUT_BLE_BROADCAST) {
                 aml_bluetooth_audio_close(device);
             } else if (device &  AUDIO_DEVICE_OUT_ALL_USB) {
                 AM_LOGI("disconnect device:0x%x address=%p", device, adev->address);
@@ -4221,6 +4233,10 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                 AM_LOGI("tag=usb usb_out_close");
             }
             aml_audio_device_remove(adev->out_device, device);
+        } else {
+            if (audio_is_bluetooth_in_sco_device(device)) {
+                aml_bluetooth_audio_close(device);
+            }
         }
     }
 }
@@ -4345,14 +4361,6 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
             if (adev->useAudioMixer) {
                 aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_RUNNING);
             }
-        }
-        goto exit;
-    }
-
-    ret = str_parms_get_str (parms, AUDIO_PARAMETER_KEY_BT_SCO, value, sizeof (value) );
-    if (ret >= 0) {
-        if (strcmp (value, AUDIO_PARAMETER_VALUE_OFF) == 0) {
-            close_btSCO_device(adev);
         }
         goto exit;
     }
@@ -4807,13 +4815,6 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         ALOGI("is_has_video set to %d\n", adev->is_has_video);
     }
 
-    ret = str_parms_get_str(parms, "bt_wbs", value, sizeof(value));
-    if (ret >= 0) {
-        ALOGI("Amlogic_HAL - %s: bt_wbs=%s.", __func__, value);
-        adev->bt_wbs = (strncmp(value, "on", 2) == 0);
-        goto exit;
-    }
-
     ret = str_parms_get_str(parms, "show-meminfo", value, sizeof(value));
     if (ret >= 0) {
         unsigned int level = (unsigned int)atoi(value);
@@ -5238,6 +5239,11 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
+    ret = aml_bluetooth_audio_set_parameters(kvpairs);
+    if (ret >= 0) {
+        goto exit;
+    }
+
     /* alsa speaker channel layout config */
     ret = str_parms_get_str(parms, "alsa_speaker_layout", value, sizeof(value));
     if (ret >= 0) {
@@ -5496,11 +5502,12 @@ static char *adev_get_parameters(const struct audio_hw_device *dev,
         if (temp_params != NULL) {
             return temp_params;
         }
-    } else if (strstr(keys, "bt_wbs")) {
-        if (adev->bt_wbs) {
-            return strdup ("bt_wbs=on");
-        } else {
-            return strdup ("bt_wbs=off");
+    } else if (strstr(keys, AUDIO_PARAMETER_KEY_BT_SCO_WB) ||
+               strstr(keys, AUDIO_PARAMETER_KEY_HFP_SET_SAMPLING_RATE) ||
+               strstr(keys, AUDIO_PARAMETER_KEY_BT_SCO)) {
+        char *temp_params = aml_bluetooth_audio_get_parameters(keys);
+        if (temp_params != NULL) {
+            return temp_params;
         }
     } else if (strstr(keys, "mpegh_audiosceneconfig")) {
         char *xmlbuf = aml_mpegh_getxmlsceneinfo();
@@ -5697,14 +5704,6 @@ static int choose_stream_pcm_config(struct aml_stream_in *in)
     }
     /* TODO: modify alsa config by params */
     update_alsa_config(in);
-
-    /* bt record must use pcm_config_bt config*/
-    if (in->device & AUDIO_DEVICE_IN_ALL_SCO) {
-        memcpy(&in->config, &pcm_config_bt, sizeof(pcm_config_bt));
-        if (adev->bt_wbs)
-            in->config.rate = VX_WB_SAMPLING_RATE;
-    }
-
     return 0;
 }
 
@@ -5883,9 +5882,23 @@ int adev_open_input_stream(struct audio_hw_device *dev,
 #endif
 
     if (in->device & AUDIO_DEVICE_IN_ALL_SCO) {
-        memcpy(&in->config, &pcm_config_bt, sizeof(pcm_config_bt));
-        if (adev->bt_wbs) {
-            in->config.rate = VX_WB_SAMPLING_RATE;
+        in->config.format = PCM_FORMAT_S16_LE;
+        in->config.channels = 1;
+        if (config->sample_rate != 0) {
+            in->config.rate = config->sample_rate;
+        } else {
+            char *param = aml_bluetooth_audio_get_parameters(AUDIO_PARAMETER_KEY_HFP_SET_SAMPLING_RATE);
+            if (param) {
+                int rate = 8000;
+                if (sscanf(param, AUDIO_PARAMETER_KEY_HFP_SET_SAMPLING_RATE "=%d", &rate) == 1 && rate > 0) {
+                    in->config.rate = rate;
+                } else {
+                    in->config.rate = 8000;
+                }
+                free(param);
+            } else {
+                in->config.rate = 8000;
+            }
         }
         // returns are based on the sampling rate supported by the hardware.
         config->sample_rate = in->config.rate;

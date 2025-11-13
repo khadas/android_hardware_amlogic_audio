@@ -864,24 +864,19 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
         }
 
         if (mBtScoMicMixPortid != -1 && mBtScoMicMixPortid == portIt->id) {
-            char* halkeyValues = mHWDevice->get_parameters(mHWDevice, AudioParameter::keyBtScoWb);
+            char* halkeyValues = mHWDevice->get_parameters(mHWDevice, AUDIO_PARAMETER_KEY_HFP_SET_SAMPLING_RATE);
             if (halkeyValues != NULL) {
                 String8 keyvalues(halkeyValues);
                 free(halkeyValues);
                 AudioParameter Parakeyvalues(keyvalues);
-                String8 bt_wbs_value;
-                Parakeyvalues.get(String8(AudioParameter::keyBtScoWb),bt_wbs_value);
-                LOG(DEBUG) << __func__ << ":bt_wbs=" << bt_wbs_value;
-                if (bt_wbs_value == "on" && in_requested.sampleRate.value().value != 16000) {
-                    aml_suggested.sampleRate = Int{.value = 16000};
+                String8 rate_value;
+                Parakeyvalues.get(String8(AUDIO_PARAMETER_KEY_HFP_SET_SAMPLING_RATE), rate_value);
+                int rate = atoi(rate_value.c_str());
+                LOG(DEBUG) << __func__ << ": hfp_set_sampling_rate=" << rate;
+                if (rate > 0 && in_requested.sampleRate.value().value != rate) {
+                    aml_suggested.sampleRate = Int{.value = rate};
                     auto result = Module::setAudioPortConfigImpl(aml_suggested, fillConfig, out_suggested, _aidl_return);
-                    LOG(DEBUG) << __func__ << ":bt_wbs=on use out_suggested config:" << out_suggested->toString();
-                    return result;
-                }
-                if (bt_wbs_value =="off" && in_requested.sampleRate.value().value != 8000) {
-                    aml_suggested.sampleRate = Int{.value = 8000};
-                    auto result = Module::setAudioPortConfigImpl(aml_suggested, fillConfig, out_suggested, _aidl_return);
-                    LOG(DEBUG) << __func__ << ":bt_wbs=off use out_suggested config:" << out_suggested->toString();
+                    LOG(DEBUG) << __func__ << ": use out_suggested config: " << out_suggested->toString();
                     return result;
                 }
             }

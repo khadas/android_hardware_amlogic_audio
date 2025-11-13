@@ -34,13 +34,12 @@
 #include <ctype.h>
 #include <cutils/log.h>
 #include "aml_hfp.h"
+#include "audio_bt_hal.h"
 #include "aml_audio_signal_process.h"
 #include <audio_utils/channels.h>
 #include <pthread.h>
 
 struct hfp_module hfpmod = {
-    .hfp_sco_rx = NULL,
-    .hfp_sco_tx = NULL,
     .hfp_pcm_rx = NULL,
     .hfp_pcm_tx = NULL,
     .hfp_volume = 0,
@@ -100,6 +99,19 @@ void upmix_to_stereo_i16_from_mono_i16(int16_t *dst, const int16_t *src, size_t 
 }
 
 static DL_HFP_T *g_dl_task_hfp = NULL;
+
+static int get_hfp_sco_sampling_rate(void)
+{
+    int rate = 0;
+    char *param = aml_bluetooth_audio_get_parameters(AUDIO_PARAMETER_KEY_HFP_SET_SAMPLING_RATE);
+    if (param) {
+        if (sscanf(param, AUDIO_PARAMETER_KEY_HFP_SET_SAMPLING_RATE "=%d", &rate) != 1 || rate <= 0) {
+            rate = 0;
+        }
+        free(param);
+    }
+    return rate;
+}
 
 static int32_t hfp_set_volume(struct aml_audio_device *adev, float value)
 {
@@ -285,7 +297,6 @@ static void* aml_hfp_ul_thread(void* data) {
     unsigned int size_out;
 
     ul_task->pcm_hfp_pcm_tx = hfpmod.hfp_pcm_tx;
-    ul_task->pcm_hfp_sco_rx = hfpmod.hfp_sco_rx;
 
     if (g_ul_task_hfp->thread_created == 0) {
         pthread_exit(0);
@@ -299,10 +310,6 @@ static void* aml_hfp_ul_thread(void* data) {
 
     if (!buffer) {
         AM_LOGE("Unable to allocate %u bytes", size);
-        pcm_close(ul_task->pcm_hfp_pcm_tx);
-        pcm_close(ul_task->pcm_hfp_sco_rx);
-        ul_task->pcm_hfp_pcm_tx = NULL;
-        ul_task->pcm_hfp_sco_rx = NULL;
         return NULL;
     }
 
@@ -312,10 +319,6 @@ static void* aml_hfp_ul_thread(void* data) {
     if (!buffer_aec) {
         AM_LOGE("Unable to allocate %u bytes", size_aec);
         aml_audio_free(buffer);
-        pcm_close(ul_task->pcm_hfp_pcm_tx);
-        pcm_close(ul_task->pcm_hfp_sco_rx);
-        ul_task->pcm_hfp_pcm_tx = NULL;
-        ul_task->pcm_hfp_sco_rx = NULL;
         return NULL;
     }
 
@@ -326,10 +329,6 @@ static void* aml_hfp_ul_thread(void* data) {
         AM_LOGE("Unable to allocate %u bytes", size_out);
         aml_audio_free(buffer_aec);
         aml_audio_free(buffer);
-        pcm_close(ul_task->pcm_hfp_pcm_tx);
-        pcm_close(ul_task->pcm_hfp_sco_rx);
-        ul_task->pcm_hfp_pcm_tx = NULL;
-        ul_task->pcm_hfp_sco_rx = NULL;
         return NULL;
     }
 
@@ -353,22 +352,25 @@ static void* aml_hfp_ul_thread(void* data) {
         ul_task->data_len = (int)size_out;
 
         //no need src for pdm && bt with the same fmt (16b && 1ch && 16k)
-	  if (ul_task->data_len > 0) {
-              ret = pcm_write(ul_task->pcm_hfp_sco_rx, (void *)dec_data, (unsigned int)ul_task->data_len);
-
-             if (get_debug_value(AML_DUMP_AUDIOHAL_HFP)) {
-                 aml_dump_audio_bitstreams(AML_PARAM_AUDIO_HAL_SCO_RX_RD_SYSTEM, dec_data, ul_task->data_len);
-             }
-             if (ret < 0) {
-                 ALOGE("%s write failed,pcm handle %p %s",
-                       __func__, ul_task->pcm_hfp_sco_rx, pcm_get_error(ul_task->pcm_hfp_sco_rx));
-	     }
-	  }
+        if (ul_task->data_len > 0) {
+            struct audio_config_base config;
+            config.sample_rate = ul_task->config.rate;
+            config.channel_mask = AUDIO_CHANNEL_OUT_MONO;
+            config.format = AUDIO_FORMAT_PCM_16_BIT;
+            ret = aml_bluetooth_audio_write(AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET, &config, dec_data, (unsigned int)ul_task->data_len);
+            if (ret > 0) {
+                ret = 0;
+            }
+            if (get_debug_value(AML_DUMP_AUDIOHAL_HFP)) {
+                aml_dump_audio_bitstreams(AML_PARAM_AUDIO_HAL_SCO_RX_RD_SYSTEM, dec_data, ul_task->data_len);
+            }
+            if (ret < 0) {
+                AM_LOGE("write failed, ret: %d", ret);
+            }
+        }
     }
 
-    if (ul_task->pcm_hfp_sco_rx) {
-        ul_task->pcm_hfp_sco_rx = NULL; // pcm_close at stop_hfp
-    }
+
     /*coverity[check_after_deref]*/
     if (ul_task->pcm_hfp_pcm_tx) {
         ul_task->pcm_hfp_pcm_tx = NULL; // pcm_close at stop_hfp
@@ -399,9 +401,12 @@ static void* aml_hfp_dl_thread(void* data) {
     size_t hfp_tmp_buffer_8ch_size;
 
     dl_task->pcm_hfp_pcm_rx = hfpmod.hfp_pcm_rx;
-    dl_task->pcm_hfp_sco_tx = hfpmod.hfp_sco_tx;
-
-    size = pcm_frames_to_bytes(dl_task->pcm_hfp_sco_tx, pcm_get_buffer_size(dl_task->pcm_hfp_sco_tx) / 6);//32ms
+    int sco_rate = get_hfp_sco_sampling_rate();
+    if (sco_rate == 8000 || sco_rate == 16000 || sco_rate == 32000) {
+        pcm_config_hfp.rate = sco_rate;
+        AM_LOGI("dl_thread get sco sample rate: %d", pcm_config_hfp.rate);
+    }
+    size = pcm_config_hfp.period_size * 2; // 1 channel, 16bit (2 bytes)
     dec_data_1_t_2_buf_size = size * 2;
     buffer = aml_audio_calloc(1,size);
     hfp_out_32_buf = aml_audio_calloc(1,size);
@@ -415,12 +420,12 @@ static void* aml_hfp_dl_thread(void* data) {
 
     while (!dl_task->exit_run  && hfpmod.is_hfp_running) {
         //1 read from  bt :1ch 16b 16k
-        int ret = pcm_read(dl_task->pcm_hfp_sco_tx, buffer, size);
-
-        if (ret != 0) {
-            AM_LOGD("pcm_read fail need:%d, ret:%d", size, ret);
-        }
-
+        int ret = 0;
+        struct audio_config_base config;
+        config.sample_rate = pcm_config_hfp.rate;
+        config.channel_mask = AUDIO_CHANNEL_IN_MONO;
+        config.format = AUDIO_FORMAT_PCM_16_BIT;
+        aml_bluetooth_audio_read(AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET, &config, buffer, size);
         if (get_debug_value(AML_DUMP_AUDIOHAL_HFP)) {
             aml_dump_audio_bitstreams(AML_PARAM_AUDIO_HAL_SCO_TX_RD_SYSTEM, buffer, size);
         }
@@ -487,7 +492,7 @@ static void* aml_hfp_dl_thread(void* data) {
                          ret = pcm_write(dl_task->pcm_hfp_pcm_rx, (void *)hfp_tmp_buffer_8ch, hfp_tmp_buffer_8ch_size);
                      } else
                           break;
-                }
+                 }
             }
             if (ret < 0) {
                 ALOGE("%s write failed,pcm handle %p %s",
@@ -498,9 +503,7 @@ static void* aml_hfp_dl_thread(void* data) {
 
 exit:
     AM_LOGD("exit---");
-    if (dl_task->pcm_hfp_sco_tx) {
-        dl_task->pcm_hfp_sco_tx  = NULL; // pcm_close at stop_hfp
-    }
+
     if (dl_task->pcm_hfp_pcm_rx) {
         dl_task->pcm_hfp_pcm_rx = NULL;  // pcm_close at stop_hfp
     }
@@ -573,18 +576,7 @@ static int32_t start_hfp(struct aml_audio_device *adev,
     pcm_dl_wr_index = HFP_DL_WR_DEVICE;//hfp_pcm_rx(tdmb_out)
 
     //1 For PCM_OUT Open All
-    ALOGD("%s: Opening PCM->SCO ul playback device card_id(%d) device_id(%d)",
-          __func__, adev->card, pcm_ul_wr_index);
-    hfpmod.hfp_sco_rx = pcm_open(adev->card,
-                                  pcm_ul_wr_index,
-                                  PCM_OUT, &pcm_config_hfp);
-    if (hfpmod.hfp_sco_rx && !pcm_is_ready(hfpmod.hfp_sco_rx)) {
-        ALOGE("%s: %s", __func__, pcm_get_error(hfpmod.hfp_sco_rx));
-        ret = -EIO;
-        goto exit;
-    }
-    ALOGD("%s: hfpmod.hfp_sco_rx already active : %p!\n", __func__, hfpmod.hfp_sco_rx);
-
+    aml_bluetooth_audio_open(AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET);
     ALOGD("%s: Opening PCM->SCO dl playback device card_id(%d) device_id(%d)",
           __func__, adev->card, pcm_dl_wr_index);
 
@@ -605,18 +597,7 @@ static int32_t start_hfp(struct aml_audio_device *adev,
 
     //2 For PCM_IN Open All
     pcm_config_hfp.start_threshold = 1;//for capture
-    ALOGD("%s: Opening PCM->SCO dl capture device card_id(%d) device_id(%d)",
-          __func__, adev->card, pcm_dl_rd_index);
-    hfpmod.hfp_sco_tx = pcm_open(adev->card,
-                                  pcm_dl_rd_index,
-                                  PCM_IN, &pcm_config_hfp);
-    if (hfpmod.hfp_sco_tx && !pcm_is_ready(hfpmod.hfp_sco_tx)) {
-        ALOGE("%s: %s", __func__, pcm_get_error(hfpmod.hfp_sco_tx));
-        ret = -EIO;
-        goto exit;
-    }
-    ALOGD("%s: hfpmod.hfp_sco_tx already active : %p!\n", __func__, hfpmod.hfp_sco_tx);
-
+    aml_bluetooth_audio_open(AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET);
     ALOGD("%s: Opening PCM->SCO ul capture device card_id(%d) device_id(%d)",
           __func__, adev->card, pcm_ul_rd_index);
     hfpmod.hfp_pcm_tx = pcm_open(adev->card,
@@ -628,6 +609,12 @@ static int32_t start_hfp(struct aml_audio_device *adev,
         goto exit;
     }
     ALOGD("%s: hfpmod.hfp_pcm_tx already active : %p!\n", __func__, hfpmod.hfp_pcm_tx);
+
+    int sco_rate = get_hfp_sco_sampling_rate();
+    if (sco_rate == 8000 || sco_rate == 16000 || sco_rate == 32000) {
+        pcm_config_hfp.rate = sco_rate;
+        AM_LOGI("get hfp sco sample rate from bt hal: %d", pcm_config_hfp.rate);
+    }
 
     if (g_ul_task_hfp) {
         AM_LOGW("already create task_ul_hfp");
@@ -713,14 +700,8 @@ static int32_t stop_hfp(struct aml_audio_device *adev)
     }
     ALOGI("%s: release ul thread", __func__);
 
-    if (hfpmod.hfp_sco_rx) {
-        pcm_close(hfpmod.hfp_sco_rx);
-        hfpmod.hfp_sco_rx = NULL;
-    }
-    if (hfpmod.hfp_sco_tx) {
-        pcm_close(hfpmod.hfp_sco_tx);
-        hfpmod.hfp_sco_tx = NULL;
-    }
+    aml_bluetooth_audio_close(AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET);
+    aml_bluetooth_audio_close(AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET);
     if (hfpmod.hfp_pcm_rx && hfpmod.is_hfp_pcm_rx) {
         pcm_close(hfpmod.hfp_pcm_rx);
         hfpmod.hfp_pcm_rx = NULL;
@@ -745,31 +726,31 @@ void audio_extn_hfp_set_parameters(struct aml_audio_device *adev, struct str_par
     float vol;
     char value[AUDIO_PARAMETER_HFP_VALUE_MAX] = {0, };
 
-    ret = str_parms_get_str(parms, AUDIO_PARAMETER_HFP_ENABLE, value,
+    ret = str_parms_get_str(parms, AUDIO_PARAMETER_KEY_HFP_ENABLE, value,
                             sizeof(value));
     if (ret >= 0) {
            if (!strncmp(value,"true",sizeof(value))) {
                if (!hfpmod.is_hfp_running)
-                   start_hfp(adev,parms);
+                    start_hfp(adev,parms);
                else
-                   ALOGW("%s: HFP is already active.", __func__);
+                    ALOGW("%s: HFP is already active.", __func__);
            } else {
                if (hfpmod.is_hfp_running)
-                   stop_hfp(adev);
+                    stop_hfp(adev);
                else
-                   ALOGW("%s:  ignore STOP, HFC not active", __func__);
+                    ALOGW("%s:  ignore STOP, HFC not active", __func__);
            }
     }
     memset(value, 0, sizeof(value));
-    ret = str_parms_get_str(parms,AUDIO_PARAMETER_HFP_SET_SAMPLING_RATE, value,
+    ret = str_parms_get_str(parms, AUDIO_PARAMETER_KEY_HFP_SET_SAMPLING_RATE, value,
                             sizeof(value));
     if (ret >= 0) {
            rate = atoi(value);
-           if ((rate == 8000) || (rate == 16000)) {
-               pcm_config_hfp.rate = rate;
-			   ALOGE(" rate. %d.",pcm_config_hfp.rate);
+           if ((rate == 8000) || (rate == 16000) || (rate == 32000)) {
+                pcm_config_hfp.rate = rate;
+                ALOGE(" rate. %d.",pcm_config_hfp.rate);
            } else
-               ALOGE(" Unsupported rate..");
+                ALOGE(" Unsupported rate..");
     }
 
     memset(value, 0, sizeof(value));

@@ -91,7 +91,6 @@ include $(BUILD_PREBUILT)
         alsa_manager.c \
         audio_bt_hw.cpp \
         audio_bt_hal.cpp \
-        audio_bt_sco.c \
         aml_audio_stream.c \
         alsa_config_parameters.c \
         spdif_encoder_api.c \
@@ -222,7 +221,21 @@ include $(BUILD_PREBUILT)
         libprocessgroup \
         libamlchannelmap \
         libsystemcontrolservice \
-        vendor.amlogic.hardware.systemcontrol-V1-ndk \
+        vendor.amlogic.hardware.systemcontrol-V1-ndk
+
+AML_BOARD_COMPILE_AOSP_TYPE := false
+ifeq ($(BOARD_COMPILE_ATV),false)
+    AML_BOARD_COMPILE_AOSP_TYPE := true
+else ifeq ($(BOARD_COMPILE_VERSION),aosp)
+    AML_BOARD_COMPILE_AOSP_TYPE := true
+else ifeq ($(wildcard vendor/google_gtvs),)
+    AML_BOARD_COMPILE_AOSP_TYPE := true
+endif
+
+ifeq ($(AML_BOARD_COMPILE_AOSP_TYPE),true)
+    LOCAL_CFLAGS += -DAML_BOARD_COMPILE_AOSP_TYPE
+    LOCAL_SHARED_LIBRARIES += android.media.audio-aconfig-cc
+endif
 
     LOCAL_STATIC_LIBRARIES += \
         libAudioSignalProcess \

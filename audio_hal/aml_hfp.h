@@ -39,9 +39,7 @@ extern void audio_extn_hfp_set_parameters(struct aml_audio_device *adev, struct 
 #define AML_PARAM_AUDIO_HAL_SCO_TX_RD_SRC_16_T_32_8_CH_ALL_SYSTEM "/data/audio/hfp_sco_tx_rd_from_bt_after_src_16_t_32_8ch_all.pcm"
 #define AML_PARAM_AUDIO_HAL_SCO_TX_RD_SRC_16_8_CH_ALL_SYSTEM "/data/audio/hfp_sco_tx_rd_from_bt_16b_8ch.pcm"
 
-#define AUDIO_PARAMETER_HFP_ENABLE            "hfp_enable"
-#define AUDIO_PARAMETER_HFP_SET_SAMPLING_RATE "hfp_set_sampling_rate"
-#define AUDIO_PARAMETER_KEY_HFP_VOLUME        "hfp_volume"
+
 #define AUDIO_PARAMETER_HFP_VOL_MIXER_CTL     "hfp_vol_mixer_ctl"
 #define AUDIO_PARAMETER_HFP_VALUE_MAX         128
 
@@ -74,8 +72,6 @@ static int32_t start_hfp(struct aml_audio_device *adev,
 static int32_t stop_hfp(struct aml_audio_device *adev);
 
 struct hfp_module {
-    struct pcm *hfp_sco_rx;
-    struct pcm *hfp_sco_tx;
     struct pcm *hfp_pcm_rx;
     bool hfp_pcm_rx_sub;
     struct pcm *hfp_pcm_tx;
@@ -98,7 +94,6 @@ typedef struct ul_task_hfp_t {
     bool exit_run;
     pthread_t thread_id;
     int thread_created;
-    struct pcm *pcm_hfp_sco_rx;
     struct pcm *pcm_hfp_pcm_tx;
     int data_len;
     aml_audio_resample_t *resample_handle;
@@ -115,7 +110,6 @@ typedef struct dl_task_hfp_t {
     bool exit_run;
     pthread_t thread_id;
     int thread_created;
-    struct pcm *pcm_hfp_sco_tx;
     struct pcm *pcm_hfp_pcm_rx;
     int data_len;
     aml_audio_resample_t *resample_handle;

@@ -232,6 +232,9 @@ audio_devices_t aml_audio_device_get_one_bt_device(void* pHandle) {
     int i = 0;
     audio_devices_t device = AUDIO_DEVICE_NONE;
     const audio_devices_t btDevices[] = {
+        AUDIO_DEVICE_OUT_BLUETOOTH_SCO,
+        AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET,
+        AUDIO_DEVICE_OUT_BLUETOOTH_SCO_CARKIT,
         AUDIO_DEVICE_OUT_BLUETOOTH_A2DP,
         AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES,
         AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER,

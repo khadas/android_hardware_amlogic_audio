@@ -30,19 +30,25 @@ int32_t aml_bluetooth_audio_open(audio_devices_t device);
 
 int32_t aml_bluetooth_audio_close(audio_devices_t device);
 
-ssize_t aml_bluetooth_audio_write(audio_devices_t device, struct audio_config_base *config, void* buffer, size_t bytes);;
+int32_t aml_bluetooth_audio_set_mute(audio_devices_t device, bool isMute);
+
+ssize_t aml_bluetooth_audio_write(audio_devices_t device, struct audio_config_base *config, void* buffer, size_t bytes);
 
 ssize_t aml_bluetooth_audio_read(audio_devices_t device, struct audio_config_base *config, void* buffer, size_t bytes);
 
 uint32_t aml_bluetooth_audio_get_latency(audio_devices_t device);
 
-int32_t aml_bluetooth_audio_set_parameters(audio_devices_t device, const char *kvpairs);
+int32_t aml_bluetooth_audio_set_parameters(const char *kvpairs);
+
+char *aml_bluetooth_audio_get_parameters(const char *keys);
 
 int32_t aml_bluetooth_audio_dump(int fd);
 
-int32_t aml_bluetooth_audio_set_mute(audio_devices_t device, bool isMute);
+bool aml_bluetooth_audio_is_sco_managed_by_audio(void);
+bool aml_bluetooth_audio_is_hfp_software_enabled(void);
 
 #ifdef __cplusplus
+
 }
 #endif
 

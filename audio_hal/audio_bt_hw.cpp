@@ -54,6 +54,12 @@ const char* sessionType2String(SessionType type)
         return "A2DP_IN";
     case SessionType::A2DP_HARDWARE_OFFLOAD_DECODING_DATAPATH:
         return "A2DP_OFFLOAD_IN";
+    case SessionType::HFP_SOFTWARE_ENCODING_DATAPATH:
+        return "SCO_SF_OUT";
+    case SessionType::HFP_SOFTWARE_DECODING_DATAPATH:
+        return "SCO_SF_IN";
+    case SessionType::HFP_HARDWARE_OFFLOAD_DATAPATH:
+        return "SCO_HW";
     case SessionType::HEARING_AID_SOFTWARE_ENCODING_DATAPATH:
         return "HEARING_AID_OUT";
     case SessionType::LE_AUDIO_SOFTWARE_ENCODING_DATAPATH:
@@ -80,6 +86,8 @@ static bool isOutput(SessionType type)
     switch (type) {
     case SessionType::A2DP_SOFTWARE_ENCODING_DATAPATH:
     case SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH:
+    case SessionType::HFP_SOFTWARE_ENCODING_DATAPATH:
+    case SessionType::HFP_HARDWARE_OFFLOAD_DATAPATH:
     case SessionType::HEARING_AID_SOFTWARE_ENCODING_DATAPATH:
     case SessionType::LE_AUDIO_SOFTWARE_ENCODING_DATAPATH:
     case SessionType::LE_AUDIO_HARDWARE_OFFLOAD_ENCODING_DATAPATH:
@@ -88,11 +96,12 @@ static bool isOutput(SessionType type)
         return true;
     case SessionType::A2DP_SOFTWARE_DECODING_DATAPATH:
     case SessionType::A2DP_HARDWARE_OFFLOAD_DECODING_DATAPATH:
+    case SessionType::HFP_SOFTWARE_DECODING_DATAPATH:
     case SessionType::LE_AUDIO_HARDWARE_OFFLOAD_DECODING_DATAPATH:
     case SessionType::LE_AUDIO_SOFTWARE_DECODING_DATAPATH:
         return false;
     default:
-        AM_LOGE("invalid SessionType type");
+        AM_LOGE("invalid SessionType type:%d", type);
         return false;
     }
 }
@@ -106,8 +115,10 @@ using ::aidl::android::hardware::bluetooth::audio::AudioConfiguration;
 using ::aidl::android::hardware::bluetooth::audio::BluetoothAudioSessionControl;
 using ::aidl::android::hardware::bluetooth::audio::ChannelMode;
 using ::aidl::android::hardware::bluetooth::audio::PcmConfiguration;
+using ::aidl::android::hardware::bluetooth::audio::HfpConfiguration;
 using ::aidl::android::hardware::bluetooth::audio::PortStatusCallbacks;
 using ::aidl::android::hardware::bluetooth::audio::PresentationPosition;
+using ::aidl::android::hardware::bluetooth::audio::CodecId;
 
 
 using ::android::base::StringPrintf;
@@ -206,10 +217,34 @@ bool BluetoothAudioPortAidl::SetUp(audio_devices_t devices) {
     }
     port->SessionChangedHandler();
   };
-  // TODO: Add audio_config_changed_cb
+  auto audio_configuration_changed_cb = [port = this](uint16_t cookie) {
+    if (!port->in_use()) {
+      AM_LOGE("audio_configuration_changed_cb: BluetoothAudioPortAidl is not in use");
+      return;
+    }
+    if (port->cookie_ != cookie) {
+      AM_LOGE("audio_configuration_changed_cb: proxy of device port (cookie=%#x) is corrupted", cookie);
+      return;
+    }
+    port->AudioConfigurationChangedHandler(cookie);
+  };
+  auto low_latency_mode_allowed_cb = [port = this](uint16_t cookie, bool allowed) {
+    if (!port->in_use()) {
+      AM_LOGE("low_latency_mode_allowed_cb: BluetoothAudioPortAidl is not in use");
+      return;
+    }
+    if (port->cookie_ != cookie) {
+      AM_LOGE("low_latency_mode_allowed_cb: proxy of device port (cookie=%#x) is corrupted", cookie);
+      return;
+    }
+    port->LowLatencyModeAllowedHandler(cookie, allowed);
+  };
+
   PortStatusCallbacks cbacks = {
       .control_result_cb_ = control_result_cb,
       .session_changed_cb_ = session_changed_cb,
+      .audio_configuration_changed_cb_ = audio_configuration_changed_cb,
+      .low_latency_mode_allowed_cb_ = low_latency_mode_allowed_cb,
   };
   cookie_ = BluetoothAudioSessionControl::RegisterControlResultCback(
       session_type_, cbacks);
@@ -225,12 +260,30 @@ bool BluetoothAudioPortAidl::init_session_type(audio_devices_t device) {
     case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER:
       session_type_ = SessionType::A2DP_SOFTWARE_ENCODING_DATAPATH;
       break;
+    case AUDIO_DEVICE_OUT_BLUETOOTH_SCO:
+    case AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET:
+    case AUDIO_DEVICE_OUT_BLUETOOTH_SCO_CARKIT:
+      {
+        if (property_get_bool("bluetooth.hfp.software_datapath.enabled", false)) {
+          session_type_ = SessionType::HFP_SOFTWARE_ENCODING_DATAPATH;
+        } else {
+          session_type_ = SessionType::HFP_HARDWARE_OFFLOAD_DATAPATH;
+        }
+      }
+      break;
+    case AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET:
+      {
+        if (property_get_bool("bluetooth.hfp.software_datapath.enabled", false)) {
+          session_type_ = SessionType::HFP_SOFTWARE_DECODING_DATAPATH;
+        } else {
+          session_type_ = SessionType::HFP_HARDWARE_OFFLOAD_DATAPATH;
+        }
+      }
+      break;
     case AUDIO_DEVICE_OUT_HEARING_AID:
       session_type_ = SessionType::HEARING_AID_SOFTWARE_ENCODING_DATAPATH;
       break;
     case AUDIO_DEVICE_OUT_BLE_HEADSET:
-      session_type_ = SessionType::LE_AUDIO_SOFTWARE_ENCODING_DATAPATH;
-      break;
     case AUDIO_DEVICE_OUT_BLE_SPEAKER:
       session_type_ = SessionType::LE_AUDIO_SOFTWARE_ENCODING_DATAPATH;
       break;
@@ -271,7 +324,7 @@ void BluetoothAudioPortAidl::TearDown() {
 void BluetoothAudioPortAidl::ControlResultHandler(
     const BluetoothAudioStatus& status) {
   if (!in_use()) {
-    AM_LOGE("BluetoothAudioPortAidlis not in use");
+    AM_LOGE("BluetoothAudioPortAidl is not in use");
     return;
   }
   std::unique_lock<std::mutex> port_lock(cv_mutex_);
@@ -323,7 +376,7 @@ void BluetoothAudioPortAidl::ControlResultHandler(
 
 void BluetoothAudioPortAidl::SessionChangedHandler() {
   if (!in_use()) {
-    AM_LOGE("BluetoothAudioPortAidlis not in use");
+    AM_LOGE("BluetoothAudioPortAidl is not in use");
     return;
   }
   std::unique_lock<std::mutex> port_lock(cv_mutex_);
@@ -375,7 +428,23 @@ bool BluetoothAudioPortAidl::LoadAudioConfig(
 
   const AudioConfiguration& hal_audio_cfg =
       BluetoothAudioSessionControl::GetAudioConfig(session_type_);
+  if (session_type_ == SessionType::HFP_HARDWARE_OFFLOAD_DATAPATH) {
+    audio_cfg->sample_rate = 8000;
+    audio_cfg->channel_mask = AUDIO_CHANNEL_OUT_MONO;
+    audio_cfg->format = AUDIO_FORMAT_PCM_16_BIT;
+    if (hal_audio_cfg.getTag() != AudioConfiguration::hfpConfig) {
+        AM_LOGE("audio_cfg tag is not hfpConfig");
+        return false;
+    }
+    const HfpConfiguration& hfp_cfg =
+        hal_audio_cfg.get<AudioConfiguration::hfpConfig>();
+    audio_cfg->sample_rate = (hfp_cfg.codecId == CodecId::Core::CVSD) ? 8000 : 16000;
+    AM_LOGD("session:%s, sample_rate:%d, codecId:%s", sessionType2String(session_type_),
+        audio_cfg->sample_rate, hfp_cfg.codecId.toString().c_str());
+    return true;
+  }
   if (hal_audio_cfg.getTag() != AudioConfiguration::pcmConfig) {
+    AM_LOGE("audio_cfg tag is not pcmConfig");
     audio_cfg->sample_rate = kBluetoothDefaultSampleRate;
     audio_cfg->channel_mask = defaultChannelMask;
     audio_cfg->format = kBluetoothDefaultAudioFormatBitsPerSample;
@@ -386,6 +455,7 @@ bool BluetoothAudioPortAidl::LoadAudioConfig(
   AM_LOGD("session_type:%s, cookie:%#x, state=%s\nPcmConfig=[%s]",
     sessionType2String(session_type_), cookie_, streamState2String(state_), pcm_cfg.toString().c_str());
   if (pcm_cfg.channelMode == ChannelMode::UNKNOWN) {
+    AM_LOGE("channelMode is UNKNOWN");
     return false;
   }
 

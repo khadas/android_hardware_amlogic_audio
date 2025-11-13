@@ -215,6 +215,9 @@ class BluetoothAudioPortAidl : public BluetoothAudioPort {
   bool is_stereo_to_mono_ = false;
   virtual bool in_use() const;
 
+  virtual void AudioConfigurationChangedHandler(uint16_t cookie) = 0;
+  virtual void LowLatencyModeAllowedHandler(uint16_t cookie, bool allowed) = 0;
+
  private:
   mutable std::mutex cv_mutex_;
   std::condition_variable internal_cv_;

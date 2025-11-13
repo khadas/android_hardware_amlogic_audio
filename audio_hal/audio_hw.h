@@ -510,7 +510,6 @@ struct aml_audio_device {
     uint64_t  deep_buf_audio_frame_written;
     void *mediasync_manager;
     struct aec_t *aec;
-    bool bt_wbs;
     int security_mem_level;
     int dolby_ms12_dap_init_mode;
 
