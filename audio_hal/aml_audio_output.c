@@ -799,7 +799,14 @@ ssize_t hw_write (struct audio_stream_out *stream
     if (aml_out->pcm ||
         bt_device != AUDIO_DEVICE_NONE || include_usb) {
 #ifdef ADD_AUDIO_DELAY_INTERFACE
-        ret = aml_audio_delay_process(AML_DELAY_OUTPORT_ALL, (void *) tmp_buffer, bytes,
+        int aml_audio_delay_type = -1;
+        //The type of delay set by the upper-level API is AML_DELAY_OUTPORT_SPDIF
+        if (is_STB(adev) && adev->sink_format == AUDIO_FORMAT_PCM_16_BIT && aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
+            aml_audio_delay_type = AML_DELAY_OUTPORT_SPDIF;
+        } else {
+            aml_audio_delay_type = AML_DELAY_OUTPORT_ALL;
+        }
+        ret = aml_audio_delay_process(aml_audio_delay_type, (void *) tmp_buffer, bytes,
                 output_format, MM_FULL_POWER_SAMPLING_RATE);
         if (ret < 0) {
             //ALOGW("aml_audio_delay_process skip, ret:%#x", ret);
