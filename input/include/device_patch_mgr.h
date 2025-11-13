@@ -164,5 +164,5 @@ void set_game_mode_param(struct aml_audio_device *adev, struct aml_audio_patch *
 struct low_latency_param *get_game_mode_param(struct aml_audio_device *adev);
 void do_patch_source_routing(struct patch_manager *patch_mgr, audio_devices_t input_device);
 void update_game_mode_stream_info(struct aml_audio_device *adev, struct aml_audio_patch *patch);
-
+bool is_load_edid_in_audio_hal(struct aml_audio_device *adev);
 #endif

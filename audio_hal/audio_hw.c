@@ -8394,7 +8394,7 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
 
     aml_bluetooth_audio_dump(fd);
 
-    if (is_TV(aml_dev))
+    if (is_TV(aml_dev) && is_load_edid_in_audio_hal(aml_dev))
         aml_dev_dump_edid_info(aml_dev, fd);
 
     if (profile_is_valid(&aml_dev->usb_audio.in_profile)) {
@@ -8976,7 +8976,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         if (eDolbyMS12Lib == adev->dolby_lib_type && !adev->ms12.dolby_ms12_enable) {
             adev_ms12_prepare((struct audio_hw_device *)adev);
         }
-        if (is_TV(adev))
+        if (is_TV(adev) && is_load_edid_in_audio_hal(adev))
             update_edid_information(adev);
         goto err;
     }
@@ -9420,7 +9420,8 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
     aml_audio_uevent_open(adev_uevent_callback);
     if (is_TV(adev)) {
-        update_edid_information(adev);
+        if (is_load_edid_in_audio_hal(adev))
+            update_edid_information(adev);
         /* set cs unmute for NTS EPU "Calibrated audio endpoint is disconnected: earc." */
         if (is_earc_descrpt())
             aml_earctx_cs_mute(adev, false);

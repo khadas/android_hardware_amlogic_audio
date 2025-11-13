@@ -26,6 +26,58 @@
 
 #include "aml_config_data.h"
 
+
+typedef struct edid_info_struct {
+    enum AML_EDID_TYPE edid_type;
+    char name[128];
+} edid_info_struct_t;
+
+edid_info_struct_t aml_edid_info_list[EDID_MAX_ITEM] = {
+    {EDID_MS12_CONFIG_X,          "edid_of_ms12_config_X"},
+    {EDID_MS12_CONFIG_Y,          "edid_of_ms12_config_Y"},
+    {EDID_MS12_CONFIG_Z,          "edid_of_ms12_config_Z"},
+    {EDID_DDP_LICENSE,            "edid_of_ddp_license"},
+    {EDID_DTS_M6,                 "edid_of_dts_m6"},
+    {EDID_DTSX,                   "edid_of_dtsx"},
+    {EDID_MPEGH,                  "edid_of_mpegh"},
+    {EDID_PCM,                    "edid_of_pcm"},
+};
+
+void aml_parse_edid_info_from_json_file(struct audio_board_config *config)
+{
+    /* Parse edid information from file "aml_audio_config.json". */
+    char *pt = NULL, *tmp = NULL, *edid_array = NULL;
+    int i, j, remainder = 0;
+
+    memset(config->edid_length, 0, EDID_TYPE_LEN);
+
+    for (i = 0; i < EDID_TYPE_LEN; i++) {
+         const char* edid_str = aml_get_jason_str_value(aml_edid_info_list[i].name, NULL);
+         if (NULL != edid_str) {
+             AM_LOGI("edid_str=%s", edid_str);
+
+             edid_array = &config->edid_array[i][0];
+             memset(edid_array, 0, EDID_ARRAY_LEN);
+
+             j = 0;
+             pt = strtok_r ((char*)edid_str, "[], ", &tmp);
+             while (pt != NULL) {
+                edid_array[j] = atoi (pt);
+                pt = strtok_r (NULL, "[], ", &tmp);
+                j++;
+             }
+             config->edid_length[i] = j;
+             remainder = j % 3;
+             if (remainder != 0) {
+                 memset(edid_array, 0, EDID_ARRAY_LEN);
+                 config->edid_length[i] = 0;
+             }
+         } else {
+             AM_LOGI("No edid information of type %s", aml_edid_info_list[i].name);
+         }
+    }
+}
+
 void aml_audio_board_config_init(struct audio_board_config *config)
 {
     config->hdmitx_src = -1;
@@ -119,6 +171,17 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         config->audio_single_spk_reset_enable = aml_get_jason_int_value("Audio_Single_SPK_Reset_Enable", 0);
     } else {
         ALOGW("%s() Fail!", __func__);
+    }
+}
+
+bool aml_audio_parse_edid_info_from_json_file(struct audio_board_config *config)
+{
+    if (aml_audio_config_parser_l(AML_AUDIO_EDID_FILE_PATH) == 0) {
+        aml_parse_edid_info_from_json_file(config);
+        return 1;
+    } else {
+        ALOGW("%s() No edid json file!", __func__);
+        return 0;
     }
 }
 

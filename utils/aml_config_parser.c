@@ -97,11 +97,38 @@ cJSON * aml_config_parser(char * config_files)
     return config_root;
 }
 
+cJSON * aml_config_parser_l(char * config_files)
+{
+    cJSON *config_root = NULL;
+    cJSON * temp;
+    int i = 0;
+    int item_cnt = 0;
+
+    config_root = aml_createJsonRoot(config_files);
+    if (config_root) {
+        ALOGI("%s use json file name=%s\n", __FUNCTION__, config_files);
+    } else {
+        ALOGI("%s No json file=%s\n", __FUNCTION__, config_files);
+    }
+
+    return config_root;
+}
+
 cJSON *audio_config_jason = NULL;
 
 int aml_audio_config_parser()
 {
     audio_config_jason = aml_config_parser(AML_AUDIO_CONFIG_FILE_PATH);
+    if (audio_config_jason) {
+        return 0;
+    } else {
+        return -1;
+    }
+}
+
+int aml_audio_config_parser_l(char * file_path)
+{
+    audio_config_jason = aml_config_parser_l(file_path);
     if (audio_config_jason) {
         return 0;
     } else {

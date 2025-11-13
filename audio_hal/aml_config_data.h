@@ -23,6 +23,22 @@
 #ifdef SUPPORT_KARAOKE
 #include "karaoke_manager.h"
 #endif
+
+#define EDID_TYPE_LEN 8
+#define EDID_ARRAY_LEN 12
+
+enum AML_EDID_TYPE {
+    EDID_MS12_CONFIG_X = 0,
+    EDID_MS12_CONFIG_Y,
+    EDID_MS12_CONFIG_Z,
+    EDID_DDP_LICENSE,
+    EDID_DTS_M6,
+    EDID_DTSX,
+    EDID_MPEGH,
+    EDID_PCM,
+    EDID_MAX_ITEM,
+};
+
 /* board specific json configs */
 struct audio_board_config {
     int hdmitx_src; /* HDMITX src select for TDM */
@@ -207,9 +223,19 @@ struct audio_board_config {
        1: enable
      */
     int audio_single_spk_reset_enable;
+    /*
+       Flag for loading edid from json file or not
+       0: disable
+       1: enable
+    */
+    int load_edid_from_json_file;
+
+    /* Edid info */
+    char edid_array[EDID_TYPE_LEN][EDID_ARRAY_LEN];
+    int edid_length[EDID_TYPE_LEN];
 };
 
 void aml_audio_board_config_init(struct audio_board_config *config);
 char * get_parameters_from_json_config(struct audio_board_config *board_config, const char *keys);
-
+bool aml_audio_parse_edid_info_from_json_file(struct audio_board_config *config);
 #endif

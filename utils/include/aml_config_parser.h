@@ -19,11 +19,14 @@
 #include <cJSON.h>
 
 #define AML_AUDIO_CONFIG_FILE_PATH "/vendor/etc/aml_audio_config.json"
+#define AML_AUDIO_EDID_FILE_PATH "/vendor/etc/aml_audio_edid_config.json"
 
 cJSON *aml_config_parser(char * config_files);
+cJSON * aml_config_parser_l(char * config_files);
 void aml_printf_cJSON(const char *json_name, cJSON *pcj);
 
 int aml_audio_config_parser();
+int aml_audio_config_parser_l(char * file_path);
 int aml_get_jason_int_value(char* key,int defvalue);
 const char *aml_get_jason_str_value(const char* key, const char* defvalue);
 bool aml_get_codec_support(char* aformat);

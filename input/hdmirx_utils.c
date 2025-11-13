@@ -59,11 +59,9 @@
 #include <earc_utils.h>
 #include "audio_hw_resource_mgr.h"
 
-#define EDID_LENGTH_OF_MS12 9
-#define EDID_LENGTH_OF_DTS 6
-#define EDID_LENGTH_OF_DDP_LICENSE 6
-#define EDID_LENGTH_OF_PCM 3
-#define EDID_LENGTH_OF_MPEGH 3
+#define MAX_EDID_LICENSE_TYPE 8
+#define EDID_TABLE_SIZE1 3
+#define EDID_TABLE_SIZE2 2
 
 char sad_str_default[5][5] = {
      {2, 0, 0, 0, 0},
@@ -73,14 +71,20 @@ char sad_str_default[5][5] = {
      {12, 0, 0, 0, 0},
 };
 
-static char edid_of_ms12_config_Y[EDID_LENGTH_OF_MS12] = {0x15, 0x07, 0x50, 0x57, 0x06, 0x00, 0x67, 0x04, 0x00};
-static char edid_of_ms12_config_X[EDID_LENGTH_OF_MS12] = {0x15, 0x07, 0x50, 0x57, 0x06, 0x00, 0x67, 0x04, 0x00};
-static char edid_of_ms12_config_Z[EDID_LENGTH_OF_MS12] = {0x15, 0x07, 0x50, 0x57, 0x06, 0x01, 0x67, 0x04, 0x03};
-static char edid_of_ddp_license[EDID_LENGTH_OF_DDP_LICENSE] = {0x15, 0x07, 0x50, 0x57, 0x06, 0x00};
-static char edid_of_dts_m6[EDID_LENGTH_OF_DTS] = {0x3e, 0x1e, 0xc0, 0x5f, 0x7e, 0x01};
-static char edid_of_dtsx[EDID_LENGTH_OF_DTS] = {0x3e, 0x1e, 0xc0, 0x5f, 0x7e, 0x07};
-static char edid_of_mpegh[EDID_LENGTH_OF_MPEGH] = {0x7B, 0x04, 0x58};
-static char edid_of_pcm[EDID_LENGTH_OF_PCM] = {0x09, 0x7f, 0x07};
+static char edid_info_default[MAX_EDID_LICENSE_TYPE][9] = {
+{0x15, 0x07, 0x50, 0x57, 0x06, 0x00, 0x67, 0x04, 0x00},  //ms12 config X
+{0x15, 0x07, 0x50, 0x57, 0x06, 0x00, 0x67, 0x04, 0x00},  //ms12 config Y
+{0x15, 0x07, 0x50, 0x57, 0x06, 0x01, 0x67, 0x04, 0x03},  //ms12 config Z
+{0x15, 0x07, 0x50, 0x57, 0x06, 0x00},  //DDP license
+{0x3e, 0x1e, 0xc0, 0x5f, 0x7e, 0x01},  //DTS M6
+{0x3e, 0x1e, 0xc0, 0x5f, 0x7e, 0x07},  //DTSX
+{0x7B, 0x04, 0x58},  //MPEGH
+{0x09, 0x7f, 0x07},  //PCM
+};
+
+/* The size of edid info for different license. The type sequence for the corresponding number below is*/
+/* ms12 config X, ms12 config Y, ms12 config Z, DDP license, DTS M6, DTSX, MPEGH and PCM. */
+static int edid_info_size_of_license[MAX_EDID_LICENSE_TYPE] = {9, 9, 9, 6, 6, 6, 3, 3};
 
 struct audio_format_code_list {
     AML_HDMI_FORMAT_E  id;
@@ -201,21 +205,28 @@ static void write_default_edid_to_hdmirx(struct audio_hw_device *dev, int length
     struct hdmi_capability_manager *mgr = get_hdmi_capability_manager(adev);
     struct aml_arc_hdmi_desc *hdmi_desc = &mgr->hdmi_descs;
     int edid_dbg = get_debug_value(AML_DEBUG_AUDIOHAL_EDID);
-    char *edid_string = mgr->license_based_EDID_array;
-    int edid_length = mgr->license_based_edid_length;
-    int suitable_edid_len;
-    length = edid_length;
+    char *edid_string = NULL;
 
+
+    if (is_load_edid_in_audio_hal(adev)) {
+        int edid_length = mgr->license_based_edid_length;
+        int suitable_edid_len;
+        edid_string = mgr->license_based_EDID_array;
+        length = edid_length;
+        suitable_edid_len = (edid_length <= (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE)) ? (edid_length) : (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE);
+        aml_mixer_ctrl_set_array(&adev->alsa_mixer, AML_MIXER_ID_HDMIIN_AUDIO_EDID,
+                edid_string, (suitable_edid_len + TLV_HEADER_SIZE));
+    } else {
+        edid_string = mgr->default_EDID_array;
+        aml_mixer_ctrl_set_array(&adev->alsa_mixer, AML_MIXER_ID_HDMIIN_AUDIO_EDID,
+                edid_string, TLV_HEADER_SIZE);
+    }
 
     if (edid_dbg) {
         for (int n = 0; n < length + TLV_HEADER_SIZE ; n++) {
             ALOGI("%s line %d SAD_array(%d) [%#x]\n", __func__, __LINE__, n, edid_string[n]);
         }
     }
-
-    suitable_edid_len = (edid_length <= (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE)) ? (edid_length) : (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE);
-    aml_mixer_ctrl_set_array(&adev->alsa_mixer, AML_MIXER_ID_HDMIIN_AUDIO_EDID,
-            edid_string, (suitable_edid_len + TLV_HEADER_SIZE));
 
     hdmi_desc->default_edid = true;
 }
@@ -600,6 +611,7 @@ int update_edid_after_edited_audio_sad(struct audio_hw_device *dev)
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
     struct aml_arc_hdmi_desc *hdmi_desc = get_arc_hdmi_cap(adev);
     int output_device = aml_audio_earctx_get_type(adev);
+    struct audio_board_config *config = &adev->board_config;
 
     ALOGD("digital_audio_mode = %d; output device type = %d; ddp atmos:%d; mat atmos:%d;",
             adev->digital_audio_mode, output_device, hdmi_desc->ddp_fmt.atmos_supported, hdmi_desc->mat_fmt.atmos_supported);
@@ -625,15 +637,20 @@ int update_edid_after_edited_audio_sad(struct audio_hw_device *dev)
         int available_edid_len = hdmi_desc->EDID_length;
         update_DTS_decoding_cap_for_dts_and_dtshd_sad(hdmi_desc->target_EDID_array, EDID_cur_array, &available_edid_len);
 
-        if (hdmi_desc->EDID_length > 0) {
-            memmove((EDID_cur_array + TLV_HEADER_SIZE + SAD_SIZE), (EDID_cur_array + TLV_HEADER_SIZE), hdmi_desc->EDID_length);
-            memcpy((EDID_cur_array + TLV_HEADER_SIZE), edid_of_pcm, EDID_LENGTH_OF_PCM);
-            available_edid_len += EDID_LENGTH_OF_PCM;
+        if (is_load_edid_in_audio_hal(adev)) {
+            if (hdmi_desc->EDID_length > 0) {
+                memmove((EDID_cur_array + TLV_HEADER_SIZE + SAD_SIZE), (EDID_cur_array + TLV_HEADER_SIZE), hdmi_desc->EDID_length);
+                memcpy((EDID_cur_array + TLV_HEADER_SIZE), &config->edid_array[EDID_PCM][0], config->edid_length[EDID_PCM]);
+                available_edid_len += config->edid_length[EDID_PCM];
 
+                /* update the AVR's EDID */
+                write_new_edid_to_hdmirx(dev, (void *)&EDID_cur_array[0], available_edid_len);
+            } else {
+                write_default_edid_to_hdmirx(dev, hdmi_desc->EDID_length);
+            }
+        } else {
             /* update the AVR's EDID */
             write_new_edid_to_hdmirx(dev, (void *)&EDID_cur_array[0], available_edid_len);
-        } else {
-            write_default_edid_to_hdmirx(dev, hdmi_desc->EDID_length);
         }
         AM_LOGI("Bypass mode!, update AVR EDID(Except DTS edid).");
     } else if (AML_DIGITAL_AUDIO_MODE_AUTO == adev->digital_audio_mode) {
@@ -673,9 +690,14 @@ int update_edid_after_edited_audio_sad(struct audio_hw_device *dev)
             }
         }
 
-        /* Add head size space */
-        memmove((EDID_cur_array + TLV_HEADER_SIZE) , EDID_cur_array, available_edid_len);
-
+        if (is_load_edid_in_audio_hal(adev)) {
+            /* Add head size space */
+            memmove((EDID_cur_array + TLV_HEADER_SIZE) , EDID_cur_array, available_edid_len);
+        } else {
+            /* Skip PCM SAD */
+            memmove((EDID_cur_array + TLV_HEADER_SIZE - SAD_SIZE) , EDID_cur_array, available_edid_len);
+            available_edid_len -= SAD_SIZE;
+        }
         /* DDP TB35 case:passthrough_edid_not_duplicate_mat_pcm */
         /* when DDP Library inside, EDID should ignore MAT after DUT is connected to eARC.*/
         if (adev->dolby_lib_type_last == eDolbyDcvLib) {
@@ -977,43 +999,57 @@ void update_edid_information(struct aml_audio_device *adev)
     char *edid_string = mgr->license_based_EDID_array;
     char edid_array[EDID_ARRAY_MAX_LEN] = {0};
     char *sad = NULL;
+    char *edid_array_ptr[MAX_EDID_LICENSE_TYPE] = {NULL};
+    int size_array[MAX_EDID_LICENSE_TYPE];
     sad = (char *)edid_array;
-    int i = 0, edid_length = 0, suitable_edid_len;
-    int edid_dbg = get_debug_value(AML_DEBUG_AUDIOHAL_EDID);
+    int i = 0, j = 0, edid_length = 0, suitable_edid_len;
+    struct audio_board_config *config = &adev->board_config;
 
+    memset(size_array, 0, MAX_EDID_LICENSE_TYPE);
+    if (adev->board_config.load_edid_from_json_file) {
+        for (j = 0; j < MAX_EDID_LICENSE_TYPE; j++) {
+             edid_array_ptr[j] = &config->edid_array[j][0];
+             size_array[j] = config->edid_length[j];
+        }
+    } else {
+        for (j = 0; j < MAX_EDID_LICENSE_TYPE; j++) {
+             edid_array_ptr[j] = &edid_info_default[j][0];
+             size_array[j] = edid_info_size_of_license[j];
+        }
+    }
 
-    memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_pcm, EDID_LENGTH_OF_PCM);
-    i += EDID_LENGTH_OF_PCM;
+    memcpy(&sad[TLV_HEADER_SIZE + i], edid_array_ptr[EDID_PCM], size_array[EDID_PCM]);
+    i += size_array[EDID_PCM];
 
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
         if (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_Y) {
-            memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_ms12_config_Y, EDID_LENGTH_OF_MS12);
-            i += EDID_LENGTH_OF_MS12;
+            memcpy(&sad[TLV_HEADER_SIZE + i], edid_array_ptr[EDID_MS12_CONFIG_Y], size_array[EDID_MS12_CONFIG_Y]);
+            i += size_array[EDID_MS12_CONFIG_Y];
         } else if (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_X) {
-            memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_ms12_config_X, EDID_LENGTH_OF_MS12);
-            i += EDID_LENGTH_OF_MS12;
+            memcpy(&sad[TLV_HEADER_SIZE + i], edid_array_ptr[EDID_MS12_CONFIG_X], size_array[EDID_MS12_CONFIG_X]);
+            i += size_array[EDID_MS12_CONFIG_X];
         } else if (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_Z) {
-            memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_ms12_config_Z, EDID_LENGTH_OF_MS12);
-            i += EDID_LENGTH_OF_MS12;
+            memcpy(&sad[TLV_HEADER_SIZE + i], edid_array_ptr[EDID_MS12_CONFIG_Z], size_array[EDID_MS12_CONFIG_Z]);
+            i += size_array[EDID_MS12_CONFIG_Z];
         }
     } else if ((eDolbyDcvLib == adev->dolby_lib_type) && (adev->dolby_decode_enable == 1)) {
-            memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_ddp_license, EDID_LENGTH_OF_DDP_LICENSE);
-            i += EDID_LENGTH_OF_DDP_LICENSE;
+            memcpy(&sad[TLV_HEADER_SIZE + i], edid_array_ptr[EDID_DDP_LICENSE], size_array[EDID_DDP_LICENSE]);
+            i += size_array[EDID_DDP_LICENSE];
     }
 
     if (adev->dts_decode_enable == 1) {
         if (adev->dts_lib_type == eDTSXLib) {
-            memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_dtsx, EDID_LENGTH_OF_DTS);
-            i += EDID_LENGTH_OF_DTS;
+            memcpy(&sad[TLV_HEADER_SIZE + i], edid_array_ptr[EDID_DTSX], size_array[EDID_DTSX]);
+            i += size_array[EDID_DTSX];
         } else if (adev->dts_lib_type == eDTSHDLib) {
-            memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_dts_m6, EDID_LENGTH_OF_DTS);
-            i += EDID_LENGTH_OF_DTS;
+            memcpy(&sad[TLV_HEADER_SIZE + i], edid_array_ptr[EDID_DTS_M6], size_array[EDID_DTS_M6]);
+            i += size_array[EDID_DTS_M6];
         }
     }
 
     if (adev->mpegh_decode_enable == 1) {
-        memcpy(&sad[TLV_HEADER_SIZE + i], edid_of_mpegh, EDID_LENGTH_OF_MPEGH);
-        i += EDID_LENGTH_OF_MPEGH;
+        memcpy(&sad[TLV_HEADER_SIZE + i], &config->edid_array[EDID_MPEGH][0], size_array[EDID_MPEGH]);
+        i += size_array[EDID_MPEGH];
     }
 
     edid_length = i;
@@ -1021,10 +1057,8 @@ void update_edid_information(struct aml_audio_device *adev)
     memcpy(edid_string, edid_array, edid_length + TLV_HEADER_SIZE);
     mgr->license_based_edid_length = edid_length;
 
-    if (edid_dbg) {
-        for (int n = 0; n < edid_length + TLV_HEADER_SIZE ; n++) {
-            ALOGI("%s line %d SAD_array(%d) [%#x]\n", __func__, __LINE__, n, edid_array[n]);
-        }
+    for (int n = 0; n < edid_length + TLV_HEADER_SIZE ; n++) {
+        ALOGI("%s line %d SAD_array(%d) [%#x]\n", __func__, __LINE__, n, edid_array[n]);
     }
 
     suitable_edid_len = (edid_length <= (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE)) ? (edid_length) : (EDID_ARRAY_MAX_LEN - TLV_HEADER_SIZE);

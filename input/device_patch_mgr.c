@@ -88,6 +88,10 @@ typedef struct patch_manager
     int tv_mute;
     bool is_game_mode;
     struct low_latency_param game_mode_param;
+    /* Use this flag to decide loading edid information on audio hal or HDMI driver side. If give */
+    /* the flag with value one, it means that it will load edid information from audio hal. Otherwise */
+    /* it will do this process from HDMI driver.*/
+    bool load_edid_in_audio_hal;
 } patch_manager;
 
 
@@ -897,6 +901,18 @@ static struct audio_patch_set *register_audio_patch(struct audio_hw_device *dev,
     return patch_set_new;
 }
 
+void aml_audio_parse_edid_info(struct aml_audio_device *adev)
+{
+    /* If customer want to customize the edid information, it can config their edid in json file "aml_audio_edid_config.json".*/
+    /* In this case, it will detect edid json file and give value one to variable "load_edid_from_json_file" and load edid in */
+    /* audio hal. Otherwise it will use Amlogic default edid information. */
+    if (aml_audio_parse_edid_info_from_json_file(&adev->board_config) == 1) {
+        adev->board_config.load_edid_from_json_file = 1;
+        ALOGI("%s() Read edid from json\n", __func__);
+    } else {
+        adev->board_config.load_edid_from_json_file = 0;
+    }
+}
 
 int init_patch_manager(struct aml_audio_device *adev)
 {
@@ -936,6 +952,8 @@ int init_patch_manager(struct aml_audio_device *adev)
     patch_mgr->release_patch = release_patch_internal;
     pthread_mutex_init(&patch_mgr->lock, NULL);
     pthread_mutex_init(&patch_mgr->listnode_lock, NULL);
+    aml_audio_parse_edid_info(adev);
+    patch_mgr->load_edid_in_audio_hal = true;
 
     ALOGI("%s() OK", __func__);
     return 0;
@@ -1616,5 +1634,18 @@ void update_game_mode_stream_info(struct aml_audio_device *adev, struct aml_audi
 
     patch_manager->game_mode_param.none_pcm_stream = patch->game_mode_param.none_pcm_stream;
     patch_manager->game_mode_param.pcm = NULL;
+}
+
+bool is_load_edid_in_audio_hal(struct aml_audio_device *adev)
+{
+    struct patch_manager *patch_mgr = get_patch_manager(adev);
+
+    if (!patch_mgr)
+    {
+        ALOGW("%s() patch_mgr = NULL!", __func__);
+        return false;
+    }
+
+    return patch_mgr->load_edid_in_audio_hal;
 }
 
