@@ -37,6 +37,17 @@ struct aml_audio_buffer;
 #define AML_MPEGH_UIMANAGER_OUTPUT_FILE_DUMP_DIR    "/data/vendor/audiohal/ui_manager_output.raw"
 #define AML_MPEGH_UI_MANAGER_SYSTEM_SETTING_NUM 8
 
+typedef enum {
+    MPEGH_UI_OK = 0,
+    MPEGH_UI_OUT_OF_MEMORY,
+    MPEGH_UI_BUFFER_TOO_SMALL, /* This error is not recoverable until a new RAP frame is processed. */
+    MPEGH_UI_INVALID_PARAM,
+    MPEGH_UI_NOT_ALLOWED,
+    MPEGH_UI_INVALID_STATE,
+    MPEGH_UI_PARSE_ERROR,
+    MPEGH_UI_OK_BUT_NO_VALID_DATA
+} MPEGH_UI_ERROR;
+
 typedef struct mpegh_ui_system_setting {
     int keyid;
     char actionevent[64];

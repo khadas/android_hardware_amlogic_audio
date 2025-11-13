@@ -209,22 +209,24 @@ int aml_mpegh_uimanager_process(struct audio_stream_out *stream, aml_audio_buffe
     }
 
     ret = aml_mpegh_uimanager_updatemhas(mpegh_uiop, (char *)abuffer_out->pData, abuffer_out->size, &outbuf, &outlen);
-    if (ret != 0) {
+    if (ret > 0 && ret != MPEGH_UI_NOT_ALLOWED) {
         AM_LOGE(" aml_mpegh_uimanager_updatemhas fail, ret:%d", ret);
         return ret;
     }
 
     abuffer_out->pData = outbuf;
     abuffer_out->size   = outlen;
-
-    ret = aml_mpegh_uimanager_getxmlscenestate(mpegh_uiop, &isupdate);
-    if ((ret == 0) && (isupdate == 1)) {
-        mpegh_uimanager_oper_t *uioper = (mpegh_uimanager_oper_t *) mpegh_uiop;
-        *asiupdate = 1;
-        if (property_get_bool(AML_MPEGH_UIMANAGER_PROP_DUMP_FLAG, 0)) {
-            AM_LOGI("getxml::::\r\n%s \r\n ::::end", uioper->xmloutbuf);
-            static int count = 0;
-            aml_dump_audio_bitstreams_with_id("xmlscenestate.txt", uioper->xmloutbuf, strlen(uioper->xmloutbuf), count++);
+    if (ret == MPEGH_UI_OK) {
+        ret = aml_mpegh_uimanager_getxmlscenestate(mpegh_uiop, &isupdate);
+        if ((ret == 0) && (isupdate == 1)) {
+            mpegh_uimanager_oper_t *uioper = (mpegh_uimanager_oper_t *) mpegh_uiop;
+            int xml_len = strlen(uioper->xmloutbuf);
+            *asiupdate = 1;
+            if (property_get_bool(AML_MPEGH_UIMANAGER_PROP_DUMP_FLAG, 0)) {
+                AM_LOGI("getxml::::\r\n%s \r\n ::::end", uioper->xmloutbuf);
+                static int count = 0;
+                aml_dump_audio_bitstreams_with_id("xmlscenestate.txt", uioper->xmloutbuf, xml_len, count++);
+            }
         }
     }
     return ret;

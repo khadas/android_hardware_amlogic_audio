@@ -8583,11 +8583,10 @@ static int adev_close(hw_device_t *device)
         aml_audio_free(adev->mpegh_ui_persistencemem);
         adev->mpegh_ui_persistencememsize = 0;
         adev->mpegh_ui_persistencemem = NULL;
-
     }
     if (adev->mpegh_base64_encode_mem) {
         aml_audio_free(adev->mpegh_base64_encode_mem);
-        adev->mpegh_ui_persistencemem = NULL;
+        adev->mpegh_base64_encode_mem = NULL;
     }
 
     aml_audio_device_destroy(&adev->out_device);
