@@ -288,20 +288,19 @@ void set_start_threshold_for_ms12(struct aml_stream_out *aml_out)
     struct aml_audio_device *adev = aml_out->dev;
 
     if (patch && patch->input_src == AUDIO_DEVICE_IN_HDMI) {
-        int start_threshold = 1536;
-        if (patch->input_src == AUDIO_DEVICE_IN_HDMI) {
-            start_threshold = 1536;
-        }
+        int start_threshold = 0;
 
         if (hal_internal_format == AUDIO_FORMAT_PCM_16_BIT || hal_internal_format == AUDIO_FORMAT_PCM_32_BIT) {
             if (patch->input_src == AUDIO_DEVICE_IN_HDMI && is_game_mode(adev, patch))
                 start_threshold = 256 * 2;
             else
-                start_threshold = 0;
+                start_threshold = 512;
+        } else {
+            start_threshold = 1536;
         }
         /* For MAT HBR, set ms12 start threshold about 2 frames */
         set_ms12_set_main_start_threshold(&aml_out->stream, start_threshold);
-        ALOGI("hdmi in ddp/mat case, set start threshold %d", start_threshold);
+        ALOGI("hdmi in  format:%s case, set start threshold %d",  audioFormat2Str(hal_internal_format), start_threshold);
     } else if (patch && patch->input_src == AUDIO_DEVICE_IN_HDMI_ARC) {
         //ARC/EARC IN need low latency, user syncpolicy precise control of buffer cache.
         patch->async_policy.audiopolicy = HDMI_SYNC_AUDIO_INSERT;
@@ -464,7 +463,7 @@ void *audio_patch_input_threadloop(void *data)
     in->tv_param.patch = patch;
 
     prctl(PR_SET_NAME, (unsigned long)"audio_input_patch");
-    aml_set_thread_sched_priority("audio_input_patch", patch->audio_input_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 1);
+    aml_set_thread_sched_priority("audio_input_patch", patch->audio_input_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 2);
     aml_audio_set_cpu_affinity(false);
 
     if (ringbuffer) {
@@ -491,9 +490,10 @@ void *audio_patch_input_threadloop(void *data)
                 break;
             }
             pthread_mutex_unlock(&patch->patch_lock);
+            ring_buffer_reset(ringbuffer);
             //notify input teardown OK
             pthread_cond_signal(&patch->cond);
-            AM_LOGE("---input handle format change over, ret:%d", ret);
+            AM_LOGE("---input handle format change over and reset ringbuffer, ret:%d", ret);
         }
 
         /* For HBR audio from hdmiin/earcin device, set read bytes size to 4 times */
@@ -684,7 +684,7 @@ void *audio_patch_input_threadloop(void *data)
                         }
                     }
 
-                    ring_buffer_reset(ringbuffer);
+                    ring_buffer_reset(ringbuffer);//normally it should not run to here.
                     usleep(3000);
                 }
             } while (retry && !patch->input_thread_exit);
@@ -890,7 +890,7 @@ void *audio_patch_output_threadloop(void *data)
         return (void *)0;
     }
     prctl(PR_SET_NAME, (unsigned long)"audio_output_patch");
-    aml_set_thread_sched_priority("audio_output_patch", patch->audio_output_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 2);
+    aml_set_thread_sched_priority("audio_output_patch", patch->audio_output_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 1);
     /*affinity the thread to cpu/apu which has few IRQ*/
     aml_audio_set_cpu_affinity(true);
 
