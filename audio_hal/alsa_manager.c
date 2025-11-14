@@ -758,6 +758,9 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
 
             nodata_count = 0;
             read_bytes += ret_bytes;
+            /* Return 0 when all data are captured */
+            if (read_bytes == bytes)
+                ret = 0;
             if (in->is_tv_src_stream && in->tv_param.patch)
                 in->tv_param.patch->data_read_from_alsa += ret_bytes;
             ALOGV("pcm_handle:%p, ret:%d read_bytes:%zu, bytes:%zu ",
