@@ -362,8 +362,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 if (input_sr != output_sr) {
                     audio_resample_config_t cfg = {
                         .aformat = output_format,
-                        .channels = dec_pcm_data->data_ch,
-                        .input_sr = input_sr,
+                        .channels = dec_pcm_data->data_ch > 0 ? dec_pcm_data->data_ch : 0,
+                        .input_sr = input_sr > 0 ? input_sr : 0,
                         .output_sr = output_sr,
                     };
                     ret = aml_audio_resample_process_ex(&aml_out->resample_handle, &cfg, dec_data, pcm_len);

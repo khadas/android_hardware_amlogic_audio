@@ -51,7 +51,7 @@ static audio_resample_func_t * get_resample_function(resample_type_t resample_ty
 static bool check_resample_config_valid(const audio_resample_config_t *resample_config)
 {
      if (resample_config->channels == 0 ||
-        resample_config->input_sr <= 0 ||
+        resample_config->input_sr == 0 ||
         resample_config->output_sr == 0) {
         ALOGE("Invalid resample config\n");
         return false;
