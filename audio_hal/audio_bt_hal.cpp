@@ -106,7 +106,9 @@ private:
     shared_mutex mStateLock;
     audio_config mBtCapabilityCfg;
     aml_audio_resample_t *mpResample;
+    uint64_t mStartWriteTimeUs;
     uint64_t mLastWriteTimeUs;
+    uint64_t mframeWriteSum;
     char *mpBuffConvert;
     size_t mBuffSizeConvert;
     BluetoothStreamState mBtState;
@@ -121,8 +123,8 @@ private:
 
 AmlBluetoothAudioHal::AmlBluetoothAudioHal(
     struct aml_audio_device *dev, audio_devices_t device) :
-        adev(dev), mDevice(device), mBtCapabilityCfg{}, mpResample(nullptr), mLastWriteTimeUs(0),
-        mpBuffConvert(nullptr), mBuffSizeConvert(0), mBtState(BluetoothStreamState::UNKNOWN),
+        adev(dev), mDevice(device), mBtCapabilityCfg{}, mpResample(nullptr), mStartWriteTimeUs(0), mLastWriteTimeUs(0),
+        mframeWriteSum(0), mpBuffConvert(nullptr), mBuffSizeConvert(0), mBtState(BluetoothStreamState::UNKNOWN),
         mLatencyNs(BT_LATENCY_INVALID_NS), mIsSendingData(false), mExitMonitorThread(false), mIsOpended(false) {
 }
 
@@ -187,12 +189,15 @@ void AmlBluetoothAudioHal::notifyMonitor(bool isSending) {
 void AmlBluetoothAudioHal::monitorThread() {
     bool isStandby = true;
     AM_LOGI("%s Start monitoring the write rate+++", btDev2Str(mDevice));
-    while (mExitMonitorThread == false) {
+    while (true) {
         uint64_t timeNs;
         uint32_t timeoutMs = 0;
         cv_status ret = cv_status::no_timeout;
         {
             unique_lock<mutex> _lock(mMonitorThreadLock);
+            if (mExitMonitorThread) {
+                break;
+            }
             if (isStandby) {
                 mMonitorThreadCond.wait(_lock);
             } else {
@@ -279,6 +284,11 @@ int32_t AmlBluetoothAudioHal::resume() {
             AM_LOGI("%s status: %s -> %s Resume %s", btDev2Str(mDevice), streamState2String(mBtState), streamState2String(curStatus),
                 (curStatus == BluetoothStreamState::STARTED) ? "success." : "in progress...");
             mBtState = curStatus;
+            if (mBtState == BluetoothStreamState::STARTED) {
+                mframeWriteSum = 0;
+                mStartWriteTimeUs = aml_audio_get_systime();
+                AM_LOGI("%s starting success, start sending data to bt stack----------->", btDev2Str(mDevice));
+            }
             return 0;
         } else {
             AM_LOGW("%s Start fail. mBtState:%s", btDev2Str(mDevice), streamState2String(GetState()));
@@ -316,8 +326,6 @@ int32_t AmlBluetoothAudioHal::standby() {
 
 bool AmlBluetoothAudioHal::stateProcess(audio_config_base_t *config, size_t inFrames) {
     BluetoothStreamState    curState = GetState();
-    static uint64_t         frameWriteSum = 0;
-    static uint64_t         writeStartTimeUs = 0;
     const uint64_t          curWriteTimeUs = aml_audio_get_systime();
     bool                    prepared = false;
 
@@ -326,8 +334,8 @@ bool AmlBluetoothAudioHal::stateProcess(audio_config_base_t *config, size_t inFr
     mLastWriteTimeUs = curWriteTimeUs;
 
     auto updatePresentationPosition = [&]() {
-        frameWriteSum = 0;
-        writeStartTimeUs = curWriteTimeUs;
+        mframeWriteSum = 0;
+        mStartWriteTimeUs = curWriteTimeUs;
         ALOGI("[stateProcess:%d] %s starting success, start sending data to bt stack----------->", __LINE__, btDev2Str(mDevice));
     };
     if (mBtState != curState) {
@@ -339,10 +347,10 @@ bool AmlBluetoothAudioHal::stateProcess(audio_config_base_t *config, size_t inFr
     }
 
     if (adev->debug_flag) {
-        const int64_t frameWriteSumTimeMs = (frameWriteSum * MSEC_PER_SEC) / config->sample_rate;
-        const int64_t writeDataJitterMs = frameWriteSumTimeMs - (curWriteTimeUs - writeStartTimeUs) / USEC_PER_MSEC;
+        const int64_t frameWriteSumTimeMs = (mframeWriteSum * MSEC_PER_SEC) / config->sample_rate;
+        const int64_t writeDataJitterMs = frameWriteSumTimeMs - (curWriteTimeUs - mStartWriteTimeUs) / USEC_PER_MSEC;
         AM_LOGD("%s frames:%zu interval:%" PRId64 " ms jitter:%" PRId64 " ms count:%" PRIu64 " ms(%" PRIu64 ") ", btDev2Str(mDevice),
-            inFrames, writeDeltaTimeUs / USEC_PER_MSEC, writeDataJitterMs, frameWriteSumTimeMs, frameWriteSum);
+            inFrames, writeDeltaTimeUs / USEC_PER_MSEC, writeDataJitterMs, frameWriteSumTimeMs, mframeWriteSum);
     }
 
     if (curState == BluetoothStreamState::STARTING) {
@@ -357,14 +365,14 @@ bool AmlBluetoothAudioHal::stateProcess(audio_config_base_t *config, size_t inFr
                     AM_LOGI("%s end for wait mBtState changed: %s -> %s", btDev2Str(mDevice),
                         streamState2String(curState), streamState2String(mBtState));
                     updatePresentationPosition();
-                    frameWriteSum += inFrames;
+                    mframeWriteSum += inFrames;
                     return true;
                 }
                 dataDeltaTimeUs -= 2000;
             }
         }
     } else if (curState == BluetoothStreamState::STARTED) {
-        frameWriteSum += inFrames;
+        mframeWriteSum += inFrames;
         prepared = true;
     } else if (curState == BluetoothStreamState::DISABLED) {
         // TODO: device is disconnected. do nothing.
@@ -490,11 +498,6 @@ ssize_t AmlBluetoothAudioHal::write_l(audio_config_base_t *config, const void* b
     size_t inSampleBytes = audio_bytes_per_sample(config->format);
     size_t inFrames = bytes / (inSampleBytes * inChannels);
 
-    if (!stateProcess(config, inFrames)) {
-        notifyMonitor();
-        return bytes;
-    }
-
     // For debug data.
     aml_audio_read_audio_data_by_file(BT_TEST_AUDIO_FILE_PATH, BT_TEST_AUDIO_FILE_PROP, (char *)buffer, bytes, &testFilePosition);
 
@@ -505,6 +508,11 @@ ssize_t AmlBluetoothAudioHal::write_l(audio_config_base_t *config, const void* b
 
     ssize_t outBytes = dataProcess(config, wrBuff, resampleBytes);
     if (outBytes < 0) {
+        return bytes;
+    }
+
+    if (!stateProcess(config, inFrames)) {
+        notifyMonitor();
         return bytes;
     }
 
