@@ -671,6 +671,8 @@ struct aml_audio_device {
     void *aml_command_worker;
     void *mpegh_ui_persistencemem;
     int mpegh_ui_persistencememsize;
+    char *mpegh_audioscenexml;
+    size_t mpegh_audioscenexmlsize;
     void *mpegh_base64_encode_mem;
     pthread_mutex_t mpegh_uimanager_lock;
     char first_preferred_lang[4];

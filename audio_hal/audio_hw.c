@@ -8588,6 +8588,11 @@ static int adev_close(hw_device_t *device)
         aml_audio_free(adev->mpegh_base64_encode_mem);
         adev->mpegh_base64_encode_mem = NULL;
     }
+    if (adev->mpegh_audioscenexml) {
+        aml_audio_free(adev->mpegh_audioscenexml);
+        adev->mpegh_audioscenexmlsize = 0;
+        adev->mpegh_audioscenexml = NULL;
+    }
 
     aml_audio_device_destroy(&adev->out_device);
     aml_audio_device_destroy(&adev->cur_out_devices);
@@ -9057,6 +9062,8 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
     adev->mpegh_ui_persistencemem = aml_audio_malloc(PERSISTENCE_BUFSIZE);
     adev->mpegh_ui_persistencememsize = PERSISTENCE_BUFSIZE;
+    adev->mpegh_audioscenexml = NULL;
+    adev->mpegh_audioscenexmlsize = 0;
 
     aml_audio_board_config_init(&adev->board_config);
     /* Set the default route before the PCM stream is opened */

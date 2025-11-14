@@ -25,6 +25,7 @@ extern "C" {
 #include "aml_audio_stream.h"
 #include "aml_mpegh_uimanager.h"
 #include "aml_stream_manager.h"
+#include "audio_hw_utils.h"
 }
 #include "audio_mpegh.h"
 #include <unordered_map>
@@ -220,12 +221,29 @@ int aml_mpegh_uimanager_process(struct audio_stream_out *stream, aml_audio_buffe
         ret = aml_mpegh_uimanager_getxmlscenestate(mpegh_uiop, &isupdate);
         if ((ret == 0) && (isupdate == 1)) {
             mpegh_uimanager_oper_t *uioper = (mpegh_uimanager_oper_t *) mpegh_uiop;
-            int xml_len = strlen(uioper->xmloutbuf);
+            size_t xml_len = strlen(uioper->xmloutbuf);
             *asiupdate = 1;
             if (property_get_bool(AML_MPEGH_UIMANAGER_PROP_DUMP_FLAG, 0)) {
                 AM_LOGI("getxml::::\r\n%s \r\n ::::end", uioper->xmloutbuf);
                 static int count = 0;
                 aml_dump_audio_bitstreams_with_id("xmlscenestate.txt", uioper->xmloutbuf, xml_len, count++);
+            }
+            if (!adev->mpegh_audioscenexml) {
+                adev->mpegh_audioscenexml = (char *)aml_audio_calloc(1, xml_len + 1);
+                adev->mpegh_audioscenexmlsize = xml_len + 1;
+                memcpy(adev->mpegh_audioscenexml, uioper->xmloutbuf, xml_len);
+                adev->mpegh_audioscenexml[xml_len] = '\0';
+             } else {
+                size_t last_len = strlen(adev->mpegh_audioscenexml);
+                size_t min_len = ( last_len < xml_len) ? last_len : xml_len;
+                if (!memcmp(adev->mpegh_audioscenexml, uioper->xmloutbuf, min_len)) {
+                    *asiupdate = 0;
+                } else {
+                    int val = aml_audio_check_and_realloc((void **)&adev->mpegh_audioscenexml, &adev->mpegh_audioscenexmlsize, xml_len + 1);
+                    R_CHECK_RET(val, "alloc mpegh_audioscenexml size:%zu fail", xml_len + 1);
+                    memcpy(adev->mpegh_audioscenexml, uioper->xmloutbuf, xml_len);
+                    adev->mpegh_audioscenexml[xml_len] = '\0';
+                }
             }
         }
     }
