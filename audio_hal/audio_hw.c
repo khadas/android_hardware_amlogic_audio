@@ -4325,6 +4325,13 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
+    ret = str_parms_get_int(parms, "hal_param_loopback_lb_lane", &val);
+    if (ret >= 0) {
+        aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_LOOPBACK_LB_LANE, val);
+        ALOGI("hal_param_loopback_lb_lane : %d\n", val);
+        goto exit;
+    }
+
     ret = str_parms_get_int(parms, "hal_param_arc_earc_rx_enable", &val);
     if (ret >= 0) {
         aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_ARC_EARC_RX_ENABLE, val);

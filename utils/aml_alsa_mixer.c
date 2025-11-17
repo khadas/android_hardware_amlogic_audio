@@ -137,6 +137,7 @@ static struct aml_mixer_list gAmlMixerList[] = {
     {AML_MIXER_ID_AUDIO_LOCKER_IN_SOURCE, "audio locker in src"},
     {AML_MIXER_ID_AUDIO_LOCKER_OUT_SOURCE, "audio locker out src"},
     {AML_MIXER_ID_AUDIO_LOCKER_CLOCK_COUNT, "locker clock count"},
+    {AML_MIXER_ID_AUDIO_LOOPBACK_LB_LANE, "Loopback tdmin lb lane select"},
 };
 
 static char *get_mixer_name_by_id(int mixer_id)
