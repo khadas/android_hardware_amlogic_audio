@@ -19,6 +19,7 @@
 
 #include <system/audio.h>
 #include <pthread.h>
+#include <cutils/properties.h>
 
 #include "audio_hw_profile.h"
 #include "aml_dump_debug.h"
@@ -598,8 +599,13 @@ int update_sink_format_after_hotplug(struct aml_audio_device *adev);
 
 uint32_t tv_in_write(struct audio_stream_out *stream, const void* buffer, size_t bytes);
 uint32_t tv_in_read(struct audio_stream_in *stream, void* buffer, size_t bytes);
-void tv_set_ease(struct aml_stream_out *out, int ease_mode);
+void tv_set_ease(struct aml_stream_out *out, int ease_mode, int duration_ms);
 void tv_do_ease(struct aml_stream_out *out, void *write_buf, size_t write_bytes);
+inline int aml_get_ease_type(void)
+{
+    return property_get_int32("vendor.audio.fade_mode", DO_FADE_AT_HAL);
+}
+void aml_audio_set_ease(struct aml_stream_out *out, int ease_mode, bool is_async);
 
 const char *write_func_to_str(enum stream_write_func func);
 int aml_audio_earctx_get_type(struct aml_audio_device *adev);

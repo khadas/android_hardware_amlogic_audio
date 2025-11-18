@@ -1390,7 +1390,7 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
         AM_LOGI("replay premute time_mute_ms %"PRIx64" ", time_mute_ms);
         if (time_mute_ms > DTV_AUDIO_REPLAY_PREMUTE_MS) {
             instance->do_pre_mute_flag = false;
-            tv_set_ease(instance->dtv_stream_out.stream_out, EaseIn);
+            aml_audio_set_ease(instance->dtv_stream_out.stream_out, EaseIn, true/*is_async*/);
             if (eDolbyMS12Lib != aml_dev->dolby_lib_type_last) {
                 set_stream_out_mute(instance->dtv_stream_out.stream_out, false);
             }
@@ -1463,7 +1463,7 @@ void *audio_dtv_patch_output_threadloop(void *data)
         }
 
         if (!dtv_audio_info->tv_mute)
-            tv_set_ease(aml_out, EaseIn);
+            aml_audio_set_ease(aml_out, EaseIn, true/*is_async*/);
     }
 
     AM_LOGI("path_index %d create a output stream %p success now!!!\n ", dtv_audio_info->demux_id, stream_out);
@@ -1811,7 +1811,7 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
 
             if (cmd == AUDIO_DTV_PATCH_CMD_PAUSE) {
                 AM_LOGI("now start  pause  the audio decoder now \n");
-                tv_set_ease(dtv_audio_instance->dtv_stream_out.stream_out, EaseOut);
+                aml_audio_set_ease(dtv_audio_instance->dtv_stream_out.stream_out, EaseOut, true/*is_async*/);
                 if (dtvsync->mediasync) {
                     aml_dtvsync_setPause(dtvsync, true);
                 }
@@ -1838,8 +1838,7 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                 if (dtvsync) {
                     aml_dtvsync_setPause(dtvsync, false);
                 }
-
-                tv_set_ease(dtv_audio_instance->dtv_stream_out.stream_out, EaseIn);
+                aml_audio_set_ease(dtv_audio_instance->dtv_stream_out.stream_out, EaseIn, true/*is_async*/);
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_RUNNING;
             } else if (cmd == AUDIO_DTV_PATCH_CMD_STOP) {
 
@@ -1920,7 +1919,7 @@ static int release_dtv_output_stream_thread(struct aml_dtv_audio_instance *dtv_a
     int ret = 0;
     AM_LOGI("----start %d", dtv_audio_instance->output_thread_created);
     if (dtv_audio_instance->output_thread_created == 1) {
-        tv_set_ease(dtv_audio_instance->dtv_stream_out.stream_out, EaseOut);
+        aml_audio_set_ease(dtv_audio_instance->dtv_stream_out.stream_out, EaseOut, true/*is_async*/);
         dtv_audio_instance->output_thread_exit = 1;
         if (dtv_audio_instance->dtv_stream_out.stream_out) {
             dtv_audio_instance->dtv_stream_out.stream_out->is_eos = true;
@@ -2486,9 +2485,6 @@ int out_pause_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     if (aml_out->stream_status == STREAM_PAUSED) {
         return ret;
     }
-    //if (get_dev_patch(adev)) {
-        //tv_set_ease(aml_out, EaseOut);
-    //}
 
     cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_PAUSE);
     ret = dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, cmd);
@@ -2512,9 +2508,6 @@ int out_resume_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     if (aml_out->stream_status != STREAM_PAUSED) {
         return ret;
     }
-    //if (get_dev_patch(adev)) {
-       //tv_set_ease(aml_out, EaseIn);
-    //}
 
     cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_RESUME);
     ret = dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, cmd);

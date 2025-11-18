@@ -3923,7 +3923,9 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPEAKER, false, true);
     }
 
+    pthread_mutex_lock(&adev->cmd_ease_lock);
     aml_stream_unregister(out);
+    pthread_mutex_unlock(&adev->cmd_ease_lock);
     AM_LOGI("io %d: out:%p exit ------", out->io_handle, out);
     aml_audio_stream_delete_migrate_flag(out);
 
@@ -6330,7 +6332,7 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
                  is_same_patch_src(adev, SRC_ATV) ||
                  is_same_patch_src(adev, SRC_LINEIN))) {
                 enable_tv_avsync(aml_out, true);
-                tv_set_ease(aml_out, EaseIn);
+                aml_audio_set_ease(aml_out, EaseIn, false/*is_async*/);
                 ALOGI("set ms12, then do avsync!");
             }
         }
@@ -8567,8 +8569,8 @@ static int adev_close(hw_device_t *device)
     aml_deinit_zero_detect_list(&adev->zero_data_detect_list);
 
     aml_audio_cmd_worker_thread_destroy(adev);
-
     aml_audio_timer_lock_deinit();
+    pthread_mutex_destroy(&adev->cmd_ease_lock);
 
     //Releasing the shared buffer should be after releasing other modules.
     if (adev->out_16_buf) {
@@ -9032,6 +9034,11 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     if (init_hdmi_capability_manager(adev) < 0) {
         ALOGE("%s() line:%d error! new hdmi_capability_manager failed", __func__, __LINE__);
         ret = -EINVAL;
+        goto err_adev;
+    }
+
+    if (pthread_mutex_init(&adev->cmd_ease_lock, NULL)) {
+        AM_LOGE(" pthread_mutex_init(cmd_ease_lock) failed");
         goto err_adev;
     }
 

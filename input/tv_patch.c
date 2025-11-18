@@ -1186,8 +1186,6 @@ int release_tv_patch(struct aml_audio_patch *patch)
     }
     /* Use flag to indicate that it will start to free patch struct.  TBD */
     invalidate_dev_patch(aml_dev);
-    //tv_do_ease_out(aml_dev);
-    //tv_set_ease(aml_out, EaseOut);
     if (patch->input_src == AUDIO_DEVICE_IN_HDMI && is_tv_game_mode(aml_dev))
         set_tv_game_mode(aml_dev, false);
 

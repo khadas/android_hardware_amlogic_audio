@@ -27,7 +27,7 @@
 #include "audio_hw_resource_mgr.h"
 #include "audio_hw_utils.h"
 #include "aml_audio_command_worker.h"
-
+#include "aml_stream_manager.h"
 
 static int get_audio_command_delay(void)
 {
@@ -100,14 +100,30 @@ int aml_audio_command_delay_easein(void *pCmdCtrl, void *pPrivObj, int delayTime
 
 int aml_audio_command_easeout_and_delay_easein(void *pCmdCtrl, void *pPrivObj, int delayTime)
 {
-    tv_set_ease((struct aml_stream_out *)pPrivObj, EaseOut);
-    return aml_audio_command_delay_easein(pCmdCtrl, pPrivObj, delayTime);
-}
+    int retValue = -1;
+    struct aml_audio_device *adev = aml_adev_get_handle();
 
+    pthread_mutex_lock(&adev->cmd_ease_lock);
+    aml_audio_set_ease((struct aml_stream_out *)pPrivObj, EaseOut, false/*is_async*/);
+    retValue = aml_audio_command_delay_easein(pCmdCtrl, pPrivObj, delayTime);
+    pthread_mutex_unlock(&adev->cmd_ease_lock);
+
+    return retValue;
+}
 
 int aml_command_process_easein(void *pPrivObj)
 {
-    tv_set_ease((struct aml_stream_out *)pPrivObj, EaseIn);
+    struct aml_audio_device *adev = aml_adev_get_handle();
+
+    pthread_mutex_lock(&adev->cmd_ease_lock);
+    if (!aml_out_is_active_stream((struct aml_stream_out *)pPrivObj)) {
+        AM_LOGI(" stream(%p) is not active, so exit directly.", pPrivObj);
+        goto exit;
+    }
+    aml_audio_set_ease((struct aml_stream_out *)pPrivObj, EaseIn, false/*is_async*/);
+
+exit:
+    pthread_mutex_unlock(&adev->cmd_ease_lock);
     return 0;
 }
 

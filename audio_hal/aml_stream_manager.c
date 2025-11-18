@@ -306,7 +306,7 @@ struct aml_stream_out * aml_get_mpegh_active_stream()
     return NULL;
 }
 
-struct aml_stream_out * aml_get_main_active_stream(audio_format_t audio_format)
+struct aml_stream_out *aml_get_main_active_stream(audio_format_t audio_format)
 {
     struct aml_audio_device *adev = aml_adev_get_handle();
     struct aml_stream_out *amlStream = NULL;
@@ -326,6 +326,33 @@ struct aml_stream_out * aml_get_main_active_stream(audio_format_t audio_format)
     }
 
     return NULL;
+}
+
+bool aml_out_is_active_stream(struct aml_stream_out *outStream)
+{
+    bool retValue = false;
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    struct aml_stream_out *amlStream = NULL;
+
+    pthread_mutex_lock(&adev->streamList_MutexLock);
+    if (!list_empty(&adev->stream_ListHead)) {
+        struct listnode *item = NULL, *temp = NULL;
+        struct stream_infos *ptmp = NULL;
+
+        list_for_each_safe(item, temp, &adev->stream_ListHead) {
+            ptmp = (struct stream_infos *)item;
+            amlStream = (struct aml_stream_out *)ptmp->pStream;
+            if (amlStream == outStream) {
+                retValue = true;
+                break;
+            }
+        }
+        AM_LOGI(" ptmp:%p  pStream:%p, amlStream:%p, outStream:%p, streamCount:%u, retValue:%d",
+            ptmp, ptmp->pStream, amlStream, outStream, adev->streamCount,  retValue);
+    }
+    pthread_mutex_unlock(&adev->streamList_MutexLock);
+
+    return retValue;
 }
 
 bool is_tv_active_stream(void)
