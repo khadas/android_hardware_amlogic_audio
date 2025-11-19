@@ -36,6 +36,7 @@
 
 #include "aml_audio_timer.h"
 
+static pthread_mutex_t timer_MutexLock;
 
 /*****************************************************************************
 *   Function Name:  audio_get_sys_tick_frequency
@@ -59,7 +60,7 @@ unsigned64 audio_get_sys_tick_frequency(void)
 *   Parameters:     unsigned32:timer_id, unsigned64:delay_time, bool:type
 *   Return value:   void
 ******************************************************************************/
-void audio_timer_start(unsigned32 timer_id, unsigned64 delay_time, bool type)
+static void audio_timer_start(unsigned32 timer_id, unsigned64 delay_time, bool type)
 {
     struct itimerspec       i_timer_spec;
 
@@ -80,7 +81,6 @@ void audio_timer_start(unsigned32 timer_id, unsigned64 delay_time, bool type)
     }
 
     if (timer_id < AML_TIMER_ID_NUM && timer_settime(aml_timer[timer_id].timer, 0, &(i_timer_spec), NULL) == -1) {
-
         ALOGE("func:%s  timer_id:%u set timer fail. errno:%d(%s)", __func__, timer_id, errno, strerror(errno));
     } else {
         ALOGV("func:%s  set timer success.", __func__);
@@ -95,7 +95,9 @@ void audio_timer_start(unsigned32 timer_id, unsigned64 delay_time, bool type)
 ******************************************************************************/
 void audio_periodic_timer_start(unsigned32 timer_id, unsigned32 delay_time_ms)
 {
+    pthread_mutex_lock(&timer_MutexLock);
     audio_timer_start(timer_id,(unsigned64)(delay_time_ms*(unsigned64)1000000), true);
+    pthread_mutex_unlock(&timer_MutexLock);
 }
 
 /*****************************************************************************
@@ -106,7 +108,9 @@ void audio_periodic_timer_start(unsigned32 timer_id, unsigned32 delay_time_ms)
 ******************************************************************************/
 void audio_one_shot_timer_start(unsigned32 timer_id, unsigned32 delay_time_ms)
 {
+    pthread_mutex_lock(&timer_MutexLock);
     audio_timer_start(timer_id,(unsigned64)(delay_time_ms*(unsigned64)1000000), false);
+    pthread_mutex_unlock(&timer_MutexLock);
 }
 
 /*****************************************************************************
@@ -117,7 +121,9 @@ void audio_one_shot_timer_start(unsigned32 timer_id, unsigned32 delay_time_ms)
 ******************************************************************************/
 void audio_timer_stop(unsigned32 timer_id)
 {
+    pthread_mutex_lock(&timer_MutexLock);
     if (timer_id < AML_TIMER_ID_NUM && aml_timer[timer_id].state == TIMER_STATE_INACTIVE) {
+        pthread_mutex_unlock(&timer_MutexLock);
         return;
     }
     struct itimerspec       i_timer_spec;
@@ -132,6 +138,7 @@ void audio_timer_stop(unsigned32 timer_id)
     } else {
         ALOGV("func:%s  stop timer success. ", __func__);
     }
+    pthread_mutex_unlock(&timer_MutexLock);
 }
 
 /*****************************************************************************
@@ -144,7 +151,10 @@ unsigned32 audio_timer_remaining_time(unsigned32 timer_id)
 {
     struct itimerspec       i_timer_spec = {0};
     unsigned32  remaining_time = 0;
+
+    pthread_mutex_lock(&timer_MutexLock);
     if (timer_id < AML_TIMER_ID_NUM && aml_timer[timer_id].state == TIMER_STATE_INACTIVE) {
+        pthread_mutex_unlock(&timer_MutexLock);
         return 0;
     }
     if (timer_id < AML_TIMER_ID_NUM && timer_gettime(aml_timer[timer_id].timer, &(i_timer_spec)) == -1) {
@@ -154,13 +164,14 @@ unsigned32 audio_timer_remaining_time(unsigned32 timer_id)
                 timer_id, i_timer_spec.it_value.tv_sec, i_timer_spec.it_value.tv_nsec);
         remaining_time = (unsigned32)(i_timer_spec.it_value.tv_sec * 1000 + i_timer_spec.it_value.tv_nsec/1000000LL);
     }
+    pthread_mutex_unlock(&timer_MutexLock);
 
     return remaining_time;
 }
 
 
 //dynamic timer.
-signed32 audio_timer_delete(unsigned32 timer_id)
+static signed32 audio_timer_delete(unsigned32 timer_id)
 {
     int ret = 0;
     ret = timer_delete(aml_timer[timer_id].timer);
@@ -184,7 +195,9 @@ int aml_audio_timer_delete(unsigned int timer_id)
     int ret = 0;
     int err = 0;
 
+    pthread_mutex_lock(&timer_MutexLock);
     if (timer_id >= AML_TIMER_ID_NUM) {
+        pthread_mutex_unlock(&timer_MutexLock);
         ALOGE("func:%s invalid timer_id:%u",__func__, timer_id);
         return -1;
     }
@@ -193,6 +206,7 @@ int aml_audio_timer_delete(unsigned int timer_id)
         ret = audio_timer_delete(timer_id);
     }
     if (ret < 0) {
+        pthread_mutex_unlock(&timer_MutexLock);
         ALOGE("func:%s timer_id:%d fail",__func__, timer_id);
         return -1;
     }
@@ -200,6 +214,7 @@ int aml_audio_timer_delete(unsigned int timer_id)
     aml_timer[timer_id].timer = 0;
     aml_timer[timer_id].id = AML_TIMER_ID_INVALID;
     aml_timer[timer_id].state = TIMER_STATE_INACTIVE;
+    pthread_mutex_unlock(&timer_MutexLock);
 
     return timer_id;
 }
@@ -263,6 +278,7 @@ int aml_audio_timer_create(func_timer_callback_handler cb_handler)
     int ret = 0;
     int err = 0;
 
+    pthread_mutex_lock(&timer_MutexLock);
     for (timer_id = 0; timer_id < AML_TIMER_ID_NUM; timer_id++) {
         if (aml_timer[timer_id].state == TIMER_STATE_INACTIVE) {
             //lookup and get a timer that is not used.
@@ -270,6 +286,7 @@ int aml_audio_timer_create(func_timer_callback_handler cb_handler)
         }
     }
     if (timer_id >= AML_TIMER_ID_NUM) {
+        pthread_mutex_unlock(&timer_MutexLock);
         ALOGE("func:%s no valid timer for use, create fail",__func__);
         return -1;
     }
@@ -277,16 +294,31 @@ int aml_audio_timer_create(func_timer_callback_handler cb_handler)
     aml_timer[timer_id].timer = 0;
     ret = audio_timer_create(timer_id, cb_handler);
     if (ret < 0) {
+        pthread_mutex_unlock(&timer_MutexLock);
         ALOGE("func:%s timer_id:%d fail",__func__, timer_id);
         return -1;
     }
 
     aml_timer[timer_id].id = timer_id;
     aml_timer[timer_id].state = TIMER_STATE_ACTIVE;
+    pthread_mutex_unlock(&timer_MutexLock);
 
     return timer_id;
 }
 
+int aml_audio_timer_lock_init(void)
+{
+    if (pthread_mutex_init(&timer_MutexLock, NULL)) {
+        ALOGE(" pthread_mutex_init(timer_MutexLock) failed");
+        return -1;
+    }
+    return 0;
+}
+
+void aml_audio_timer_lock_deinit(void)
+{
+    pthread_mutex_destroy(&timer_MutexLock);
+}
 
 
 /* these code below are moved from the old aml_audio_timer.c. */

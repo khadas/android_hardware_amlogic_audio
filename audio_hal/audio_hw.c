@@ -8568,6 +8568,8 @@ static int adev_close(hw_device_t *device)
 
     aml_audio_cmd_worker_thread_destroy(adev);
 
+    aml_audio_timer_lock_deinit();
+
     //Releasing the shared buffer should be after releasing other modules.
     if (adev->out_16_buf) {
         aml_audio_free(adev->out_16_buf);
@@ -9033,6 +9035,11 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         goto err_adev;
     }
 
+    if (aml_audio_timer_lock_init()) {
+        AM_LOGE(" aml_audio_timer_lock_init() failed");
+        goto err_adev;
+    }
+
     if (aml_audio_cmd_worker_thread_create(adev) < 0) {
         ALOGE("%s() line:%d error! new aml_audio_cmd_worker_thread_create failed", __func__, __LINE__);
         ret = -EINVAL;
@@ -9391,6 +9398,7 @@ err_out_32_buf:
 err_out_16_buf:
     aml_audio_free(adev->out_16_buf);
 err_adev:
+    aml_audio_timer_lock_deinit();
     aml_audio_device_destroy(&adev->out_device);
     aml_audio_device_destroy(&adev->cur_out_devices);
     aml_audio_free(adev);
