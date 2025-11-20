@@ -228,6 +228,7 @@ fail:
 
 static void mpegh_reset_parser (aml_mpegh_parser *parser)
 {
+    AM_LOGI("enter");
     unsigned char *working_tmp = parser->working_buf;
     ParseState current_state = parser->current_state;
     memset(parser->working_buf, 0, MAX_MPEGH_FRAME_LENGTH);
@@ -289,7 +290,7 @@ static int aml_mpegh_parser_save_data(aml_mpegh_parser *parser, const void *inpu
  * @param mpegh_info mpegh stream info (output parameter)
  * @return 0 on success, error code otherwise
  */
-int aml_mpegh_parser_internal (aml_mpegh_parser *parser, const void *input, int32_t input_len,
+int aml_mpegh_parser_internal (void *phandle, const void *input, int32_t input_len,
                    void **output, int32_t *used_size, int32_t *output_len, mpegh_parser_info *mpegh_info)
 {
     int32_t processed  = 0;     //input processed size
@@ -297,9 +298,16 @@ int aml_mpegh_parser_internal (aml_mpegh_parser *parser, const void *input, int3
     int ret     = 0;
     *output     = NULL;
     *output_len = 0;
+    aml_mpegh_parser *parser = (aml_mpegh_parser *)phandle;
     int debug   = parser->debug_enable;
     AM_LOGV("enter");
-
+    memset(mpegh_info, 0, sizeof(mpegh_parser_info));
+    if (parser->is_dtv_src_flag && *used_size == 0) {
+        ret = aml_mpegh_parser_save_data(parser, input, input_len);
+        if (ret < 0) {
+            return ret;
+        }
+    }
     // State machine processing loop‌
     while (processed < input_len) {
         if (debug) {
@@ -377,6 +385,7 @@ int aml_mpegh_parser_internal (aml_mpegh_parser *parser, const void *input, int3
                     *output = parser->working_buf + parser->working_start;
                     int32_t frame_size = parser->working_pos - parser->working_start;
                     *output_len = frame_size;
+                    mpegh_info->frame_size = frame_size;
                     AM_LOGI("Got frame size:%d, frame_samples:%d, truncSamples:%d, sample_rate:%d, dur_samples:%d",frame_size,
                                             parser->active_header.sample_lens,
                                             parser->active_header.truncSamples, parser->active_header.sample_rate,
@@ -525,14 +534,14 @@ int aml_mpegh_parser_process(void *parserhandle, const void *inABuffer, void *ou
     1.for local play,new data input need cache into working buffer first.
     2.for dtv,always save the data first.
     */
-    if (pParserHanle->need_input || pParserHanle->is_dtv_src_flag) {
+    if (pParserHanle->need_input) {
         ret = aml_mpegh_parser_save_data(pParserHanle, inBuf, inSize);
         if (ret < 0) {
             return inSize;
         }
     }
     do {
-        aml_mpegh_parser_internal(phandle, inBuf, inSize, &outBuffer, &usedBytes, &outBytes, &(phandle->parser_info));
+        aml_mpegh_parser_internal(parserhandle, inBuf, inSize, &outBuffer, &usedBytes, &outBytes, &(phandle->parser_info));
         ALOGI("%s %d usedBytes = %d",__func__, __LINE__, usedBytes);
         totalUsedBytes += usedBytes;
         if (leftBytes >= usedBytes) {

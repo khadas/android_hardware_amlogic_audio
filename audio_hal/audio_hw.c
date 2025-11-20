@@ -6546,6 +6546,32 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     }
     R_CHECK_POINTER_LEGAL(-1, buffer,);
 
+    //mpegh ui manager process
+    if (is_mpegh_format(aml_out->hal_internal_format)) {
+        int asiupdate = 0;
+        if (get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
+            aml_dump_audio_bitstreams(AML_MPEGH_UIMANAGER_INPUT_FILE_DUMP_DIR, buffer, bytes);
+        }
+        pthread_mutex_lock(&adev->mpegh_uimanager_lock);
+        int val = aml_mpegh_uimanager_process(stream, audioBuffer, &asiupdate);
+        pthread_mutex_unlock(&adev->mpegh_uimanager_lock);
+        if (val != 0) {
+            AM_LOGE("aml_mpegh_uimanager_process error");
+            return bytes;
+        } else {
+            buffer = audioBuffer->pData;
+            bytes = audioBuffer->size;
+            total_bytes = bytes;
+            return_bytes = bytes;
+        }
+        if (asiupdate == 1) {
+            ALOGI("%s Audio Scene Information has changed! asiupdate:%d", __func__, asiupdate);
+            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_MPEGH_ASI_UPDATE);
+        }
+        if (get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
+            aml_dump_audio_bitstreams(AML_MPEGH_UIMANAGER_OUTPUT_FILE_DUMP_DIR, audioBuffer->pData, audioBuffer->size);
+        }
+    }
     /* DTS needs update in decode flow, because the update type of DTS depend on its' license,  rather than Android defined natively dts format. */
     /* For Dolby stream, if MM ac4 stream update audio format at here, for some special ac4 streams, audio info banner can pop up late. */
     /* So, except for MM ac4 stream update after ac4 parser,*/
@@ -7791,27 +7817,6 @@ ssize_t out_write_new(struct audio_stream_out *stream,
                 if (aml_out->hal_format == AUDIO_FORMAT_IEC61937 && aml_out->is_tv_src_stream) {
                     if (AUDIO_FORMAT_INVALID != tmpABuffer->bufFormat.format && AUDIO_FORMAT_DEFAULT != tmpABuffer->bufFormat.format)
                         aml_out->hal_format = aml_out->hal_internal_format = tmpABuffer->bufFormat.format;
-                }
-
-                if (is_mpegh_format(aml_out->hal_internal_format)) {
-                    int asiupdate = 0;
-                    if (get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
-                        aml_dump_audio_bitstreams(AML_MPEGH_UIMANAGER_INPUT_FILE_DUMP_DIR, tmpABuffer->pData, tmpABuffer->size);
-                    }
-                    pthread_mutex_lock(&adev->mpegh_uimanager_lock);
-                    int val = aml_mpegh_uimanager_process(stream, tmpABuffer, &asiupdate);
-                    pthread_mutex_unlock(&adev->mpegh_uimanager_lock);
-                    if (val != 0) {
-                        AM_LOGE("aml_mpegh_uimanager_process error");
-                        break;
-                    }
-                    if (asiupdate == 1) {
-                        ALOGI("%s Audio Scene Information has changed! asiupdate:%d", __func__, asiupdate);
-                        aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_MPEGH_ASI_UPDATE);
-                    }
-                    if (get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
-                        aml_dump_audio_bitstreams(AML_MPEGH_UIMANAGER_OUTPUT_FILE_DUMP_DIR, tmpABuffer->pData, tmpABuffer->size);
-                    }
                 }
             }
 

@@ -63,6 +63,7 @@
 #include "aml_audio_ac4parser.h"
 #include "aml_audio_heaacparser.h"
 #include "aml_audio_mpegparser.h"
+#include "aml_audio_mpeghparser.h"
 #include "audio_hw_resource_mgr.h"
 #include "device_patch.h"
 #include "dtv_private_object.h"
@@ -566,14 +567,39 @@ int audio_dtv_patch_parser_process_write(struct package *p_package,
             ret = dtv_stream_out_write(stream_out, main_frame_buffer, main_frame_size);
         }
     } else if (instance->aformat == AUDIO_FORMAT_MPEGH) {
-        while (p_package->size > used_size && !instance->input_thread_exit) {
-            ret = aml_out->stream.write(stream_out,(const void *)(p_package->data + used_size), p_package->size);
-            if (ret > 0) {
-                used_size += ret;
-            } else {
-                AM_LOGW("used_size %d p_package->size %d ret %d", used_size, p_package->size, ret);
-                break;
+        if (!instance->mpegh_parser_handle) {
+            parser_config_t *pConfig  = aml_audio_calloc(1, sizeof(parser_config_t));
+            pConfig->isDtvFlag = true;
+            aml_mpegh_parser_open(&instance->mpegh_parser_handle, pConfig);
+            aml_audio_free(pConfig);
+            pConfig = NULL;
+        }
+        void *main_frame_buffer = NULL;
+        int main_frame_size = 0;
+        int32_t parser_used_size = 0;
+        int input_len = p_package->size;
+        mpegh_parser_info mpegh_info = { 0 };
+        if (aml_dev->debug_flag) {
+            AM_LOGI("p_package->size = %d", p_package->size);
+        }
+        do {
+            aml_mpegh_parser_internal(instance->mpegh_parser_handle, p_package->data, p_package->size, &main_frame_buffer, &parser_used_size, &main_frame_size, &mpegh_info);
+            if (aml_dev->debug_flag) {
+                AM_LOGI("p_package->size = %d p_package->pts %0" PRIx64 " main_frame_size %d main_frame_buffer %p", p_package->size,p_package->pts,main_frame_size,main_frame_buffer);
             }
+            if (main_frame_buffer && main_frame_size > 0) {
+                if (p_package->pts == DTVSYNC_INVALID_PTS) {
+                     audioBuffer->apts = instance->dtvsync.last_package_pts;
+                }
+                ret = dtv_stream_out_write(stream_out, main_frame_buffer, main_frame_size);
+            } else {
+                audioBuffer->apts = DTVSYNC_INVALID_PTS;
+            }
+        } while (parser_used_size < input_len);
+        AM_LOGV("main_frame_buffer = %p, main_frame_size = %d, frame size =%d sample rate=%d used =%d",\
+                main_frame_buffer, main_frame_size, mpegh_info.frame_size, mpegh_info.sample_rate, parser_used_size);
+        if (mpegh_info.frame_size) {
+            instance->in_read_frame_size = mpegh_info.frame_size;
         }
     } else {
          ret = dtv_stream_out_write(stream_out, p_package->data, p_package->size);
@@ -764,8 +790,8 @@ void *audio_dtv_patch_input_threadloop(void *data)
     int64_t last_queue_es_apts = 0, data_offset = 0;
     bool need_ad_main_align = property_get_bool("vendor.dtv.audio.need_ad_main_align",true);
     bool is_multi_demux = is_dtv_multi_demux(aml_dev);
-    AM_LOGI("[audiohal_kpi]++%s start input now patch->input_thread_exit %d!!!\n ",
-          __FUNCTION__, dtv_audio_instance->input_thread_exit);
+    AM_LOGI("[audiohal_kpi]++%s start input now patch->input_thread_exit %d is_multi_demux %d!!!\n ",
+          __FUNCTION__, dtv_audio_instance->input_thread_exit,is_multi_demux);
 
     prctl(PR_SET_NAME, (unsigned long)"dtv_input_patch");
     aml_set_thread_sched_priority("dtv_input_patch", dtv_audio_instance->audio_input_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 2);
@@ -2096,6 +2122,10 @@ int release_dtv_patch_l(struct aml_dtv_audio_instance *dtv_audio_instance)
     if (dtv_audio_instance->mpeg_parser_handle) {
         aml_mpeg_parser_close(dtv_audio_instance->mpeg_parser_handle);
         dtv_audio_instance->mpeg_parser_handle = NULL;
+    }
+    if (dtv_audio_instance->mpegh_parser_handle) {
+        aml_mpegh_parser_close(dtv_audio_instance->mpegh_parser_handle);
+        dtv_audio_instance->mpegh_parser_handle = NULL;
     }
     if (dtv_audio_instance->ad_mpeg_parser_handle) {
         aml_mpeg_parser_close(dtv_audio_instance->ad_mpeg_parser_handle);

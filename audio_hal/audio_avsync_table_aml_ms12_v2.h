@@ -640,11 +640,13 @@
 #define  AVSYNC_NONMS12_DTV_DD_OUT_LATENCY                      (0)
 #define  AVSYNC_NONMS12_DTV_DDP_OUT_LATENCY                     (-25)
 #define  AVSYNC_NONMS12_DTV_MAT_OUT_LATENCY                     (0)
+#define  AVSYNC_NONMS12_DTV_MPEGH_OUT_LATENCY                   (-150)
 
 #define  AVSYNC_NONMS12_DTV_PCM_OUT_LATENCY_PROPERTY            "vendor.media.audio.hal.nonms12.dtv.pcmout"
 #define  AVSYNC_NONMS12_DTV_DDP_OUT_LATENCY_PROPERTY            "vendor.media.audio.hal.nonms12.dtv.ddpout"
 #define  AVSYNC_NONMS12_DTV_DD_OUT_LATENCY_PROPERTY             "vendor.media.audio.hal.nonms12.dtv.ddout"
 #define  AVSYNC_NONMS12_DTV_MAT_OUT_LATENCY_PROPERTY            "vendor.media.audio.hal.nonms12.dtv.matout"
+#define  AVSYNC_NONMS12_DTV_MPEGH_OUT_LATENCY_PROPERTY          "vendor.media.audio.hal.nonms12.dtv.mpeghout"
 
 /* for different input format */
 #define  AVSYNC_NONMS12_DTV_PCM_LATENCY                    (0)
@@ -653,6 +655,7 @@
 #define  AVSYNC_NONMS12_DTV_AC4_LATENCY                    (0)
 #define  AVSYNC_NONMS12_DTV_MP2_LATENCY                    (0)
 #define  AVSYNC_NONMS12_DTV_AAC_LATENCY                    (0)
+#define  AVSYNC_NONMS12_DTV_MPEGH_LATENCY                  (80)
 
 #define  AVSYNC_NONMS12_DTV_PCM_LATENCY_PROPERTY         "vendor.media.audio.hal.nonms12.dtv.pcm"
 #define  AVSYNC_NONMS12_DTV_DD_LATENCY_PROPERTY          "vendor.media.audio.hal.nonms12.dtv.dd"
@@ -660,6 +663,7 @@
 #define  AVSYNC_NONMS12_DTV_AC4_LATENCY_PROPERTY         "vendor.media.audio.hal.nonms12.dtv.ac4"
 #define  AVSYNC_NONMS12_DTV_MP2_LATENCY_PROPERTY         "vendor.media.audio.hal.nonms12.dtv.mp2"
 #define  AVSYNC_NONMS12_DTV_AAC_LATENCY_PROPERTY         "vendor.media.audio.hal.nonms12.dtv.aac"
+#define  AVSYNC_NONMS12_DTV_MPEGH_LATENCY_PROPERTY       "vendor.media.audio.hal.nonms12.dtv.mpegh"
 
 
 #endif

@@ -38,6 +38,7 @@ typedef struct {
     uint32_t frame_samples;
     uint32_t sample_rate;
     uint32_t nb_channels;
+    uint32_t frame_size;
 } mpegh_parser_info;
 
 typedef struct {
@@ -55,6 +56,8 @@ int aml_mpegh_parser_open(void **pparser_handle, void *pParserConfig);
 int aml_mpegh_parser_close(void *parser_handle);
 int aml_mpegh_parser_reset(void *parser_handle);
 int aml_mpegh_parser_process(void *phandle, const void *inABuffer, void *outABuffer, void *parser_callback);
+int aml_mpegh_parser_internal (void *phandle, const void *input, int32_t input_len,
+                   void **output, int32_t *used_size, int32_t *output_len, mpegh_parser_info *mpegh_info);
 int aml_mpegh_parser_flush(void *parser_handle);
 aml_parser_func_t *get_mpegh_parser_func_handle(void);
 

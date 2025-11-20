@@ -1905,12 +1905,19 @@ static int dtv_get_nonms12_input_latency(audio_format_t input_format, bool is_sh
         latency_ms = AVSYNC_NONMS12_DTV_AAC_LATENCY;
         break;
     }
+    case AUDIO_FORMAT_MPEGH:
+    case AUDIO_FORMAT_MPEGH_BL_L3:
+    case AUDIO_FORMAT_MPEGH_BL_L4:
+    case AUDIO_FORMAT_MPEGH_LC_L3:
+    case AUDIO_FORMAT_MPEGH_LC_L4: {
+        latency_ms = AVSYNC_NONMS12_DTV_MPEGH_LATENCY;
+        prop_name = AVSYNC_NONMS12_DTV_MPEGH_LATENCY_PROPERTY;
+        break;
+    }
     default:
         break;
     }
-
     latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
-
     return latency_ms;
 }
 
@@ -1933,6 +1940,15 @@ static int dtv_get_nonms12_output_latency(audio_format_t output_format,bool is_s
     case AUDIO_FORMAT_E_AC3: {
         latency_ms = AVSYNC_NONMS12_DTV_DDP_OUT_LATENCY;
         prop_name = AVSYNC_NONMS12_DTV_DDP_OUT_LATENCY_PROPERTY;
+        break;
+    }
+    case AUDIO_FORMAT_MPEGH:
+    case AUDIO_FORMAT_MPEGH_BL_L3:
+    case AUDIO_FORMAT_MPEGH_BL_L4:
+    case AUDIO_FORMAT_MPEGH_LC_L3:
+    case AUDIO_FORMAT_MPEGH_LC_L4: {
+        latency_ms = AVSYNC_NONMS12_DTV_MPEGH_OUT_LATENCY;
+        prop_name = AVSYNC_NONMS12_DTV_MPEGH_OUT_LATENCY_PROPERTY;
         break;
     }
     default:
