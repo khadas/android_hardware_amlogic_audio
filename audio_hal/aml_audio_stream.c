@@ -524,6 +524,10 @@ void get_sink_format(struct audio_stream_out *stream)
         (source_format != AUDIO_FORMAT_DTS_HD) && \
         (source_format != AUDIO_FORMAT_DTS_UHD_P2) && \
         (source_format != AUDIO_FORMAT_DOLBY_TRUEHD) && \
+        (source_format != AUDIO_FORMAT_MPEGH_BL_L3) && \
+        (source_format != AUDIO_FORMAT_MPEGH_BL_L4) && \
+        (source_format != AUDIO_FORMAT_MPEGH_LC_L3) && \
+        (source_format != AUDIO_FORMAT_MPEGH_LC_L4) && \
         (source_format != AUDIO_FORMAT_MPEGH)) {
         /*unsupport format [dts-hd/true-hd]*/
         ALOGI("%s() source format %#x change to %#x", __FUNCTION__, source_format, AUDIO_FORMAT_PCM_16_BIT);

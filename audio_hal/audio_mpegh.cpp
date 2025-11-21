@@ -193,13 +193,13 @@ int aml_mpegh_uimanager_process(struct audio_stream_out *stream, aml_audio_buffe
         //set system setting
         for (auto it = uiManagerSystemSetting.begin(); it != uiManagerSystemSetting.end(); it++) {
             char *sysSetXml = it->second.data();
-            aml_mpegh_applyxmlaction(adev, sysSetXml, strlen(sysSetXml));
+            aml_mpegh_applyxmlaction(sysSetXml, strlen(sysSetXml));
         }
     }
 
     while (!ActionEventQueue.empty()) {
         char * xml = ActionEventQueue.front().data();
-        aml_mpegh_applyxmlaction(adev, xml, strlen(xml));
+        aml_mpegh_applyxmlaction(xml, strlen(xml));
         ActionEventQueue.pop();
     }
 
@@ -250,42 +250,33 @@ int aml_mpegh_uimanager_process(struct audio_stream_out *stream, aml_audio_buffe
     return ret;
 }
 
-int aml_mpegh_applyxmlaction (struct aml_audio_device *adev, char *xmlstr, int xmlsize)
+int aml_mpegh_applyxmlaction (char *xmlstr, int xmlsize)
 {
     struct aml_stream_out *aml_out = NULL;
+    mpegh_uimanager_oper_t *uioper = NULL;
     int ret = -1;
     if (property_get_bool(AML_MPEGH_UIMANAGER_PROP_DEBUG_FLAG, 0)) {
         AM_LOGI("xmlinstr::\r\n%s\r\n", xmlstr);
     }
 
-    for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
-        aml_out = adev->active_outputs[i];
-        if (aml_out && is_mpegh_format(aml_out->hal_internal_format)) {
-            AM_LOGI("got mpegh stream: aml_out:%p format:0x%x", aml_out, aml_out->hal_internal_format);
-            mpegh_uimanager_oper_t *uioper = (mpegh_uimanager_oper_t *) aml_out->mpegh_uimanager_handle;
-            int flagsout = 0;
-            ret = aml_mpegh_uimanager_applyxmlaction(uioper, xmlstr, xmlsize, &flagsout);
-            break;
-        }
-    }
+    aml_out = aml_get_mpegh_active_stream();
+    uioper = (mpegh_uimanager_oper_t *) aml_out->mpegh_uimanager_handle;
+    AM_LOGI("got mpegh stream: aml_out:%p format:0x%x", aml_out, aml_out->hal_internal_format);
+    int flagsout = 0;
+    ret = aml_mpegh_uimanager_applyxmlaction(uioper, xmlstr, xmlsize, &flagsout);
     return ret;
 }
 
-char *aml_mpegh_getxmlsceneinfo (struct aml_audio_device *adev)
+char *aml_mpegh_getxmlsceneinfo ()
 {
     struct aml_stream_out *aml_out = NULL;
     mpegh_uimanager_oper_t *uioper = NULL;
     AM_LOGI("enter");
     int ret = -1;
 
-    for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
-        aml_out = adev->active_outputs[i];
-        if (aml_out && is_mpegh_format(aml_out->hal_internal_format)) {
-            uioper = (mpegh_uimanager_oper_t *) aml_out->mpegh_uimanager_handle;
-            AM_LOGI("got mpegh stream:aml_out:%p format:0x%x, uioper:%p", aml_out, aml_out->hal_internal_format, uioper);
-            break;
-        }
-    }
+    aml_out = aml_get_mpegh_active_stream();
+    uioper = (mpegh_uimanager_oper_t *) aml_out->mpegh_uimanager_handle;
+    AM_LOGI("got mpegh stream:aml_out:%p format:0x%x, uioper:%p", aml_out, aml_out->hal_internal_format, uioper);
 
     if (!uioper || !uioper->xmloutbuf) {
         return NULL;
@@ -342,18 +333,16 @@ int set_MPEGH_parameters(struct aml_audio_device *adev, struct str_parms *parms)
     //set persistency ctx
     if (str_parms_has_key(parms, "mpegh_persistency_ctx")) {
         char *mpegh_persictency_buf = (char *)aml_audio_calloc(1, (BASE64_BUFSIZE + 1));
-        aml_stream_out * aml_out = aml_get_main_active_stream(AUDIO_FORMAT_MPEGH);
+        struct aml_stream_out * aml_out = aml_get_mpegh_active_stream();
         ret = str_parms_get_str(parms, "mpegh_persistency_ctx", mpegh_persictency_buf, (BASE64_BUFSIZE + 1));
         if (ret >= 0) {
             if (aml_out) {
                 pthread_mutex_lock(&adev->mpegh_uimanager_lock);
                 aml_mpegh_uimanager_close(aml_out->mpegh_uimanager_handle);
                 aml_out->mpegh_uimanager_handle = NULL;
-                ret = aml_mpegh_savepersistencememory(adev, (void*)mpegh_persictency_buf, BASE64_BUFSIZE);
                 pthread_mutex_unlock(&adev->mpegh_uimanager_lock);
-            } else {
-                ret = aml_mpegh_savepersistencememory(adev, (void*)mpegh_persictency_buf, BASE64_BUFSIZE);
             }
+            ret = aml_mpegh_savepersistencememory(adev, (void*)mpegh_persictency_buf, BASE64_BUFSIZE);
             AM_LOGD("set mpegh persistency ctx:, ret:%d", ret);
         }
         aml_audio_free(mpegh_persictency_buf);

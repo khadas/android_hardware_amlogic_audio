@@ -56,6 +56,7 @@ void aml_check_close_ms12_output_main_stream(struct aml_stream_out *amlStream);
 struct aml_stream_out* aml_get_dtv_stream(struct aml_audio_device *adev);
 int aml_stream_register(struct aml_stream_out *amlStream);
 void aml_stream_unregister(struct aml_stream_out *amlStream);
+struct aml_stream_out * aml_get_mpegh_active_stream();
 struct aml_stream_out * aml_get_main_active_stream(audio_format_t audio_format);
 
 void aml_stream_check_preempt(struct aml_stream_out *amlStream);

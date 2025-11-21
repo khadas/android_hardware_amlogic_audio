@@ -284,6 +284,28 @@ bool aml_get_is_exist_active_main_stream(void)
     return retValue;
 }
 
+struct aml_stream_out * aml_get_mpegh_active_stream()
+{
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    struct aml_stream_out *amlStream = NULL;
+    bool retValue = false;
+
+    if (!list_empty(&adev->stream_ListHead)) {
+        struct listnode *item = NULL, *temp = NULL;
+        struct stream_infos *ptmp = NULL;
+
+        list_for_each_safe(item, temp, &adev->stream_ListHead) {
+            ptmp = (struct stream_infos *)item;
+            amlStream = (struct aml_stream_out *)ptmp->pStream;
+            if (is_mpegh_format(amlStream->hal_internal_format)) {
+                return amlStream;
+            }
+        }
+    }
+
+    return NULL;
+}
+
 struct aml_stream_out * aml_get_main_active_stream(audio_format_t audio_format)
 {
     struct aml_audio_device *adev = aml_adev_get_handle();

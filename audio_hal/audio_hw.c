@@ -3381,10 +3381,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
                 config->format = AUDIO_FORMAT_AC3;
             }
         }
-        /*currently we treat MPEG-H subformat as MPEG-H*/
-        if (is_mpegh_format(config->format)) {
-            config->format = AUDIO_FORMAT_MPEGH;
-        }
+
         out->stream.common.get_channels = out_get_channels_direct;
         out->stream.common.get_format = out_get_format_direct;
         out->stream.write = out_write_new;
@@ -5433,7 +5430,7 @@ static char * adev_get_parameters (const struct audio_hw_device *dev,
             return strdup ("bt_wbs=off");
         }
     } else if (strstr(keys, "mpegh_audiosceneconfig")) {
-        char *xmlbuf = aml_mpegh_getxmlsceneinfo(adev);
+        char *xmlbuf = aml_mpegh_getxmlsceneinfo();
         if (xmlbuf) {
             int xmlsize = strlen(xmlbuf);
             //aml_dump_audio_bitstreams("/data/vendor/audiohal/mpegh_audiosceneconfig.xml", xmlbuf, xmlsize);
