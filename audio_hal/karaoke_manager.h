@@ -103,6 +103,8 @@ struct kara_manager {
     aml_audio_resample_t *resample_handle;
     ring_buffer_t resample_buffer;
     int resample_wait_count;
+    /* Cumulative difference if input frames can not be divided evenly */
+    float input_phase_error;
     /* hardware mixer */
     struct aml_hwmixer_handle hw_mixer;
 };

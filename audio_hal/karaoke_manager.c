@@ -160,9 +160,18 @@ static ssize_t mic_data_input(struct kara_manager *kara, size_t frames)
         real_frames = (real_frames * kara->resample_config.input_sr) / kara->resample_config.output_sr;
         int remainder = (real_frames * kara->resample_config.input_sr) % kara->resample_config.output_sr;
         if (remainder) {
-            real_frames += 1; // read more 1 frame because data may overrun
+            /* use round and cumulative error to keep error between(-0.5,0.5) to balance real frames */
+            float frames_theory = (frames * (float)kara->resample_config.input_sr)
+                                               / (float)kara->resample_config.output_sr;
+            float frames_needed = frames_theory + kara->input_phase_error;
+            real_frames = round(frames_needed);
+            kara->input_phase_error = frames_needed - real_frames;
+            if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) || in->debug) {
+                AM_LOGD("[resample] original frames = %d, frames_theory = %f, frames_needed = %f, real_frames = %d",
+                         frames, frames_theory, frames_needed, real_frames);
+            }
         }
-        num_read_buff_bytes = real_frames * in_framesize;
+        num_read_buff_bytes = real_frames * in_framesize; // calculate real read bytes
     }
 
     /* kara->buf is for saving the original mic data */
@@ -728,6 +737,7 @@ static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
         kara->resample_handle = NULL;
     }
     kara->resample_wait_count = 0;
+    kara->input_phase_error = 0;
 
     /* init ring buffer for save original mic data */
     init_ret = ring_buffer_init(&kara->mic_buffer, USB_DEFAULT_PERIOD_SIZE * 32);
@@ -846,6 +856,7 @@ static int kara_open_linein_micphone(struct kara_manager *kara, struct audioCfg 
         kara->resample_handle = NULL;
     }
     kara->resample_wait_count = 0;
+    kara->input_phase_error = 0;
 
     init_ret = ring_buffer_init(&kara->mic_buffer, LINEIN_DEFAULT_PERIOD_SIZE * 32);
     if (init_ret < 0) {
