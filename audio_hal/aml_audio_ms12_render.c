@@ -86,44 +86,13 @@ int aml_audio_ms12_process_wrapper(struct audio_stream_out *stream, const void *
         ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, write_buf, write_bytes, &data_info);
 
     } else {
-
-        if (is_tv_stream_out(aml_out) || is_dolby_truehd) {
-            /*when it is non continuous mode, we bypass data here*/
-            dolby_ms12_bypass_process(stream, buffer, write_bytes);
-            /* This code is the True Passthrough(MS12) method. */
-            //if (is_ms12_passthrough(stream)) {
-            //    ALOGD("%s only passthrough, do not goto dolbyms12!\n", __func__);
-            //    return return_bytes;
-            //}
-        }
         /*begin to write, clear the total write*/
         total_write = 0;
 re_write:
         if (adev->debug_flag) {
             ALOGI("%s dolby_ms12_main_process before write_bytes %zu!\n", __func__, write_bytes);
         }
-#ifdef ENABLE_DVB_PATCH
-        bool dtv_stream_flag = is_dtv_stream_out(stream);
-        if (dtv_stream_flag && is_ms12_passthrough(stream)) {
-            aml_dtvsync_t *aml_dtvsync = (aml_dtvsync_t *)aml_out->hwsync->mediasync;
-            struct dtvsync_audio_policy *async_policy = NULL;
-            // JIRA:SWPL-202326
-            // Description:enter dtv under bypass, ddp stream always mute on ARC.
-            // Solution:Because switch from AUTO to passthrough, DTV output to the AVR is normal.
-            // So, when enter DTV under passthrough directly,
-            // it should check is_ms12_main_decoder is true,
-            // make sure that the ms12_dec handle is built and is_focus is true,
-            // then dolby_ms12_bypass_process() can be triggered normally.
-            if (aml_dtvsync != NULL && aml_out->is_ms12_main_decoder) {
-                async_policy = &(aml_dtvsync->apolicy);
-                if (async_policy->audiopolicy == DTVSYNC_AUDIO_DROP_PCM) {
-                    ALOGI("%s %s", __func__, "DROP_PCM");
-                    aml_out->hwsync->payload_offset += return_bytes;
-                    return return_bytes;
-                }
-            }
-        }
-#endif
+
         used_size = 0;
         ret = dolby_ms12_main_process(stream, (char*)write_buf + total_write, write_bytes, &used_size);
         if (ret == 0) {

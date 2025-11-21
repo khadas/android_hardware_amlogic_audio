@@ -102,6 +102,7 @@ typedef enum {
     MS12_CODEC_CALLBACK_PROCESS,
     MS12_CODEC_CALLBACK_SCALETEMPO,
     MS12_CODEC_CALLBACK_CLIPMETA,
+    MS12_CODEC_CALLBACK_BYPASS,
     MS12_CODEC_CALLBACK_MAX,
 } ms12_codec_callback_type_t;
 
@@ -170,6 +171,16 @@ typedef struct AML_MS12_CodecInfo_s
     int s32CodecBufFrames;
     int reserved[64];
 } AML_MS12_CodecInfo_t;
+
+typedef struct Aml_MS12_BypassInfo_s {
+    char *pu8InBuffer;
+    unsigned int u32InBufferSize;
+    /*below is not used*/
+    unsigned int audio_format;
+    int s32SampleRate;
+    int as32Acmod[2];
+    int as32Reserved[16];
+} Aml_MS12_BypassInfo_t;
 
 struct dolby_ms12_desc {
     bool dolby_ms12_enable;

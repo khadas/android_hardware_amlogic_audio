@@ -2042,10 +2042,6 @@ int dolby_ms12_main_process(
                 }
                 ALOGV("Input size =%zu used_size =%d output size=%d rate=%d internal format=0x%x rate=%d",
                     input_bytes, spdif_dec_used_size, main_frame_size, aml_out->hal_rate, aml_out->hal_internal_format, sample_rate);
-
-                if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS && main_frame_size != 0 && !is_tv_stream_out(aml_out)) {
-                    dolby_ms12_bypass_process(stream, main_frame_buffer, main_frame_size);
-                }
             }
 
             if (ms12_dec->codec_info.u32AudioFormat == AUDIO_FORMAT_MAT) {
@@ -2095,10 +2091,6 @@ int dolby_ms12_main_process(
 
                     }
                 }
-                if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS && main_frame_size != 0) {
-                    dolby_ms12_bypass_process(stream, main_frame_buffer, main_frame_size);
-                }
-
            } else if (ms12_hal_format == AUDIO_FORMAT_AC4) {
                 aml_ac4_parser_process(aml_out->ac4_parser_handle, input_buffer, bytes, &parser_used_size, &main_frame_buffer, &main_frame_size, &ac4_info);
                 ALOGV("frame size =%d frame rate=%d sample rate=%d used =%d", ac4_info.frame_size, ac4_info.frame_rate, ac4_info.sample_rate, parser_used_size);
@@ -3454,7 +3446,7 @@ int mat_bypass_process(struct audio_stream_out *stream, void *buffer, size_t byt
              * if the alsa(use the spdif sound card) out handle is invalid, initialize it immediately.
              */
             if (bitstream_out->spdifout_handle == NULL) {
-                spdif_config.audio_format = AUDIO_FORMAT_IEC61937;
+                spdif_config.audio_format = aml_out->hal_internal_format;;
                 spdif_config.sub_format = aml_out->hal_internal_format;
                 /*
                  * FIXME:
@@ -5433,6 +5425,25 @@ int ms12_process_callback(void *priv_data, void *info) {
     return ret;
 }
 
+
+int ms12_bypass_callback(void *priv_data, void *info) {
+    if (priv_data == NULL || info == NULL) {
+        return -1;
+    }
+
+    int ret = 0;
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    Aml_MS12_BypassInfo_t *pstBypassInfo = (Aml_MS12_BypassInfo_t *)info;
+    if (adev->debug_flag & AUDIO_HAL_DEBUG_PASSTHROUGH)
+        ALOGI("%s stream =%p InBuffer %p, InBufferSize %d", __func__, aml_out, pstBypassInfo->pu8InBuffer, pstBypassInfo->u32InBufferSize);
+    if (pstBypassInfo->pu8InBuffer && pstBypassInfo->u32InBufferSize !=0) {
+        dolby_ms12_bypass_process((struct audio_stream_out *)aml_out, pstBypassInfo->pu8InBuffer, pstBypassInfo->u32InBufferSize);
+    }
+    return ret;
+}
+
 int ms12_content_process_callback(void *priv_data, void *info) {
     if (priv_data == NULL || info == NULL) {
         return -1;
@@ -5937,7 +5948,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         if (hal_internal_format != AUDIO_FORMAT_PCM_32_BIT)
             hal_internal_format = AUDIO_FORMAT_PCM_16_BIT;
     }
-    get_sink_format (stream);
+
     {
         /*SWPL-173341: if the deef buffer is active, this main stream can preempt it*/
         //checking preempt loggic was moved to stream manager code.
@@ -5950,6 +5961,10 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     aml_out->last_dec_consume_payload = 0;
 
     ms12_dec->is_bypass_ms12 = is_ms12_passthrough(stream);
+    ms12->focus_is_bypass_ms12 = ms12_dec->is_bypass_ms12;
+
+    get_sink_format (stream);
+
     ms12_dec->resume_state = MS12_RESUME_NONE;
 
     codec_info.u32AudioFormat = hal_internal_format;
@@ -6059,6 +6074,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         ALOGI("%s : s32CodecBufFrames %d", __func__, codec_info.s32CodecBufFrames);
     }
     aml_ms12_main_decoder_open(ms12, aml_out->ms12_dec_handle, &codec_info);
+    aml_ms12_decoder_getparameter(ms12, ms12_dec, MS12_CODEC_PARAMETER_REQUEST_FOCUS, &(ms12_dec->is_focus), sizeof(int));
 
     if (hal_internal_format == AUDIO_FORMAT_AC4) {
         AM_LOGI("%s() ac4_de=%d lang=%s lang2=%s at=%d pat=%d\n",__func__, adev->ms12.ac4_de,  first_preferred_lang, second_preferred_lang2, ac4_preferred_associated_type, ac4_pat);
@@ -6133,6 +6149,16 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         }
     }
 
+
+    /*register bypass function*/
+    if (hal_internal_format == AUDIO_FORMAT_AC3 ||
+        hal_internal_format == AUDIO_FORMAT_E_AC3 ||
+        hal_internal_format == AUDIO_FORMAT_E_AC3_JOC ||
+        hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD ||
+        hal_internal_format == AUDIO_FORMAT_MAT) {
+
+        aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_BYPASS, ms12_bypass_callback, (void *)stream);
+    }
 
     if (aml_out->is_netflix_src_stream) {
         set_ms12_decoder_sleep_time(stream, 4000);
