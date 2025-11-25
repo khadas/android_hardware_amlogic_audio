@@ -244,7 +244,7 @@ static void mpegh_reset_parser (aml_mpegh_parser *parser)
     parser->is_sub_parser = is_sub_parser;
     parser->is_dtv_src_flag = is_dtv_src_flag;
     parser->current_state = STATE_FINDING_SYNC;//STATE_READING_HEADER;
-    if (property_get_bool("vendor.media.audiohal.bypass.mpeghparser", false)) {
+    if (property_get_bool("vendor.media.audiohal.bypass.mpeghparser", true)) {
         parser->current_state = STATE_READING_HEADER;
     }
     return;
@@ -429,7 +429,7 @@ int aml_mpegh_parser_open(void **parser_handle, void *pParserConfig)
     }
 
     phandle->current_state = STATE_FINDING_SYNC;//STATE_READING_HEADER;
-    if (property_get_bool("vendor.media.audiohal.bypass.mpeghparser", false)) {
+    if (property_get_bool("vendor.media.audiohal.bypass.mpeghparser", true)) {
         phandle->current_state = STATE_READING_HEADER;
     }
     phandle->working_end   = 0;
@@ -476,7 +476,7 @@ int aml_mpegh_parser_reset(void *parser_handle)
 
     if (phandle) {
         phandle->current_state = STATE_FINDING_SYNC;//STATE_READING_HEADER;
-        if (property_get_bool("vendor.media.audiohal.bypass.mpeghparser", false)) {
+        if (property_get_bool("vendor.media.audiohal.bypass.mpeghparser", true)) {
             phandle->current_state = STATE_READING_HEADER;
         }
         phandle->working_end   = 0;
