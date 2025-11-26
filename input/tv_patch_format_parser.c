@@ -914,18 +914,55 @@ exit:
     return ret;
 }
 
+static int audio_check_and_update_hw_resample(audio_type_parse_t *audio_parser,
+                    int hw_resample_samplerate,  bool is_pcm_signal)
+{
+    bool is_changed = false;
+    int new_hw_resample_samplerate = -1;
+
+    //signal format changed, to update hw resample
+    if (is_pcm_signal != audio_parser->is_pcm_signal) {
+        is_changed = true;
+        if (is_pcm_signal) {
+            new_hw_resample_samplerate = hw_resample_samplerate;
+        } else {
+            new_hw_resample_samplerate = HW_RESAMPLE_DISABLE;
+        }
+        audio_parser->is_pcm_signal = is_pcm_signal;
+        goto update_hw_resample;
+    }
+
+    //only pcm signal, sample rate changed to update hw resample
+    if (is_pcm_signal && hw_resample_samplerate != audio_parser->hw_resample_samplerate) {
+        is_changed = true;
+        new_hw_resample_samplerate = hw_resample_samplerate;
+    }
+
+update_hw_resample:
+    if (is_changed) {
+        enable_HW_resample(audio_parser->mixer_handle, new_hw_resample_samplerate);
+
+        AM_LOGI("Reset hdmiin/spdifin audio hw resample sr from %d to %d, is_pcm_signal:%d audio_type:%d\n",
+                audio_parser->hw_resample_samplerate, new_hw_resample_samplerate, is_pcm_signal, audio_parser->audio_type);
+        audio_parser->hw_resample_samplerate = new_hw_resample_samplerate;
+    }
+    return 0;
+}
+
 #define WAIT_COUNT_MAX 10
 static void* audio_type_parse_threadloop(void *data)
 {
     audio_type_parse_t *audio_type_status = (audio_type_parse_t *)data;
     int bytes, ret = -1;
     int cur_samplerate = HW_RESAMPLE_DISABLE;
-    int last_cur_samplerate = HW_RESAMPLE_DISABLE;
+    int last_samplerate = HW_RESAMPLE_DISABLE, last_cur_samplerate = HW_RESAMPLE_DISABLE;
     hdmiin_audio_packet_t cur_audio_packet = AUDIO_PACKET_NONE;
     int read_bytes = 0, read_back, nodata_count;
     int type = LPCM, bit_depth = -1;
     eMixerAudioResampleSource resamplesource;
     unsigned int read_frames = 0;
+    int cur_data_type = -1;
+    bool is_pcm_signal = false;
 
     /* check whether pcpd monitor module is enable */
     int chip_with_pcpd_monitor = aml_mixer_ctrl_get_int(audio_type_status->mixer_handle, AML_MIXER_ID_AUDIO_PCPD_MONITOR_ENABLE);
@@ -972,8 +1009,11 @@ static void* audio_type_parse_threadloop(void *data)
             cur_audio_packet = get_hdmiin_audio_packet(audio_type_status->mixer_handle);
             cur_samplerate = get_hdmiin_samplerate(audio_type_status->mixer_handle);
             audio_type_status->audio_samplerate = audio_transfer_samplerate(cur_samplerate);
+            cur_data_type = aml_mixer_ctrl_get_int(audio_type_status->mixer_handle, AML_MIXER_ID_HDMIIN_NONAUDIO);
+            is_pcm_signal = (audio_type_status->audio_type == LPCM && cur_data_type == DATA_PCM);
         } else if (audio_type_status->input_dev == AUDIO_DEVICE_IN_SPDIF) {
             cur_samplerate = get_spdifin_samplerate(audio_type_status->mixer_handle);
+            is_pcm_signal = audio_type_status->audio_type == LPCM;
         } else if (audio_type_status->input_dev == AUDIO_DEVICE_IN_HDMI_ARC) {
             cur_samplerate = get_eArcIn_samplerate(audio_type_status->mixer_handle);
             audio_type_status->audio_samplerate = audio_transfer_samplerate(cur_samplerate);
@@ -988,12 +1028,17 @@ static void* audio_type_parse_threadloop(void *data)
                 AM_LOGI("audio_bit_depth change from %d to %d", audio_type_status->audio_bit_depth, bit_depth);
                 audio_type_status->audio_bit_depth = bit_depth;
             }
+            is_pcm_signal = audio_type_status->audio_type == LPCM;
         }
         AM_LOGV(" input_dev:0x%x cur_samplerate:%d, type:%d, bit_depth:%d",
             audio_type_status->input_dev, audio_type_status->audio_samplerate, type, bit_depth);
 
-        if (cur_samplerate == -1)
+        if (cur_samplerate == -1) {
+            //some source device(DVD) not send data continuously, for example switch signal or home/idle page.
+            AM_LOGV("get samplerate is %d from mixer control, change to 48k. ", cur_samplerate);
             cur_samplerate = HW_RESAMPLE_48K;
+            audio_type_status->audio_samplerate = audio_transfer_samplerate(cur_samplerate);
+        }
 
         /* check hdmiin audio input sr and reset hw resample
          * if type is NOT_READY, it is only for earc rx, and
@@ -1001,12 +1046,6 @@ static void* audio_type_parse_threadloop(void *data)
          */
         if (cur_samplerate != last_cur_samplerate && cur_samplerate != HW_RESAMPLE_DISABLE &&
                 !bypass_hw_resample) {
-            if (is_linear_pcm_type(audio_type_status->audio_type)  && type != NOT_READY) {
-                enable_HW_resample(audio_type_status->mixer_handle, cur_samplerate);
-                AM_LOGD("Reset hdmiin/spdifin audio resample sr from %d to %d\n",
-                    last_cur_samplerate, cur_samplerate);
-            }
-
             if (type != NOT_READY) {
                 last_cur_samplerate = cur_samplerate;
                 if (audio_type_status->clk_sync) {
@@ -1015,6 +1054,8 @@ static void* audio_type_parse_threadloop(void *data)
                 }
             }
         }
+
+        audio_check_and_update_hw_resample(audio_type_status, cur_samplerate, is_pcm_signal);
 
         if (audio_type_status->soft_parser && audio_type_status->in) {
             if (cur_audio_packet != AUDIO_PACKET_NONE &&

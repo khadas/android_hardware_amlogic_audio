@@ -268,7 +268,6 @@ bool signal_status_check(audio_devices_t in_device, int *mute_time,
 
     int cur_data_type = aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_HDMIIN_NONAUDIO);
     if (cur_data_type == DATA_NON_PCM && pre_data_type == DATA_PCM) {
-        enable_HW_resample(&adev->alsa_mixer, HW_RESAMPLE_DISABLE);
         is_data_changed = true;
         ALOGI("%s Cur_data_type %d", __func__, cur_data_type);
     }

@@ -149,6 +149,8 @@ typedef struct audio_type_parse {
     enum locker_input_type locker_type;
     bool locker_reset;
     struct audio_clk_synchronizer *clk_sync;
+    int is_pcm_signal;
+    int hw_resample_samplerate;
 } audio_type_parse_t;
 
 int create_pthread_for_audio_type_parse(
