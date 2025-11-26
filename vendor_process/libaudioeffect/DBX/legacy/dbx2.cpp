@@ -428,7 +428,7 @@ Error:
 }
 
 int unload_DBX_lib(DBXContext *pContext) {
-    if (pContext->pdbx_decinfo) pContext->gDBXapi.pDBXDestroy(pContext->pdbx_decinfo);  // Free dbx-tv memory
+    // if (pContext->pdbx_decinfo) pContext->gDBXapi.pDBXDestroy(pContext->pdbx_decinfo);  // Free dbx-tv memory
     memset(&pContext->gDBXapi, 0, sizeof(pContext->gDBXapi));
     return 0;
 }
