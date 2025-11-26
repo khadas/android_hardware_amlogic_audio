@@ -93,7 +93,7 @@ const Descriptor DbxAidl::kDescriptor = {.common = {.id = {.type = getEffectType
                                                   //.flags =    {.type = Flags::Type::INSERT, .insert =
                                                   // Flags::Insert::FIRST},
                                                   .name = kEffectName,
-                                                  .implementor = "The Android Open Source Project"}};
+                                                  .implementor = "Amlogic"}};
 
 ndk::ScopedAStatus DbxAidl::getDescriptor(Descriptor *_aidl_return) {
     LOG(DEBUG) << __func__ << kDescriptor.toString();
@@ -115,7 +115,7 @@ ndk::ScopedAStatus DbxAidl::getParameterSpecific(const Parameter::Id &id, Parame
     auto tag = id.getTag();
     if (tag != Parameter::Id::vendorEffectTag) {
         ALOGD("%s() Parameter::Id not contain vendorEffectTag");
-        return ndk::ScopedAStatus::fromStatus(::android::BAD_VALUE);
+        return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "Unsupport");
     }
 
     int32_t ret = 0;
@@ -123,8 +123,8 @@ ndk::ScopedAStatus DbxAidl::getParameterSpecific(const Parameter::Id &id, Parame
     Parameter outAidlParam;
     ret = mEffectPramToHal->getParametersFromLegacyEffect(AML_EFFECT_DBX, inAidlParam, outAidlParam);
     if (ret != 0) {
-        ALOGD("%s() get legacy parameter failed!", __func__);
-        return ndk::ScopedAStatus::fromStatus(::android::BAD_VALUE);
+        ALOGD("%s() Unsupport Parameter: %s", __func__, inAidlParam.toString().c_str());
+        return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT, "Unsupport");
     }
 
     *specific = outAidlParam.get<Parameter::Tag::specific>();
