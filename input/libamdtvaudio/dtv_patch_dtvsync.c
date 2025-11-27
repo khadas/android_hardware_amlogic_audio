@@ -295,8 +295,14 @@ bool aml_dtvsync_insertpcm(struct audio_stream_out *stream, audio_format_t forma
        ALOGI("[%s:%d] malloc failed" ,__FUNCTION__,__LINE__);
        return true;
     }
-
-    ret = out_write_pcm_to_AudioMixer(stream, output_buf, insert_size, NULL);
+    if (adev->useAudioMixer) {
+        ret = out_write_pcm_to_AudioMixer(stream, output_buf, insert_size, NULL);
+    } else {
+        audio_data_info_t data_info = { 0 };
+        data_info.audio_format = get_primary_out_format(adev);
+        data_info.channel_mask = audio_channel_out_mask_from_count(channel_count);
+        ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, output_buf, insert_size, &data_info);
+    }
 
     if (ret < 0) {
         ALOGI(" %s written to audioMxier error:%d", __FUNCTION__, ret);
