@@ -27,7 +27,11 @@
 #include "audio_hw_ffv.h"
 #include "audio_hw_utils.h"
 
-#define SOUND_TRIGGER_HAL_LIBRARY_PATH "/vendor/lib/hw/sound_trigger.primary.amlogic.so"
+#if defined(__LP64__)
+#define SOUND_TRIGGER_HAL_LIBRARY_PATH  "/vendor/lib64/hw/sound_trigger.primary.amlogic.so"
+#else
+#define SOUND_TRIGGER_HAL_LIBRARY_PATH    "/vendor/lib/hw/sound_trigger.primary.amlogic.so"
+#endif
 
 int sound_trigger_open(struct aml_stream_in *in, unsigned int port, unsigned int card)
 {
@@ -167,7 +171,7 @@ void dsp_ffv_dev_init(struct aml_audio_device *adev)
             ALOGE("%s: DLOPEN failed for %s", __func__,
                   SOUND_TRIGGER_HAL_LIBRARY_PATH);
         } else {
-            ALOGV("%s: DLOPEN successful for %s", __func__,
+            ALOGD("%s: DLOPEN successful for %s", __func__,
                   SOUND_TRIGGER_HAL_LIBRARY_PATH);
             adev->dsp_ffv->sound_trigger_open_for_streaming =
                     (int (*)(void))dlsym(adev->dsp_ffv->sound_trigger_lib,
@@ -190,6 +194,9 @@ void dsp_ffv_dev_init(struct aml_audio_device *adev)
                 adev->dsp_ffv->sound_trigger_close_for_streaming = 0;
             }
         }
+    } else {
+        ALOGE("%s: there is no SoundTrigger lib %s", __func__,
+              SOUND_TRIGGER_HAL_LIBRARY_PATH);
     }
 }
 
