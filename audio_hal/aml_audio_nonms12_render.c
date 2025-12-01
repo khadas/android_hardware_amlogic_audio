@@ -582,22 +582,9 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         }
                         aml_out->hwsync_header_stripped = true;
                         useAudioMixer = true;
-                        /* The code below is old solution for BT and USB output. This logic is not used now. */
-                        /* So remove them for issue SWPL-235891. If it should be used for project in future, it */
-                        /* can add this code again to support this feature. */
-#if 0
                         if (adev->dev2mix_patch) {
-                            if (aml_out->is_tv_src_stream && aml_out->tv_param.patch && (aml_out->tv_param.patch->need_do_avsync == true) &&
-                                (aml_out->tv_param.patch->input_signal_stable == false) &&
-                                (aml_audio_device_get_one_bt_device(adev->out_device) != AUDIO_DEVICE_NONE ||
-                                aml_audio_device_contains_out_usb(adev->out_device)) &&
-                                ((adev->in_device & AUDIO_DEVICE_IN_HDMI) || (adev->in_device & AUDIO_DEVICE_IN_LINE))){
-                            } else {
-                                tv_in_write(stream, out_buf.data, out_buf.bytes);
-                                memset((char *)out_buf.data, 0, out_buf.bytes);
-                            }
+                            aml_data_write_for_dev_to_mix(stream, out_buf.data, out_buf.bytes);
                         }
-#endif
                         {
                             //config audioCfg with decoder output format of AudioBuffer
                             aml_out->audioCfg.format = outPcmBuffer->bufFormat.format;

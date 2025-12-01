@@ -1491,13 +1491,13 @@ int set_stream_out_mute(struct aml_stream_out *aml_out, bool mute_flag)
     return mixer_set_inport_mute(adev->mixerData, aml_out->inputPortID, mute_flag);
 }
 
-uint32_t tv_in_write(struct audio_stream_out *stream, const void* buffer, size_t bytes)
+uint32_t tv_in_write(struct audio_stream_out *stream, struct aml_audio_patch *patch, const void* buffer, size_t bytes)
 {
     R_CHECK_POINTER_LEGAL(bytes, stream, "");
     R_CHECK_POINTER_LEGAL(bytes, buffer, "");
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     struct aml_audio_device *adev = out->dev;
-    struct aml_audio_patch *patch = get_dev_patch(adev);
+
     R_CHECK_POINTER_LEGAL(bytes, patch, "");
     if (bytes == 0 || patch->tvin_buffer_inited != 1) {
         return bytes;
@@ -1525,6 +1525,56 @@ uint32_t tv_in_write(struct audio_stream_out *stream, const void* buffer, size_t
         usleep(5000);
     }
     return bytes;
+}
+
+void aml_data_write_for_dev_to_mix(struct audio_stream_out *stream, const void* buffer, size_t bytes)
+{
+    struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct aml_audio_patch *patch = NULL;
+    bool use_patch_lock = false;
+
+    /* The flag "is_ms12_stream" indicates that the stream is created and driven by ms12 continuous thread. */
+    /* This stream is not real Android stream. It is one dummy stream. If it is dummy stream, it will use*/
+    /* mutex lock to avoid dereference null pointer of variable "patch" for both ms12 continuous thread and TV */
+    /* output thread.*/
+    if (aml_out->is_ms12_stream) {
+        use_patch_lock = true;
+    } else {
+    /* If it is real Android stream, it will dereference pointer base on corresponding TV stream.*/
+        if (is_tv_stream_out(aml_out)) {
+            use_patch_lock = false;
+            if (aml_out->is_tv_src_stream)
+                patch = aml_out->tv_param.patch;
+            else if (aml_out->is_dtv_src_stream)
+                patch = get_dev_patch(adev);
+        } else {
+            return;
+        }
+    }
+
+    if (is_release_dev2mix_patch(adev)) {
+        memset((char *)buffer, 0, bytes);
+        return;
+    }
+
+    acquire_dev_patch_lock_l(adev, use_patch_lock);
+    if (use_patch_lock)
+        patch = get_dev_patch(adev);
+    if (!patch) {
+        release_dev_patch_lock_l(adev, use_patch_lock);
+        return;
+    }
+
+    if (patch && (patch->need_do_avsync == true) && (patch->input_signal_stable == false) &&
+        (aml_audio_device_get_one_bt_device(adev->out_device) != AUDIO_DEVICE_NONE ||
+        aml_audio_device_contains_out_usb(adev->out_device)) &&
+        ((adev->in_device & AUDIO_DEVICE_IN_HDMI) || (adev->in_device & AUDIO_DEVICE_IN_LINE))) {
+    } else {
+        tv_in_write(stream, patch, buffer, bytes);
+        memset((char *)buffer, 0, bytes);
+    }
+    release_dev_patch_lock_l(adev, use_patch_lock);
 }
 
 uint32_t tv_in_read(struct audio_stream_in *stream, void* buffer, size_t bytes)

@@ -597,7 +597,7 @@ int aml_deinit_audio_buffer(struct aml_stream_out *out);
  */
 int update_sink_format_after_hotplug(struct aml_audio_device *adev);
 
-uint32_t tv_in_write(struct audio_stream_out *stream, const void* buffer, size_t bytes);
+uint32_t tv_in_write(struct audio_stream_out *stream, struct aml_audio_patch *patch, const void* buffer, size_t bytes);
 uint32_t tv_in_read(struct audio_stream_in *stream, void* buffer, size_t bytes);
 void tv_set_ease(struct aml_stream_out *out, int ease_mode, int duration_ms);
 void tv_do_ease(struct aml_stream_out *out, void *write_buf, size_t write_bytes);
@@ -630,4 +630,5 @@ void netflix_stream_apply_attenuation(struct aml_stream_out *out, void* buffer, 
 /* restore ms12 output for cases like global mic */
 void aml_stream_restore_ms12_output(struct aml_audio_device *adev);
 int aml_dev_dump_edid_info(struct aml_audio_device *aml_dev, int fd);
+void aml_data_write_for_dev_to_mix(struct audio_stream_out *aml_out, const void* buffer, size_t bytes);
 #endif /* _AML_AUDIO_STREAM_H_ */

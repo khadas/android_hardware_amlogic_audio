@@ -8105,6 +8105,7 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
     /*special dummy stream for ms12 output*/
     if (address && !strncmp(address, "ms12_stream", 11)) {
         is_ms12_stream = true;
+        aml_out->is_ms12_stream = true;
         /*ms12 dummy stream, doesn't need standby function*/
         aml_out->stream.common.standby = NULL;
     }

@@ -92,6 +92,7 @@ typedef struct patch_manager
     /* the flag with value one, it means that it will load edid information from audio hal. Otherwise */
     /* it will do this process from HDMI driver.*/
     bool load_edid_in_audio_hal;
+    bool start_release_patch;
 } patch_manager;
 
 
@@ -662,6 +663,18 @@ void release_dev_patch_lock(struct aml_audio_device *adev)
     release_patch_mgr_lock(adev->patch_manager);
 }
 
+void acquire_dev_patch_lock_l(struct aml_audio_device *adev, bool use_patch_lock)
+{
+    if (use_patch_lock)
+        acquire_patch_mgr_lock(adev->patch_manager);
+}
+
+void release_dev_patch_lock_l(struct aml_audio_device *adev, bool use_patch_lock)
+{
+    if (use_patch_lock)
+        release_patch_mgr_lock(adev->patch_manager);
+}
+
 enum patch_src_assort get_patch_source(struct aml_audio_device *adev __unused, audio_devices_t src_device, int route_type __unused)
 {
     enum patch_src_assort patch_source;
@@ -1224,6 +1237,7 @@ int patch_mgr_release_patch(struct aml_audio_device *aml_dev, aml_audio_patch_ha
     if (patch->sources[0].type == AUDIO_PORT_TYPE_DEVICE
         && patch->sinks[0].type == AUDIO_PORT_TYPE_MIX) {
 
+        set_release_dev2mix_patch(aml_dev, true);
         ret = patch_manager->release_patch(patch_manager,
                                            (patch_source == SRC_DTV) ? PATCH_TYPE_DTV:PATCH_TYPE_TV,
                                            handle);
@@ -1234,6 +1248,7 @@ int patch_mgr_release_patch(struct aml_audio_device *aml_dev, aml_audio_patch_ha
             set_input_device_avail(aml_dev, AUDIO_DEVICE_IN_TV_TUNER, true);
         }
         aml_dev->dev2mix_patch = false;
+        set_release_dev2mix_patch(aml_dev, false);
     }
 exit_unregister:
     unregister_audio_patch(&aml_dev->hw_device, patch_set);
@@ -1648,5 +1663,25 @@ bool is_load_edid_in_audio_hal(struct aml_audio_device *adev)
     }
 
     return patch_mgr->load_edid_in_audio_hal;
+}
+
+static inline void release_dev2mix_patch_mgr(struct patch_manager *patch_mgr, bool flag)
+{
+    patch_mgr->start_release_patch = flag;
+}
+
+void set_release_dev2mix_patch(struct aml_audio_device *adev, bool flag)
+{
+    release_dev2mix_patch_mgr(adev->patch_manager, flag);
+}
+
+static inline bool is_release_dev2mix_patch_mgr(struct patch_manager *patch_mgr)
+{
+    return patch_mgr->start_release_patch;
+}
+
+bool is_release_dev2mix_patch(struct aml_audio_device *adev)
+{
+    return is_release_dev2mix_patch_mgr(adev->patch_manager);
 }
 

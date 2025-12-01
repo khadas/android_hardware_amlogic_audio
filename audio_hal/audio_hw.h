@@ -1034,6 +1034,10 @@ struct aml_stream_out {
     avsync_sampler_stream_info sampler_info;
     int last_video_delay_ms;
     bool video_delay_changed;
+    /* Use flag below to indicate that whether the stream is driven by ms12 continuous thread. */
+    /* If it is driven by ms12 continuous thread, it is dummy Android stream.Otherwise it is real */
+    /* Android stream. */
+    bool is_ms12_stream;
 };
 
 #ifdef LOWPOWER_DSP_FFV
