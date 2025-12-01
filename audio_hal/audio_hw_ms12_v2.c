@@ -1404,6 +1404,10 @@ void set_dolby_ms12_continuous_state(struct dolby_ms12_desc *ms12, int state) {
         ALOGD("%s  audio_continuous_standby_set status %d", __FUNCTION__, enable);
         audio_continuous_standby_set(ms12->continuous_standby_handle, STANDBY_SET_STATUS, enable);
     }
+
+    if (adev->board_config.audio_single_spk_reset_enable && state == MS12_SCHEDULER_STANDBY) {
+        aml_audio_reset_acodec_dac(adev);
+    }
 }
 
 

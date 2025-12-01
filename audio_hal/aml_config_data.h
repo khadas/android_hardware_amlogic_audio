@@ -184,6 +184,13 @@ struct audio_board_config {
       1: enable
     */
     int aaudio_hwmixer_enable;
+
+    /*
+       Flag for single spk reset enable or not
+       0: disable
+       1: enable
+     */
+    int audio_single_spk_reset_enable;
 };
 
 void aml_audio_board_config_init(struct audio_board_config *config);

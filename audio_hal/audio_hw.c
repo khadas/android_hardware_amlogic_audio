@@ -6158,6 +6158,10 @@ int out_standby_new(struct audio_stream *stream)
             ALOGI("send STANDBY msg to submix");
             aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_STANDBY);
         }
+        if (aml_dev->board_config.audio_single_spk_reset_enable && aml_dev->useAudioMixer) {
+            // do acodec reset for current noise.
+            aml_audio_reset_acodec_dac(aml_dev);
+        }
     } else {
         // do something.
     }

@@ -789,7 +789,17 @@ int set_output_aed_mute(struct aml_audio_device *adev, audio_devices_t device, b
     pthread_mutex_unlock(&mgr->lock);
     AM_LOGI("device:0x%x mute:%d using_fade:%d", device, enable, use_fade);
     return 0;
+}
 
+//reset acodec dac
+int aml_audio_reset_acodec_dac(struct aml_audio_device *adev)
+{
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
+    int ret = -1;
+    //do dac reset for workaround current noise.  OTT-88116
+    ret = aml_mixer_ctrl_set_int(mgr->mixer_ctrl, AML_MIXER_ID_DAC_DACLR_RESET, true);
+    AM_LOGI(" reset acodec DACLR element");
+    return ret;
 }
 
 bool is_output_device_muted(struct aml_audio_device *adev,
