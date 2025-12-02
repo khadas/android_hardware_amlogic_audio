@@ -169,7 +169,7 @@ static ssize_t mic_data_input(struct kara_manager *kara, size_t frames)
             real_frames = round(frames_needed);
             kara->input_phase_error = frames_needed - real_frames;
             if (get_debug_value(AML_DUMP_AUDIOHAL_OUT) || in->debug) {
-                AM_LOGD("[resample] original frames = %d, frames_theory = %f, frames_needed = %f, real_frames = %d",
+                AM_LOGD("[resample] original frames = %zu, frames_theory = %f, frames_needed = %f, real_frames = %zu",
                          frames, frames_theory, frames_needed, real_frames);
             }
         }
