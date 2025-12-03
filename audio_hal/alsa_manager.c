@@ -683,6 +683,16 @@ int aml_alsa_output_get_delayframe(struct audio_stream_out *stream) {
             return 0;
         }
         ALOGV("aml_alsa_output_get_delayframe frames %ld",frames);
+
+        if (eDolbyMS12Lib == adev->dolby_lib_type) {
+            struct snd_pcm_status status;
+            pcm_ioctl(aml_out->pcm, SNDRV_PCM_IOCTL_STATUS, &status);
+            if ((status.state != PCM_STATE_RUNNING)) {
+                ALOGI("%s status=%d", __func__, status.state);
+                return 0;
+            }
+        }
+
         if ( frames > 0) {
             return frames;
         }
