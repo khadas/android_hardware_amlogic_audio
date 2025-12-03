@@ -291,6 +291,7 @@ int audio_dtv_patch_parser_process_write(struct package *p_package,
     char *ad_frame_buffer = NULL;
     void *ad_data_buffer = p_package->ad_data;
     int ad_data_size = p_package->ad_size;
+    int parser_remain_size = 0;
 
     if (!ad_data_size && !aml_out->aml_dec && instance->aformat == AUDIO_FORMAT_E_AC3 && !aml_out->ad_substream_supported) {
         aml_out->ad_substream_supported = is_ad_substream_supported((unsigned char *)p_package->data, p_package->size);
@@ -338,6 +339,14 @@ int audio_dtv_patch_parser_process_write(struct package *p_package,
                 aml_ac3_parser_close(instance->ad_ac3_parser_handle);
                 instance->ad_ac3_parser_handle = NULL;
             }
+        }
+        //FIXME:in the SWPL-239590,When the frame splitting function is enabled, the decoded data will cache fragmented frames.
+        //When decoder_main_size is 0, it indicates that the cached fragmented frames have been assembled into a complete data packet,
+        //and the PTS needs to be calculated for the next packet; otherwise, the PTS and PA difference will jump by 32ms.
+        parser_remain_size = aml_get_ac3_parser_remain_size(instance->ac3_parser_handle);
+        if (parser_remain_size > 0 && audioBuffer->apts != DTVSYNC_INVALID_PTS) {
+            audioBuffer->apts -= DDP_DECODER_CACHE;
+            instance->dtvsync.last_package_pts = audioBuffer->apts;
         }
 
         struct ac3_parser_info ac3_info = { 0 };
@@ -1008,6 +1017,7 @@ dtvsync_queue:
             }
             pthread_mutex_lock(&dtv_audio_instance->dtv_input_mutex);
             if (Get_Audio_LastES_Apts(dtv_audio_instance->demux_handle, &last_queue_es_apts) == 0 && dtv_package->pts) {
+                audio_queue_info.duration =  dtv_package->pts - (int)(dtv_audio_instance->last_queue_es_apts);
                 dtv_audio_instance->last_queue_es_apts = last_queue_es_apts;
             }
             pthread_mutex_unlock(&dtv_audio_instance->dtv_input_mutex);
@@ -1027,9 +1037,7 @@ dtvsync_queue:
                     ALOGI("playback mode switch from %d to %d", Dtvsync->playback_mode, dtv_audio_info->playback_mode);
                     Dtvsync->playback_mode = dtv_audio_info->playback_mode;
                 }
-                if (dtv_package->pts) {
-                    audio_queue_info.duration = (int)(dtv_audio_instance->last_queue_es_apts - dtv_package->pts);
-                }
+
                 if (!dtv_package_is_empty(dtv_audio_instance->dtv_package_list)) {
                     dtv_package_list_flush(dtv_audio_instance->dtv_package_list);
                 }

@@ -733,3 +733,15 @@ aml_parser_func_t *get_ac3_parser_func_handle(void)
     return amlParserFunc;
 }
 
+int aml_get_ac3_parser_remain_size(void *parser_handle) {
+
+    if (parser_handle == NULL) {
+        ALOGE("aml_parser_handle is NULL");
+        return -1;
+    }
+    struct aml_ac3_parser *aml_parser_handle = (struct aml_ac3_parser *)parser_handle;
+    return aml_parser_handle->buf_remain;
+
+}
+
+
