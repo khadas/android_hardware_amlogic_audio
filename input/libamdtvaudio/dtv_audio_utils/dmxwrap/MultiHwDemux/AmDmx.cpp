@@ -465,7 +465,6 @@ void* AM_DMX_Device::dmx_data_thread(void *arg)
                         if (ret != AM_SUCCESS) {
                             ALOGE("dmx read header data err %0x ", ret );
                         } else {
-                                    ALOGI("%d",__LINE__);
                             header_es = (struct dmx_non_sec_es_header *)sec_buf;
                             sec_len = header_es->len;
                             if ((header_es->len > (BUF_SIZE - sizeof(struct dmx_non_sec_es_header)))
