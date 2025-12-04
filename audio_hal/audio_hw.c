@@ -4948,7 +4948,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
                 strstr(parm+1, "-lang2")) {
                     set_ms12_decoder_parameters(adev, parm+1);
                 } else if (strstr(parm+1, "-dap_dialogue_enhancer") || strstr(parm+1, "-dap_leveler")) {
-                    if ((adev->dolby_ms12_dap_init_mode == 1) && (adev->board_config.ott_dolby_ms12_audio_config == MS12_CONFIG_X)) {
+                    if ((adev->dolby_ms12_dap_init_mode == 1) && (get_ms12_config_level(adev) == MS12_CONFIG_X)) {
                         //for OTT config X
                         set_ms12_decoder_parameters(adev, parm+1);
                     } else {
@@ -8374,7 +8374,7 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
     dprintf(fd, "[AML_HAL]      MS12 DAP output status: %s\n", is_audio_postprocessing_add_dolbyms12_dap(aml_dev) ? "available" : "not available" );
 
     dolby_ms12_info_dump(fd);
-    switch (aml_dev->board_config.dolby_ms12_audio_config) {
+    switch (get_ms12_config_level(aml_dev)) {
     case MS12_CONFIG_Y:
         dprintf(fd, "[Ms12 Info]    Dolby MS12 Config: %s\n", "Y");
         break;

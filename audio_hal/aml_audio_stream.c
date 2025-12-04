@@ -1275,7 +1275,7 @@ static int update_audio_hal_info(struct aml_audio_device *adev, audio_format_t f
         }
     }
 
-    if (adev->board_config.dolby_ms12_audio_config != MS12_CONFIG_Z) {
+    if (get_ms12_config_level(adev) != MS12_CONFIG_Z) {
         is_dolby_atmos_off = 1;
     } else {
         is_dolby_atmos_off = (MS12_DAP_SPEAKER_VIRTUALIZER_OFF == cur_aml_dap_surround_virtualizer);
@@ -1375,7 +1375,7 @@ void update_audio_format(struct aml_audio_device *adev, audio_format_t format)
 
 #ifdef MS12_V24_ENABLE
         /* when ms12 is config x or y, or DAP is not in audio postprocessing, there is no ATMOS Experience */
-        if ((adev->board_config.dolby_ms12_audio_config != MS12_CONFIG_Z) || (is_audio_postprocessing_add_dolbyms12_dap(adev) == 0)) {
+        if ((get_ms12_config_level(adev) != MS12_CONFIG_Z) || (is_audio_postprocessing_add_dolbyms12_dap(adev) == 0)) {
             atmos_flag = 0;
         }
 #else

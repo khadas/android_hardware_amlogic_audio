@@ -80,6 +80,7 @@
 
 #include "aml_hwmixer_manager.h"
 #include "audio_hw_profile.h"
+#include "audio_hw_resource_mgr.h"
 
 /* number of frames per period */
 /*
@@ -346,6 +347,7 @@ typedef enum DEVICE_TYPE {
 } device_type_t;
 
 enum ms12_config_leveler {
+    MS12_CONFIG_NA = -1, //useless level
     MS12_CONFIG_Y = 0, /*not support dap*/
     MS12_CONFIG_X = 1, /*support dap, but not support atmos*/
     MS12_CONFIG_Z = 2, /*support dap, and support atmos*/
@@ -1424,6 +1426,19 @@ static inline int32_t CLIP32(int64_t r)
     return (r > INT32_MAX) ? INT32_MAX :
            (r < INT32_MIN) ? INT32_MIN :
            r;
+}
+
+static inline int get_ms12_config_level(struct aml_audio_device *adev)
+{
+    if (is_TV(adev) || is_SBR(adev)) {
+        return adev->board_config.dolby_ms12_audio_config;
+    }
+    else if (is_STB(adev)) {
+        return adev->board_config.ott_dolby_ms12_audio_config;
+    }
+    else {
+        return MS12_CONFIG_NA;
+    }
 }
 
 enum pcm_format aml_pcm_format_from_audio_format(audio_format_t format);

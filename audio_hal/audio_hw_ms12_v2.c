@@ -1313,6 +1313,8 @@ void set_dolby_ms12_drc_parameters(audio_format_t input_format, int output_confi
     }
 }
 
+
+
 static void set_dolby_ms12_dap_init_mode(struct aml_audio_device *adev)
 {
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
@@ -1320,8 +1322,8 @@ static void set_dolby_ms12_dap_init_mode(struct aml_audio_device *adev)
 
     /* Dolby MS12 V2 uses DAP Tuning file */
     if (adev->is_ms12_tuning_dat
-        && ((adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_X)
-        || (adev->board_config.dolby_ms12_audio_config == MS12_CONFIG_Z))) {
+        && ((get_ms12_config_level(adev) == MS12_CONFIG_X)
+        || (get_ms12_config_level(adev) == MS12_CONFIG_Z))) {
         dap_init_mode = get_ms12_dap_init_mode(is_TV(adev) || is_SBR(adev));
     }
 
@@ -5946,7 +5948,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     }
 
     //for OTT config X
-    if ((adev->dolby_ms12_dap_init_mode == 1) && (adev->board_config.ott_dolby_ms12_audio_config == MS12_CONFIG_X)) {
+    if ((adev->dolby_ms12_dap_init_mode == 1) && (get_ms12_config_level(adev) == MS12_CONFIG_X)) {
         codec_info.s32DapContProc = 1;
         ALOGI("%s() set s32DapContProc = 1", __func__);
     }
