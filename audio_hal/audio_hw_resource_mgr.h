@@ -105,5 +105,6 @@ bool is_PureOTT_active(struct aml_audio_device *adev);
 struct audio_hw_resource_mgr *get_hw_resource_manager(struct aml_audio_device *adev);
 int init_audio_hw_resource_mgr(struct aml_audio_device *adev);
 void destroy_hw_resource_mgr(struct aml_audio_device *adev);
+int aml_earctx_cs_mute(struct aml_audio_device *adev, bool mute);
 
 #endif

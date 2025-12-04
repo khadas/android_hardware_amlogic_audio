@@ -972,3 +972,10 @@ void destroy_hw_resource_mgr(struct aml_audio_device *adev)
     adev->hw_resource_mgr = NULL;
     AM_LOGI("done");
 }
+
+int aml_earctx_cs_mute(struct aml_audio_device *adev, bool mute)
+{
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
+
+    return aml_mixer_ctrl_set_int(mgr->mixer_ctrl, AML_MIXER_ID_EARC_TX_CS_MUTE, mute);
+}

@@ -9386,8 +9386,12 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     //adev_open_sys_resource_mgr(adev);
 
     aml_audio_uevent_open(adev_uevent_callback);
-    if (is_TV(adev))
+    if (is_TV(adev)) {
         update_edid_information(adev);
+        /* set cs unmute for NTS EPU "Calibrated audio endpoint is disconnected: earc." */
+        if (is_earc_descrpt())
+            aml_earctx_cs_mute(adev, false);
+    }
 
     aml_audio_effects_manager_init();
 
