@@ -116,6 +116,6 @@ char *usb_out_get_parameters(struct usb_out *out, const char *keys);
 
 bool usb_profile_changed(struct usb_out *out, audio_config_base_t*cfg);
 
-ssize_t usb_out_write(struct usb_out *out, void *buffer, size_t bytes);
+ssize_t usb_out_write(struct usb_out *out, const void *buffer, size_t bytes);
 
 #endif

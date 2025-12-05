@@ -209,7 +209,13 @@ static void get_pcm_hardware_config_parameters(
             hardware_config->format = PCM_FORMAT_S16_LE;
         }
     } else {
-        hardware_config->channels = channels;
+        /* TV stereo speakers expand to 8 channels(2 speaker + 2 headphone + 2 spdif + 2 padding)
+         * And other >2 channels just config as it is.
+         */
+        if (channels == 2)
+            hardware_config->channels = 8;
+        else
+            hardware_config->channels = channels;
     }
 
     hardware_config->rate = rate;//default sample rate = 48KHz

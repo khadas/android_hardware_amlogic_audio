@@ -1069,6 +1069,14 @@ void convert_channel_mask_2_tuning_data_file(struct aml_audio_device *adev)
         case AUDIO_CHANNEL_OUT_2POINT0POINT2:
             set_ms12_dap_tuning_dat(ms12, "/vendor/etc/ms12_tuning_4.0.0.dat");
             break;
+        case AUDIO_CHANNEL_OUT_2POINT1://2.1
+            set_ms12_dap_tuning_dat(ms12, "/vendor/etc/ms12_tuning_2.1.0.dat");
+            break;
+        case AUDIO_CHANNEL_OUT_2POINT1POINT2://2.1.2
+            set_ms12_dap_tuning_dat(ms12, "/vendor/etc/ms12_tuning_2.1.2.dat");
+            break;
+        case AUDIO_CHANNEL_OUT_QUAD_SIDE | AUDIO_CHANNEL_OUT_LOW_FREQUENCY | AUDIO_CHANNEL_OUT_TOP_SIDE_LEFT | AUDIO_CHANNEL_OUT_TOP_SIDE_RIGHT://4.1.2
+            set_ms12_dap_tuning_dat(ms12, "/vendor/etc/ms12_tuning_4.1.2.dat");
         default:
             ALOGW("%s line %d %#x TODO", __func__, __LINE__, adev->sbr_channel_masks);
             break;

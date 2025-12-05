@@ -239,6 +239,13 @@ struct audio_board_config {
       1: Hardware mixer enable
     */
    int use_hwmixer_for_hdmiin;
+
+    /*
+       Flag for spdif/arc/hdmi pcm volume control
+       0: volume bar affect audio data
+       1: audio data keep original
+    */
+    int fixed_digital_output_volume;
 };
 
 void aml_audio_board_config_init(struct audio_board_config *config);

@@ -984,7 +984,7 @@ static ssize_t usb_data_resample_process(struct usb_out *out,
     return out_bytes;
 }
 
-ssize_t usb_out_write(struct usb_out *out, void *buffer, size_t bytes)
+ssize_t usb_out_write(struct usb_out *out, const void *buffer, size_t bytes)
 {
     int ret;
     const void *wr_buf = NULL;
@@ -998,7 +998,7 @@ ssize_t usb_out_write(struct usb_out *out, void *buffer, size_t bytes)
     }
     /* mute usb output */
     if (out->mute_flag) {
-        memset(buffer, 0, bytes);
+        memset((void *)buffer, 0, bytes);
     }
     int i = 0;
     struct pcm_config cfg = out->hal_config, *st_cfg = &cfg;

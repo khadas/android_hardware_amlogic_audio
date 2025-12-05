@@ -36,6 +36,9 @@ struct audio_data_info {
     audio_format_t sub_format;
     audio_channel_mask_t channel_mask;
     //uint32_t      samplerate;
+    uint32_t target_audio_device_out;
+    float hp_volume;
+    float spdif_volume;
 };
 
 typedef struct audio_data_info audio_data_info_t;

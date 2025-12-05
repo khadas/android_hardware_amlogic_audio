@@ -1,0 +1,28 @@
+// Copyright 2005 The Android Open Source Project
+
+package {
+    // See: http://go/android-license-faq
+    // A large-scale-change added 'default_applicable_licenses' to import
+    // all of the 'license_kinds' from "hardware_amlogic_license"
+    // to get the below license kinds:
+    //   SPDX-license-identifier-Apache-2.0
+    default_applicable_licenses: ["hardware_amlogic_license"],
+}
+
+cc_binary {
+    name: "aml_multi_ch_test",
+    // compile_multilib: "32",
+    vendor: true,
+
+    srcs: ["test.c"],
+
+    shared_libs: [
+        "libcutils",
+        "libc",
+        "libamlchannelmap",
+    ],
+
+    header_libs: [
+        "libamaudioutils_headers",
+    ],
+}

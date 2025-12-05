@@ -50,6 +50,9 @@
 #include "aml_stream_manager.h"
 #include "aml_audio_device_manager.h"
 #include <cutils/properties.h>
+#include "channel_map.h"
+#include "device_proxy/alsa_proxy_manager.h"
+#include "device_proxy/channel_layout.h"
 
 static int bt_or_usb_sound_output(struct audio_stream_out *stream,
                                 const void *buffer, /* pcm buffer address */
@@ -122,7 +125,7 @@ static int bt_or_usb_sound_output(struct audio_stream_out *stream,
     return 0;
 }
 
-ssize_t processing_multich_pcm(struct audio_stream_out *stream,
+static ssize_t processing_multich_pcm(struct audio_stream_out *stream,
                                 const void *buffer,
                                 size_t in_bytes,
                                 audio_data_info_t * in_data_info,
@@ -135,8 +138,7 @@ ssize_t processing_multich_pcm(struct audio_stream_out *stream,
     struct audio_board_config *bd_config = &adev->board_config;
 
     /* TODO  support 24/32 bit sample */
-    size_t i;
-    int j, ret;
+    int ret;
     uint32_t latency_frames = 0;
     uint64_t total_frame = 0;
 
@@ -144,12 +146,13 @@ ssize_t processing_multich_pcm(struct audio_stream_out *stream,
     int in_bytes_per_sample = audio_bytes_per_sample(in_data_info->audio_format);
     int in_frame_size = nchannels * in_bytes_per_sample;
     audio_format_t input_format = in_data_info->audio_format;
-    /* output always 32bits */
-    audio_format_t output_format = AUDIO_FORMAT_PCM_32_BIT;
+    audio_format_t output_format = input_format;
     int out_bytes_per_sample = audio_bytes_per_sample(output_format);
     int frames = in_bytes / in_frame_size;
     size_t buffer_need_size = frames * out_bytes_per_sample * nchannels;
     size_t out_bytes = buffer_need_size;
+    struct ch_remap_info *remap_info = &adev->remap_info;
+    int alsa_ch = bd_config->default_alsa_ch;
 
     int enable_dump = get_debug_value(AML_DUMP_AUDIOHAL_TV);
     if (adev->debug_flag) {
@@ -163,71 +166,55 @@ ssize_t processing_multich_pcm(struct audio_stream_out *stream,
 
     /* TODO: USB BT should add 32bit->16bit if 32bit input */
     /*USB or BT speaker, the default format is stereo/16bits PCM */
-    bt_or_usb_sound_output(stream, buffer, in_bytes, in_bytes_per_sample, buffer_need_size);
+    if (is_SBR(adev))
+        bt_or_usb_sound_output(stream, buffer, in_bytes, in_bytes_per_sample, buffer_need_size);
+
+    /* nchannels 16/32 bit PCM, and there is no effect applied after MS12 processing */
     {
-        /* nchannels 16/32 bit PCM, and there is no effect applied after MS12 processing */
-        {
-            if (enable_dump) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/ms12_out_spk.pcm", buffer, in_bytes);
-            }
+        if (enable_dump) {
+            aml_dump_audio_bitstreams("/data/vendor/audiohal/ms12_out_spk.pcm", buffer, in_bytes);
+        }
 
-            ret = aml_audio_check_and_realloc((void **)&adev->out_32_buf, &adev->out_32_buf_size, out_bytes);
-            R_CHECK_RET(ret, "alloc out_32_buf size:%zu fail", out_bytes);
+        ret = aml_audio_check_and_realloc((void **)&adev->out_32_buf, &adev->out_32_buf_size, out_bytes);
+        R_CHECK_RET(ret, "alloc out_32_buf size:%zu fail", out_bytes);
 
-            /* apply volume for spk/hp, SPDIF/HDMI keep the max volume */
-            float gain_speaker = 1.0;
-            if (adev->enable_soundbar_mode && is_SBR(adev)) {
-                gain_speaker = adev->sink_gain[OUTPORT_SPEAKER];
-            }
-            if (is_bootvideo_running()) {
-                gain_speaker = BOOT_VIDEO_FIXED_VOLUME;
-            }
-            if (input_format == AUDIO_FORMAT_PCM_32_BIT) {
-                apply_volume(gain_speaker, (int32_t *)buffer, sizeof(uint32_t), in_bytes);
-                memcpy(adev->out_32_buf, buffer, in_bytes);
-            } else if (input_format == AUDIO_FORMAT_PCM_16_BIT) {
-                apply_volume_16to32(gain_speaker, (int16_t *)buffer, adev->out_32_buf, in_bytes);
-            }
-            if (enable_dump) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/ms12_out_spk-volume-32bit.pcm", adev->out_32_buf, out_bytes);
-            }
+        /* apply volume for spk/hp, SPDIF/HDMI keep the max volume */
+        float gain_speaker = 1.0;
+        if (alsa_ch > 2 || (adev->enable_soundbar_mode && is_SBR(adev))) {
+            gain_speaker = adev->sink_gain[OUTPORT_SPEAKER] * adev->eq_data.p_gain.speaker;
+        }
 
-            /* nchannels 32 bit --> 8 channel 32 bit mapping */
-            ret = aml_audio_check_and_realloc((void **)&adev->tmp_buffer_8ch, &adev->tmp_buffer_8ch_size,
-                    frames * out_bytes_per_sample * bd_config->default_alsa_ch);
-            R_CHECK_RET(ret, "alloc tmp_buffer_8ch size:%d fail", (int)(frames * out_bytes_per_sample * bd_config->default_alsa_ch));
-            //special routing code
-            if (nchannels == 5) {
-                /*L R LFE LS RS --> L  R  LS  RS LEF 0 0 0*/
-                for (i = 0; i < frames; i++) {
-                    adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + 0] = adev->out_32_buf[nchannels * i + 0];
-                    adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + 1] = adev->out_32_buf[nchannels * i + 1];
-                    adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + 2] = adev->out_32_buf[nchannels * i + 3];
-                    adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + 3] = adev->out_32_buf[nchannels * i + 4];
-                    adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + 4] = adev->out_32_buf[nchannels * i + 2];
-                    adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + 5] = 0;
-                    adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + 6] = 0;
-                    adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + 7] = 0;
-                }
-            } else {
-                for (i = 0; i < frames; i++) {
-                    for (j = 0; j < nchannels; j++) {
-                        adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + j] = adev->out_32_buf[nchannels * i + j];
-                    }
-                    for (j = nchannels; j < bd_config->default_alsa_ch; j++) {
-                        adev->tmp_buffer_8ch[bd_config->default_alsa_ch * i + j] = 0;
-                    }
-                }
-            }
-            *output_buffer = adev->tmp_buffer_8ch;
-            *output_buffer_bytes = frames * out_bytes_per_sample * bd_config->default_alsa_ch; /* from nchannels 32 bit to 8 ch 32 bit */
-            out_data_info->audio_format = output_format;
-            out_data_info->channel_mask = audio_channel_out_mask_from_count(bd_config->default_alsa_ch);
-            if (enable_dump) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/ms12_out_10_spk.pcm", adev->tmp_buffer_8ch, frames * 4 * bd_config->default_alsa_ch);
-            }
+        if (is_bootvideo_running()) {
+            gain_speaker = BOOT_VIDEO_FIXED_VOLUME;
+        }
+        if (input_format == AUDIO_FORMAT_PCM_32_BIT) {
+            apply_volume(gain_speaker, (int32_t *)buffer, sizeof(uint32_t), in_bytes);
+            memcpy(adev->out_32_buf, buffer, in_bytes);
+        } else if (input_format == AUDIO_FORMAT_PCM_16_BIT) {
+            apply_volume_16to32(gain_speaker, (int16_t *)buffer, adev->out_32_buf, in_bytes);
+        }
+        if (enable_dump) {
+            aml_dump_audio_bitstreams("/data/vendor/audiohal/ms12_out_spk-volume-32bit.pcm", adev->out_32_buf, out_bytes);
+        }
+
+        /* nchannels 32 bit --> 8 channel 32 bit mapping */
+        ret = aml_audio_check_and_realloc((void **)&adev->tmp_buffer_8ch, &adev->tmp_buffer_8ch_size,
+                frames * out_bytes_per_sample * alsa_ch);
+        R_CHECK_RET(ret, "alloc tmp_buffer_8ch size:%d fail", (int)(frames * out_bytes_per_sample * alsa_ch));
+
+        //special routing code
+        check_update_remap_info(remap_info, nchannels, alsa_ch);
+        channel_remap_process(adev->tmp_buffer_8ch, alsa_ch, adev->out_32_buf, nchannels, remap_info->remap_table, out_bytes_per_sample, frames);
+        *output_buffer = adev->tmp_buffer_8ch;
+        *output_buffer_bytes = frames * out_bytes_per_sample * alsa_ch; /* from nchannels 32 bit to 8 ch 32 bit */
+        out_data_info->audio_format = output_format;
+        out_data_info->channel_mask = audio_channel_out_mask_from_count(alsa_ch);
+
+        if (enable_dump) {
+            aml_dump_audio_bitstreams("/data/vendor/audiohal/ms12_out_8_spk.pcm", adev->tmp_buffer_8ch, frames * 4 * alsa_ch);
         }
     }
+
     return 0;
 }
 
@@ -241,7 +228,8 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
     struct aml_audio_device *adev = aml_out->dev;
     //struct aml_audio_patch *patch = adev->audio_patch;
     struct audio_board_config *bd_config = &adev->board_config;
-    aml_audio_out_dev_type_e num_dev = bd_config->default_alsa_ch / 2;
+    int alsa_ch = (bd_config->default_alsa_ch == 2) ? 8 : bd_config->default_alsa_ch;
+    aml_audio_out_dev_type_e num_dev = alsa_ch / 2;
     int32_t *processing_buffer = NULL;
     size_t frames = bytes / audio_bytes_per_sample(format) / 2/*channels*/;
     size_t samples = bytes / audio_bytes_per_sample(format);
@@ -250,6 +238,10 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
     bool need_ease = false;
     enum OUT_PORT output_port = OUTPORT_SPEAKER;
 
+    if (alsa_ch != 8) {
+        ALOGE("%s(): alsa_ch: %d TV process only support 8 channel.", __func__, alsa_ch);
+        return bytes;
+    }
     if (format == AUDIO_FORMAT_PCM_16_BIT) {
         buffer_need_size *= 2;
     }
@@ -260,8 +252,8 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
 
     /* 2 ch 16 bit --> x ch 32 bit mapping, need x*size of input buffer size */
     ret = aml_audio_check_and_realloc((void **)&adev->tmp_buffer_8ch, &adev->tmp_buffer_8ch_size,
-            bd_config->default_alsa_ch * buffer_need_size);
-    R_CHECK_RET(ret, "alloc tmp_buffer_8ch size:%zu fail", bd_config->default_alsa_ch * bytes);
+            alsa_ch * buffer_need_size);
+    R_CHECK_RET(ret, "alloc tmp_buffer_8ch size:%zu fail", alsa_ch * bytes);
 
     bool dap_processing = is_audio_postprocessing_add_dolbyms12_dap(adev) && adev->ms12.dolby_ms12_enable;
     if (dap_processing) {
@@ -362,8 +354,8 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
             audio_peq_process(&adev->native_postprocess, processing_buffer, out_frames, format);
 
         for (int j = 0; j < out_frames; j++) {
-            adev->tmp_buffer_8ch[bd_config->default_alsa_ch * j + 2 * alsa_out_ch_mask[auge_chip][dev]]      = adev->out_32_buf[2 * j];
-            adev->tmp_buffer_8ch[bd_config->default_alsa_ch * j + 2 * alsa_out_ch_mask[auge_chip][dev] + 1]  = adev->out_32_buf[2 * j + 1];
+            adev->tmp_buffer_8ch[alsa_ch * j + 2 * alsa_out_ch_mask[auge_chip][dev]]      = adev->out_32_buf[2 * j];
+            adev->tmp_buffer_8ch[alsa_ch * j + 2 * alsa_out_ch_mask[auge_chip][dev] + 1]  = adev->out_32_buf[2 * j + 1];
         }
     }
 
@@ -371,7 +363,7 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
 }
 
 
-ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
+static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                                 const void *buffer,
                                 size_t bytes,
                                 audio_data_info_t * in_data_info,
@@ -397,14 +389,20 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
     uint32_t latency_frames = 0;
     uint64_t total_frame = 0;
     int auge_chip = alsa_device_is_auge();
+    bool usecase_speaker = in_data_info->target_audio_device_out & AUDIO_DEVICE_OUT_SPEAKER;
+    bool usecase_headphone = in_data_info->target_audio_device_out & AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
+    bool usecase_multi_ch = (adev->board_config.default_alsa_ch > 2 && usecase_speaker) ||
+            ch > 2 || is_SBR_active(adev) ||
+            (is_PureOTT_active(adev) && !adev->board_config.sbr_spk_ott_hbr_same_tdm);
 
     if (ch == 0 || bytes_per_sample == 0) {
         ALOGE("%s invalid ch =%d bytes_per_sample=%d", __func__, ch, bytes_per_sample);
         return 0;
     }
 
-    /*if it is more than 2 ch, we need to use below channel map process*/
-    if (ch > 2 || is_SBR_active(adev) || (is_PureOTT_active(adev) && !adev->board_config.sbr_spk_ott_hbr_same_tdm)) {
+    out_data_info->target_audio_device_out = in_data_info->target_audio_device_out;
+    /*if it is multi channel, we need to use below channel map process*/
+    if (usecase_multi_ch) {
         processing_multich_pcm(stream, buffer, bytes, in_data_info, output_buffer, output_buffer_bytes, out_data_info);
         return 0;
     }
@@ -486,7 +484,7 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                 aml_bluetooth_audio_write(bt_device, &in_data_config, adev->out_16_buf, samples * sizeof(int32_t));
             }
         }
-        if (aml_out->is_tv_platform == 1) {
+        if (aml_out->is_tv_platform == 1 && !usecase_headphone) {
             stream_pcm32_process_for_tv(stream, auge_chip, buffer, bytes, output_format);
             *output_buffer = adev->tmp_buffer_8ch;
             *output_buffer_bytes = FRAMESIZE_32BIT_8ch * out_frames;
@@ -528,15 +526,16 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
         }
         if (aml_out->is_tv_platform == 1) {
             struct audio_board_config *bd_config = &adev->board_config;
-            aml_audio_out_dev_type_e num_dev = bd_config->default_alsa_ch / 2;
+            int alsa_ch = (bd_config->default_alsa_ch == 2) ? 8 : bd_config->default_alsa_ch;
+            aml_audio_out_dev_type_e num_dev = alsa_ch / 2;
 
             ret = aml_audio_check_and_realloc((void **)&adev->out_32_buf, &adev->out_32_buf_size, 2 * buffer_need_size);
             R_CHECK_RET(ret, "alloc out_32_buf size:%zu fail", 2 * bytes);
 
             /* 2 ch 16 bit --> x ch 32 bit mapping, need x*size of input buffer size */
             ret = aml_audio_check_and_realloc((void **)&adev->tmp_buffer_8ch, &adev->tmp_buffer_8ch_size,
-                    bd_config->default_alsa_ch * buffer_need_size);
-            R_CHECK_RET(ret, "alloc tmp_buffer_8ch size:%zu fail", bd_config->default_alsa_ch * bytes);
+                    alsa_ch * buffer_need_size);
+            R_CHECK_RET(ret, "alloc tmp_buffer_8ch size:%zu fail", alsa_ch * bytes);
 
             bool dap_processing = is_audio_postprocessing_add_dolbyms12_dap(adev) && adev->ms12.dolby_ms12_enable;
             if (dap_processing) {
@@ -629,14 +628,14 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                 }
 
                 for (j = 0; j < out_frames; j++) {
-                    adev->tmp_buffer_8ch[bd_config->default_alsa_ch * j + 2 * alsa_out_ch_mask[auge_chip][dev]]      = adev->out_32_buf[2 * j];
-                    adev->tmp_buffer_8ch[bd_config->default_alsa_ch * j + 2 * alsa_out_ch_mask[auge_chip][dev] + 1]  = adev->out_32_buf[2 * j + 1];
+                    adev->tmp_buffer_8ch[alsa_ch * j + 2 * alsa_out_ch_mask[auge_chip][dev]]      = adev->out_32_buf[2 * j];
+                    adev->tmp_buffer_8ch[alsa_ch * j + 2 * alsa_out_ch_mask[auge_chip][dev] + 1]  = adev->out_32_buf[2 * j + 1];
                 }
             }
             *output_buffer = adev->tmp_buffer_8ch;
-            *output_buffer_bytes = bd_config->default_alsa_ch * bytes;
+            *output_buffer_bytes = alsa_ch * bytes;
             out_data_info->audio_format = AUDIO_FORMAT_PCM_32_BIT;
-            out_data_info->channel_mask = audio_channel_out_mask_from_count(bd_config->default_alsa_ch);
+            out_data_info->channel_mask = audio_channel_out_mask_from_count(alsa_ch);
             if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
                 aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_volumed_processed.pcm", *output_buffer, *output_buffer_bytes);
             }
@@ -658,7 +657,7 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
     return 0;
 }
 
-ssize_t usb_check_write(struct aml_audio_device *adev, void *buffer, size_t bytes, audio_config_base_t*cfg)
+ssize_t usb_check_write(struct aml_audio_device *adev, const void *buffer, size_t bytes, audio_config_base_t*cfg)
 {
     AM_LOGV("tag=usb adev=%p rate=%d ch=0x%x format=%x address=%p/'%s'",
             adev, cfg->sample_rate, cfg->channel_mask, cfg->format,
@@ -691,7 +690,7 @@ ssize_t usb_check_write(struct aml_audio_device *adev, void *buffer, size_t byte
     return ret;
 }
 
-ssize_t hw_write (struct audio_stream_out *stream
+static ssize_t hw_write (struct audio_stream_out *stream
                   , const void *buffer
                   , size_t bytes
                   , audio_data_info_t * data_info)
@@ -731,8 +730,8 @@ ssize_t hw_write (struct audio_stream_out *stream
     out_frames = bytes / (ch * bytes_per_sample);
     adev->debug_flag = aml_audio_get_debug_flag();
     if (adev->debug_flag) {
-        ALOGI("+%s() buffer %p bytes %zu, format %#x out %p hw_sync_mode %d\n",
-            __func__, buffer, bytes, output_format, aml_out, aml_out->hw_sync_mode);
+        ALOGI("+%s() buffer %p bytes %zu, format %#x out %p hw_sync_mode %d, ch num %d\n",
+            __func__, buffer, bytes, output_format, aml_out, aml_out->hw_sync_mode, ch);
     }
 
     pthread_mutex_lock(&adev->alsa_pcm_lock);
@@ -1110,8 +1109,25 @@ ssize_t hw_write (struct audio_stream_out *stream
     return ret;
 }
 
+static int sink_device_volume_config(struct aml_audio_device *adev, audio_data_info_t *out_data_info)
+{
+    bool fixed_digital_volume = adev->board_config.fixed_digital_output_volume;
+    float src_volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
+    float hp_vol = 0.0, spdif_vol = 0.0;
 
+    if (aml_audio_device_contains_out_headphone(adev->cur_out_devices)) {
+        hp_vol = src_volume * adev->eq_data.p_gain.headphone * adev->sink_gain[OUTPORT_HEADPHONE];
+    }
 
+    spdif_vol = src_volume * adev->eq_data.p_gain.spdif_arc;
+    if (!fixed_digital_volume)
+        spdif_vol *= adev->sink_gain[OUTPORT_SPDIF];
+
+    out_data_info->hp_volume = hp_vol;
+    out_data_info->spdif_volume = spdif_vol;
+
+    return 0;
+}
 
 ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
                                 const void *buffer,
@@ -1121,10 +1137,10 @@ ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
     void *output_buffer = NULL;
     size_t output_buffer_bytes = 0;
     audio_data_info_t out_data_info = { 0 };
-
-#ifdef SUPPORT_KARAOKE
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
+
+#ifdef SUPPORT_KARAOKE
     /*do mix usb mic karaoke*/
     struct kara_manager *kara = &adev->usb_audio.karaoke;
     if (karaoke_get_on(kara) && !karaoke_get_start(kara)) {
@@ -1142,10 +1158,23 @@ ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
     karaoke_check_mix_output(linein_kara, (void *)buffer, bytes);
 #endif
 
-    if (audio_hal_data_processing((struct audio_stream_out *)stream, buffer, bytes, data_info, &output_buffer, &output_buffer_bytes, &out_data_info) == 0) {
+    /* MS12 write extra pcm data for headphone/bt/usb/arc, here to drop data if don't support multi ch spk */
+    if (data_info->target_audio_device_out & AUDIO_DEVICE_OUT_WIRED_HEADPHONE) {
+        if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+            audio_hal_data_processing((struct audio_stream_out *)stream, buffer, bytes, data_info,
+                 &output_buffer, &output_buffer_bytes, &out_data_info);
+
+            /* same as raw to pcm flag to restart HW same source */
+            if (adev->proxy_restart_flag) {
+                alsa_proxy_stop(&out_data_info);
+                adev->proxy_restart_flag = false;
+            }
+            sink_device_volume_config(adev, &out_data_info);
+            alsa_proxy_write(output_buffer, output_buffer_bytes, &out_data_info);
+        }
+    } else if (audio_hal_data_processing((struct audio_stream_out *)stream, buffer, bytes, data_info, &output_buffer, &output_buffer_bytes, &out_data_info) == 0) {
         ret = hw_write(stream, output_buffer, output_buffer_bytes, &out_data_info);
     }
-
 
     return ret;
 }
@@ -1158,6 +1187,13 @@ ssize_t aml_audio_close_pcm_output(struct audio_stream_out *stream)
 
     if (aml_out) {
         adev = aml_out->dev;
+
+        if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+            audio_data_info_t info;
+
+            info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
+            alsa_proxy_close(&info);
+        }
         pthread_mutex_lock(&adev->alsa_pcm_lock);
         if (aml_out->stream_status == STREAM_HW_WRITING) {
             aml_alsa_output_close(stream);
@@ -1167,5 +1203,3 @@ ssize_t aml_audio_close_pcm_output(struct audio_stream_out *stream)
     }
     return ret;
 }
-
-

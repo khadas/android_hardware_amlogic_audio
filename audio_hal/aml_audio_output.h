@@ -18,36 +18,10 @@
 #ifndef _AUDIO_OUTPUT_API_H_
 #define _AUDIO_OUTPUT_API_H_
 
+#include <cutils/str_parms.h>
+
 #include "audio_hw.h"
 #include "aml_audio_stream.h"
-
-/*
- *@brief audio_hal_data_processing
- * format:
- *    if pcm-16bits-stereo, add audio effect process, and mapping to 8ch
- *    if raw data, packet it to IEC61937 format with spdif encoder
- *    if IEC61937 format, write them to hardware
- * return
- *    0, success
- *    -1, fail
- */
-ssize_t audio_hal_data_processing(struct audio_stream_out *stream
-                                    , const void *input_buffer
-                                    , size_t input_buffer_bytes
-                                    , audio_data_info_t * in_data_info
-                                    , void **output_buffer
-                                    , size_t *output_buffer_bytes
-                                    , audio_data_info_t * out_data_info);
-
-
-/*
- *@brief hw_write the api to write the data to audio hardware
- */
-ssize_t hw_write(struct audio_stream_out *stream
-                    , const void *buffer
-                    , size_t bytes
-                    , audio_data_info_t * audio_info);
-
 
 ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
                                 const void *buffer,
@@ -55,7 +29,7 @@ ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
                                 audio_data_info_t * data_info);
 
 //move to here for building issue, and this function define should be put here.
-ssize_t usb_check_write(struct aml_audio_device *adev, void *buffer, size_t bytes, audio_config_base_t*cfg);
+ssize_t usb_check_write(struct aml_audio_device *adev, const void *buffer, size_t bytes, audio_config_base_t*cfg);
 
 ssize_t aml_audio_close_pcm_output(struct audio_stream_out *stream);
 

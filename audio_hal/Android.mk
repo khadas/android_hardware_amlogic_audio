@@ -128,7 +128,9 @@ include $(BUILD_PREBUILT)
         aml_effect.cpp \
         ../vendor_process/libaudioeffect/Utility/AmlLegacyEffect.cpp \
         ../input/atv_tuner_hal_audio_wrapper.c \
-        aml_avsync_sampler.c
+        aml_avsync_sampler.c \
+        device_proxy/alsa_proxy_manager.c \
+        device_proxy/channel_layout.c
 
     LOCAL_C_INCLUDES += \
         system/media/audio_utils/include \
@@ -158,7 +160,9 @@ include $(BUILD_PREBUILT)
         hardware/amlogic/audio/input/include \
         hardware/amlogic/audio/decoder/include \
         hardware/amlogic/audio/utils/mixer/include \
-        $(LOCAL_PATH)/../vendor_process/libaudioeffect/Utility
+        $(LOCAL_PATH)/../vendor_process/libaudioeffect/Utility \
+        external/tinyalsa_new/include \
+        $(LOCAL_PATH)/../utils/channel_map/include
 
     LOCAL_SRC_FILES += \
         ../vendor_process/libaudioeffect/AI/ai_core/src/ai_audio_core.cpp \
@@ -209,7 +213,8 @@ include $(BUILD_PREBUILT)
         libfmq \
         libamlaudiomixer \
         libaudiofoundation \
-        libprocessgroup
+        libprocessgroup \
+        libamlchannelmap
 
     LOCAL_STATIC_LIBRARIES += \
         libAudioSignalProcess

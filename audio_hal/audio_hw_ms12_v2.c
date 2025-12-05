@@ -80,6 +80,7 @@
 #include "aml_audio_command_worker.h"
 #include "aml_audio_ai_core.h"
 #include "aml_avsync_sampler.h"
+#include "device_proxy/alsa_proxy_manager.h"
 
 #define DDP_MAX_BUFFER_SIZE 2560//dolby ms12 input buffer threshold
 #define CONVERT_ONEDB_TO_GAIN  1.122018f
@@ -3745,6 +3746,7 @@ static int ms12_output_master(void *buffer, void *priv_data, size_t size, audio_
 
     data_info.audio_format = output_format;
     data_info.channel_mask = audio_channel_out_mask_from_count(ms12_info->output_ch);
+    data_info.target_audio_device_out = AUDIO_DEVICE_OUT_SPEAKER | AUDIO_DEVICE_OUT_HDMI;
 #if 0
     //ms12 master output, alsa bitdepth by ms12 output bitdepth.
     if (data_info.audio_format == AUDIO_FORMAT_PCM_16_BIT) {
@@ -3883,6 +3885,16 @@ int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_i
         }
     }
 
+    //step 1: send pcm data to stereo devices(headphone/bt/spdif/arc..., only for TV multi-ch)
+    if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+        audio_data_info_t stereo_device_data_info = { 0 };
+
+        stereo_device_data_info.audio_format = output_format;
+        stereo_device_data_info.channel_mask = audio_channel_out_mask_from_count(ms12_info->output_ch);
+        stereo_device_data_info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
+        aml_audio_pcm_output((struct audio_stream_out *)aml_out, buffer, size, &stereo_device_data_info);
+    }
+    //step 2: DAP is disabled, so MS12 only out stereo pcm to default devices;
     /*it has dap output, then this will be used for spdif output*/
     if (is_dolbyms12_dap_enable(aml_out) || ms12->dap_only_enable) {
         if (get_buffer_write_space (&ms12->spdif_ring_buffer) >= (int) size) {
@@ -5745,6 +5757,12 @@ static void *dolby_ms12_threadloop(void *data)
             ret = sem_getvalue(&ms12->standby_sem, &sem_value);
             ALOGD("%s  ms12 continuous start standby wait value=%d ret=%d....\n", __FUNCTION__, sem_value, ret);
             if (ret == 0 && sem_value == 0 && adev->board_config.low_power) {
+                if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+                    audio_data_info_t info;
+
+                    info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
+                    alsa_proxy_close(&info);
+                }
                 pthread_mutex_lock(&adev->alsa_pcm_lock);
                 aml_alsa_output_close((struct audio_stream_out*)aml_out);
                 pthread_mutex_unlock(&adev->alsa_pcm_lock);
@@ -5760,6 +5778,12 @@ static void *dolby_ms12_threadloop(void *data)
     }
     ALOGI("%s remove   ms12 stream %p", __func__, aml_out);
     if (continuous_mode(adev)) {
+        if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+            audio_data_info_t info;
+
+            info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
+            alsa_proxy_close(&info);
+        }
         pthread_mutex_lock(&adev->alsa_pcm_lock);
         aml_alsa_output_close((struct audio_stream_out*)aml_out);
         pthread_mutex_unlock(&adev->alsa_pcm_lock);

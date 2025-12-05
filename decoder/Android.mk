@@ -44,7 +44,8 @@ LOCAL_C_INCLUDES := \
    hardware/amlogic/audio/utils/mpegh_iec/include \
    $(LOCAL_PATH)/../utils/parser/include \
    $(LOCAL_PATH)/../utils/cJSON \
-   $(LOCAL_PATH)/../utils/pid_controller/include
+   $(LOCAL_PATH)/../utils/pid_controller/include \
+   $(LOCAL_PATH)/../utils/channel_map/include
 
 
 #add dolby ms12support

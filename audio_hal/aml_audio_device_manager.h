@@ -58,6 +58,17 @@ static inline bool aml_audio_device_contains_out_usb(void* pHandle) {
             aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_USB_DEVICE) ||
             aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_USB_HEADSET);
 }
+static inline bool aml_audio_device_contains_out_headphone(void* pHandle) {
+    return aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_WIRED_HEADSET) ||
+            aml_audio_device_contains(pHandle, AUDIO_DEVICE_OUT_WIRED_HEADPHONE);
+}
+/* Multi-ch speaker output should send stereo unprocessed data to these sinks */
+static inline bool aml_audio_device_contains_out_stereo(void* pHandle) {
+    return aml_audio_device_contains_out_sco(pHandle) || aml_audio_device_contains_out_a2dp(pHandle) ||
+        aml_audio_device_contains_out_le_audio(pHandle) || aml_audio_device_contains_out_usb(pHandle) ||
+        aml_audio_device_contains_out_headphone(pHandle);
+}
+
 bool aml_audio_device_equal(void* pHandle1, void* pHandle2);
 int32_t aml_audio_device_assign(void* pHandle1Dst, void* pHandleSrc);
 

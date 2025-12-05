@@ -81,6 +81,7 @@
 #include "audio_hw_profile.h"
 #include "audio_hw_resource_mgr.h"
 #include "aml_avsync_sampler.h"
+#include "channel_map.h"
 
 /* number of frames per period */
 /*
@@ -522,6 +523,7 @@ struct aml_audio_device {
     bool useAudioMixer;
     int tsync_fd;
     bool raw_to_pcm_flag;
+    bool proxy_restart_flag;/* same as raw2pcm flag for proxy device */
     bool is_netflix;
     bool is_xbox;
 
@@ -685,6 +687,8 @@ struct aml_audio_device {
     char country_name[4];
     pthread_mutex_t cmd_ease_lock;
     int drc_rf_stream_cnt;
+    /* Speaker multi-channel remap info */
+    struct ch_remap_info remap_info;
 };
 
 struct meta_data {

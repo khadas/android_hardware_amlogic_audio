@@ -85,16 +85,6 @@ void aml_audio_board_config_init(struct audio_board_config *config)
     config->hdmitx_multi_ch_src = -1;
     config->cpux_affinity_support = -1;
 
-#if defined(TV_AUDIO_OUTPUT)
-    config->default_alsa_ch =  aml_audio_get_default_alsa_output_ch();
-#else
-    /* for stb/ott, fixed 2 channels speaker output for alsa*/
-    config->default_alsa_ch = 2;
-    if (aml_audio_check_sbr_product()) {
-        config->default_alsa_ch = aml_audio_get_default_alsa_output_ch();
-    }
-#endif
-
     if (aml_audio_config_parser() == 0) {
         config->hdmitx_src = aml_get_jason_int_value("HDMITX_Src_Select", -1);
         if (config->hdmitx_src != -1) {
@@ -103,7 +93,7 @@ void aml_audio_board_config_init(struct audio_board_config *config)
 
         config->hdmitx_multi_ch_src = aml_get_jason_int_value("HDMITX_Multi_CH_Src_Select", -1);
         config->hdmitx_hbr_src = aml_get_jason_int_value("HDMITX_HBR_Src_Select", -1);
-        config->default_alsa_ch = aml_get_jason_int_value("ALSA_Speaker_Channels", config->default_alsa_ch);
+        config->default_alsa_ch = aml_get_jason_int_value("ALSA_Speaker_Channels", 2);
         config->ms12_output_mask = aml_get_jason_int_value("MS12_Output_Masks", 0);
         config->DTS_output_ch = aml_get_jason_int_value("DTS_Output_Channels", 0);
         config->cpux_affinity_support = aml_get_jason_int_value("CPUX_Affinity_Support", -1);
@@ -170,6 +160,7 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         /* config for aaudio whether try to use hwmixer and default 0 means disable */
         config->aaudio_hwmixer_enable = aml_get_jason_int_value("AAudio_Hwmixer_Enable", 0);
         config->audio_single_spk_reset_enable = aml_get_jason_int_value("Audio_Single_SPK_Reset_Enable", 0);
+        config->fixed_digital_output_volume = aml_get_jason_int_value("Fixed_Digital_Audio_Volume", 1);
     } else {
         ALOGW("%s() Fail!", __func__);
     }

@@ -565,6 +565,7 @@ int aml_audio_spdifout_open(void **pphandle, spdif_config_t *spdif_config)
                 } else {
                     subMixingOutputRestart(aml_dev);
                 }
+                aml_dev->proxy_restart_flag = true;
             }
         }
         /*open output alsa*/
@@ -812,6 +813,7 @@ int aml_audio_spdifout_close(void *phandle)
         } else {
             subMixingOutputRestart(aml_dev);
         }
+        aml_dev->proxy_restart_flag = true;
     }
 
     /*it is spdif a output*/
