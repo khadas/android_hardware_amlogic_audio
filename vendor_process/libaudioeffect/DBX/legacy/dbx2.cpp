@@ -805,6 +805,10 @@ int DBXLib_Create(const effect_uuid_t *uuid, int32_t sessionId, int32_t ioId, ef
     return 0;
 }
 
+int DBXLib_Create_3_1(const effect_uuid_t *uuid, int32_t sessionId, int32_t ioId, int32_t deviceId __unused, effect_handle_t *pHandle) {
+    return DBXLib_Create(uuid, sessionId, ioId, pHandle);
+}
+
 int DBXLib_Release(effect_handle_t handle) {
     DBXContext *pContext = (DBXContext *)handle;
     if (pContext == NULL) return -EINVAL;
@@ -840,12 +844,13 @@ const struct effect_interface_s DBXInterface = {
 
 audio_effect_library_t AUDIO_EFFECT_LIBRARY_INFO_SYM = {
     .tag = AUDIO_EFFECT_LIBRARY_TAG,
-    .version = EFFECT_LIBRARY_API_VERSION,
+    .version = EFFECT_LIBRARY_API_VERSION_3_1,
     .name = "DBX",
     .implementor = "THAT Corporation",
     .create_effect = DBXLib_Create,
     .release_effect = DBXLib_Release,
     .get_descriptor = DBXLib_GetDescriptor,
+    .create_effect_3_1 = DBXLib_Create_3_1,
 };
 
 };  // extern c
