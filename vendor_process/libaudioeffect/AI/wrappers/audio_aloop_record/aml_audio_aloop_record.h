@@ -20,8 +20,7 @@
 #include <hardware/audio.h>
 #include <tinyalsa/asoundlib.h>
 #include "aml_ringbuffer.h"
-
-#define MAX_DELAY_TIME 5000
+#include "aml_audio_ai_config.h"
 
 /* This feature is designed for real time subtitle, first write pcm data to aloop device */
 /* and then store these audio data in ringbuffer for playback delay */
@@ -42,9 +41,10 @@ typedef struct pcm_record_delay{
     ring_buffer_t delay_ringbuffer;
 } pcm_record_delay_t;
 
-int aml_audio_aloop_open(pcm_record_delay_t *aml_pcm_record_delay);
-int aml_audio_aloop_close(pcm_record_delay_t *aml_pcm_record_delay);
-int aml_audio_aloop_write(pcm_record_delay_t *aml_pcm_record_delay, void *buffer, int bytes);
-int aml_audio_data_delay(pcm_record_delay_t *aml_pcm_record_delay, void *buffer, int bytes);
-
+void* aml_audio_aloop_open(audio_config_base_t *audio_config, int channel_width);
+int aml_audio_aloop_close(void *handle);
+int aml_audio_aloop_write(void *handle, void *buffer, int bytes);
+int aml_audio_data_delay(void *handle, void *buffer, int bytes);
+int aml_audio_aloop_set_delay(void *handle, int32_t delay_in_ms);
+int aml_audio_aloop_get_delay(void *handle);
 #endif /* _AML_AUDIO_ALOOP_RECORD_H_ */

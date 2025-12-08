@@ -68,6 +68,7 @@ typedef struct
      */
     short *samples;
     int   *int_samples;
+    int   enable;
 } aai_iva_audio_enhancement_input_t;
 
 /*

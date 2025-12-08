@@ -105,9 +105,6 @@ include $(BUILD_PREBUILT)
         aml_audio_spdifout.c \
         aml_audio_ms12_sync.c \
         ../vendor_process/audio_post_process.c \
-        ../vendor_process/aml_ai_audio.c \
-        ../vendor_process/aml_audio_enhancement.c \
-        ../vendor_process/aml_audio_aloop_record.c \
         ../vendor_process/libaudioeffect/Utility/LibAudioEffect.c \
         ../aml_aq_hw/audio_eq_drc_compensation.c \
         ../aml_aq_hw/audio_eq_drc_parser.c \
@@ -156,14 +153,34 @@ include $(BUILD_PREBUILT)
         hardware/amlogic/audio/utils/resampler/include \
         hardware/amlogic/audio/utils/parser/include \
         hardware/amlogic/audio/vendor_process/libaudioeffect/VirtualX \
-        hardware/amlogic/audio/vendor_process/libaudioeffect/AI \
-        hardware/amlogic/audio/vendor_process/libaudioeffect/AI/aiaq \
-        hardware/amlogic/audio/vendor_process/libaudioeffect/AI/audio_enhancement \
         hardware/amlogic/audio/vendor_process/include \
         hardware/amlogic/audio/input/include \
         hardware/amlogic/audio/decoder/include \
         hardware/amlogic/audio/utils/mixer/include \
         $(LOCAL_PATH)/../vendor_process/libaudioeffect/Utility
+
+    LOCAL_SRC_FILES += \
+        ../vendor_process/libaudioeffect/AI/ai_core/src/ai_audio_core.cpp \
+        ../vendor_process/libaudioeffect/AI/ai_core/src/ai_audio_aiaq.cpp \
+        ../vendor_process/libaudioeffect/AI/ai_core/src/ai_audio_aloop_record.cpp \
+        ../vendor_process/libaudioeffect/AI/ai_core/src/ai_audio_enhancement.cpp \
+        ../vendor_process/libaudioeffect/AI/ai_core/src/ai_audio_vocal_isolate.cpp \
+        ../vendor_process/libaudioeffect/AI/ai_core/src/ai_audio_loudness.cpp \
+        ../vendor_process/libaudioeffect/AI/wrappers/audio_aiaq/aml_audio_aiaq.c \
+        ../vendor_process/libaudioeffect/AI/wrappers/audio_aloop_record/aml_audio_aloop_record.c \
+        ../vendor_process/libaudioeffect/AI/wrappers/audio_enhancement/aml_audio_enhancement.c \
+        ../vendor_process/libaudioeffect/AI/wrappers/audio_loudness/aml_audio_loudness.c \
+        ../vendor_process/libaudioeffect/AI/wrappers/audio_vocal_isolate/aml_audio_vocal_isolate.c
+
+    LOCAL_C_INCLUDES += \
+        hardware/amlogic/audio/vendor_process/libaudioeffect/AI/iva_alg_interface \
+        hardware/amlogic/audio/vendor_process/include \
+        hardware/amlogic/audio/vendor_process/libaudioeffect/AI/ai_core/include \
+        hardware/amlogic/audio/vendor_process/libaudioeffect/AI/wrappers/audio_aiaq \
+        hardware/amlogic/audio/vendor_process/libaudioeffect/AI/wrappers/audio_aloop_record \
+        hardware/amlogic/audio/vendor_process/libaudioeffect/AI/wrappers/audio_enhancement \
+        hardware/amlogic/audio/vendor_process/libaudioeffect/AI/wrappers/audio_loudness \
+        hardware/amlogic/audio/vendor_process/libaudioeffect/AI/wrappers/audio_vocal_isolate
 
     LOCAL_LDFLAGS_arm += $(LOCAL_PATH)/../aml_aq_hw/lib_aml_ng.a
     LOCAL_LDFLAGS_arm += $(LOCAL_PATH)/../aml_aq_hw/Amlogic_EQ_Param_Generator.a

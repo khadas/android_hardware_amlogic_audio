@@ -23,7 +23,6 @@
 #include "aml_dtshd_dec_api.h"
 #include "aml_dtsx_dec_api.h"
 #include "aml_effects_util.h"
-#include "aml_ai_audio.h"
 #include "aml_audio_nonms12_render.h"
 #include "audio_hw_utils.h"
 #include "aml_dts_chmask_table.h"
@@ -398,12 +397,6 @@ size_t audio_post_process(struct aml_native_postprocess *native_postprocess, voi
 
     if (native_postprocess->libvx_running) {
         check_dts_chmask_config(native_postprocess);
-    }
-
-    if (native_postprocess->ai_handle) {
-        in_buf.frameCount =  out_buf.frameCount = frames;
-        in_buf.raw = out_buf.raw = in_buffer;
-        ret = aml_ai_audio_process(native_postprocess->ai_handle, &in_buf, &out_buf, format);
     }
 
     for (j = 0; j < native_postprocess->num_postprocessors; j++) {

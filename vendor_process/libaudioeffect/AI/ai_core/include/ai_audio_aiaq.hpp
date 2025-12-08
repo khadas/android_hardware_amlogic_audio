@@ -1,0 +1,38 @@
+/*
+* Copyright 2023 Amlogic Inc. All rights reserved.
+*
+* Licensed under the Apache License, Version 2.0 (the "License");
+* you may not use this file except in compliance with the License.
+* You may obtain a copy of the License at
+*
+*      http://www.apache.org/licenses/LICENSE-2.0
+*
+* Unless required by applicable law or agreed to in writing, software
+* distributed under the License is distributed on an "AS IS" BASIS,
+* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+* See the License for the specific language governing permissions and
+* limitations under the License.
+*/
+
+#pragma once
+
+#include "aml_audio_ai_core.h"
+#include "ai_audio_module.hpp"
+
+class AmlAiAq: public AmlAiModule {
+public:
+    int32_t openModule(AmlAiConfig config, int32_t input_channel, void *tag) override;
+    int32_t closeModule() override;
+    int32_t setEnable(bool enable) override;
+    int32_t setParam(AmlAiCmds key, AmlAiValues value) override;
+    AmlAiValues getParam(AmlAiCmds key) override;
+    int32_t processData(AmlAiAudioProcessInfo *info) override;
+    int32_t updateConfig(AmlAiConfig config) override;
+    AmlAiAq();
+    ~AmlAiAq() override;
+private:
+    void *pAudioAiAq = nullptr;
+    void *pAudioMixer = nullptr;
+    bool mEnable = false;
+    AmlAiConfig mCurConfig;
+};

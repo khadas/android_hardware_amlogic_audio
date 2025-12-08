@@ -96,11 +96,8 @@ struct aml_native_postprocess {
     int effect_in_ch;
     uint32_t effect_in_chmask; /* channel mask of effect input */
     int AML_DTS_index;
-    //native private process handle: AI AQ
-    void *ai_handle;
-    bool aiaq_switch;
-    //native private process handle: audio enhancment
-    void *audio_enhancment_handle;
+    /* extern latency caused by ai_vocal_isolate, unit: ms */
+    int external_audio_latency;
 
     //if any effect is do process() should hold dev->effects_lock
     pthread_mutex_t lock;
@@ -121,6 +118,9 @@ struct aml_native_postprocess {
     /* AIDL effect stream callback */
     void *amlStreamOut;
     AmlEffectCallbacks *callbacks;
+
+    /* music gain from framework, vocal_isolate will use this gain to restore original volume */
+    int music_gain;
 };
 
 /*

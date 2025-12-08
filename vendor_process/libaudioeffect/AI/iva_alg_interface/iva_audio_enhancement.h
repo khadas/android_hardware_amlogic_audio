@@ -17,7 +17,7 @@
 #ifndef IVA_AUDIO_SPEECH_ENHANCEMENT_H
 #define IVA_AUDIO_SPEECH_ENHANCEMENT_H
 
-#include "audio_enhancement/iva_audio_enhancement_common.h"
+#include "iva_audio_enhancement_common.h"
 
 #ifdef __cplusplus
 extern "C"

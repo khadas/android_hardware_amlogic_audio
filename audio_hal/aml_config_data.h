@@ -120,6 +120,12 @@ struct audio_board_config {
       1: display EQ Volume UI
     */
     int volume_eq_config;
+
+    /*
+      0: enable AI Audio
+      1: disable AI Audio
+    */
+    int ai_audio_config;
     /*
       0: hide AI DE UI
       1: display AI DE UI
@@ -130,6 +136,16 @@ struct audio_board_config {
       1: display AI AQ UI
     */
     int ai_aq_config;
+    /*
+      0: hide AI Loudness UI
+      1: display AI Loudness UI
+    */
+    int ai_loudness_config;
+    /*
+      0: hide AI vocal isolate UI
+      1: display AI vocal isolate UI
+    */
+    int ai_vocal_isolate_config;
 
     /*
       0: hide engineer Mode UI

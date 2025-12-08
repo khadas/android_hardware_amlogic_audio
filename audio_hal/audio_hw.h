@@ -36,7 +36,6 @@
 #define ADD_AUDIO_DELAY_INTERFACE
 #include "audio_hwsync.h"
 #include "../vendor_process/include/audio_post_process.h"
-#include "../vendor_process/include/aml_audio_aloop_record.h"
 #include "aml_hw_mixer.h"
 #include "../aml_aq_hw/audio_eq_drc_compensation.h"
 #include "aml_audio_types_def.h"
@@ -679,7 +678,6 @@ struct aml_audio_device {
     pthread_mutex_t mpegh_uimanager_lock;
     char first_preferred_lang[4];
     char second_preferred_lang2[4];
-    pcm_record_delay_t aml_pcm_record_delay;
     struct hwmixer_manager hwmixer_mgr; // hwmixer manager
     bool bootvideo_running;
     bool is_manual;
@@ -688,8 +686,6 @@ struct aml_audio_device {
     pthread_mutex_t cmd_ease_lock;
     int drc_rf_stream_cnt;
 };
-
-
 
 struct meta_data {
     uint32_t frame_size;

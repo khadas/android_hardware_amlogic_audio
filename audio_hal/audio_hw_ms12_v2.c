@@ -73,12 +73,12 @@
 #include "tv_patch_ctrl.h"
 #include "audio_hw_resource_mgr.h"
 #include "tv_patch_avsync.h"
-#include "aml_audio_enhancement.h"
 
 //dolby truehd parser
 #include "aml_audio_truehdparser.h"
 #include "tv_patch.h"
 #include "aml_audio_command_worker.h"
+#include "aml_audio_ai_core.h"
 
 #define DDP_MAX_BUFFER_SIZE 2560//dolby ms12 input buffer threshold
 #define CONVERT_ONEDB_TO_GAIN  1.122018f
@@ -1467,7 +1467,7 @@ int get_the_dolby_ms12_prepared(
     }
 
     // to do
-    if (adev->board_config.ai_de_config == 1) {
+    if (adev->board_config.ai_audio_config == 1) {
         dolby_ms12_set_hal_content_process(1);
     }
 
@@ -1572,7 +1572,7 @@ int get_the_dolby_ms12_prepared(
     }
 
     //Todo
-    if (adev->board_config.ai_de_config == 1) {
+    if (adev->board_config.ai_audio_config == 1) {
         dolby_ms12_continuous_register_callback(ms12->dolby_ms12_ptr, MS12_CONTINUOUS_CALLBACK_CONTENT_PROCESS, ms12_content_process_callback, (void *)out);
     }
 
@@ -2708,7 +2708,7 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
     }
 
     //Todo
-    if (adev->board_config.ai_de_config == 1) {
+    if (adev->board_config.ai_audio_config == 1) {
         dolby_ms12_continuous_unregister_callback(ms12->dolby_ms12_ptr, MS12_CONTINUOUS_CALLBACK_CONTENT_PROCESS);
     }
 
@@ -5399,53 +5399,6 @@ int ms12_process_callback(void *priv_data, void *info) {
     return ret;
 }
 
-static int audio_enhancment_process(struct aml_audio_device *adev, Aml_MS12_ProcessInfo_t *pstProcessInfo) {
-    Aml_MS12_ProcessInfo_t *Info = pstProcessInfo;
-    aml_audio_enhancement_module_t *pAudioEnhancementModule = adev->native_postprocess.audio_enhancment_handle;
-
-    if (!pAudioEnhancementModule || !pAudioEnhancementModule->audio_enhancement_enable || !pAudioEnhancementModule->channel_width) {
-        return 0;
-    }
-
-    audio_channel_mask_t channel_mask = acmod_convert_to_channel_mask(Info->as32Acmod[0], Info->as32Acmod[1]);
-    aml_update_audio_channel_mask(&adev->native_postprocess, channel_mask);
-
-    audio_buffer_t in_buf;
-    audio_buffer_t out_buf;
-    int nChannels = Info->s32Channel;
-    int frames = Info->u32InBufferSize / sizeof(float) / nChannels;
-    pAudioEnhancementModule->channel_width = nChannels;
-    in_buf.frameCount =  out_buf.frameCount = frames;
-    in_buf.raw = out_buf.raw = Info->pu8InBuffer;
-
-    memcpy_to_i32_from_float(in_buf.raw, in_buf.raw, Info->u32InBufferSize / sizeof(float));
-    aml_audio_enhancement_module_process(pAudioEnhancementModule, &in_buf, &out_buf);
-    memcpy_to_float_from_i32(out_buf.raw, out_buf.raw, Info->u32InBufferSize / sizeof(float));
-
-    return 0;
-}
-
-static int audio_aloop_write_delay(struct aml_audio_device *adev, Aml_MS12_ProcessInfo_t *pstProcessInfo) {
-    Aml_MS12_ProcessInfo_t *Info = pstProcessInfo;
-    pcm_record_delay_t *pcm_record = &adev->aml_pcm_record_delay;
-
-    if (!pcm_record->aloop_write_enable) {
-        return 0;
-    }
-
-    audio_channel_mask_t channel_mask = acmod_convert_to_channel_mask(Info->as32Acmod[0], Info->as32Acmod[1]);
-    void *buffer = (void *) Info->pu8InBuffer;
-    int bytes = Info->u32InBufferSize;
-    pcm_record->channel_width = Info->s32Channel;
-    pcm_record->channel_mask = channel_mask;
-    pcm_record->format = AUDIO_FORMAT_PCM_FLOAT;
-
-    aml_audio_aloop_write(pcm_record, buffer, bytes);
-    aml_audio_data_delay(pcm_record, buffer, bytes);
-
-    return 0;
-}
-
 int ms12_content_process_callback(void *priv_data, void *info) {
     if (priv_data == NULL || info == NULL) {
         return -1;
@@ -5457,11 +5410,16 @@ int ms12_content_process_callback(void *priv_data, void *info) {
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     Aml_MS12_ProcessInfo_t *pstProcessInfo = (Aml_MS12_ProcessInfo_t *)info;
 
-    ALOGV("%s FrameType %d, InBuffer %p, InBufferSize %d", __FUNCTION__,
-        pstProcessInfo->s32InFrameType, pstProcessInfo->pu8InBuffer, pstProcessInfo->u32InBufferSize);
+    int32_t frames = pstProcessInfo->u32InBufferSize / sizeof(float) / pstProcessInfo->s32Channel;
+    audio_channel_mask_t channel_mask =
+        acmod_convert_to_channel_mask(pstProcessInfo->as32Acmod[0], pstProcessInfo->as32Acmod[1]);
 
-    audio_enhancment_process(adev, pstProcessInfo);
-    audio_aloop_write_delay(adev, pstProcessInfo);
+    // ALOGD("%s FrameType %d, InBuffer %p, InBufferSize %d frames %d channel_mask %x", __FUNCTION__,
+    //     pstProcessInfo->s32InFrameType, pstProcessInfo->pu8InBuffer, pstProcessInfo->u32InBufferSize, frames, channel_mask);
+    if (adev->board_config.ai_audio_config == 1) {
+        ret = aml_ai_audio_process(frames, pstProcessInfo->s32Channel, AUDIO_FORMAT_PCM_FLOAT, channel_mask,
+                               (uint8_t*)pstProcessInfo->pu8InBuffer);
+    }
 
     pstProcessInfo->s32OutFrameType = pstProcessInfo->s32InFrameType;
     pstProcessInfo->pu8OutBuffer = pstProcessInfo->pu8InBuffer;

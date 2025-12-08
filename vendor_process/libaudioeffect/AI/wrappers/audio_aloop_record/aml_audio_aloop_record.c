@@ -14,7 +14,7 @@
 * limitations under the License.
 */
 
-#define LOG_TAG "aml_audio_aloop_record"
+#define LOG_TAG "[AUDIO_AI][Wrapper] aml_audio_aloop_record"
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -31,31 +31,32 @@
 #include "aml_malloc_debug.h"
 #include "audio_hw_utils.h"
 
-#define AUDIO_ALOOP_DUMP_OUTPUT   "/data/vendor/audiohal/audio_aloop_write.pcm"
+#define AUDIO_ALOOP_DUMP_OUTPUT   "/data/vendor/audiohal/audio_aloop_record_2ch_s16.pcm"
 
-int aml_audio_aloop_open(pcm_record_delay_t *aml_pcm_record_delay) {
-    pthread_mutex_lock(&aml_pcm_record_delay->pcm_record_lock);
-    struct pcm *pcm = aml_pcm_record_delay->aloop_pcm;
+void * aml_audio_aloop_open(audio_config_base_t *audio_config, int channel_width) {
     int card = 0, device = 0;
+    pcm_record_delay_t *aml_pcm_record_delay = (pcm_record_delay_t *)malloc(sizeof(pcm_record_delay_t));
+    if (aml_pcm_record_delay == NULL) {
+        ALOGE("%s: malloc failed\n", __func__);
+        return NULL;
+    } else {
+        memset(aml_pcm_record_delay, 0, sizeof(pcm_record_delay_t));
+    }
+
+    pthread_mutex_init(&aml_pcm_record_delay->pcm_record_lock , NULL);
+
+    aml_pcm_record_delay->channel_mask = audio_config->channel_mask;
+    aml_pcm_record_delay->channel_width = channel_width;
+    aml_pcm_record_delay->format = audio_config->format;
+
+    struct pcm *pcm = aml_pcm_record_delay->aloop_pcm;
     struct pcm_config *pcm_cfg = &aml_pcm_record_delay->pcm_cfg;
 
-    if (aml_pcm_record_delay->aloop_write_enable) {
-        ALOGI("%s, aloop device is already open!\n", __func__);
-        pthread_mutex_unlock(&aml_pcm_record_delay->pcm_record_lock);
-        return 0;
-    }
-
-    if (pcm) {
-        ALOGI("%s aloop device already opened, close it!\n", __func__);
-        pcm_close (pcm);
-        aml_pcm_record_delay->aloop_pcm = NULL;
-    }
-    pthread_mutex_unlock(&aml_pcm_record_delay->pcm_record_lock);
 
     card = alsa_device_get_card_index_by_name("Loopback");
     if (card < 0) {
         ALOGI("%s,can not find snd-aloop\n",__func__);
-        return -1;
+        goto err_exit;
     }
 
     /* set default pcm config if it doesn't be defined */
@@ -72,9 +73,11 @@ int aml_audio_aloop_open(pcm_record_delay_t *aml_pcm_record_delay) {
     pcm = pcm_open(card, device, PCM_OUT | PCM_MONOTONIC, pcm_cfg);
     if (!pcm || !pcm_is_ready(pcm)) {
         ALOGE("%s: cannot open loopback: %s", __func__, pcm_get_error(pcm));
-        pcm_close (pcm);
+        if (pcm) {
+            pcm_close(pcm);
+        }
         pthread_mutex_unlock(&aml_pcm_record_delay->pcm_record_lock);
-        return -EINVAL;
+        goto err_exit;
     }
     aml_pcm_record_delay->aloop_pcm = pcm;
     aml_pcm_record_delay->aloop_write_enable = true;
@@ -82,17 +85,29 @@ int aml_audio_aloop_open(pcm_record_delay_t *aml_pcm_record_delay) {
 
     ALOGI("%s, loopback card = %d, device = %d, pcm handle = %p\n", __func__, card, device, pcm);
 
-    return 0;
+    return aml_pcm_record_delay;
+
+err_exit:
+    if (aml_pcm_record_delay) {
+        pthread_mutex_destroy(&aml_pcm_record_delay->pcm_record_lock);
+        free(aml_pcm_record_delay);
+        aml_pcm_record_delay = NULL;
+    }
+    ALOGE("aloop open failed");
+    return NULL;
 }
 
-int aml_audio_aloop_close(pcm_record_delay_t *aml_pcm_record_delay) {
-    pthread_mutex_lock(&aml_pcm_record_delay->pcm_record_lock);
+int aml_audio_aloop_close(void *handle) {
+    pcm_record_delay_t *aml_pcm_record_delay = (pcm_record_delay_t *)handle;
+    if (aml_pcm_record_delay == NULL) {
+        ALOGE("%s, handle is NULL\n", __func__);
+        goto error_exit;
+    }
     struct pcm *aloop_pcm = aml_pcm_record_delay->aloop_pcm;
     aml_pcm_record_delay->aloop_write_enable = false;
     if (!aloop_pcm) {
-        ALOGI("no snd-aloop device, no need close\n");
-        pthread_mutex_unlock(&aml_pcm_record_delay->pcm_record_lock);
-        return -1;
+        ALOGE("no snd-aloop device, no need close\n");
+        goto error_exit;
     } else {
         ALOGI("%s(), pcm_close audio device aloop_pcm handle %p", __func__, aloop_pcm);
         pcm_close (aloop_pcm);
@@ -104,13 +119,24 @@ int aml_audio_aloop_close(pcm_record_delay_t *aml_pcm_record_delay) {
         }
         ring_buffer_release(&aml_pcm_record_delay->delay_ringbuffer);
         aml_pcm_record_delay->last_delay_in_ms = 0;
-        pthread_mutex_unlock(&aml_pcm_record_delay->pcm_record_lock);
+    }
+
+error_exit:
+    if (aml_pcm_record_delay) {
+        pthread_mutex_destroy(&aml_pcm_record_delay->pcm_record_lock);
+        free(aml_pcm_record_delay);
+        aml_pcm_record_delay = NULL;
     }
 
     return 0;
 }
 
-int aml_audio_aloop_write(pcm_record_delay_t *aml_pcm_record_delay, void *buffer, int bytes) {
+int aml_audio_aloop_write(void* handle, void *buffer, int bytes) {
+    pcm_record_delay_t *aml_pcm_record_delay = (pcm_record_delay_t *)handle;
+    if (aml_pcm_record_delay == NULL) {
+        ALOGE("%s, handle is NULL\n", __func__);
+        return -1;
+    }
     struct pcm *aloop_pcm = aml_pcm_record_delay->aloop_pcm;
     int ret = -1, write_bytes = bytes;
 
@@ -162,29 +188,33 @@ int aml_audio_aloop_write(pcm_record_delay_t *aml_pcm_record_delay, void *buffer
         const char *err_str = pcm_get_error(aloop_pcm);
         ALOGE("pcm_write ALoop failed ret = %d, pcm_get_error(port->pcm):%s", ret, err_str);
     }
-
+    pthread_mutex_unlock(&aml_pcm_record_delay->pcm_record_lock);
     if (get_debug_value(AML_DUMP_AUDIOHAL_AIAUDIO)) {
         aml_dump_audio_bitstreams(AUDIO_ALOOP_DUMP_OUTPUT, out_buffer, write_bytes);
     }
-    pthread_mutex_unlock(&aml_pcm_record_delay->pcm_record_lock);
     return 0;
 }
 
-int aml_audio_data_delay(pcm_record_delay_t *aml_pcm_record_delay, void *buffer, int bytes) {
-    pcm_record_delay_t *aml_delay = aml_pcm_record_delay;
+int aml_audio_data_delay(void *handle, void *buffer, int bytes) {
     int ret = -1;
-
+    pcm_record_delay_t *aml_delay = (pcm_record_delay_t *)handle;
+    if (aml_delay == NULL) {
+        ALOGE("%s, handle is NULL\n", __func__);
+        return ret;
+    }
     if (!buffer || bytes <= 0) {
+        ALOGE("%s, invalid args(buffer:%p, bytes:%d)\n", __func__, buffer, bytes);
         return ret;
     }
 
-    if (!aml_pcm_record_delay->aloop_write_enable || !aml_delay->delay_in_ms) {
+    if (!aml_delay->aloop_write_enable || !aml_delay->delay_in_ms) {
         aml_delay->last_delay_in_ms = 0;
+        ALOGD("%s(), no need delay, aloop_write_enable = %d, delay_in_ms = %d", __func__, aml_delay->aloop_write_enable, aml_delay->delay_in_ms);
         return 0;
     }
-
     pthread_mutex_lock(&aml_delay->pcm_record_lock);
-    int need_delay_buffer_size = (aml_delay->pcm_cfg.rate / 1000 + 1) * sizeof(aml_delay->format) * aml_delay->channel_width * aml_delay->delay_in_ms;
+
+    int need_delay_buffer_size = (aml_delay->pcm_cfg.rate / 1000 + 1) * audio_bytes_per_sample(aml_delay->format) * aml_delay->channel_width * aml_delay->delay_in_ms;
     if (aml_delay->last_delay_in_ms != aml_delay->delay_in_ms || (need_delay_buffer_size + bytes) != aml_delay->delay_ringbuffer.size) {
         ALOGI("%s(), update audio delay: last_delay_in_ms = %d, delay_in_ms = %d, delay buffer size = %d, bytes = %d, ringbuffer size = %d",
             __func__, aml_delay->last_delay_in_ms, aml_delay->delay_in_ms, need_delay_buffer_size, bytes, aml_delay->delay_ringbuffer.size);
@@ -204,3 +234,27 @@ int aml_audio_data_delay(pcm_record_delay_t *aml_pcm_record_delay, void *buffer,
     return 0;
 }
 
+int aml_audio_aloop_set_delay(void *handle, int delay_in_ms) {
+    pcm_record_delay_t *aml_delay = (pcm_record_delay_t *)handle;
+    if (aml_delay == NULL) {
+        ALOGE("%s, handle is NULL\n", __func__);
+        return -1;
+    }
+    pthread_mutex_lock(&aml_delay->pcm_record_lock);
+    aml_delay->delay_in_ms = delay_in_ms;
+    pthread_mutex_unlock(&aml_delay->pcm_record_lock);
+    return 0;
+}
+
+int aml_audio_aloop_get_delay(void *handle) {
+    pcm_record_delay_t *aml_delay = (pcm_record_delay_t *)handle;
+    int delay = 0;
+    if (aml_delay == NULL) {
+        ALOGE("%s, handle is NULL\n", __func__);
+        return -1;
+    }
+    pthread_mutex_lock(&aml_delay->pcm_record_lock);
+    delay = aml_delay->delay_in_ms;
+    pthread_mutex_unlock(&aml_delay->pcm_record_lock);
+    return delay;
+}

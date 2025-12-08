@@ -20,11 +20,12 @@
 #include "iva.h"
 #include "iva_audio_enhancement.h"
 #include "iva_audio_enhancement_common.h"
+#include <hardware/audio_effect.h>
+#include "aml_ringbuffer.h"
+#include "aml_audio_ai_config.h"
 
 // max the processed channels
 #define MAX_AUDIO_ENHANCEMENT_INSTANCE              (2)
-#define MAX_AUDIO_ENHANCEMENT_GAIN                  (3)
-#define MIN_AUDIO_ENHANCEMENT_GAIN                  (1)
 
 typedef struct audio_enhancement_libraries_context_s {
     //dlopen libaaisdk.so
@@ -75,13 +76,13 @@ typedef struct aml_audio_enhancement_module_s {
 
 } aml_audio_enhancement_module_t;
 
-int aml_open_audio_enhancement_module(struct aml_native_postprocess *native_postprocess, audio_config_base_t *audio_config);
+void* aml_open_audio_enhancement_module(audio_config_base_t *audio_config, int channel_width);
 int aml_audio_enhancement_module_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *outBuf);
-int aml_close_audio_enhancement_module(struct aml_native_postprocess *native_postprocess);
-int aml_set_audio_enhancement_enable(struct aml_native_postprocess *native_postprocess, bool enable);
-int aml_set_audio_enhancement_gain(struct aml_native_postprocess *native_postprocess, int gain_db);
-int aml_get_audio_enhancement_gain(struct aml_native_postprocess *native_postprocess);
-int aml_get_audio_enhancement_enable(struct aml_native_postprocess *native_postprocess);
-int aml_update_audio_channel_mask(struct aml_native_postprocess *native_postprocess, audio_channel_mask_t channel_mask);
+int aml_close_audio_enhancement_module(void* handle);
+int aml_set_audio_enhancement_enable(void* handle, bool enable);
+int aml_set_audio_enhancement_gain(void* handle, int gain_db);
+int aml_get_audio_enhancement_gain(void* handle);
+int aml_get_audio_enhancement_enable(void* handle);
+int aml_update_audio_channel_mask(void* handle, audio_channel_mask_t channel_mask);
 
 #endif /* _AML_AUDIO_ENHANCEMENT_H_ */

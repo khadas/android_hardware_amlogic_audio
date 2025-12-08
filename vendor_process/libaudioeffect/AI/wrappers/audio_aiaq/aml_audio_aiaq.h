@@ -18,10 +18,12 @@
 #ifndef _AI_AUDIO_PROCESS_H_
 #define _AI_AUDIO_PROCESS_H_
 
-struct audio_buffer_t;
+#include <stdint.h>
+#include <system/audio_effect.h>
+#include "aml_alsa_mixer.h"
+
 struct aml_audio_device;
 struct aml_mixer_handle;
-struct aml_native_postprocess;
 
 enum aiaq_cmd_e {
     AIAQ_CMD_DISABLE = 0,
@@ -31,13 +33,13 @@ enum aiaq_cmd_e {
     AIAQ_CMD_GRADUAL = 4,
 };
 
-int aml_open_ai_audio_module(struct aml_native_postprocess *native_postprocess, struct aml_mixer_handle* alsa_mixer);
+void *aml_aiaq_open_module(audio_config_base_t *audio_config, int channel_width, struct aml_mixer_handle* alsa_mixer);
 
-int aml_close_ai_audio_module(struct aml_native_postprocess *native_postprocess);
+int aml_aiaq_close_module(void *handle);
 
-int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *outBuf, audio_format_t format);
+int aml_aiaq_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *outBuf, audio_format_t format);
 
-int get_aml_ai_process_result(void *handle, float *score, int32_t *label);
+int aml_aiaq_get_process_result(void *handle);
 
-int aml_ai_audio_module_command(void *handle, int32_t cmdCode);
+int aml_aiaq_module_command(void *handle, int32_t cmdCode);
 #endif

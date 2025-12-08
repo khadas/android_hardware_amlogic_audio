@@ -101,8 +101,11 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         config->passthrough_Audio_Config = aml_get_jason_int_value("Passthrough_Audio_Config", 0);
         config->engineer_Mode_Audio_Config = aml_get_jason_int_value("Engineer_Mode_Audio_Config", 0);
         config->volume_eq_config = aml_get_jason_int_value("Effect_Volume_Eq_Config", 0);
+        config->ai_audio_config = aml_get_jason_int_value("Effect_Ai_Audio_Config", 0);
         config->ai_de_config = aml_get_jason_int_value("Effect_Ai_De_Config", 0);
         config->ai_aq_config = aml_get_jason_int_value("Effect_Ai_Aq_Config", 0);
+        config->ai_loudness_config = aml_get_jason_int_value("Effect_Ai_Loudness_Config", 0);
+        config->ai_vocal_isolate_config = aml_get_jason_int_value("Effect_Ai_Vocal_Isolate_Config", 0);
         config->sbr_spk_ott_hbr_same_tdm = aml_get_jason_int_value("SBR_Speaker_OTT_HBR_Same_TDM", 0);
         config->global_Mic_Device_Type = aml_get_jason_int_value("Global_Mic_Device_Type_Config", 0);
         config->vad_Switch_Audio_Config = aml_get_jason_int_value("VAD_Switch_Audio_Config", 0);
@@ -196,13 +199,25 @@ char * get_parameters_from_json_config(struct audio_board_config *board_config, 
         sprintf(temp_buf, "Effect_Volume_Eq_Config=%s",
              (board_config->volume_eq_config == 1 ? "1" : "0"));
         return strdup(temp_buf);
+    } else if (!strcmp(keys, "Effect_Ai_Audio_Config")) {
+        sprintf(temp_buf, "Effect_Ai_Audio_Config=%s",
+             (board_config->ai_audio_config == 1 ? "1" : "0"));
+        return strdup(temp_buf);
     } else if (!strcmp(keys, "Effect_Ai_De_Config")) {
         sprintf(temp_buf, "Effect_Ai_De_Config=%s",
-             (board_config->ai_de_config == 1 ? "1" : "0"));
+             ((board_config->ai_de_config == 1 && board_config->ai_audio_config == 1) ? "1" : "0"));
         return strdup(temp_buf);
     }  else if (!strcmp(keys, "Effect_Ai_Aq_Config")) {
         sprintf(temp_buf, "Effect_Ai_Aq_Config=%s",
-             (board_config->ai_aq_config == 1 ? "1" : "0"));
+             ((board_config->ai_aq_config == 1 && board_config->ai_audio_config == 1) ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Effect_Ai_Loudness_Config")) {
+        sprintf(temp_buf, "Effect_Ai_Loudness_Config=%s",
+             ((board_config->ai_loudness_config == 1 && board_config->ai_audio_config == 1) ? "1" : "0"));
+        return strdup(temp_buf);
+    } else if (!strcmp(keys, "Effect_Ai_Vocal_Isolate_Config")) {
+        sprintf(temp_buf, "Effect_Ai_Vocal_Isolate_Config=%s",
+             ((board_config->ai_vocal_isolate_config == 1 && board_config->ai_audio_config == 1) ? "1" : "0"));
         return strdup(temp_buf);
     } else if (!strcmp(keys, "Global_Mic_Device_Type_Config")) {
         sprintf(temp_buf, "Global_Mic_Device_Type_Config=%s",

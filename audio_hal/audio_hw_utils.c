@@ -1505,6 +1505,11 @@ int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
     struct aml_audio_device *adev = adev_get_handle();
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
     bool is_show_tuning_info = out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
+    int external_latency_ms = 0;
+
+    if (adev && adev->native_postprocess.external_audio_latency > 0) {
+        external_latency_ms = adev->native_postprocess.external_audio_latency;
+    }
 
     if (!ms12_enable && adev->is_netflix) {
         latency_ms = aml_audio_get_netflix_port_latency(aml_audio_device_get_single_device(devices), source_format, is_show_tuning_info);
@@ -1513,6 +1518,7 @@ int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
         }
         return latency_ms;
     }
+
     if (aml_audio_device_contains_out_arc(devices)) {
         if (is_eARC) {
             latency_ms = aml_audio_get_earc_latency_offset(source_format, is_show_tuning_info);
@@ -1527,6 +1533,7 @@ int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
     }
 
     out->flag_print_done = true;
+    latency_ms += external_latency_ms;
 
     return latency_ms;
 }

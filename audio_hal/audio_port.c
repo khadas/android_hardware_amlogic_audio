@@ -42,10 +42,10 @@
 #include "tv_private_object.h"
 #include "audio_hw_resource_mgr.h"
 #include "aml_audio_device_manager.h"
-#include "aml_audio_enhancement.h"
 #include "aml_hwmixer_manager.h"
 #include "aml_audio_command_worker.h"
 #include "audio_post_process.h"
+#include "aml_audio_ai_core.h"
 
 #ifdef ENABLE_AEC_APP
 #include "audio_aec.h"
@@ -926,6 +926,13 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
         aml_dump_audio_bitstreams("/data/vendor/audiohal/port_before_postprocess.raw", buffer, bytes);
     }
 
+    if (adev->board_config.ai_audio_config == 1) {
+        ret = aml_ai_audio_process(frames, src_cfg->channelCnt, src_cfg->format, src_cfg->channelMask, buffer);
+        if (ret < 0) {
+            AM_LOGE("aml_ai_audio_process failed");
+        }
+    }
+
     for (int dev = AML_AUDIO_OUT_DEV_TYPE_SPEAKER; dev < AML_AUDIO_OUT_DEV_TYPE_BUTT; dev++) {
         ret = aml_audio_check_and_realloc((void **)&port->vol_buf, &port->vol_buf_size, buffer_need_size);
         R_CHECK_RET(ret, "alloc vol_buf size:%d fail", bytes);
@@ -1038,28 +1045,17 @@ static ssize_t output_port_stereo_post_process(output_port *port, void *buffer, 
     struct audioCfg *target_cfg = &port->cfg;
     struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
     int frames = bytes / src_cfg->frame_size;
+    int32_t ret = 0;
 
     if (get_debug_value(AML_DUMP_AUDIOHAL_TV) || get_port_dump_enable(DUMP_OUTPUT_PORT_PROCESS)) {
         aml_dump_audio_bitstreams("/data/vendor/audiohal/port_before_postprocess.raw", buf16, bytes);
     }
 
-    if (adev->aml_pcm_record_delay.aloop_write_enable) {
-        pcm_record_delay_t *pcm_record = &adev->aml_pcm_record_delay;
-        pcm_record->channel_width = 2;
-        pcm_record->channel_mask = AUDIO_CHANNEL_OUT_STEREO;
-        pcm_record->format = target_cfg->format;
-        aml_audio_aloop_write(pcm_record, buffer, bytes);
-        aml_audio_data_delay(pcm_record, buffer, bytes);
-    }
-
-    if (adev->native_postprocess.audio_enhancment_handle) {
-        aml_audio_enhancement_module_t *pAudioEnhancementModule = adev->native_postprocess.audio_enhancment_handle;
-        audio_buffer_t in_buf;
-        audio_buffer_t out_buf;
-        in_buf.frameCount =  out_buf.frameCount = frames;
-        in_buf.raw = out_buf.raw = buffer;
-        pAudioEnhancementModule->channel_width = 2;
-        aml_audio_enhancement_module_process(adev->native_postprocess.audio_enhancment_handle, &in_buf, &out_buf);
+    if (adev->board_config.ai_audio_config == 1) {
+        ret = aml_ai_audio_process(frames, src_cfg->channelCnt, src_cfg->format, src_cfg->channelMask, buffer);
+        if (ret < 0) {
+            AM_LOGE("aml_ai_audio_process failed");
+        }
     }
 
     //aidl_audio_post_process(&adev->native_postprocess, buffer, frames, src_cfg->format);

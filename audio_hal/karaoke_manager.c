@@ -396,21 +396,6 @@ static ssize_t mic_data_output(struct kara_manager *kara, void *main_buffer, siz
             read_buff = out_buff; //the last out buffer is the next input buffer
             if (!aml_audio_resample_process(kara->resample_handle, read_buff, after_process_size)) {
                 after_process_size = kara->resample_handle->resample_size;
-                if (after_process_size <= kara->buf_len) {
-                    // use kara->buf for saving data after resample contract
-                    out_buff = kara->buf;
-                } else {
-                    // use conversion_buffer for saving data after resample expand
-                    if (after_process_size > in->conversion_buffer_size) {
-                        in->conversion_buffer = aml_audio_realloc(in->conversion_buffer, after_process_size);
-                        if (!in->conversion_buffer) {
-                            AM_LOGE("resample conversion_buffer malloc error");
-                            return -1;
-                        }
-                        in->conversion_buffer_size = after_process_size;
-                    }
-                    out_buff = in->conversion_buffer;
-                }
                 // use ring buffer because resample handle different length each time
                 ring_buffer_write(&kara->resample_buffer, (unsigned char *)kara->resample_handle->resample_buffer,
                                   kara->resample_handle->resample_size, UNCOVER_WRITE);
@@ -422,6 +407,21 @@ static ssize_t mic_data_output(struct kara_manager *kara, void *main_buffer, siz
                 enum pcm_format out_format = aml_pcm_format_from_audio_format(kara->mixout_config.format);
                 int out_sample_size = pcm_format_to_bits(out_format) / 8;
                 int single_bytes = mixout_bytes * in_sample_size / out_sample_size;
+                if (single_bytes <= kara->buf_len) {
+                    // use kara->buf for saving data after resample contract
+                    out_buff = kara->buf;
+                } else {
+                    // use conversion_buffer for saving data after resample expand
+                    if (single_bytes > in->conversion_buffer_size) {
+                        in->conversion_buffer = aml_audio_realloc(in->conversion_buffer, single_bytes);
+                        if (!in->conversion_buffer) {
+                            AM_LOGE("resample conversion_buffer malloc error");
+                            return -1;
+                        }
+                        in->conversion_buffer_size = single_bytes;
+                    }
+                    out_buff = in->conversion_buffer;
+                }
                 if (get_buffer_read_space(&kara->resample_buffer) >= single_bytes) {
                     ring_buffer_read(&kara->resample_buffer, out_buff, single_bytes);
                     //memcpy(out_buff, kara->resample_handle->resample_buffer, kara->resample_handle->resample_size);

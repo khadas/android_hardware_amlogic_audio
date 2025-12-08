@@ -47,6 +47,7 @@
 #include "audio_data_process.h"
 #include "aml_audio_device_manager.h"
 #include "aml_audio_command_worker.h"
+#include "aml_audio_ai_core.h"
 
 static bool aml_nonms12_stream_speed_process(struct aml_stream_out *aml_out,
     void *in_buffer, int in_bytes,
@@ -628,6 +629,15 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                                 }
                             }
 #endif
+                            if (adev->board_config.ai_audio_config == 1) {
+                                // AI process
+                                out_frames = out_buf.bytes / audio_bytes_per_sample(out_buf.format) / dec_pcm_data->data_ch;
+                                ret = aml_ai_audio_process(
+                                    out_frames, dec_pcm_data->data_ch, out_buf.format, data_info.channel_mask, out_buf.data);
+                                if (ret != 0) {
+                                    AM_LOGE("aml_ai_audio_process failed, ret=%d", ret);
+                                }
+                            }
                             ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, out_buf.data, out_buf.bytes, &data_info);
                         }
                     }

@@ -14,7 +14,7 @@
 * limitations under the License.
 */
 
-#define LOG_TAG "aml_audio_enhancement"
+#define LOG_TAG "[AUDIO_AI][Wrapper] aml_audio_enhancement"
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -24,7 +24,6 @@
 #include <dlfcn.h>
 #include <cutils/log.h>
 
-#include "audio_post_process.h"
 #include "aml_ringbuffer.h"
 #include "aml_audio_enhancement.h"
 #include "audio_hw_utils.h"
@@ -34,7 +33,7 @@
 
 #define STEREO_PROCESS_CHANNEL_LAYOUT               (0x3)   // L/R channel
 #define MULTICH_PROCESS_CHANNEL_LAYOUT              (0x4)   // center channel
-#define MAX_AUDIO_ENHANCEMENT_CHANNEL               (10)    // max support channel
+#define MAX_AUDIO_ENHANCEMENT_CHANNEL               (10)     // max support channel
 #define AUDIO_ENHANCEMENT_FRAMECOUNT                (512)   // Unit: frames, 10.667ms
 
 //############ IVA Audio Enhancement library APIs #############//
@@ -175,13 +174,15 @@ static int aml_audio_enhancement_deinit(aml_audio_enhancement_module_t *pAudioEn
     return 0;
 }
 
-int aml_open_audio_enhancement_module(struct aml_native_postprocess *native_postprocess, audio_config_base_t *audio_config)
+void * aml_open_audio_enhancement_module(audio_config_base_t *audio_config, int channel_width)
 {
+    ALOGD("%s, channel_width %d", __func__, channel_width);
+
     /* only support 48K 16 or 32bit audio processing */
-    if (!native_postprocess || !audio_config || audio_config->sample_rate != 48000 ||
+    if (!audio_config || audio_config->sample_rate != 48000 ||
         (audio_config->format != AUDIO_FORMAT_PCM_32_BIT && audio_config->format != AUDIO_FORMAT_PCM_16_BIT)) {
-        ALOGE("%s() invalid param(%p sampleRate:%d format:%x) for audio enhancement", __func__, native_postprocess, audio_config->sample_rate, audio_config->format);
-        return -1;
+        ALOGE("%s() invalid param(sampleRate:%d format:%x) for audio enhancement", __func__, audio_config->sample_rate, audio_config->format);
+        return NULL;
     }
 
     aml_audio_enhancement_module_t *pAudioEnhancementModule = NULL;
@@ -193,7 +194,7 @@ int aml_open_audio_enhancement_module(struct aml_native_postprocess *native_post
     pAudioEnhancementModule = (aml_audio_enhancement_module_t *)calloc(1, sizeof(aml_audio_enhancement_module_t));
     if (!pAudioEnhancementModule) {
         ALOGE("%s malloc error", __func__);
-        return -ENOMEM;
+        return NULL;
     }
 
     memcpy(&pAudioEnhancementModule->audio_config, audio_config, sizeof(audio_config_base_t));
@@ -220,7 +221,7 @@ int aml_open_audio_enhancement_module(struct aml_native_postprocess *native_post
     if (ret < 0) {
         free(pAudioEnhancementModule);
         pAudioEnhancementModule = NULL;
-        return -1;
+        return NULL;
     }
 
     for (i = 0; i < MAX_AUDIO_ENHANCEMENT_INSTANCE; i++) {
@@ -256,13 +257,11 @@ int aml_open_audio_enhancement_module(struct aml_native_postprocess *native_post
         goto iva_audio_enhancement_open_exit;
     }
 
-    pAudioEnhancementModule->channel_width = 2;
-    pAudioEnhancementModule->channel_mask = AUDIO_CHANNEL_OUT_STEREO;
+    pAudioEnhancementModule->channel_width = channel_width;
+    pAudioEnhancementModule->channel_mask = audio_config->channel_mask;
     pAudioEnhancementModule->processed_channel_layout = STEREO_PROCESS_CHANNEL_LAYOUT;
-    native_postprocess->audio_enhancment_handle = pAudioEnhancementModule;
     ALOGI("%s() exit, ret = %d", __func__, ret);
-
-    return 0;
+    return (void *)pAudioEnhancementModule;
 
 iva_audio_enhancement_open_exit:
     if (pAudioEnhancementModule) {
@@ -270,40 +269,41 @@ iva_audio_enhancement_open_exit:
     }
 
     ALOGI("%s() exit, ret = %d", __func__, ret);
-    return ret;
+    return NULL;
 }
 
-int aml_close_audio_enhancement_module(struct aml_native_postprocess *native_postprocess)
+int aml_close_audio_enhancement_module(void *handle)
 {
     ALOGD("%s, enter", __func__);
-    if (!native_postprocess || !native_postprocess->audio_enhancment_handle) {
+    if (!handle) {
         ALOGE("%s() invalid param for audio enhancement", __func__);
         return -1;
     }
 
-    aml_audio_enhancement_module_t *pAudioEnhancementModule = (aml_audio_enhancement_module_t *)native_postprocess->audio_enhancment_handle;
+    aml_audio_enhancement_module_t *pAudioEnhancementModule = (aml_audio_enhancement_module_t *)handle;
     aml_audio_enhancement_deinit(pAudioEnhancementModule);
 
     return 0;
 }
 
-int aml_set_audio_enhancement_enable(struct aml_native_postprocess *native_postprocess, bool enable)
+int aml_set_audio_enhancement_enable(void *handle, bool enable)
 {
     ALOGD("%s, set %s", __func__, (enable == 1) ? "enable":"disable");
-    if (!native_postprocess || !native_postprocess->audio_enhancment_handle) {
+    if (!handle) {
         ALOGE("%s() invalid param for audio enhancement", __func__);
         return -1;
     }
 
-    aml_audio_enhancement_module_t *pAudioEnhancementModule = (aml_audio_enhancement_module_t *)native_postprocess->audio_enhancment_handle;
+    aml_audio_enhancement_module_t *pAudioEnhancementModule = (aml_audio_enhancement_module_t *)handle;
     audio_enhancement_libraries_context_t *pstIvaEnhancementHandle = &pAudioEnhancementModule->iva_enhancement_handle;
     pAudioEnhancementModule->audio_enhancement_enable = enable;
     if (enable) {
         ring_buffer_reset(&pAudioEnhancementModule->input_rbuffer);
         ring_buffer_reset(&pAudioEnhancementModule->output_rbuffer);
     } else {
-        aml_set_audio_enhancement_gain(native_postprocess, 0);
+        aml_set_audio_enhancement_gain(handle, 0);
     }
+
     if (pstIvaEnhancementHandle) {
         for (int i = 0; i < MAX_AUDIO_ENHANCEMENT_INSTANCE; i++) {
             if (pstIvaEnhancementHandle->nnans_imple[i] && pstIvaEnhancementHandle->iva_enable) {
@@ -315,31 +315,31 @@ int aml_set_audio_enhancement_enable(struct aml_native_postprocess *native_postp
     return 0;
 }
 
-int aml_update_audio_channel_mask(struct aml_native_postprocess *native_postprocess, audio_channel_mask_t channel_mask)
+int aml_update_audio_channel_mask(void *handle, audio_channel_mask_t channel_mask)
 {
-    ALOGV("%s, channel_mask: %x ", __func__, channel_mask);
-    if (!native_postprocess || !native_postprocess->audio_enhancment_handle) {
+    ALOGD("%s, channel_mask: %x ", __func__, channel_mask);
+    if (!handle) {
         ALOGE("%s() invalid param for audio enhancement", __func__);
         return -1;
     }
 
-    aml_audio_enhancement_module_t *pAudioEnhancementModule = (aml_audio_enhancement_module_t *)native_postprocess->audio_enhancment_handle;
+    aml_audio_enhancement_module_t *pAudioEnhancementModule = (aml_audio_enhancement_module_t *)handle;
     pAudioEnhancementModule->channel_mask = channel_mask;
 
     return 0;
 }
 
-int aml_set_audio_enhancement_gain(struct aml_native_postprocess *native_postprocess, int gain_db)
+int aml_set_audio_enhancement_gain(void *handle, int gain_db)
 {
     int dialog_gain = gain_db;
     float background_gain = 1.0;
 
-    if (!native_postprocess || !native_postprocess->audio_enhancment_handle) {
+    if (!handle) {
         ALOGE("%s() invalid param for audio enhancement", __func__);
         return -1;
     }
 
-    aml_audio_enhancement_module_t *pAudioEnhancementModule = (aml_audio_enhancement_module_t *)native_postprocess->audio_enhancment_handle;
+    aml_audio_enhancement_module_t *pAudioEnhancementModule = (aml_audio_enhancement_module_t *)handle;
     audio_enhancement_libraries_context_t *pstIvaEnhancementHandle = &pAudioEnhancementModule->iva_enhancement_handle;
     switch (dialog_gain) {
         case 1:
@@ -375,27 +375,27 @@ int aml_set_audio_enhancement_gain(struct aml_native_postprocess *native_postpro
     return 0;
 }
 
-int aml_get_audio_enhancement_gain(struct aml_native_postprocess *native_postprocess)
+int aml_get_audio_enhancement_gain(void *handle)
 {
     ALOGV("%s, enter", __func__);
-    if (!native_postprocess || !native_postprocess->audio_enhancment_handle) {
+    if (!handle) {
         ALOGE("%s() invalid param for audio enhancement", __func__);
         return -1;
     }
 
-    aml_audio_enhancement_module_t *pAudioEnhancementModule = (aml_audio_enhancement_module_t *)native_postprocess->audio_enhancment_handle;
+    aml_audio_enhancement_module_t *pAudioEnhancementModule = (aml_audio_enhancement_module_t *)handle;
     return pAudioEnhancementModule->audio_enhancement_gain;
 }
 
-int aml_get_audio_enhancement_enable(struct aml_native_postprocess *native_postprocess)
+int aml_get_audio_enhancement_enable(void*handle)
 {
     ALOGV("%s, enter", __func__);
-    if (!native_postprocess || !native_postprocess->audio_enhancment_handle) {
+    if (!handle) {
         ALOGE("%s() invalid param for audio enhancement", __func__);
         return -1;
     }
 
-    aml_audio_enhancement_module_t *pAudioEnhancementModule = (aml_audio_enhancement_module_t *)native_postprocess->audio_enhancment_handle;
+    aml_audio_enhancement_module_t *pAudioEnhancementModule = (aml_audio_enhancement_module_t *)handle;
     return pAudioEnhancementModule->audio_enhancement_enable;
 }
 
@@ -439,18 +439,13 @@ int aml_audio_enhancement_module_process(void *handle, audio_buffer_t *inBuf, au
     audio_channel_mask_t channel_mask = pAudioEnhancementModule->channel_mask;
     int processed_channel_layout = pAudioEnhancementModule->processed_channel_layout;
 
-    if (channel_mask != pAudioEnhancementModule->audio_config.channel_mask) {
-        if (channel_mask == AUDIO_CHANNEL_OUT_STEREO) {
-            pAudioEnhancementModule->processed_channel_layout = STEREO_PROCESS_CHANNEL_LAYOUT;
-        } else {
-            pAudioEnhancementModule->processed_channel_layout = MULTICH_PROCESS_CHANNEL_LAYOUT;
-        }
-        processed_channel_layout = pAudioEnhancementModule->processed_channel_layout;
-        ALOGI("channel mask is changed from 0x%x to 0x%x, processed channel layout %x",
-            pAudioEnhancementModule->audio_config.channel_mask, pAudioEnhancementModule->channel_mask, processed_channel_layout);
-
-        pAudioEnhancementModule->audio_config.channel_mask = pAudioEnhancementModule->channel_mask;
+    // if (channel_mask != pAudioEnhancementModule->audio_config.channel_mask) {
+    if (channel_mask == AUDIO_CHANNEL_OUT_STEREO) {
+        pAudioEnhancementModule->processed_channel_layout = STEREO_PROCESS_CHANNEL_LAYOUT;
+    } else {
+        pAudioEnhancementModule->processed_channel_layout = MULTICH_PROCESS_CHANNEL_LAYOUT;
     }
+    processed_channel_layout = pAudioEnhancementModule->processed_channel_layout;
 
     if (get_buffer_write_space(input_rbuffer) < src_data_bytes + process_byte) {
         if (ring_buffer_realloc(input_rbuffer, (src_data_bytes + process_byte) * 2) < 0) {
@@ -493,6 +488,7 @@ int aml_audio_enhancement_module_process(void *handle, audio_buffer_t *inBuf, au
 
                     t_audio_enhancement_input.int_samples = (int *)pAudioEnhancementModule->input_samples;
                     t_audio_enhancement_output.int_samples = (int *)pAudioEnhancementModule->output_samples;
+
                     pstIvaEnhancementHandle->iva_process_int32(pstIvaEnhancementHandle->nnans_imple[n],
                         &t_audio_enhancement_input, &t_audio_enhancement_output);
 
@@ -518,6 +514,7 @@ int aml_audio_enhancement_module_process(void *handle, audio_buffer_t *inBuf, au
 
                     t_audio_enhancement_input.samples = (short *)pAudioEnhancementModule->input_samples;
                     t_audio_enhancement_output.samples = (short *)pAudioEnhancementModule->output_samples;
+
                     pstIvaEnhancementHandle->iva_process(pstIvaEnhancementHandle->nnans_imple[n],
                         &t_audio_enhancement_input, &t_audio_enhancement_output);
 
@@ -545,4 +542,3 @@ int aml_audio_enhancement_module_process(void *handle, audio_buffer_t *inBuf, au
 
     return 0;
 }
-

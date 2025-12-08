@@ -33,6 +33,7 @@
 #include "aml_audio_ms12_sync.h"
 #include "audio_hw_resource_mgr.h"
 #include "aml_audio_device_manager.h"
+#include "aml_audio_ai_core.h"
 
 #define MS12_OUTPUT_5_1_DDP "vendor.media.audio.ms12.output.5_1_ddp"
 //Table 4: Delay in number of samples for each node at 48 kHz
@@ -703,6 +704,11 @@ static int get_ms12_nontunnel_latency_offset(enum OUT_PORT port
     struct aml_audio_device *adev = adev_get_handle();
     bool dap_enable = is_audio_postprocessing_add_dolbyms12_dap(adev);
     bool virtual_bass_enable = get_ms12_dap_virtual_bass_enable();
+    int external_latency_ms = 0;
+
+    if (adev && adev->native_postprocess.external_audio_latency > 0) {
+        external_latency_ms = adev->native_postprocess.external_audio_latency;
+    }
 
     if (is_netflix) {
         input_latency_ms  = get_ms12_netflix_nontunnel_input_latency(input_format, is_show_tuning_info);
@@ -725,11 +731,13 @@ static int get_ms12_nontunnel_latency_offset(enum OUT_PORT port
         }
         port_latency_ms   = get_ms12_port_latency(port, output_format, is_eARC, is_tunnel, optical_format, is_show_tuning_info);
     }
-    latency_ms = input_latency_ms + output_latency_ms + port_latency_ms + sound_effect_latency_ms;
+
+    latency_ms = input_latency_ms + output_latency_ms + port_latency_ms + sound_effect_latency_ms + external_latency_ms;
     if (is_show_tuning_info) {
-        ALOGI("%s total latency =%d ms in=%d ms out=%d ms port=%d ms sound_effect=%d ms", __func__,
-            latency_ms, input_latency_ms, output_latency_ms, port_latency_ms, sound_effect_latency_ms);
+        ALOGI("%s total latency =%d ms in=%d ms out=%d ms port=%d ms sound_effect=%d ms external latency=%d ms", __func__,
+            latency_ms, input_latency_ms, output_latency_ms, port_latency_ms, sound_effect_latency_ms, external_latency_ms);
     }
+
     return latency_ms;
 }
 
@@ -773,7 +781,11 @@ static int get_ms12_tunnel_latency_offset(enum OUT_PORT port
     struct aml_audio_device *adev = adev_get_handle();
     bool dap_enable = is_audio_postprocessing_add_dolbyms12_dap(adev);
     bool virtual_bass_enable = get_ms12_dap_virtual_bass_enable();
+    int external_latency_ms = 0;
 
+    if (adev && adev->native_postprocess.external_audio_latency > 0) {
+        external_latency_ms = adev->native_postprocess.external_audio_latency;
+    }
 
     //ALOGD("%s  prot:%d, is_netflix:%d, input_format:0x%x, output_format:0x%x", __func__,
     //            port, is_netflix, input_format, output_format);
@@ -806,11 +818,13 @@ static int get_ms12_tunnel_latency_offset(enum OUT_PORT port
         }
         port_latency_ms   = get_ms12_port_latency(port, output_format, is_eARC, is_tunnel, optical_format, is_show_tuning_info);
     }
-    latency_ms = input_latency_ms + output_latency_ms + port_latency_ms + sound_effect_latency_ms;
+
+    latency_ms = input_latency_ms + output_latency_ms + port_latency_ms + sound_effect_latency_ms + external_latency_ms;
     if (is_show_tuning_info)  {
-        ALOGI("%s total latency =%d ms in=%d ms out=%d ms(is output ddp_atmos %d) port=%d ms sound_effect=%d ms", __func__,
-            latency_ms, input_latency_ms, output_latency_ms, is_output_ddp_atmos, port_latency_ms, sound_effect_latency_ms);
+        ALOGI("%s total latency =%d ms in=%d ms out=%d ms(is output ddp_atmos %d) port=%d ms sound_effect=%d ms external latency=%d ms", __func__,
+            latency_ms, input_latency_ms, output_latency_ms, is_output_ddp_atmos, port_latency_ms, sound_effect_latency_ms, external_latency_ms);
     }
+
     return latency_ms;
 }
 
@@ -1106,8 +1120,9 @@ int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream)
 
     latency_frames = tuning_delay + atmos_tuning_delay + bypass_delay - video_delay + hdrv_delay + hdmi_delay;
 
-    if (adev->aml_pcm_record_delay.aloop_write_enable) {
-        latency_frames += adev->aml_pcm_record_delay.delay_in_ms * 48;
+    if (aml_ai_audio_get_enable(AML_AI_TYPE_ALOOP)) {
+        AmlAiValues delay = aml_ai_audio_get_param(AML_AI_TYPE_ALOOP, ALOOP_RECORD_DELAY);
+        latency_frames += delay.value * 48;
     }
 
     if (is_show_tuning_info) {
@@ -1345,6 +1360,11 @@ static int get_nonms12_tunnel_latency_offset(enum OUT_PORT port
     int port_latency_ms = 0;
     int is_dv = getprop_bool(MS12_OUTPUT_5_1_DDP); /* suppose that Dolby Vision is under test */
     struct aml_audio_device *adev = adev_get_handle();
+    int external_latency_ms = 0;
+
+    if (adev && adev->native_postprocess.external_audio_latency > 0) {
+        external_latency_ms = adev->native_postprocess.external_audio_latency;
+    }
 
     if (is_netflix) {
         input_latency_ms  = get_nonms12_netflix_tunnel_input_latency(input_format, input_channel_count, platform_type, is_show_tuning_info);
@@ -1366,15 +1386,16 @@ static int get_nonms12_tunnel_latency_offset(enum OUT_PORT port
         }
     }
 
-    latency_ms = input_latency_ms + output_latency_ms + port_latency_ms;
+    latency_ms = input_latency_ms + output_latency_ms + port_latency_ms + external_latency_ms;
 
-    if (adev->aml_pcm_record_delay.aloop_write_enable) {
-        latency_ms += adev->aml_pcm_record_delay.delay_in_ms;
+    if (aml_ai_audio_get_enable(AML_AI_TYPE_ALOOP)) {
+        AmlAiValues delay = aml_ai_audio_get_param(AML_AI_TYPE_ALOOP, ALOOP_RECORD_DELAY);
+        latency_ms += delay.value;
     }
 
     if (is_show_tuning_info) {
-        ALOGI("%s total latency =%d, ms in=%d ms out=%d ms(is output ddp_atmos %d) port=%d ms", __func__,
-           latency_ms, input_latency_ms, output_latency_ms, is_output_ddp_atmos, port_latency_ms);
+        ALOGI("%s total latency =%d, ms in=%d ms out=%d ms(is output ddp_atmos %d) port=%d ms external latency=%d ms", __func__,
+            latency_ms, input_latency_ms, output_latency_ms, is_output_ddp_atmos, port_latency_ms, external_latency_ms);
     }
 
     return latency_ms;

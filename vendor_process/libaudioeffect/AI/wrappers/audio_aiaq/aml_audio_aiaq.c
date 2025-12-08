@@ -14,7 +14,7 @@
 * limitations under the License.
 */
 
-#define LOG_TAG "audio_hw_process_effect_aiaq"
+#define LOG_TAG "[AUDIO_AI][Wrapper] audio_hw_process_effect_aiaq"
 //#define LOG_NDEBUG 0
 
 #include <stdlib.h>
@@ -37,7 +37,7 @@
 #include "iva.h"
 #include "iva_scene.h"
 #include "iva_scene_common.h"
-#include "aml_ai_audio.h"
+#include "aml_audio_aiaq.h"
 #include "aml_android_utils.h"
 #include "aml_alsa_mixer.h"
 #include "audio_post_process.h"
@@ -59,7 +59,7 @@ IVA AI lib required condition:
 #define AI_SCENE_POST_USED_SIZE 3
 #define AI_SCENE_POST_HOP_SIZE 1
 #define AI_SCENE_CLASS_MODE 1
-#define ENABLE_ACR_DATA_DUMP 1
+#define AUDIO_AIAQ_DUMP_PATH   "/data/vendor/audiohal/aiaq_in.pcm"
 
 struct audio_config_base DEFAULT_TARGET_CONFIG = {
     .sample_rate = 16000,
@@ -103,7 +103,7 @@ enum buffer_status_e {
 typedef struct buffer_info {
     uint8_t *start;
     size_t bytes;
-    size_t capcity;
+    size_t capacity;
     int status;
 } buffer_info;
 
@@ -125,7 +125,7 @@ struct aml_ai_audio_module {
     //using process buffer if source config != target config
     void *process_buffer;
     uint32_t process_data_size;
-    uint32_t process_buffer_capcity;
+    uint32_t process_buffer_capacity;
     uint32_t frameCount;
     //Using buffer queue manager buffer list
     struct simple_buffer_queue bufQueue;
@@ -157,7 +157,6 @@ static int iva_libraries_open(struct ai_audio_libraries_context *aiLibContext, c
 static int iva_class_init(struct ai_audio_libraries_context *aiLibContext);
 static int iva_class_deinit(struct ai_audio_libraries_context *aiLibContext);
 static int iva_libraries_close(struct ai_audio_libraries_context *aiLibContext);
-static int aml_ai_audio_dump_data(const char *path, const void *buf, size_t bytes);
 //Buffer Queue APIs
 static int init_buf_queue(struct simple_buffer_queue* queue, int length);
 static void deinit_buf_queue(struct simple_buffer_queue* queue);
@@ -182,7 +181,7 @@ Data pipe:
     2) path2:
         - inBuf -> outBuf
 */
-int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *outBuf, audio_format_t format)
+int aml_aiaq_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *outBuf, audio_format_t format)
 {
     struct aml_ai_audio_module *aiModule;
     struct ai_audio_libraries_context *aiLibContext;
@@ -218,10 +217,10 @@ int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *ou
     if (aiModule->source_config.format != aiModule->target_config.format) {
         uint32_t dest_frame_size = audio_bytes_per_sample(aiModule->target_config.format) * src_channels;
         int req_buf_size = dest_frame_size * frameCount;
-        if (aiModule->process_buffer_capcity < req_buf_size) {
+        if (aiModule->process_buffer_capacity < req_buf_size) {
             void *tmp_addr = aml_audio_realloc(aiModule->process_buffer, req_buf_size);
             aiModule->process_buffer = tmp_addr;
-            aiModule->process_buffer_capcity = req_buf_size;
+            aiModule->process_buffer_capacity = req_buf_size;
             ALOGD("%s() realloc addr:%p bytes:%d for Format Convert",__func__, tmp_addr, req_buf_size);
         }
 
@@ -244,10 +243,10 @@ int aml_ai_audio_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *ou
     if (src_channels != dest_channels) {
         uint32_t dest_sample_bytes = audio_bytes_per_sample(aiModule->target_config.format);
         uint32_t req_buf_size = dest_channels * src_data_bytes / src_channels + 16;
-        if (aiModule->process_buffer_capcity < req_buf_size) {
+        if (aiModule->process_buffer_capacity < req_buf_size) {
             void *tmp_addr = aml_audio_realloc(aiModule->process_buffer, req_buf_size);
             aiModule->process_buffer = tmp_addr;
-            aiModule->process_buffer_capcity = req_buf_size;
+            aiModule->process_buffer_capacity = req_buf_size;
             ALOGD("%s() realloc addr:%p bytes:%d for Channel Convert",__func__, tmp_addr, req_buf_size);
         }
 
@@ -389,12 +388,10 @@ static void *iva_lib_thread_loop(void *arg)
             }
         }
 
-#ifdef ENABLE_ACR_DATA_DUMP
-        int enable_dump = (get_debug_value(AML_DUMP_AUDIOHAL_EFFECT) || aml_getprop_bool("vendor.media.audio_hal.ai.dump"));
-        if (enable_dump) {
-            aml_ai_audio_dump_data("/data/vendor/audiohal/ai_in.pcm", filledBuffer->start, filledBuffer->bytes);
+        if (get_debug_value(AML_DUMP_AUDIOHAL_EFFECT) || get_debug_value(AML_DUMP_AUDIOHAL_AIAUDIO)) {
+            aml_dump_audio_bitstreams(AUDIO_AIAQ_DUMP_PATH, filledBuffer->start, filledBuffer->bytes);
         }
-#endif
+
         pthread_mutex_lock(&aiModule->mutex);
         empty_buffer_l(filledBuffer);
         pthread_mutex_unlock(&aiModule->mutex);
@@ -448,28 +445,30 @@ static int update_ai_process_result(struct aml_ai_audio_module *module, float sc
 }
 
 //Get audio content recognition results
-int get_aml_ai_process_result(void *handle, float *score, int32_t *label)
+int aml_aiaq_get_process_result(void *handle)
 {
+    float score;
+    int32_t label;
     struct aml_ai_audio_module *aiModule = (struct aml_ai_audio_module *)handle;
     int ret = 0;
     int set_value = 0;
     if (!handle) {
-        *score = 0.0;
-        *label = -1;
+        score = 0.0;
+        label = -1;
         ret = -EINVAL;
     }
 
     if (!aiModule->acr_result_available) {
-        *score = 0.0;
-        *label = -1;
+        score = 0.0;
+        label = -1;
         ret = -1;
     } else {
-        *score = aiModule->aiResult.gradual_score;
-        *label = aiModule->aiResult.gradual_label;
+        score = aiModule->aiResult.gradual_score;
+        label = aiModule->aiResult.gradual_label;
     }
 
-    int16_t high = FLOAT_TO_INT16(*score);
-    int16_t low = (int16_t)*label;
+    int16_t high = FLOAT_TO_INT16(score);
+    int16_t low = (int16_t)label;
     set_value = (int32_t)(high << 16 | (low & 0xffff));
     ALOGV("%s() ret:%d set_value:%d gradual_label:%d gradual_score:%.4f", __func__, ret,
             set_value, (int16_t)(set_value & 0x0000FFFF), INT16_TO_FLOAT((int16_t)(set_value >> 16)));
@@ -512,7 +511,7 @@ static int aml_ai_audio_module_reset(__unused void *handle)
     return 0;
 }
 
-int aml_ai_audio_module_command(void *handle, int32_t cmdCode)
+int aml_aiaq_module_command(void *handle, int32_t cmdCode)
 {
     if (!handle) {
         return -EINVAL;
@@ -586,7 +585,7 @@ static int aml_ai_audio_module_init(struct aml_ai_audio_module *aiModule)
         temp->start = (uint8_t*)aml_audio_malloc(buffer_size);
         temp->bytes = 0;
         temp->status = BUFFER_IS_EMPTY;
-        temp->capcity = buffer_size;
+        temp->capacity = buffer_size;
     }
 
     //pthread env init
@@ -799,15 +798,6 @@ static int iva_libraries_close(struct ai_audio_libraries_context *aiLibContext)
     return 0;
 }
 
-static int aml_ai_audio_dump_data(const char *path, const void *buf, size_t bytes)
-{
-    if (!path) {
-        return -1;
-    }
-    aml_dump_audio_bitstreams(path, buf, bytes);
-    return 0;
-}
-
 //############ buffer control APIs #############//
 /*
 Function:
@@ -840,23 +830,23 @@ static buffer_info *get_free_buffer_l(struct aml_ai_audio_module *aiModule)
 }
 
 /*
-Function: fill one buffer util data size = .capcity
+Function: fill one buffer util data size = .capacity
 return:
     bytes copied from source buffer (data)
 */
 static size_t fill_buffer_l(buffer_info *buffer, uint8_t *data, size_t bytes)
 {
-    int request_bytes = buffer->capcity - buffer->bytes;
+    int request_bytes = buffer->capacity - buffer->bytes;
     if (request_bytes <= 0 || buffer->status == BUFFER_IS_BUSY || bytes == 0) {
-        ALOGE("%s() Error! capcity:%zu pading:%zu request:%d in_bytes:%zu status:%d", __func__,
-            buffer->capcity, buffer->bytes, request_bytes, bytes, buffer->status);
+        ALOGE("%s() Error! capacity:%zu pading:%zu request:%d in_bytes:%zu status:%d", __func__,
+            buffer->capacity, buffer->bytes, request_bytes, bytes, buffer->status);
         return bytes;
     }
 
     int copy_bytes = (request_bytes <= bytes ? request_bytes : bytes);
     memcpy(buffer->start + buffer->bytes, data, copy_bytes);
     buffer->bytes += copy_bytes;
-    if (buffer->bytes >= buffer->capcity) {
+    if (buffer->bytes >= buffer->capacity) {
         buffer->status = BUFFER_IS_BUSY;
     } else if(buffer->bytes > 0) {
         buffer->status = BUFFER_IS_PENDING;
@@ -953,20 +943,7 @@ static int pop_queue(struct simple_buffer_queue* queue, item_t* item)
     return 0;
 }
 
-/*
-Function: add AI module handle to post processor
-*/
-static int aml_add_ai_audio_handle(struct aml_native_postprocess *native_postprocess, void *handle)
-{
-    if (handle == NULL) {
-        return -EINVAL;
-    }
-
-    native_postprocess->ai_handle = handle;
-    return 0;
-}
-
-int aml_open_ai_audio_module(struct aml_native_postprocess *native_postprocess, struct aml_mixer_handle* alsa_mixer)
+void * aml_aiaq_open_module(audio_config_base_t *audio_config, int channel_width, struct aml_mixer_handle* alsa_mixer)
 {
     void *ai_handle;
     int ret;
@@ -979,32 +956,26 @@ int aml_open_ai_audio_module(struct aml_native_postprocess *native_postprocess, 
 
     aml_ai_audio_module_set_mixer_ctrl(ai_handle, alsa_mixer);
 
-    ret = aml_ai_audio_module_configure(ai_handle, 48000, 2/*Channel*/, native_postprocess->src_format);
+    ret = aml_ai_audio_module_configure(ai_handle, audio_config->sample_rate, channel_width /*Channel*/,
+                                        audio_config->format);
     if (ret < 0) {
         ALOGE("%s() configure ai fail", __func__);
         goto exit;
     }
 
-    ret = aml_add_ai_audio_handle(native_postprocess, ai_handle);
-    if (ret < 0) {
-        ALOGE("%s() add ai handle fail", __func__);
-        goto exit;
-    }
-
-    ret = aml_ai_audio_module_command(ai_handle, AIAQ_CMD_GRADUAL);
-    return ret;
+    ret = aml_aiaq_module_command(ai_handle, AIAQ_CMD_GRADUAL);
+    return ai_handle;
 exit:
     aml_ai_audio_module_release(ai_handle);
-    return ret;
+    return NULL;
 }
 
-int aml_close_ai_audio_module(struct aml_native_postprocess *native_postprocess)
+int aml_aiaq_close_module(void *handle)
 {
-    void *ai_handle = native_postprocess->ai_handle;
+    void *ai_handle = handle;
     if (ai_handle) {
-        aml_ai_audio_module_command(native_postprocess->ai_handle, AIAQ_CMD_DISABLE);
-        aml_ai_audio_module_release(native_postprocess->ai_handle);
-        native_postprocess->ai_handle = NULL;
+        aml_aiaq_module_command(ai_handle, AIAQ_CMD_DISABLE);
+        aml_ai_audio_module_release(ai_handle);
     }
     return 0;
 }

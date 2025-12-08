@@ -22,6 +22,7 @@
 #include <cutils/log.h>
 #include <tinyalsa/asoundlib.h>
 #include <cutils/properties.h>
+#include <sys/types.h>
 
 #include "audio_hw.h"
 #include "audio_eq_drc_compensation.h"
@@ -31,15 +32,15 @@
 #include "aml_EQ_param_gen.h"
 #include "aml_DRC_param_gen.h"
 #include "audio_post_process.h"
-#include "aml_ai_audio.h"
 #include "aml_audio_nonms12_render.h"
 #include "aml_peq.h"
-#include "aml_audio_enhancement.h"
 #include "dolby_lib_api.h"
 #include "alsa_device_parser.h"
 #include "aml_audio_command_worker.h"
 #include "aml_audio_aloop_record.h"
 #include "../vendor_process/libaudioeffect/Utility/LibAudioEffect.h"
+#include "aml_audio_ai_core.h"
+#include "aml_audio_ai_config.h"
 
 #undef  LOG_TAG
 #define LOG_TAG  "audio_hw_aq"
@@ -546,7 +547,7 @@ int eq_drc_release(struct eq_drc_data *pdata)
     return 0;
 }
 
-void get_AQ_parameters(const struct audio_hw_device *dev, char *temp_buf, const char *keys)
+int get_AQ_parameters(const struct audio_hw_device *dev, char *temp_buf, const char *keys)
 {
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
     int value = -1;
@@ -620,15 +621,40 @@ void get_AQ_parameters(const struct audio_hw_device *dev, char *temp_buf, const 
         sprintf(temp_buf, "aq_tuning_dap_enable=%d", value);
         goto exit;
     }
-    parm = strstr(keys, "ai_audio_result");
-    if (parm) {
-        float score;
-        int label;
-        int set_value = get_aml_ai_process_result(adev->native_postprocess.ai_handle, &score, &label);
-        sprintf(temp_buf, "aq_tuning:ai_audio_result=%d", set_value);
-        goto exit;
-    }
 
+    if (adev->board_config.ai_audio_config == 1) {
+        AmlAiValues ret_values;
+        parm = strstr(keys, "ai_audio_result");
+        if (parm) {
+            ret_values = aml_ai_audio_get_param(AML_AI_TYPE_AIAQ, AIAQ_RESULT);
+            sprintf(temp_buf, "aq_tuning:ai_audio_result=%d", ret_values.value);
+            goto exit;
+        }
+        parm = strstr(keys, "audio_enhancement_enable");
+        if (parm) {
+            ret_values = aml_ai_audio_get_param(AML_AI_TYPE_ENHANCEMENT, ENHANCEMENT_ENABLE);
+            sprintf(temp_buf, "audio_enhancement_enable=%d", ret_values.value);
+            goto exit;
+        }
+        parm = strstr(keys, "audio_enhancement_gain");
+        if (parm) {
+            ret_values = aml_ai_audio_get_param(AML_AI_TYPE_ENHANCEMENT, ENHANCEMENT_GAIN);
+            sprintf(temp_buf, "audio_enhancement_gain=%d", ret_values.value);
+            goto exit;
+        }
+        parm = strstr(keys, "audio_vocal_isolate_enable");
+        if (parm) {
+            ret_values = aml_ai_audio_get_param(AML_AI_TYPE_VOCAL_ISOLATE, VOCAL_ISOLATE_ENABLE);
+            sprintf(temp_buf, "audio_vocal_isolate_enable=%d", ret_values.value);
+            goto exit;
+        }
+        parm = strstr(keys, "audio_vocal_gain");
+        if (parm) {
+            ret_values = aml_ai_audio_get_param(AML_AI_TYPE_VOCAL_ISOLATE, VOCAL_ISOLATE_GAIN);
+            sprintf(temp_buf, "audio_vocal_gain=%f", ret_values.fvalue);
+            goto exit;
+        }
+    }
     //Source gain: atv, dtv, av, hdmi, media
     parm = strstr(keys, "aq_tuning_apre_atv");
     if (parm) {
@@ -661,9 +687,10 @@ void get_AQ_parameters(const struct audio_hw_device *dev, char *temp_buf, const 
         goto exit;
     }
 
+    return -1;
 exit:
     ALOGI("%s(), [%s]", __func__, temp_buf);
-    return;
+    return 0;
 }
 
 int aml_get_aed_default_master_volume(struct audio_hw_device *dev, int *master_vol)
@@ -966,35 +993,6 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
         goto exit;
     }
 
-    /* Audio AI AQ */
-    parm = strstr(value, "aiaq");
-    if (parm) {
-        parm += 4;
-        parm = strstr(value, "-enable");
-        if (parm) {
-            parm += 8;
-            int enable = 0;
-            sscanf(parm, "%d", &enable);
-            enable = enable ? 1 : 0;
-            bool aiaq_switch = adev->native_postprocess.aiaq_switch;
-            if (enable && (false == aiaq_switch)) {
-                if (aml_open_ai_audio_module(&adev->native_postprocess, &adev->alsa_mixer) < 0) {
-                    aml_close_ai_audio_module(&adev->native_postprocess);
-                } else {
-                    aml_ai_audio_module_command(adev->native_postprocess.ai_handle, AIAQ_CMD_ENABLE);
-                    adev->native_postprocess.aiaq_switch = true;
-                }
-            } else if (!enable && (true == aiaq_switch)) {
-                aml_ai_audio_module_command(adev->native_postprocess.ai_handle, AIAQ_CMD_DISABLE);
-                aml_close_ai_audio_module(&adev->native_postprocess);
-                adev->native_postprocess.aiaq_switch = false;
-            }
-            ALOGI("%s, UI set AIAQ enable = %d, last switch = %d, current enable: %d",
-                    __func__, enable, aiaq_switch, adev->native_postprocess.aiaq_switch);
-            goto exit;
-        }
-    }
-
     ret = str_parms_get_str(parms, "Effect_enable", value, sizeof(value));
     if (ret >= 0) {
         if (strncmp(value, "DAP_ON", 6) == 0) {
@@ -1089,69 +1087,194 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
         goto exit;
     }
 
-    /* audio enhancement control */
-    ret = str_parms_get_int(parms, "audio_enhancement_gain", &val);
-    if (ret >= 0) {
-        if (val < MIN_AUDIO_ENHANCEMENT_GAIN) {
-            val = MIN_AUDIO_ENHANCEMENT_GAIN;
-        } else if (val > MAX_AUDIO_ENHANCEMENT_GAIN) {
-            val = MAX_AUDIO_ENHANCEMENT_GAIN;
-        }
-        aml_set_audio_enhancement_gain(&adev->native_postprocess, val);
-        ALOGI("audio_enhancement level (low/middle/high): %d", val);
-        goto exit;
-    }
-
-    ret = str_parms_get_int(parms, "audio_enhancement_enable", &val);
-    if (ret >= 0) {
-        if (!adev->native_postprocess.audio_enhancment_handle) {
-            audio_config_base_t audio_config = {0};
-            audio_config.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
-            audio_config.sample_rate = 48000;
-            if (eDolbyMS12Lib == adev->dolby_lib_type) {
-                /* For ms12 callback, the audio format must 8 channel, float */
-                audio_config.format = AUDIO_FORMAT_PCM_32_BIT;
-            } else {
-                audio_config.format = get_primary_out_format(adev);
+    if (adev->board_config.ai_audio_config == 1) {
+        /* Audio AI AQ */
+        parm = strstr(value, "aiaq");
+        if (parm) {
+            parm += 4;
+            parm = strstr(value, "-enable");
+            if (parm) {
+                parm += 8;
+                int enable = 0;
+                sscanf(parm, "%d", &enable);
+                enable = enable ? 1 : 0;
+                if (false == aml_ai_audio_query_module(AML_AI_TYPE_AIAQ) && enable == 1) {
+                    AmlAiConfig ai_config;
+                    ai_config.samplerate = 48000;
+                    if (eDolbyMS12Lib == adev->dolby_lib_type) {
+                        /* For ms12 callback, the audio format must 8 or 10 channel, float */
+                        ai_config.format = AUDIO_FORMAT_PCM_FLOAT;
+                        ai_config.channels = 8;
+                    } else {
+                        ai_config.format = get_primary_out_format(adev);
+                        ai_config.channels = 2;
+                    }
+                    aml_ai_audio_open_module(ai_config, ai_config.channels, AML_AI_TYPE_AIAQ, &adev->alsa_mixer);
+                }
+                if (true == aml_ai_audio_query_module(AML_AI_TYPE_AIAQ)) {
+                    aml_ai_audio_set_enable(AML_AI_TYPE_AIAQ, enable);
+                }
+                goto exit;
             }
-            aml_open_audio_enhancement_module(&adev->native_postprocess, &audio_config);
-        }
-        aml_set_audio_enhancement_enable(&adev->native_postprocess, val);
-        ALOGI("audio_enhancement: %s\n", (val == 1) ? "enable":"disable");
-        goto exit;
-    }
-
-    /* This combining two functions for the command: */
-    /* 1) record real output PCM data 2) add delay (ms) to delay actual output. */
-    /* we can use record interface to record processed output data to user space to handle. */
-    /* at the same time we can add additional delay for the output. */
-
-    /* start to record with audio delay in ms (max 5000ms): "audio_pcm_record_enable=1,2000" */
-    /* start to record without audio delay: "audio_pcm_record_enable=1" */
-    /* stop to record: "audio_pcm_record_enable=0" */
-    /* debug command: param_set 0 "audio_pcm_record_enable=1,2000" */
-    /* debug command: tinycap file.wav -r 48000 -c 2 -p 512 -D 1 -d 1 */
-    ret = str_parms_get_str(parms, "audio_pcm_record_enable", value, sizeof(value));
-    if (ret >= 0) {
-        pcm_record_delay_t *pcm_record = &adev->aml_pcm_record_delay;
-        int record_enable = 0;
-        int delay_in_ms = 0;
-
-        sscanf(value,"%d,%d", &record_enable, &delay_in_ms);
-        if (record_enable) {
-            if (delay_in_ms > MAX_DELAY_TIME)
-                delay_in_ms = MAX_DELAY_TIME;
-            else if (delay_in_ms < 0)
-                delay_in_ms = 0;
-            aml_audio_aloop_open(pcm_record);
-        } else {
-            aml_audio_aloop_close(pcm_record);
-            delay_in_ms = 0;
         }
 
-        pcm_record->delay_in_ms = delay_in_ms;
-        ALOGI("audio_pcm_record_enable: %s, audio delay %dms\n", (record_enable == 1) ? "enable":"disable", delay_in_ms);
-        goto exit;
+        /* audio enhancement control */
+        ret = str_parms_get_int(parms, "audio_enhancement_gain", &val);
+        if (ret >= 0) {
+            if (val < MIN_AUDIO_ENHANCEMENT_GAIN) {
+                val = MIN_AUDIO_ENHANCEMENT_GAIN;
+            } else if (val > MAX_AUDIO_ENHANCEMENT_GAIN) {
+                val = MAX_AUDIO_ENHANCEMENT_GAIN;
+            }
+            AmlAiValues values;
+            values.value = val;
+            aml_ai_audio_set_param(AML_AI_TYPE_ENHANCEMENT, ENHANCEMENT_GAIN, values);
+            ALOGI("audio_enhancement level (low/middle/high): %d", val);
+            goto exit;
+        }
+
+        ret = str_parms_get_int(parms, "audio_enhancement_enable", &val);
+        if (ret >= 0) {
+            ALOGI("audio_enhancement: %s\n", (val == 1) ? "enable":"disable");
+            if (false == aml_ai_audio_query_module(AML_AI_TYPE_ENHANCEMENT) && val == 1) {
+                AmlAiConfig ai_config;
+                ai_config.samplerate = 48000;
+                if (eDolbyMS12Lib == adev->dolby_lib_type) {
+                    /* For ms12 callback, the audio format must 8 or 10 channel, float */
+                    ai_config.format = AUDIO_FORMAT_PCM_FLOAT;
+                    ai_config.channels = 8;
+                } else {
+                    ai_config.format = get_primary_out_format(adev);
+                    ai_config.channels = 2;
+                }
+                aml_ai_audio_open_module(ai_config, ai_config.channels, AML_AI_TYPE_ENHANCEMENT, NULL);
+            }
+            if (true == aml_ai_audio_query_module(AML_AI_TYPE_ENHANCEMENT)) {
+                aml_ai_audio_set_enable(AML_AI_TYPE_ENHANCEMENT, val);
+            }
+            goto exit;
+        }
+
+        /* This combining two functions for the command: */
+        /* 1) record real output PCM data 2) add delay (ms) to delay actual output. */
+        /* we can use record interface to record processed output data to user space to handle. */
+        /* at the same time we can add additional delay for the output. */
+
+        /* start to record with audio delay in ms (max 5000ms): "audio_pcm_record_enable=1,2000" */
+        /* start to record without audio delay: "audio_pcm_record_enable=1" */
+        /* stop to record: "audio_pcm_record_enable=0" */
+        /* debug command: param_set 0 "audio_pcm_record_enable=1,2000" */
+        /* debug command: tinycap file.wav -r 48000 -c 2 -p 512 -D 1 -d 1 */
+        ret = str_parms_get_str(parms, "audio_pcm_record_enable", value, sizeof(value));
+        if (ret >= 0) {
+            int record_enable = 0;
+            int delay_in_ms = 0;
+            aml_ai_audio_set_enable(AML_AI_TYPE_ALOOP, val);
+            sscanf(value,"%d,%d", &record_enable, &delay_in_ms);
+            if (false == aml_ai_audio_query_module(AML_AI_TYPE_ALOOP) && record_enable == 1) {
+                AmlAiConfig ai_config;
+                ai_config.samplerate = 48000;
+                if (eDolbyMS12Lib == adev->dolby_lib_type) {
+                    /* For ms12 callback, the audio format must 8 or 10 channel, float */
+                    ai_config.format = AUDIO_FORMAT_PCM_FLOAT;
+                    ai_config.channels = 8;
+                } else {
+                    ai_config.format = get_primary_out_format(adev);
+                    ai_config.channels = 2;
+                }
+                aml_ai_audio_open_module(ai_config, ai_config.channels, AML_AI_TYPE_ALOOP, NULL);
+            }
+            if (true == aml_ai_audio_query_module(AML_AI_TYPE_ALOOP)) {
+                aml_ai_audio_set_enable(AML_AI_TYPE_VOCAL_ISOLATE, val);
+                delay_in_ms = (delay_in_ms > MAX_DELAY_TIME) ? MAX_DELAY_TIME : delay_in_ms;
+                delay_in_ms = (record_enable == 0) ? 0 : delay_in_ms;
+                AmlAiValues values;
+                values.value = delay_in_ms;
+                aml_ai_audio_set_param(AML_AI_TYPE_ALOOP, ALOOP_RECORD_DELAY, values);
+                ALOGD("audio_pcm_record_enable: %s, audio delay %dms\n", (record_enable == 1) ? "enable":"disable", delay_in_ms);
+            }
+            goto exit;
+        }
+
+        /* debug command: param_set 0 "audio_vocal_isolate_enable=1" */
+        /* debug command: param_set 0 "audio_vocal_gain=0.5" */
+        ret = str_parms_get_int(parms, "audio_vocal_isolate_enable", &val);
+        if (ret >= 0) {
+            ALOGI("audio_vocal_isolate_enable: %s\n", (val == 1) ? "enable":"disable");
+            if (false == aml_ai_audio_query_module(AML_AI_TYPE_VOCAL_ISOLATE) && val == 1) {
+                AmlAiConfig ai_config;
+                ai_config.samplerate = 48000;
+                if (eDolbyMS12Lib == adev->dolby_lib_type) {
+                    /* For ms12 callback, the audio format must 8 or 10 channel, float */
+                    ai_config.format = AUDIO_FORMAT_PCM_FLOAT;
+                    ai_config.channels = 8;
+                } else {
+                    ai_config.format = get_primary_out_format(adev);
+                    ai_config.channels = 2;
+                }
+                aml_ai_audio_open_module(ai_config, ai_config.channels, AML_AI_TYPE_VOCAL_ISOLATE, NULL);
+            }
+            if (true == aml_ai_audio_query_module(AML_AI_TYPE_VOCAL_ISOLATE)) {
+                aml_ai_audio_set_enable(AML_AI_TYPE_VOCAL_ISOLATE, val);
+                adev->native_postprocess.external_audio_latency = (val == 1) ? 150 : 0;
+            }
+            goto exit;
+        }
+
+        ret = str_parms_get_str(parms, "audio_vocal_gain", value, sizeof(value));
+        if (ret >= 0) {
+            float vocal_gain = 0;
+            sscanf(value,"%f", &vocal_gain);
+            ALOGI("[%s] set vocal gain = %f", __func__, vocal_gain);
+            AmlAiValues values;
+            values.fvalue = vocal_gain;
+            aml_ai_audio_set_param(AML_AI_TYPE_VOCAL_ISOLATE, VOCAL_ISOLATE_GAIN, values);
+            goto exit;
+        }
+
+        ret = str_parms_get_int(parms, "hal_param_music_gain", &val);
+        if (ret >= 0) {
+            adev->native_postprocess.music_gain = val;
+            ALOGV("music gain: %ddB\n", adev->native_postprocess.music_gain/100);
+            AmlAiValues values;
+            values.value = val;
+            aml_ai_audio_set_param(AML_AI_TYPE_VOCAL_ISOLATE, VOCAL_ISOLATE_VOLUME_GAIN, values);
+            aml_ai_audio_set_param(AML_AI_TYPE_LOUDNESS, LOUDNESS_MUSIC_VOLUME, values);
+            goto exit;
+        }
+
+        ret = str_parms_get_int(parms, "audio_loudness_enable", &val);
+        if (ret >= 0) {
+            ALOGI("audio_loudness_enable: %s\n", (val == 1) ? "enable":"disable");
+            if (false == aml_ai_audio_query_module(AML_AI_TYPE_LOUDNESS) && val == 1) {
+                AmlAiConfig ai_config;
+                ai_config.samplerate = 48000;
+                if (eDolbyMS12Lib == adev->dolby_lib_type) {
+                    /* For ms12 callback, the audio format must 8 or 10 channel, float */
+                    ai_config.format = AUDIO_FORMAT_PCM_FLOAT;
+                    ai_config.channels = 8;
+                } else {
+                    ai_config.format = get_primary_out_format(adev);
+                    ai_config.channels = 2;
+                }
+                aml_ai_audio_open_module(ai_config, ai_config.channels, AML_AI_TYPE_LOUDNESS, NULL);
+            }
+            if (true == aml_ai_audio_query_module(AML_AI_TYPE_LOUDNESS)) {
+                aml_ai_audio_set_enable(AML_AI_TYPE_LOUDNESS, val);
+            }
+            goto exit;
+        }
+
+        ret = str_parms_get_str(parms, "audio_loudness_gain", value, sizeof(value));
+        if (ret >= 0) {
+            float loudness_gain = 0;
+            sscanf(value,"%f", &loudness_gain);
+            ALOGD("[%s] set loudness gain = %f", __func__, loudness_gain);
+            AmlAiValues values;
+            values.value = loudness_gain;
+            aml_ai_audio_set_param(AML_AI_TYPE_LOUDNESS, LOUDNESS_GAIN, values);
+            goto exit;
+        }
     }
 
     ret = str_parms_get_str(parms, "hal_param_device_mute_duration", value, sizeof(value));
@@ -1189,7 +1312,6 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
         }
         goto exit;
     }
-
 exit:
     return ret;
 }
