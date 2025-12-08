@@ -153,6 +153,13 @@ extern "C" int android_resample_init(android_resample_handle_t *handle,
     handle->resampler = (void *)resampler;
     handle->provider  = (void *)provider;
 
+    handle->output_buf_size = 512 * ch * sample_size;
+    handle->output_buf = aml_audio_calloc(1, handle->output_buf_size);
+    if (handle->output_buf == NULL) {
+        ALOGE("malloc output_buf failed\n");
+        return -1;
+    }
+
     ALOGI("%s input sr = %d, ch=%d, output sr = %d, audio_format_t = 0x%x\n",__func__, sr , ch, handle->output_sr, aformat);
     return 0;
 }
@@ -162,10 +169,11 @@ extern "C" int android_resample_read(android_resample_handle_t *handle, void *bu
 {
     size_t resampled_frame = 0;
     size_t resampled_size = 0;
-
+    int ret = -1;
     AudioResampler* resampler = NULL;
     Provider*       provider = NULL;
-
+    void*           out_buf = NULL;
+    int output_channels = 0;
     if (handle == NULL) {
         return -1;
     }
@@ -175,21 +183,65 @@ extern "C" int android_resample_read(android_resample_handle_t *handle, void *bu
 
     if (resampler) {
         size_t frame_size = handle->channels * audio_bytes_per_sample(handle->aformat);
-        size_t input_samples = in_size / audio_bytes_per_sample(handle->aformat);
+        size_t input_samples = in_size / frame_size;
+        size_t output_framesize = 0;
+        size_t out_size  = 0;
+
+        /*android resample always output stereo channels for mono input*/
+        if (handle->channels == 1) {
+            output_channels = 2;
+        } else {
+            output_channels = handle->channels;
+        }
+        if (handle->aformat == AUDIO_FORMAT_PCM_16_BIT) {
+            output_framesize = output_channels * sizeof(int32_t);
+        } else if (handle->aformat == AUDIO_FORMAT_PCM_32_BIT) {
+            output_framesize = output_channels * sizeof(float);
+        } else {
+            output_framesize = output_channels * sizeof(int32_t);
+        }
+
+        out_size = input_samples * output_framesize;
+        ret = aml_audio_check_and_realloc((void **)&handle->output_buf, &handle->output_buf_size, out_size);
+        if (ret != 0) {
+            ALOGE("%s alloc output_buf_size size:%zu fail", __func__, out_size);
+            return -1;
+        }
 
         /*must init the buf, otherwise it will cause noise*/
-        memset(buf, 0, in_size);
+        out_buf = handle->output_buf;
+        memset(out_buf, 0, handle->output_buf_size);
 
-        resampled_frame = resampler->resample((int32_t *)buf, (in_size / frame_size), provider);
+        resampled_frame = resampler->resample((int32_t *)out_buf, (in_size / frame_size), provider);
 
-        if (handle->aformat == AUDIO_FORMAT_PCM_16_BIT) {
-            memcpy_to_i16_from_q4_27(reinterpret_cast<int16_t*>(buf),
-                                 reinterpret_cast<int32_t*>(buf),
-                                 resampled_frame * handle->channels);
-        } else if (handle->aformat == AUDIO_FORMAT_PCM_32_BIT) {
-            memcpy_to_i32_from_float(reinterpret_cast<int32_t*>(buf),
-                                 reinterpret_cast<float*>(buf),
-                                 resampled_frame * handle->channels);
+        if (handle->channels != 1) {
+            if (handle->aformat == AUDIO_FORMAT_PCM_16_BIT) {
+                memcpy_to_i16_from_q4_27(reinterpret_cast<int16_t*>(buf),
+                                     reinterpret_cast<int32_t*>(out_buf),
+                                     resampled_frame * handle->channels);
+            } else if (handle->aformat == AUDIO_FORMAT_PCM_32_BIT) {
+                memcpy_to_i32_from_float(reinterpret_cast<int32_t*>(buf),
+                                     reinterpret_cast<float*>(out_buf),
+                                     resampled_frame * handle->channels);
+            }
+        } else {
+            if (handle->aformat == AUDIO_FORMAT_PCM_16_BIT) {
+                /*2ch q4_27 --> 2ch int16_t*/
+                memcpy_to_i16_from_q4_27(reinterpret_cast<int16_t*>(out_buf),
+                                     reinterpret_cast<int32_t*>(out_buf),
+                                     resampled_frame * 2);
+                /*stereo to mono*/
+                downmix_to_mono_i16_from_stereo_i16(reinterpret_cast<int16_t*>(buf), reinterpret_cast<int16_t*>(out_buf), resampled_frame);
+
+            } else if (handle->aformat == AUDIO_FORMAT_PCM_32_BIT) {
+                /*stereo to mono*/
+                downmix_to_mono_float_from_stereo_float(reinterpret_cast<float*>(out_buf), reinterpret_cast<float*>(out_buf), resampled_frame);
+                /*1ch float --> 1ch int32_t*/
+                memcpy_to_i32_from_float(reinterpret_cast<int32_t*>(buf),
+                                     reinterpret_cast<float*>(out_buf),
+                                     resampled_frame * 1);
+            }
+
         }
 
         resampled_size = resampled_frame * frame_size;
@@ -220,6 +272,11 @@ extern "C" int android_resample_release(android_resample_handle_t *handle)
     if (provider) {
         delete provider;
         provider = NULL;
+    }
+
+    if (handle->output_buf) {
+        aml_audio_free(handle->output_buf);
+        handle->output_buf = NULL;
     }
 
     ALOGI("%s done\n",__func__);

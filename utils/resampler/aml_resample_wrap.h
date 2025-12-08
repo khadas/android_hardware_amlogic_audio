@@ -32,6 +32,8 @@ typedef struct android_resample_handle {
     ring_buffer_t ring_buf;
     void *resampler;
     void *provider;
+    void *output_buf;
+    size_t output_buf_size;
     audio_format_t aformat;
     void *convert_buf;
     unsigned int convert_buf_size;
