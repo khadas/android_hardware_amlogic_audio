@@ -1799,7 +1799,7 @@ bool is_ms12_passthrough(struct audio_stream_out *stream) {
          * only the optical_format >= hal_internal_format, we can do passthrough,
          * otherwise we need do some convert
          */
-        && ((adev->sink_format >= aml_out->hal_internal_format) || is_bypass_truehd)) {
+        && ((adev->optical_format >= aml_out->hal_internal_format) || is_bypass_truehd)) {
         if (aml_out->hal_internal_format == AUDIO_FORMAT_E_AC3 ||
             aml_out->hal_internal_format == AUDIO_FORMAT_AC3) {
             /*current we only support 48k ddp/dd bypass*/
