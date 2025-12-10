@@ -1284,6 +1284,7 @@ int set_tv_source_switch_parameters(struct audio_hw_device *dev, struct str_parm
                             pAudPatchTmp->sinks[0].ext.device.type,
                             PATCH_TYPE_TV,
                             &pAudPatchTmp->id);
+            patch_manager->update_src_gain = true;
             if (ret) {
                 char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
                 AM_LOGE("create patch failed, cur out dev:%s.",
