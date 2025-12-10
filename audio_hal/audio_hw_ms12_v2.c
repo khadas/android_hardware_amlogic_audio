@@ -2237,6 +2237,7 @@ MAIN_INPUT:
                         aml_ms12_decoder_getparameter(ms12, ms12_dec, MS12_CODEC_PARAMETER_CODEC_BUFFER_FRAME, &ms12_codecbuf_delay1, sizeof(int));
                         aml_ms12_main_decoder_process(ms12, ms12_dec);
                         aml_ms12_decoder_getparameter(ms12, ms12_dec, MS12_CODEC_PARAMETER_CODEC_BUFFER_FRAME, &ms12_codecbuf_delay2, sizeof(int));
+
                         if (adev->debug_flag >= 2)
                             ALOGI("%s line %d ms12_codecbuf_delay START %d ms12_codecbuf_delay END %d", __func__, __LINE__, ms12_codecbuf_delay1, ms12_codecbuf_delay2);
                         aml_ms12_decoder_getparameter(ms12, ms12_dec, MS12_CODEC_PARAMETER_MAIN_CONSUMED, &ms12_dec->ms12_main_consume_bytes, sizeof(uint64_t));
@@ -3182,6 +3183,7 @@ static int dolby_mat_encoder_process(struct aml_audio_device *adev, struct dolby
     int offset = 0;
     unsigned char *pbuf = (unsigned char *)buffer;
     struct bitstream_out_desc *bitstream_out = &ms12->bitstream_out[BITSTREAM_OUTPUT_A];
+    int bitstream_delay_ms = 0;
 
     while (offset < bytes) {
         ret = dolby_ms12_mat_encoder_process
@@ -3212,13 +3214,36 @@ static int dolby_mat_encoder_process(struct aml_audio_device *adev, struct dolby
 
         /* when (mat encoder output data(mat_enc_out_bytes) not 0), send them to alsa */
         if (ms12->mat_enc_out_bytes) {
+
+            if (bitstream_out->is_restart)
+            /*insert some data to avoid passthrough underrun*/
+            {
+                int insert_ms = property_get_int32("vendor.media.audio.truehd.insert_ms", 0);
+                int insert_bytes = insert_ms * (192 * 2 * 8);
+                void *zero = aml_audio_calloc(1, insert_bytes);
+                ALOGI("%s insert ms=%d bytes=%d", __func__, insert_ms, insert_bytes);
+                if (zero == NULL) {
+                    ALOGE("%s:%d, aml_audio_calloc fail ",__func__, __LINE__);
+                    return -1;
+                }
+                aml_audio_spdifout_process(bitstream_out->spdifout_handle, zero, insert_bytes);
+                aml_audio_free(zero);
+                bitstream_out->is_restart = false;
+            }
+
             endian16_convert(ms12->mat_enc_out_buffer, ms12->mat_enc_out_bytes);
             pthread_mutex_lock(&adev->bitstream_lock);
             aml_audio_spdifout_process
                         (bitstream_out->spdifout_handle
                         , ms12->mat_enc_out_buffer
                         , ms12->mat_enc_out_bytes);
+
+            bitstream_delay_ms = aml_audio_spdifout_get_delay(bitstream_out->spdifout_handle);
             pthread_mutex_unlock(&adev->bitstream_lock);
+            if (adev->debug_flag) {
+                ALOGI("%s delay=%d", __func__, bitstream_delay_ms);
+            }
+
             /*
              * usage to dump the IEC61937 within MAT(TrueHD inside):
              *        setenforce 0
@@ -3356,47 +3381,53 @@ int dolby_truehd_bypass_process(struct audio_stream_out *stream, void *buffer, s
          * get the IEC61937 format audio data by the mat encoder, and write it to hardware.
          */
         if (ms12->mat_enc_handle && buffer && bytes) {
-            int parser_offset = 0;
-            int parser_consumed = 0;
-            unsigned char *pbuf = (unsigned char *)buffer;
             void *frame_buffer = NULL;
             int frame_buffer_size = 0;
-            while (parser_offset < bytes) {
-                /*truehd parser: Split the data into individual access units*/
-                ret = aml_truehd_parser_process(
-                    ms12_dec->truehd_parser_handle
-                    , (const unsigned char *)(pbuf + parser_offset)
-                    , (bytes - parser_offset)
-                    , &parser_consumed
-                    , &frame_buffer
-                    , &frame_buffer_size);
-                /*parse fail or not enough data.*/
-                if (ret < 0) {
-                    ALOGE("[%s:%d] parse fail or not enough data! ret = %d", __func__, __LINE__, ret);
-                    break;
-                }
-                if (ms12->mat_enc_debug_enable) {
-                    ALOGI("[%s:%d] bytes %zu, parser_offset %d, parser_consumed %d, mlp access unit length %d\n",
-                       __func__, __LINE__ , bytes, parser_offset, parser_consumed, frame_buffer_size);
+            int written_bytes = 0;
+            int total_consumed = 0;
+            unsigned char *pbuf = (unsigned char *)buffer;
+
+            while (total_consumed < bytes) {
+                /*add all the data first*/
+                written_bytes = aml_truehd_parser_add_data(ms12_dec->truehd_parser_handle, (const unsigned char *)buffer + total_consumed, bytes - total_consumed);
+                total_consumed += written_bytes;
+
+                if (adev->debug_flag) {
+                    ALOGI("%s aml_truehd_parser_add_data = %d total_consumed=%d", __func__, written_bytes, total_consumed);
                 }
 
-                /* update the parser_offset with the parser_consumed */
-                parser_offset += parser_consumed;
+                while (1) {
+                    /*truehd parser: Split the data into individual access units*/
+                    ret = aml_truehd_parser_process(ms12_dec->truehd_parser_handle, &frame_buffer, &frame_buffer_size);
 
-                //Arriving here indicates that frame_buffer already includes one access unit.
-                if (frame_buffer && (frame_buffer_size > 0)) {
-                    if (get_ms12_dump_enable(DUMP_MS12_OUTPUT_BITSTREAM_MAT_WI_MLP)) {
-                        dump_ms12_output_data(frame_buffer, frame_buffer_size, AML_PARSED_TRUEHD_FILE);
+                    if (adev->debug_flag) {
+                        ALOGI("%s ret=%d frame size=%d", __func__, ret, frame_buffer_size);
                     }
-                    int nbytes_matenc_consumed = 0;
-                    ret = dolby_mat_encoder_process(adev, ms12, frame_buffer, frame_buffer_size, &nbytes_matenc_consumed);
 
-                    if (ret) {
-                        ALOGE("[%s:%d] mat enc error! ret %d, nbytes_matenc_consumed %d\n", __func__, __LINE__ , ret, nbytes_matenc_consumed);
-                        continue;
+                    /*parse fail or not enough data.*/
+                    if (ret < 0) {
+                        ALOGV("[%s:%d] parse fail or not enough data! ret = %d", __func__, __LINE__, ret);
+                        break;
                     }
-                }
 
+                    //Arriving here indicates that frame_buffer already includes one access unit.
+                    if (frame_buffer && (frame_buffer_size > 0)) {
+                        if (get_ms12_dump_enable(DUMP_MS12_OUTPUT_BITSTREAM_MAT_WI_MLP)) {
+                            dump_ms12_output_data(frame_buffer, frame_buffer_size, AML_PARSED_TRUEHD_FILE);
+                        }
+
+                        int nbytes_matenc_consumed = 0;
+                        ret = dolby_mat_encoder_process(adev, ms12, frame_buffer, frame_buffer_size, &nbytes_matenc_consumed);
+                        /*the truehd data has been consumed, let parser consume it*/
+                        aml_truehd_parser_acknowledge(ms12_dec->truehd_parser_handle, frame_buffer_size);
+
+                        if (ret) {
+                            ALOGE("[%s:%d] mat enc error! ret %d, nbytes_matenc_consumed %d\n", __func__, __LINE__ , ret, nbytes_matenc_consumed);
+                            continue;
+                        }
+                    }
+
+                }
             }
         }
     }
@@ -6167,11 +6198,15 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     aml_volume_shaper_enable_debug(&aml_out->volume_shaper, get_debug_value(AML_DEBUG_AUDIOHAL_VOLUME_SHAPER) != 0 ? true : false);
     aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_PROCESS, ms12_process_callback, (void *)stream);
 
+
     aml_ac3_parser_open(&ms12_dec->ac3_parser_handle, NULL);
     aml_ac3_parser_open(&ms12_dec->info_ac3_parser_handle, NULL);
-    aml_truehd_parser_open(&ms12_dec->truehd_parser_handle);
+    if (hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD) {
+        aml_truehd_parser_open(&ms12_dec->truehd_parser_handle);
+    }
     aml_spdif_decoder_open(&ms12_dec->spdif_dec_handle, NULL);
     aml_spdif_decoder_open(&ms12_dec->info_spdif_dec_handle, NULL);
+
     aml_ms12_bypass_open(&ms12_dec->ms12_bypass_handle);
 
     adev->focus_ms12_stream = aml_out;
@@ -6382,6 +6417,11 @@ int dolby_ms12_main_flush(struct audio_stream_out *stream) {
     if (ms12_dec->ms12_bypass_handle) {
         aml_ms12_bypass_reset(ms12_dec->ms12_bypass_handle);
     }
+
+    if (ms12_dec->truehd_parser_handle) {
+        aml_truehd_parser_reset(ms12_dec->truehd_parser_handle);
+    }
+
     ms12_dec->last_post_buffer_frame = 0;
 
     pthread_mutex_unlock(&ms12_dec->main_lock);

@@ -22,15 +22,13 @@
 
 int aml_truehd_parser_open(void **pparser_handle);
 int aml_truehd_parser_close(void *parser_handle);
-int aml_truehd_parser_process(
-    void *parser_handle
-    , const void *buffer
-    , int32_t numBytes
-    , int32_t *used_size
-    , void **output_buf
-    , int32_t *out_size);
+int aml_truehd_parser_add_data(void *parser_handle, const void *in_buffer, int32_t numBytes);
 
-int aml_truehd_parser_reset(void *parser_handle);
+int aml_truehd_parser_process(void *parser_handle, void **output_buf, int32_t *out_size);
+
+void aml_truehd_parser_acknowledge(void *parser_handle, int32_t size);
+
+void aml_truehd_parser_reset(void *parser_handle);
 
 
 #endif

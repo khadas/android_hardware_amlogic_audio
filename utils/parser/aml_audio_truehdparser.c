@@ -13,265 +13,197 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#define LOG_TAG "audio_truehd_parser"
-//#define LOG_NDEBUG 0
 
+#define LOG_TAG "audio_truehd_parser"
 #include <stdlib.h>
 #include <string.h>
 #include <cutils/log.h>
-#include <system/audio.h>
 #include "aml_audio_truehdparser.h"
 #include "aml_malloc_debug.h"
 #include "aml_dump_debug.h"
 
-#define MLP_HEADER_SIZE   (32)  //4+28  check_nibble + access_unit_length + input_timing + major_sync_info ,and the SMPTE timestamp should have already been discarded in ffmpeg:mlp_parse.
-#define MAJOR_SYNC_HEADER (8)   //check_nibble + access_unit_length + input_timing + format_sync.
-
-/*  32-bit Format sync word in MLP/TrueHD major sync  */
-#define FORMAT_SYNC_FBA  0xf8726fba
-#define FORMAT_SYNC_FBB  0xf8726fbb
-
-#define MAX_ACCESS_UNIT_LENGTH_BYTES        (8190) //0XFFF*2
-
-#define GET_4BYTE_VALUE(ptr) ((uint32_t)((uint8_t*)(ptr))[3] | \
-                             ((uint32_t)((uint8_t*)(ptr))[2] << 8) | \
-                             ((uint32_t)((uint8_t*)(ptr))[1] << 16) | \
-                             ((uint32_t)((uint8_t*)(ptr))[0] << 24))
+/* * MLP/TrueHD Access Unit specification:
+ * Max AU size is 0xFFF words = 8190 bytes.
+ * We use a larger buffer to hold multiple frames and handle sync searching.
+ */
+#define MAX_AU_SIZE          (8190)
+#define INTERNAL_BUF_SIZE    (MAX_AU_SIZE * 8)
 
 enum PARSER_STATE {
-    PARSER_SYNCING,
-    PARSER_SYNCED,
+    PARSER_SYNCING = 0,
+    PARSER_SYNCED  = 1,
 };
 
 struct aml_truehd_parser {
-    void * buf;
-    int32_t buf_size;
-    int32_t buf_remain;
-    uint32_t status;
+    uint8_t *buf;          /* Internal linear buffer */
+    int32_t buf_remain;    /* Total valid data bytes currently in buffer */
+    uint32_t status;       /* Sync status: 0 for SYNCING, 1 for SYNCED */
 };
 
-int aml_truehd_parser_open(void **pparser_handle)
-{
-    struct aml_truehd_parser *aml_parser_handle = NULL;
+/**
+ * Open the TrueHD parser.
+ * Allocates handle and internal buffer.
+ */
+int aml_truehd_parser_open(void **pparser_handle) {
+    struct aml_truehd_parser *handle = (struct aml_truehd_parser *)aml_audio_calloc(1, sizeof(struct aml_truehd_parser));
+    if (!handle) return -1;
 
-    aml_parser_handle = (struct aml_truehd_parser *)aml_audio_calloc(1, sizeof(struct aml_truehd_parser));
-    if (aml_parser_handle == NULL) {
-        ALOGE("%s handle error", __func__);
-        goto error;
+    handle->buf = (uint8_t *)aml_audio_calloc(1, INTERNAL_BUF_SIZE);
+    if (!handle->buf) {
+        free(handle);
+        return -1;
     }
 
-    aml_parser_handle->buf_size   = MAX_ACCESS_UNIT_LENGTH_BYTES;
-    aml_parser_handle->buf        = aml_audio_calloc(1, MAX_ACCESS_UNIT_LENGTH_BYTES);
-    if (aml_parser_handle->buf == NULL) {
-        ALOGE("%s data buffer error", __func__);
-        aml_audio_free(aml_parser_handle);
-        aml_parser_handle = NULL;
-        goto error;
-    }
-    aml_parser_handle->status     = PARSER_SYNCING;
-    aml_parser_handle->buf_remain = 0;
-    *pparser_handle = aml_parser_handle;
-    ALOGI("%s exit =%p", __func__, aml_parser_handle);
-    return 0;
-error:
-    *pparser_handle = NULL;
-    ALOGE("%s error", __func__);
-    return -1;
-}
-int aml_truehd_parser_close(void *parser_handle)
-{
-    struct aml_truehd_parser *aml_parser_handle = (struct aml_truehd_parser *)parser_handle;
-
-    if (aml_parser_handle) {
-        if (aml_parser_handle->buf) {
-            aml_audio_free(aml_parser_handle->buf);
-        }
-        aml_audio_free(aml_parser_handle);
-    }
-    ALOGI("%s exit", __func__);
+    handle->buf_remain = 0;
+    handle->status = PARSER_SYNCING;
+    *pparser_handle = handle;
     return 0;
 }
 
-int aml_truehd_parser_reset(void *parser_handle)
-{
-    struct aml_truehd_parser *aml_parser_handle = (struct aml_truehd_parser *)parser_handle;
 
-    if (aml_parser_handle) {
-        aml_parser_handle->status = PARSER_SYNCING;
-        aml_parser_handle->buf_remain = 0;
-    }
-    ALOGI("%s exit", __func__);
-    return 0;
-}
-
-static int mlp_get_first_access_unit_offset(
-    const unsigned char *frameBuf
-    , int length)
-{
-    for (int i = 0; i < (length - 7); i++) {
-        if (frameBuf[i + 4] == 0xF8 && frameBuf[i + 5] == 0x72 && frameBuf[i + 6] == 0x6F && (frameBuf[i + 7] == 0xBA || frameBuf[i + 7] == 0xBB)) {
-            return i;
-        }
-    }
-    return -1;
-
-}
-
-int aml_truehd_parser_process(
-    void *parser_handle
-    , const void *in_buffer
-    , int32_t numBytes
-    , int32_t *used_size
-    , void **output_buf
-    , int32_t *out_size)
-{
-    struct aml_truehd_parser *aml_parser_handle = (struct aml_truehd_parser *)parser_handle;
-    uint8_t *buffer = (uint8_t *)in_buffer;
-    uint8_t *parser_buf = NULL;
-    int32_t sync_word_offset = -1;
-    int32_t buf_left = 0;
-    int32_t buf_offset = 0;
-    int32_t need_size = 0;
-
-    int32_t ret = 0;
-    int32_t data_valid = 0;
-    int32_t frame_size = 0;
-    int32_t format_sync;
-
-    if (aml_parser_handle == NULL) {
-        ALOGE("error aml_parser_handle is NULL");
-        goto error;
-    }
-
-    parser_buf = aml_parser_handle->buf;
-    buf_left   = numBytes;
-
-    ALOGV("%s input buf size=%d status=%d", __func__, numBytes, aml_parser_handle->status);
-
-    /*1.if status == PARSER_SYNCING, start to find the first AU which carried the major sync.
-        if find, set status == PARSER_SYNCED
-      2.if status == PARSER_SYNCED, start to read the next AU, this au length will be directly
-        treated as a single decoding unit.*/
-
-    /*we need at least MLP_HEADER_SIZE bytes*/
-    if (aml_parser_handle->buf_remain < MLP_HEADER_SIZE) {
-        need_size = MLP_HEADER_SIZE - aml_parser_handle->buf_remain;
-        /*input data is not enough, just copy to internal buf*/
-        if (buf_left < need_size) {
-            memcpy(parser_buf + aml_parser_handle->buf_remain, buffer + buf_offset, buf_left);
-            aml_parser_handle->buf_remain += buf_left;
-            goto exit;
-        }
-        /*make sure the remain buf has MLP_HEADER_SIZE bytes*/
-        memcpy(parser_buf + aml_parser_handle->buf_remain, buffer + buf_offset, need_size);
-        aml_parser_handle->buf_remain += need_size;
-        buf_offset += need_size;
-        buf_left   = numBytes - buf_offset;
-
-    }
-
-    if (aml_parser_handle->status == PARSER_SYNCING) {
-        sync_word_offset = -1;
-
-        while (sync_word_offset < 0) {
-            sync_word_offset = mlp_get_first_access_unit_offset(   //find format sync 0xf8726fba/0xf6726fbb
-                (const unsigned char *)parser_buf, aml_parser_handle->buf_remain);
-
-            ALOGI("[%s:%d] sync_word_offset %d 0x%x 0x%x 0x%x 0x%x",__func__, __LINE__, sync_word_offset,\
-                parser_buf[sync_word_offset+4], parser_buf[sync_word_offset+5], parser_buf[sync_word_offset+6], parser_buf[sync_word_offset+7]);
-
-            /*if we don't find the header in period bytes, move the last 7 bytes to header*/
-            if (sync_word_offset < 0) {
-                memmove(parser_buf, parser_buf + aml_parser_handle->buf_remain - MAJOR_SYNC_HEADER + 1, MAJOR_SYNC_HEADER);
-                aml_parser_handle->buf_remain = MAJOR_SYNC_HEADER -1;
-                need_size = MLP_HEADER_SIZE - aml_parser_handle->buf_remain;
-                /*input data is not enough, just copy to internal buf*/
-                if (buf_left < need_size) {
-                    memcpy(parser_buf + aml_parser_handle->buf_remain, buffer + buf_offset, buf_left);
-                    aml_parser_handle->buf_remain += buf_left;
-                    /*don't find the header, and there is no enough data*/
-                    goto exit;
-                }
-                /*make the buf has MLP_HEADER_SIZE bytes*/
-                memcpy(parser_buf + aml_parser_handle->buf_remain, buffer + buf_offset, need_size);
-                aml_parser_handle->buf_remain += need_size;
-                buf_offset += need_size;
-                buf_left = numBytes - buf_offset;
-            } else {
-                aml_parser_handle->status = PARSER_SYNCED;
-                break;
-            }
-        }
-
-        data_valid = aml_parser_handle->buf_remain - sync_word_offset;
-        if (data_valid <= 0) {
-            ALOGE("[%s:%d] TrueHD data error!", __FUNCTION__, __LINE__);
-            goto error;
-        }
-
-        /*move the header to the beginning of buf*/
-        if (sync_word_offset != 0) {
-            memmove(parser_buf, parser_buf + sync_word_offset, data_valid);
-        }
-        aml_parser_handle->buf_remain = data_valid;
-    }
-
-    //get assess unit length (unit: byte)
-
-    frame_size = (((parser_buf[0] << 8) | parser_buf[1]) & 0xfff) * 2;
-    if (frame_size > MAX_ACCESS_UNIT_LENGTH_BYTES) {
-        ALOGE("[%s:%d] au length(%d) is invalid, and exceeds the maximum value(%d)\n", __func__, __LINE__, frame_size, MAX_ACCESS_UNIT_LENGTH_BYTES);
-        goto error;
-    }
-    format_sync = GET_4BYTE_VALUE((parser_buf + 4));
-    if (get_debug_value(AML_DEBUG_AUDIOHAL_MATENC)) {
-        ALOGI("[%s:%d] access_unit_length = %d, format_sync = 0x%x\n", __func__, __LINE__, frame_size, format_sync);
-    }
-
-    /*we have a complete payload*/
-    if (frame_size >= 0 && aml_parser_handle->buf_remain >= 0 &&
-        (aml_parser_handle->buf_remain + buf_left) >= frame_size) {
-        need_size = frame_size - (aml_parser_handle->buf_remain);
-        if (frame_size >= aml_parser_handle->buf_remain) {
-            memcpy(parser_buf + aml_parser_handle->buf_remain, buffer + buf_offset, need_size);
-            buf_offset += need_size;
-            buf_left = numBytes - buf_offset;
-
-            *output_buf = (void*)(parser_buf);
-            *out_size   = frame_size;
-            *used_size  = buf_offset;
-            aml_parser_handle->buf_remain = 0;
-        } else {
-            /*internal buf has more data than framesize, we only need part of it*/
-            *output_buf = (void*)(parser_buf);
-            *out_size   = frame_size;
-            aml_parser_handle->buf_remain = -need_size;
-            *used_size  = buf_offset + need_size;
-            if (*used_size <= 0) {
-                ALOGE("%s wrong used size =%d", __func__, *used_size);
-                goto error;
-            }
-        }
-        ALOGV("framesize = %d, used size= %d, buf_remain = %d", frame_size, buf_offset, aml_parser_handle->buf_remain);
+/**
+ * Internal helper to consume data from the beginning of the buffer.
+ * Shifts the remaining data to the front using memmove.
+ */
+static void consume_buffer(struct aml_truehd_parser *handle, int32_t size) {
+    if (size <= 0) return;
+    if (size >= handle->buf_remain) {
+        handle->buf_remain = 0;
     } else {
-        memcpy(parser_buf + aml_parser_handle->buf_remain, buffer + buf_offset, buf_left);
-        aml_parser_handle->buf_remain += buf_left;
-        ALOGV("framesize =%d, buf_remain=%d, ", frame_size, aml_parser_handle->buf_remain);
-        goto exit;
+        memmove(handle->buf, handle->buf + size, handle->buf_remain - size);
+        handle->buf_remain -= size;
+    }
+}
+
+/**
+ * API: Add raw bytes to parser's internal buffer.
+ * Caller should push all received data here.
+ * Returns the number of bytes actually accepted.
+ */
+int aml_truehd_parser_add_data(void *parser_handle, const void *in_buffer, int32_t numBytes) {
+    struct aml_truehd_parser *handle = (struct aml_truehd_parser *)parser_handle;
+    if (!in_buffer || numBytes <= 0) return 0;
+
+    int32_t free_space = INTERNAL_BUF_SIZE - handle->buf_remain;
+    int32_t copy_now = (numBytes < free_space) ? numBytes : free_space;
+
+    if (copy_now < numBytes) {
+        ALOGE("Parser buffer overflow! Discarding %d bytes", numBytes - copy_now);
     }
 
-    return 0;
-error:
-    *output_buf = NULL;
-    *out_size   = 0;
-    *used_size = numBytes;
-    aml_parser_handle->buf_remain = 0;
-    aml_parser_handle->status = PARSER_SYNCING;
-    return AML_PARSE_RETURN_TYPE_FAIL;
-exit:
-    *output_buf = NULL;
-    *out_size   = 0;
-    *used_size = numBytes;
-    return AML_PARSE_RETURN_TYPE_CACHE_DATA;
-
+    memcpy(handle->buf + handle->buf_remain, in_buffer, copy_now);
+    handle->buf_remain += copy_now;
+    return copy_now;
 }
+
+/**
+ * API: Pull a complete frame from the buffer.
+ * Returns 0 if a frame is found, -1 otherwise.
+ * output_buf points to the internal buffer; do not free it.
+ */
+int aml_truehd_parser_process(
+    void *parser_handle,
+    void **output_buf,
+    int32_t *out_size)
+{
+    struct aml_truehd_parser *handle = (struct aml_truehd_parser *)parser_handle;
+    *output_buf = NULL;
+    *out_size = 0;
+
+    /* Need at least 8 bytes to check AU header and Major Sync */
+    while (handle->buf_remain >= 8) {
+        if (handle->status == PARSER_SYNCING) {
+            int32_t sync_offset = -1;
+            /* * Search for Major Sync word (0xF8 72 6F BA/BB).
+             * According to MLP spec, sync word starts at the 5th byte (index 4) of an AU.
+             */
+            for (int32_t i = 4; i <= (handle->buf_remain - 4); i++) {
+                if (handle->buf[i] == 0xF8 && handle->buf[i+1] == 0x72 &&
+                    handle->buf[i+2] == 0x6F && (handle->buf[i+3] & 0xFE) == 0xBA) {
+                    sync_offset = i;
+                    break;
+                }
+            }
+
+            if (sync_offset >= 4) {
+                /* Found Major Sync. Backtrack 4 bytes to find AU Header. */
+                consume_buffer(handle, sync_offset - 4);
+                handle->status = PARSER_SYNCED;
+            } else {
+                /* * Sync not found. Keep last 7 bytes to avoid splitting a sync word across calls.
+                 * Discard the rest.
+                 */
+                consume_buffer(handle, handle->buf_remain - 7);
+                return -1;
+            }
+        }
+
+        if (handle->status == PARSER_SYNCED) {
+            /* * Read 12-bit AU length.
+             * Length is in words (16-bit), so multiply by 2 for bytes.
+             */
+            int32_t frame_size = (((handle->buf[0] << 8) | handle->buf[1]) & 0xFFF) * 2;
+
+            if (frame_size < 8 || frame_size > MAX_AU_SIZE) {
+                /* Invalid frame size. Drop header and re-sync. */
+                consume_buffer(handle, 2);
+                handle->status = PARSER_SYNCING;
+                continue;
+            }
+
+            if (handle->buf_remain >= frame_size) {
+                /* Success: found a complete Access Unit */
+                *output_buf = handle->buf;
+                *out_size = frame_size;
+                return 0;
+            } else {
+                /* Not enough data for a full frame. Wait for more add_data calls. */
+                return -1;
+            }
+        }
+    }
+
+    return -1;
+}
+
+/**
+ * API: Acknowledge the consumption of the last frame.
+ * Caller MUST call this after processing the frame provided by aml_truehd_parser_process.
+ */
+void aml_truehd_parser_acknowledge(void *parser_handle, int32_t size) {
+    struct aml_truehd_parser *handle = (struct aml_truehd_parser *)parser_handle;
+    /* After processing, move the internal pointer to the next frame */
+    consume_buffer(handle, size);
+    /* Option: we can keep status as SYNCED to check next AU header directly */
+}
+
+
+/* --- API: Reset --- */
+/**
+ * Resets the parser state and clears all cached data in the internal buffer.
+ * Should be called during Seek, Stream Switch, or Flush.
+ */
+void aml_truehd_parser_reset(void *parser_handle) {
+    struct aml_truehd_parser *handle = (struct aml_truehd_parser *)parser_handle;
+    if (handle) {
+        handle->buf_remain = 0;
+        handle->status = PARSER_SYNCING;
+        /* Optional: Zero out the buffer for safety */
+        // memset(handle->buf, 0, INTERNAL_BUF_SIZE);
+        ALOGI("TrueHD parser reset");
+    }
+}
+
+
+/**
+ * Close and free the parser resources.
+ */
+int aml_truehd_parser_close(void *parser_handle) {
+    struct aml_truehd_parser *handle = (struct aml_truehd_parser *)parser_handle;
+    if (handle) {
+        if (handle->buf) aml_audio_free(handle->buf);
+        aml_audio_free(handle);
+    }
+    return 0;
+}
+

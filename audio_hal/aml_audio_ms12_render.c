@@ -170,7 +170,7 @@ static int aml_audio_ms12_process(struct audio_stream_out *stream, const void *w
      *
      * todo, we need add a parser for such case
      */
-    if (!adev->continuous_audio_mode && !is_tv_stream_out(aml_out) && !audio_is_linear_pcm(aml_out->hal_format)) {
+    if (aml_out->hal_format == AUDIO_FORMAT_DOLBY_TRUEHD) {
         need_separate_frame = true;
     } else if (is_dtv_stream_out(stream) &&
             (AML_DIGITAL_AUDIO_MODE_BYPASS == adev->digital_audio_mode) &&
@@ -194,7 +194,7 @@ static int aml_audio_ms12_process(struct audio_stream_out *stream, const void *w
          * Issue:
          * SWPL-60957: passthrough TrueHD format in Movie player.
          */
-        int process_bytes = (aml_out->hal_format == AUDIO_FORMAT_DOLBY_TRUEHD) ? (write_bytes / 2) : MS12_TRUNK_SIZE;
+        int process_bytes = (aml_out->hal_format == AUDIO_FORMAT_DOLBY_TRUEHD) ? (write_bytes / 4) : MS12_TRUNK_SIZE;
         while (1) {
             process_size = left_bytes > process_bytes ? process_bytes : left_bytes;
             ret = aml_audio_ms12_process_wrapper(stream, (char *)write_buf + used_bytes, process_size);
