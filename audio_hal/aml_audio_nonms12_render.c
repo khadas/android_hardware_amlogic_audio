@@ -1134,7 +1134,12 @@ static void pcm_decoder_config_prepare(struct audio_stream_out *stream, aml_pcm_
     if (ATTEND_TYPE_EARC  == aml_audio_earctx_get_type(adev)) {
         pcm_config->max_out_channels = 8;
     }
-    if (adev->dolby_lib_type_last == eDolbyMS12Lib && adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS ) {
+    /* pcm decoder only support downmix now, it doesn't support upmix,
+     * so for mono case, we need keep its output channel as input
+     */
+    if (adev->dolby_lib_type_last == eDolbyMS12Lib &&
+        adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS &&
+        (aml_out->hal_ch > 2)) {
         pcm_config->output_channel = 2;
     }
 
