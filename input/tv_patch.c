@@ -841,7 +841,7 @@ void *audio_patch_output_threadloop(void *data)
     struct aml_audio_patch *patch = (struct aml_audio_patch *)data;
     struct audio_hw_device *dev = NULL;
     struct audio_stream_out *stream_out = NULL;
-    struct aml_stream_out *aml_out = NULL,*out = NULL;
+    struct aml_stream_out *out = NULL;
     struct audio_config stream_config = AUDIO_CONFIG_INITIALIZER;
     struct timespec ts;
     int write_bytes = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
@@ -875,22 +875,9 @@ void *audio_patch_output_threadloop(void *data)
         }
     }
 #endif
-    /*
-    may we just exit from a direct active stream playback
-    still here.we need remove to standby to new playback
-    */
-    pthread_mutex_lock(&aml_dev->lock);
-    aml_out = direct_active(aml_dev);
-    if (aml_out) {
-        ALOGI("%s stream %p active,need standby aml_out->streamType:%s ", __func__, aml_out, streamType2Str(aml_out->streamType));
-        pthread_mutex_lock(&aml_out->lock);
-        do_output_standby_l((struct audio_stream *)aml_out);
-        pthread_mutex_unlock(&aml_out->lock);
 
-    }
     aml_dev->mix_init_flag = false;
     aml_dev->mute_start = true;
-    pthread_mutex_unlock(&aml_dev->lock);
     ret = adev_open_output_stream_new(patch->dev,
                                       0,
                                       patch->output_src,
