@@ -540,7 +540,7 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
         if (!stream_in->standby) {
             do_input_standby(stream_in);
         }
-        if (aml_dev->dolby_lib_type == eDolbyMS12Lib && !is_game_mode(aml_dev, patch)) {
+        if (!is_game_mode(aml_dev, patch)) {
             hdmiin_gamemode_audio_stream_deinit(aml_dev, patch);
         }
         s32Ret = start_input_stream(stream_in);
@@ -554,7 +554,7 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
         }
 
         reconfig_dev_pic_mode_in(aml_dev, false);
-        if (aml_dev->dolby_lib_type == eDolbyMS12Lib && is_game_mode(aml_dev, patch)) {
+        if (is_game_mode(aml_dev, patch)) {
             hdmiin_gamemode_audio_stream_init(stream_in, patch, aml_dev->hal_post_mixer);
         }
     }

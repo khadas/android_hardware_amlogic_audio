@@ -605,7 +605,7 @@ void *audio_patch_input_threadloop(void *data)
 
                 aml_audio_trace_int("input_read_thread", read_bytes);
 
-                if (aml_dev->dolby_lib_type == eDolbyMS12Lib && is_game_mode(aml_dev, patch)) {
+                if (is_game_mode(aml_dev, patch)) {
                     usleep(LOW_LATENCY_CAPTURE_PERIOD_SIZE / 48 * 1000);
                     memset(patch->in_buf, 0, read_bytes);
                 } else {
@@ -729,10 +729,8 @@ void *audio_patch_input_threadloop(void *data)
     /* If quit input thread, there is no need to wait data for output thread. */
     pthread_cond_signal(&patch->cond);
 
-    if (aml_dev->dolby_lib_type == eDolbyMS12Lib) {
-        hdmiin_gamemode_audio_stream_deinit(aml_dev, patch);
-        aml_dev->native_postprocess.effect_ctrl.is_low_latency_mode = false;
-    }
+    hdmiin_gamemode_audio_stream_deinit(aml_dev, patch);
+    aml_dev->native_postprocess.effect_ctrl.is_low_latency_mode = false;
 
     /* converity[deref_after_free] */
     adev_close_input_stream(patch->dev, &in->stream);
