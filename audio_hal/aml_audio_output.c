@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+
+
 #define LOG_TAG "audio_hw_hal_output"
 //#define LOG_NDEBUG 0
 
@@ -49,10 +51,12 @@
 #include "audio_hw_resource_mgr.h"
 #include "aml_stream_manager.h"
 #include "aml_audio_device_manager.h"
+#include "aml_audio_peq.h"
 #include <cutils/properties.h>
 #include "channel_map.h"
 #include "device_proxy/alsa_proxy_manager.h"
 #include "device_proxy/channel_layout.h"
+#include "aml_volume_ease.h"
 
 static int bt_or_usb_sound_output(struct audio_stream_out *stream,
                                 const void *buffer, /* pcm buffer address */
@@ -155,6 +159,7 @@ static ssize_t processing_multich_pcm(struct audio_stream_out *stream,
     int alsa_ch = bd_config->default_alsa_ch;
 
     int enable_dump = get_debug_value(AML_DUMP_AUDIOHAL_TV);
+
     if (adev->debug_flag) {
         ALOGD("%s,size %zu,format %#x,ch %d\n", __func__, in_bytes, input_format, nchannels);
     }
@@ -180,9 +185,6 @@ static ssize_t processing_multich_pcm(struct audio_stream_out *stream,
 
         /* apply volume for spk/hp, SPDIF/HDMI keep the max volume */
         float gain_speaker = 1.0;
-        if (alsa_ch > 2 || (adev->enable_soundbar_mode && is_SBR(adev))) {
-            gain_speaker = adev->sink_gain[OUTPORT_SPEAKER] * adev->eq_data.p_gain.speaker;
-        }
 
         if (is_bootvideo_running()) {
             gain_speaker = BOOT_VIDEO_FIXED_VOLUME;
@@ -283,16 +285,15 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
             /* for ms12 lib, and audio volume control in ms12, bypass all volume apply */
             if (eDolbyMS12Lib == adev->dolby_lib_type && aml_out->ms12_vol_ctrl) {
                 volume = 1.0;
-            } else {
-                need_ease = true;
+            }
+            if (is_bootvideo_running()) {
+                volume = BOOT_VIDEO_FIXED_VOLUME;
             }
             output_port = OUTPORT_SPEAKER;
-            //size_t ret_frames = aidl_audio_post_process(&adev->native_postprocess, processing_buffer, out_frames, format);
-            //size_t ret_frames = audio_post_process(&adev->native_postprocess, processing_buffer, out_frames, format);
-            size_t ret_frames = audio_post_process_all(&adev->native_postprocess, processing_buffer, out_frames, format);
-            if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_spk_pcm32.raw", adev->out_32_buf, bytes);
-            }
+            need_ease = false;
+            AmlEffectBufferInfo sourceBufferInfo = ASSIGN_AML_EFFECT_BUFFER_INFO_CHANNEL(2, AUDIO_CHANNEL_OUT_STEREO, frames);
+            AmlEffectBufferInfo outBufferInfo;
+            size_t ret_frames = aml_audio_post_process(&adev->native_postprocess, processing_buffer, frames, volume, OUTPORT_SPEAKER,  &sourceBufferInfo, &outBufferInfo);
         } else if (dev == AML_AUDIO_OUT_DEV_TYPE_SPDIF) {
             volume *= adev->eq_data.p_gain.spdif_arc;
             need_ease = false;
@@ -328,25 +329,25 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
                 format, MM_FULL_POWER_SAMPLING_RATE, 2);
         }
 #endif
-        if (need_ease && adev->volume_ease[output_port].easing_init && adev->volume_ease[output_port].config_easing) {
-            /* start audio volume easing */
-            float vol_now = aml_audio_ease_get_current_volume(adev->volume_ease[output_port].ease);
-            config_volume_easing(adev->volume_ease[output_port].ease, vol_now, volume);
-            adev->volume_ease[output_port].config_easing = false;
-        }
         if (is_bootvideo_running()) {
             volume = BOOT_VIDEO_FIXED_VOLUME;
         }
-        if (need_ease && adev->volume_ease[output_port].easing_init && adev->volume_ease[output_port].ease->do_easing) {
-            size_t ease_bytes = (format == AUDIO_FORMAT_PCM_32_BIT ? bytes : bytes * 2);
-            apply_volume_2ch_by_format(1.0, processing_buffer, samples, format, AUDIO_FORMAT_PCM_32_BIT);
-            int ret = aml_audio_ease_process(adev->volume_ease[output_port].ease, processing_buffer, ease_bytes, false);
-            if (ret < 0) {
-                apply_volume_2ch_by_format(volume, processing_buffer, samples, AUDIO_FORMAT_PCM_32_BIT, AUDIO_FORMAT_PCM_32_BIT);
+
+        if (need_ease) {
+            struct audio_data_info dataInfo = {
+              .audio_format = format,
+              .channels = 2,
+              .sample_rate = 48000,
+            };
+            volume_ease_process(&adev->native_postprocess, dev, processing_buffer, bytes, volume, &dataInfo);
+            if (format != AUDIO_FORMAT_PCM_32_BIT) {
+                apply_volume_2ch_by_format(1.0, processing_buffer, samples, format, AUDIO_FORMAT_PCM_32_BIT);
             }
         } else {
-            //volume process
-            apply_volume_2ch_by_format(volume, processing_buffer, samples, format, AUDIO_FORMAT_PCM_32_BIT);
+            //Speaker volume processing has already been applied in aml_audio_post_process
+            if (output_port != OUTPORT_SPEAKER) {
+                apply_volume_2ch_by_format(volume, processing_buffer, samples, format, AUDIO_FORMAT_PCM_32_BIT);
+            }
         }
 
         //vol dependent peq should be processed after volume apply
@@ -378,6 +379,8 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
     size_t buffer_need_size = bytes + EFFECT_PROCESS_BLOCK_SIZE;
     int ch = audio_channel_count_from_out_mask(in_data_info->channel_mask);
     int bytes_per_sample = audio_bytes_per_sample(in_data_info->audio_format);
+    int source_frame_size = (ch * bytes_per_sample);
+    int source_frames = bytes / source_frame_size;
     audio_format_t output_format = in_data_info->audio_format;
     bool is_dts = is_dts_format(aml_out->hal_internal_format);
     adev->native_postprocess.effect_ctrl.is_dts = is_dts;
@@ -400,12 +403,56 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
         return 0;
     }
 
+    //ALOGD("+%s() ch:%d", __func__, ch);
+
     out_data_info->target_audio_device_out = in_data_info->target_audio_device_out;
     /*if it is multi channel, we need to use below channel map process*/
     if (usecase_multi_ch) {
-        processing_multich_pcm(stream, buffer, bytes, in_data_info, output_buffer, output_buffer_bytes, out_data_info);
+        const void *processingBuffer = buffer;
+        int processingBytes = bytes;
+        if (is_TV(adev)) {
+            AmlEffectBufferInfo sourceBufferInfo = {
+                .format = in_data_info->audio_format,
+                .channels = audio_channel_count_from_out_mask(in_data_info->channel_mask),
+                .channelMask = in_data_info->channel_mask,
+                .sampleRate = 48000,
+                .frameCount = source_frames,
+                .frameSize = source_frame_size,
+                .sourceType = in_data_info->srcFrom,
+            };
+            AmlEffectBufferInfo outBufferInfo = sourceBufferInfo;
+            ret = aml_audio_check_and_realloc((void **)&adev->out_32_buf, &adev->out_32_buf_size, buffer_need_size);
+            R_CHECK_RET(ret, "alloc out_32_buf size:%zu fail", buffer_need_size);
+            if (in_data_info->audio_format == AUDIO_FORMAT_PCM_16_BIT)
+                memcpy_to_i32_from_i16((int32_t *)adev->out_32_buf, (int16_t *)buffer, source_frames * ch);
+            else if (in_data_info->audio_format == AUDIO_FORMAT_PCM_32_BIT) {
+                memcpy(adev->out_32_buf, buffer, bytes);
+            } else {
+                AM_LOGD("Unsupport PCM format:0x%x", in_data_info->audio_format);
+            }
+            //dumpAmlEffectBufferInfo(&sourceBufferInfo,"+audio_hal_data_processing");
+            float gain_speaker = 1.0;
+            gain_speaker *= aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
+            gain_speaker *= adev->eq_data.p_gain.speaker * adev->sink_gain[OUTPORT_SPEAKER];
+            /* for ms12 lib, and audio volume control in ms12, bypass all volume apply */
+            if (eDolbyMS12Lib == adev->dolby_lib_type && aml_out->ms12_vol_ctrl) {
+                gain_speaker = 1.0;
+            }
+            ret = aml_audio_post_process(&adev->native_postprocess, adev->out_32_buf, source_frames, gain_speaker, OUTPORT_SPEAKER, &sourceBufferInfo, &outBufferInfo);
+            processingBuffer = adev->out_32_buf;
+            processingBytes = outBufferInfo.frameSize * outBufferInfo.frameCount;
+
+            in_data_info->channel_mask = outBufferInfo.channelMask;
+            //ALOGD("%s: effec_out_channelMask:%d dataInfoChannelMask:%x", __func__, outBufferInfo.channels, in_data_info->channel_mask);
+            //dumpAmlEffectBufferInfo(&outBufferInfo,"-audio_hal_data_processing");
+            //in_data_info....
+            //...
+        }
+
+        processing_multich_pcm(stream, processingBuffer, processingBytes, in_data_info, output_buffer, output_buffer_bytes, out_data_info);
         return 0;
     }
+
 
     out_frames = bytes / (ch * bytes_per_sample);
     /* raw data need packet to IEC61937 format by spdif encoder */
@@ -567,18 +614,15 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                     /* for ms12 lib, and audio volume control in ms12, bypass all volume apply */
                     if (eDolbyMS12Lib == adev->dolby_lib_type && aml_out->ms12_vol_ctrl) {
                         volume = 1.0;
-                    } else if (adev->volume_ease[OUTPORT_SPEAKER].easing_init && adev->volume_ease[OUTPORT_SPEAKER].config_easing) {
-                        /* start audio volume easing */
-                        float vol_now = aml_audio_ease_get_current_volume(adev->volume_ease[OUTPORT_SPEAKER].ease);
-                        config_volume_easing(adev->volume_ease[OUTPORT_SPEAKER].ease, vol_now, volume);
-                        adev->volume_ease[OUTPORT_SPEAKER].config_easing = false;
                     }
+                    memcpy_to_i32_from_i16((int32_t *)adev->out_32_buf, adev->out_16_buf, out_frames * 2/*channels*/);
 
-                    //out_frames = aidl_audio_post_process(&adev->native_postprocess, adev->out_16_buf, out_frames, output_format);
-                    //out_frames = audio_post_process(&adev->native_postprocess, adev->out_16_buf, out_frames, output_format);
-                    out_frames = audio_post_process_all(&adev->native_postprocess, adev->out_16_buf, out_frames, output_format);
+                    AmlEffectBufferInfo sourceBufferInfo = ASSIGN_AML_EFFECT_BUFFER_INFO_CHANNEL(2, AUDIO_CHANNEL_OUT_STEREO, out_frames);
+                    AmlEffectBufferInfo outBufferInfo;
+                    out_frames = aml_audio_post_process(&adev->native_postprocess, adev->out_32_buf, out_frames, volume, OUTPORT_SPEAKER, &sourceBufferInfo, &outBufferInfo);
+
+                    memcpy_to_i16_from_i32(adev->out_16_buf, (int32_t *)adev->out_32_buf, out_frames * 2/*channels*/);
                     bytes = out_frames * 4;
-
                     if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
                         aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_spk.pcm", adev->out_16_buf, bytes);
                     }
@@ -617,13 +661,7 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                     volume = BOOT_VIDEO_FIXED_VOLUME;
                 }
                 /*coverity[missing_lock]*/
-                if (dev == AML_AUDIO_OUT_DEV_TYPE_SPEAKER && adev->volume_ease[OUTPORT_SPEAKER].easing_init && adev->volume_ease[OUTPORT_SPEAKER].ease->do_easing) {
-                    apply_volume_16to32(1.0, adev->out_16_buf, adev->out_32_buf, bytes);
-                    int ret = aml_audio_ease_process(adev->volume_ease[OUTPORT_SPEAKER].ease, adev->out_32_buf, bytes * 2, false);
-                    if (ret < 0) {
-                        apply_volume(volume, adev->out_32_buf, sizeof(int32_t), bytes * 2);
-                    }
-                } else {
+                if (dev != AML_AUDIO_OUT_DEV_TYPE_SPEAKER) {
                     apply_volume_16to32(volume, adev->out_16_buf, adev->out_32_buf, bytes);
                 }
 

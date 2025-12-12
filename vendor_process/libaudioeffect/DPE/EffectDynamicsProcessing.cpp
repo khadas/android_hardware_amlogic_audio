@@ -41,6 +41,7 @@
 
 extern "C" {
     #include "aml_dump_debug.h"
+    #include "../../include/aml_effect_param.h"
 }
 
 //#define VERY_VERY_VERBOSE_LOGGING
@@ -988,8 +989,8 @@ int DP_getParameterCmdSize(uint32_t paramSize,
     case DP_PARAM_POST_EQ_BAND:
     case DP_PARAM_MBC_BAND:
         return (int)(sizeof(effect_param_t) + 3 * sizeof(uint32_t));
-    case PARAM_IN_CHANNEL_MASK:
-    case PARAM_OUT_CHANNEL_MASK:
+    case PARAM_POST_EFFECT_IN_CHANNEL_MASK:
+    case PARAM_POST_EFFECT_OUT_CHANNEL_MASK:
         return (int)(sizeof(effect_param_t) + sizeof(uint32_t));
     }
     return 0;
@@ -1290,8 +1291,8 @@ int DP_getParameter(DynamicsProcessingContext *pContext,
                 values[7].f/*postGain*/);
         break;
     }
-    case PARAM_IN_CHANNEL_MASK:
-    case PARAM_OUT_CHANNEL_MASK:
+    case PARAM_POST_EFFECT_IN_CHANNEL_MASK:
+    case PARAM_POST_EFFECT_OUT_CHANNEL_MASK:
         if (*pValueSize != sizeof(uint32_t)) {
             *pValueSize = 0;
             return -EINVAL;
@@ -1671,10 +1672,10 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         pChannel->setLimiter(limiter);
         break;
     }
-    case PARAM_IN_CHANNEL_MASK:
-    case PARAM_OUT_CHANNEL_MASK: {
+    case PARAM_POST_EFFECT_IN_CHANNEL_MASK:
+    case PARAM_POST_EFFECT_OUT_CHANNEL_MASK: {
         if (valueSize != sizeof(uint32_t)) {
-            ALOGE("%s PARAM_OUT_CHANNEL_MASK invalid valueSize %d", __func__, valueSize);
+            ALOGE("%s PARAM_POST_EFFECT_OUT_CHANNEL_MASK invalid valueSize %d", __func__, valueSize);
             status = -EINVAL;
             break;
         } else {

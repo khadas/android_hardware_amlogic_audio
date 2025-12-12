@@ -31,14 +31,23 @@ struct pcm_info {
     char padding[196];
 };
 
+typedef enum {
+    AUDIO_SOURCE_NONE = 0,
+    AUDIO_SOURCE_DTS = 1,
+    AUDIO_SOURCE_MS12 = 2,
+} aml_audio_data_from_type;
+
 struct audio_data_info {
     audio_format_t audio_format;
     audio_format_t sub_format;
     audio_channel_mask_t channel_mask;
-    //uint32_t      samplerate;
+
+    uint32_t channels;
+    uint32_t sample_rate;
     uint32_t target_audio_device_out;
     float hp_volume;
     float spdif_volume;
+    aml_audio_data_from_type srcFrom;
 };
 
 typedef struct audio_data_info audio_data_info_t;

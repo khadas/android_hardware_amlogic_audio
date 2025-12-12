@@ -3747,6 +3747,7 @@ static int ms12_output_master(void *buffer, void *priv_data, size_t size, audio_
     data_info.audio_format = output_format;
     data_info.channel_mask = audio_channel_out_mask_from_count(ms12_info->output_ch);
     data_info.target_audio_device_out = AUDIO_DEVICE_OUT_SPEAKER | AUDIO_DEVICE_OUT_HDMI;
+    data_info.srcFrom = AUDIO_SOURCE_MS12;
 #if 0
     //ms12 master output, alsa bitdepth by ms12 output bitdepth.
     if (data_info.audio_format == AUDIO_FORMAT_PCM_16_BIT) {

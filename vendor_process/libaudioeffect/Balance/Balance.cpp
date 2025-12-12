@@ -39,6 +39,7 @@
 
 #include "IniParser.h"
 #include "Balance.h"
+#include "../../include/aml_effect_param.h"
 
 extern "C" {
 
@@ -365,8 +366,8 @@ int32_t Balance_getParameter(BalanceContext *pContext, void *pParam, size_t *pVa
             //ALOGE(" Level[%f]",data->usr_cfg.level[i]);
          }
         break;
-    case PARAM_IN_CHANNEL_MASK:
-    case PARAM_OUT_CHANNEL_MASK:
+    case PARAM_POST_EFFECT_IN_CHANNEL_MASK:
+    case PARAM_POST_EFFECT_OUT_CHANNEL_MASK:
         if (*pValueSize != sizeof(uint32_t)) {
             *pValueSize = 0;
             return -EINVAL;
@@ -405,8 +406,8 @@ int32_t Balance_setParameter(BalanceContext *pContext, void *pParam, void *pValu
         data->enable = value;
         ALOGD("%s: Set status -> %s", __FUNCTION__, BalanceStatusstr[value]);
         break;
-    case PARAM_IN_CHANNEL_MASK:
-    case PARAM_OUT_CHANNEL_MASK:
+    case PARAM_POST_EFFECT_IN_CHANNEL_MASK:
+    case PARAM_POST_EFFECT_OUT_CHANNEL_MASK:
         mask = *(uint32_t *)pValue;
         if (pContext->channelMask != (audio_channel_mask_t)mask) {
             pContext->channelMask = (audio_channel_mask_t)mask;
@@ -440,7 +441,6 @@ int32_t Balance_release(BalanceContext *pContext)
 int32_t Balance_process(effect_handle_t self, audio_buffer_t *inBuffer, audio_buffer_t *outBuffer)
 {
     BalanceContext * pContext = (BalanceContext *)self;
-
     if (pContext == NULL)
         return -EINVAL;
 

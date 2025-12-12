@@ -17,6 +17,7 @@
  *
  */
 
+#include <cstdint>
 #define LOG_TAG "audio_hw_process_effect_VirtualX_V4"
 //#define LOG_NDEBUG 0
 
@@ -37,14 +38,14 @@
 #include <hardware/audio_effect.h>
 
 #include "aml_android_hidl_utils.h"
-#include "aml_android_aidl_utils.h"
 #include "IniParser.h"
 #include "Virtualx_v4.h"
 #include "aml_dts_chmask_table.h"
+#include "../../include/aml_effect_param.h"
 
 using namespace android;
 
-//#define DEBUG_VX
+#define DEBUG_VX
 //#define DEBUG_VX_INI
 //#define PARSER_INI_BY_EQUAL_SYMBOL
 
@@ -54,6 +55,7 @@ extern "C" {
 
 #define BUILD_WITH_CERTIFICATION_TEST
 
+#define MODEL_NAME_DEFAULT "DEFAULT"
 #define VALUE_MAX 100
 #define VIRTUALX_MAX_IN_CHANNELS        ( 12 )
 #define VIRTUALX_MAX_OUT_CHANNELS       ( 2 )
@@ -229,8 +231,10 @@ typedef struct vxContext_s {
     int32_t                         *ppMappedOutCh[VIRTUALX_MAX_IN_CHANNELS];
     /* input source PCM channel number */
     int32_t                         effect_ch_in;
+    uint32_t                        effect_chmask_in;
     /* output pcm channel number after VX process */
     int32_t                         effect_ch_out;
+    uint32_t                        effect_chmask_out;
     int32_t                         left_bytes;
     /*vx process one block 256 frames,framessize (4 bytes * 12ch )*/
     int32_t                         left_pBuffer[VIRTUALX_FRAME_SIZE * VIRTUALX_MAX_IN_CHANNELS];
@@ -252,6 +256,7 @@ void start_pcm_fade_in(struct SimpleFadeIn *fadeIn, int muteCount, int frameCoun
 }
 
 void pcm_fade_in(struct SimpleFadeIn *fadeIn, int32_t *buffer, size_t frame_count) {
+    return;
     if (!fadeIn || !buffer || !fadeIn->enable || fadeIn->fade_length == 0 || frame_count == 0) {
         return;
     }
@@ -296,8 +301,7 @@ enum vx_param_mode_t {
    do {\
         _cmd->mode = VX_INNER_MODE_0;\
         char *_dest = _cmd->value_store[_mode];\
-        strncpy(_dest, _value, MAX_PARAM_VALUE_LEN - 1);\
-        _dest[MAX_PARAM_VALUE_LEN - 1] = '\0'; \
+        strncpy(_dest, _value, MAX_PARAM_VALUE_LEN);\
         _cmd->value = _cmd->value_store[VX_INNER_MODE_0];\
         _cmd->count++;\
     } while(0);\
@@ -1019,6 +1023,661 @@ static VX_Cmd_Param virtualx_ildetect_params[] = {
     CMD_NAME_USERID_INIT("--ildetect-upmix-discard",               ildetect_upmix_discard,              PARAM_IL_UPMIX_DISCARD),
 };
 
+/*** IBE control parameters ***/
+enum virtualx_ibe_id {
+    ibe_discard = 0,
+    ibe_io_mode,
+    ibe_input_gain,
+    ibe_latency_mode,
+    ibe_gain_compensation,
+    ibe_delay,
+    ibe_front_en,
+    ibe_front_ref_lvl,
+    ibe_front_bass_eq_en,
+    ibe_front_bass_eq_center_freq,
+    ibe_front_bass_lvl,
+    ibe_front_bass_master_volume,
+    ibe_front_bass_va_en,
+    ibe_front_bass_lf_comp_factor,
+    ibe_front_punch_bass_en,
+    ibe_front_band0_enhncemnt,
+    ibe_front_band1_enhncemnt,
+    ibe_front_band2_enhncemnt,
+    ibe_front_band3_enhncemnt,
+    ibe_front_punch_bass_shrpns,
+    ibe_center_en,
+    ibe_center_ref_lvl,
+    ibe_center_bass_eq_en,
+    ibe_center_bass_eq_center_freq,
+    ibe_center_bass_lvl,
+    ibe_center_bass_master_volume,
+    ibe_center_bass_va_en,
+    ibe_center_bass_lf_comp_factor,
+    ibe_center_punch_bass_en,
+    ibe_center_band0_enhncemnt,
+    ibe_center_band1_enhncemnt,
+    ibe_center_band2_enhncemnt,
+    ibe_center_band3_enhncemnt,
+    ibe_center_punch_bass_shrpns,
+    ibe_input_samplerate,
+    ibe_output_samplerate,
+    ibe_input_channels,
+    ibe_output_channels,
+    ibe_input_channelmask,
+    ibe_output_channelmask,
+};
+
+static VX_Cmd_Param virtualx_ibe_params[] = {
+    CMD_NAME_USERID_INIT("--ibe-discard",                          ibe_discard,                          PARAM_IBE_DISCARD),
+    CMD_NAME_USERID_INIT("--ibe-io-mode",                         ibe_io_mode,                         PARAM_IBE_IO_MODE),
+    CMD_NAME_USERID_INIT("--ibe-input-gain",                      ibe_input_gain,                      PARAM_IBE_INPUT_GAIN),
+    CMD_NAME_USERID_INIT("--ibe-latency-mode",                    ibe_latency_mode,                    PARAM_IBE_LATENCY_MODE),
+    CMD_NAME_USERID_INIT("--ibe-gain-compensation",               ibe_gain_compensation,               PARAM_IBE_GAIN_COMPENSATION),
+    CMD_NAME_USERID_INIT("--ibe-delay",                           ibe_delay,                           PARAM_IBE_DELAY),
+    CMD_NAME_USERID_INIT("--ibe-front-en",                        ibe_front_en,                        PARAM_IBE_FRONT_EN),
+    CMD_NAME_USERID_INIT("--ibe-front-ref-lvl",                   ibe_front_ref_lvl,                   PARAM_IBE_FRONT_REF_LVL),
+    CMD_NAME_USERID_INIT("--ibe-front-bass-eq-en",                ibe_front_bass_eq_en,                PARAM_IBE_FRONT_BASS_EQ_EN),
+    CMD_NAME_USERID_INIT("--ibe-front-bass-eq-center-freq",       ibe_front_bass_eq_center_freq,       PARAM_IBE_FRONT_BASS_EQ_CENTER_FREQ),
+    CMD_NAME_USERID_INIT("--ibe-front-bass-lvl",                  ibe_front_bass_lvl,                  PARAM_IBE_FRONT_BASS_LVL),
+    CMD_NAME_USERID_INIT("--ibe-front-bass-master-volume",        ibe_front_bass_master_volume,        PARAM_IBE_FRONT_BASS_MASTER_VOLUME),
+    CMD_NAME_USERID_INIT("--ibe-front-bass-va-en",                ibe_front_bass_va_en,                PARAM_IBE_FRONT_BASS_VA_EN),
+    CMD_NAME_USERID_INIT("--ibe-front-bass-lf-comp-factor",       ibe_front_bass_lf_comp_factor,       PARAM_IBE_FRONT_BASS_LF_COMP_FACTOR),
+    CMD_NAME_USERID_INIT("--ibe-front-punch-bass-en",             ibe_front_punch_bass_en,             PARAM_IBE_FRONT_PUNCH_BASS_EN),
+    CMD_NAME_USERID_INIT("--ibe-front-band0-enhncemnt",           ibe_front_band0_enhncemnt,           PARAM_IBE_FRONT_BAND0_ENHNCEMENT),
+    CMD_NAME_USERID_INIT("--ibe-front-band1-enhncemnt",           ibe_front_band1_enhncemnt,           PARAM_IBE_FRONT_BAND1_ENHNCEMENT),
+    CMD_NAME_USERID_INIT("--ibe-front-band2-enhncemnt",           ibe_front_band2_enhncemnt,           PARAM_IBE_FRONT_BAND2_ENHNCEMENT),
+    CMD_NAME_USERID_INIT("--ibe-front-band3-enhncemnt",           ibe_front_band3_enhncemnt,           PARAM_IBE_FRONT_BAND3_ENHNCEMENT),
+    CMD_NAME_USERID_INIT("--ibe-front-punch-bass-shrpns",         ibe_front_punch_bass_shrpns,         PARAM_IBE_FRONT_PUNCH_BASS_SHRPNS),
+    CMD_NAME_USERID_INIT("--ibe-center-en",                       ibe_center_en,                       PARAM_IBE_CENTER_EN),
+    CMD_NAME_USERID_INIT("--ibe-center-ref-lvl",                  ibe_center_ref_lvl,                  PARAM_IBE_CENTER_REF_LVL),
+    CMD_NAME_USERID_INIT("--ibe-center-bass-eq-en",               ibe_center_bass_eq_en,               PARAM_IBE_CENTER_BASS_EQ_EN),
+    CMD_NAME_USERID_INIT("--ibe-center-bass-eq-center-freq",      ibe_center_bass_eq_center_freq,      PARAM_IBE_CENTER_BASS_EQ_CENTER_FREQ),
+    CMD_NAME_USERID_INIT("--ibe-center-bass-lvl",                 ibe_center_bass_lvl,                 PARAM_IBE_CENTER_BASS_LVL),
+    CMD_NAME_USERID_INIT("--ibe-center-bass-master-volume",       ibe_center_bass_master_volume,       PARAM_IBE_CENTER_BASS_MASTER_VOLUME),
+    CMD_NAME_USERID_INIT("--ibe-center-bass-va-en",               ibe_center_bass_va_en,               PARAM_IBE_CENTER_BASS_VA_EN),
+    CMD_NAME_USERID_INIT("--ibe-center-bass-lf-comp-factor",      ibe_center_bass_lf_comp_factor,      PARAM_IBE_CENTER_BASS_LF_COMP_FACTOR),
+    CMD_NAME_USERID_INIT("--ibe-center-punch-bass-en",            ibe_center_punch_bass_en,            PARAM_IBE_CENTER_PUNCH_BASS_EN),
+    CMD_NAME_USERID_INIT("--ibe-center-band0-enhncemnt",          ibe_center_band0_enhncemnt,          PARAM_IBE_CENTER_BAND0_ENHNCEMENT),
+    CMD_NAME_USERID_INIT("--ibe-center-band1-enhncemnt",          ibe_center_band1_enhncemnt,          PARAM_IBE_CENTER_BAND1_ENHNCEMENT),
+    CMD_NAME_USERID_INIT("--ibe-center-band2-enhncemnt",          ibe_center_band2_enhncemnt,          PARAM_IBE_CENTER_BAND2_ENHNCEMENT),
+    CMD_NAME_USERID_INIT("--ibe-center-band3-enhncemnt",          ibe_center_band3_enhncemnt,          PARAM_IBE_CENTER_BAND3_ENHNCEMENT),
+    CMD_NAME_USERID_INIT("--ibe-center-punch-bass-shrpns",        ibe_center_punch_bass_shrpns,        PARAM_IBE_CENTER_PUNCH_BASS_SHRPNS),
+    CMD_NAME_USERID_INIT("--ibe-input-samplerate",                ibe_input_samplerate,                PARAM_IBE_INPUT_SAMPLERATE),
+    CMD_NAME_USERID_INIT("--ibe-output-samplerate",               ibe_output_samplerate,               PARAM_IBE_OUTPUT_SAMPLERATE),
+    CMD_NAME_USERID_INIT("--ibe-input-channels",                  ibe_input_channels,                  PARAM_IBE_INPUT_CHANNELS),
+    CMD_NAME_USERID_INIT("--ibe-output-channels",                 ibe_output_channels,                 PARAM_IBE_OUTPUT_CHANNELS),
+    CMD_NAME_USERID_INIT("--ibe-input-channelmask",               ibe_input_channelmask,               PARAM_IBE_INPUT_CHANNELMASK),
+    CMD_NAME_USERID_INIT("--ibe-output-channelmask",              ibe_output_channelmask,              PARAM_IBE_OUTPUT_CHANNELMASK),
+};
+
+/*** BMGMT: Bass Management control parameters ***/
+enum virtualx_bmgmt_id {
+    bmgmt_discard = 0,
+    bmgmt_in_mode,
+    left_ch_in_gain,
+    right_ch_in_gain,
+    centre_ch_in_gain,
+    lfe_ch_in_gain,
+    left_srnd_ch_in_gain,
+    right_srnd_ch_in_gain,
+    left_side_srnd_ch_in_gain,
+    right_side_srnd_ch_in_gain,
+    left_frnt_hgt_ch_in_gain,
+    right_frnt_hgt_ch_in_gain,
+    left_rear_hgt_ch_in_gain,
+    right_rear_hgt_ch_in_gain,
+    bmgmt_phase_comp_enable,
+    lfe_enable,
+    frnt_enable,
+    side_srnd_enable,
+    srnd_enable,
+    centre_enable,
+    frnt_hgt_enable,
+    rear_hgt_enable,
+    lfe_ch_out_gain,
+    centre_ch_out_gain,
+    left_ch_out_gain,
+    right_ch_out_gain,
+    left_srnd_ch_out_gain,
+    right_srnd_ch_out_gain,
+    left_side_srnd_ch_out_gain,
+    right_side_srnd_ch_out_gain,
+    left_frnt_hgt_ch_out_gain,
+    right_frnt_hgt_ch_out_gain,
+    left_rear_hgt_ch_out_gain,
+    right_rear_hgt_ch_out_gain,
+    frnt_xov_lp_out_gain,
+    centre_xov_lp_out_gain,
+    frnt_hgt_xov_lp_out_gain,
+    side_srnd_xov_lp_out_gain,
+    srnd_xov_lp_out_gain,
+    rear_hgt_xov_lp_out_gain,
+    lfe_xov_freq,
+    frnt_xov_freq,
+    centre_xov_freq,
+    frnt_hgt_xov_freq,
+    side_srnd_xov_freq,
+    srnd_xov_freq,
+    rear_hgt_xov_freq,
+    frnt_redistribute_target,
+    centre_redistribute_target,
+    frnt_hgt_redistribute_target,
+    side_srnd_redistribute_target,
+    srnd_redistribute_target,
+    rear_hgt_redistribute_target,
+    left_ch_delay,
+    right_ch_delay,
+    centre_ch_delay,
+    lfe_ch_delay,
+    left_side_srnd_ch_delay,
+    right_side_srnd_ch_delay,
+    left_srnd_ch_delay,
+    right_srnd_ch_delay,
+    left_frnt_hgt_ch_delay,
+    right_frnt_hgt_ch_delay,
+    left_rear_hgt_ch_delay,
+    right_rear_hgt_ch_delay,
+    bmgmt_input_samplerate,
+    bmgmt_output_samplerate,
+    bmgmt_input_channels,
+    bmgmt_output_channels,
+    bmgmt_input_channelmask,
+    bmgmt_output_channelmask,
+};
+
+static VX_Cmd_Param virtualx_bmgmt_params[] = {
+    CMD_NAME_USERID_INIT("--bmgmt-discard",                          bmgmt_discard,                          PARAM_BMGMT_DISCARD),
+    CMD_NAME_USERID_INIT("--bmgmt-in-mode",                          bmgmt_in_mode,                          PARAM_BMGMT_IN_MODE),
+    CMD_NAME_USERID_INIT("--left-ch-in-gain",                        left_ch_in_gain,                        PARAM_LEFT_CH_IN_GAIN),
+    CMD_NAME_USERID_INIT("--right-ch-in-gain",                       right_ch_in_gain,                       PARAM_RIGHT_CH_IN_GAIN),
+    CMD_NAME_USERID_INIT("--centre-ch-in-gain",                      centre_ch_in_gain,                      PARAM_CENTRE_CH_IN_GAIN),
+    CMD_NAME_USERID_INIT("--lfe-ch-in-gain",                         lfe_ch_in_gain,                         PARAM_LFE_CH_IN_GAIN),
+    CMD_NAME_USERID_INIT("--left-srnd-ch-in-gain",                   left_srnd_ch_in_gain,                   PARAM_LEFT_SRND_CH_IN_GAIN),
+    CMD_NAME_USERID_INIT("--right-srnd-ch-in-gain",                  right_srnd_ch_in_gain,                  PARAM_RIGHT_SRND_CH_IN_GAIN),
+    CMD_NAME_USERID_INIT("--left-side-srnd-ch-in-gain",              left_side_srnd_ch_in_gain,              PARAM_LEFT_SIDE_SRND_CH_IN_GAIN),
+    CMD_NAME_USERID_INIT("--right-side-srnd-ch-in-gain",             right_side_srnd_ch_in_gain,             PARAM_RIGHT_SIDE_SRND_CH_IN_GAIN),
+    CMD_NAME_USERID_INIT("--left-frnt-hgt-ch-in-gain",               left_frnt_hgt_ch_in_gain,               PARAM_LEFT_FRNT_HGT_CH_IN_GAIN),
+    CMD_NAME_USERID_INIT("--right-frnt-hgt-ch-in-gain",              right_frnt_hgt_ch_in_gain,              PARAM_RIGHT_FRNT_HGT_CH_IN_GAIN),
+    CMD_NAME_USERID_INIT("--left-rear-hgt-ch-in-gain",               left_rear_hgt_ch_in_gain,               PARAM_LEFT_REAR_HGT_CH_IN_GAIN),
+    CMD_NAME_USERID_INIT("--right-rear-hgt-ch-in-gain",              right_rear_hgt_ch_in_gain,              PARAM_RIGHT_REAR_HGT_CH_IN_GAIN),
+    CMD_NAME_USERID_INIT("--bmgmt-phase-comp-enable",                bmgmt_phase_comp_enable,                PARAM_BMGMT_PHASE_COMP_ENABLE),
+    CMD_NAME_USERID_INIT("--lfe-enable",                             lfe_enable,                             PARAM_LFE_ENABLE),
+    CMD_NAME_USERID_INIT("--frnt-enable",                            frnt_enable,                            PARAM_FRNT_ENABLE),
+    CMD_NAME_USERID_INIT("--side-srnd-enable",                       side_srnd_enable,                       PARAM_SIDE_SRND_ENABLE),
+    CMD_NAME_USERID_INIT("--srnd-enable",                            srnd_enable,                            PARAM_SRND_ENABLE),
+    CMD_NAME_USERID_INIT("--centre-enable",                          centre_enable,                          PARAM_CENTRE_ENABLE),
+    CMD_NAME_USERID_INIT("--frnt-hgt-enable",                        frnt_hgt_enable,                        PARAM_FRNT_HGT_ENABLE),
+    CMD_NAME_USERID_INIT("--rear-hgt-enable",                        rear_hgt_enable,                        PARAM_REAR_HGT_ENABLE),
+    CMD_NAME_USERID_INIT("--lfe-ch-out-gain",                        lfe_ch_out_gain,                        PARAM_LFE_CH_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--centre-ch-out-gain",                     centre_ch_out_gain,                     PARAM_CENTRE_CH_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--left-ch-out-gain",                       left_ch_out_gain,                       PARAM_LEFT_CH_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--right-ch-out-gain",                      right_ch_out_gain,                      PARAM_RIGHT_CH_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--left-srnd-ch-out-gain",                  left_srnd_ch_out_gain,                  PARAM_LEFT_SRND_CH_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--right-srnd-ch-out-gain",                 right_srnd_ch_out_gain,                 PARAM_RIGHT_SRND_CH_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--left-side-srnd-ch-out-gain",             left_side_srnd_ch_out_gain,             PARAM_LEFT_SIDE_SRND_CH_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--right-side-srnd-ch-out-gain",            right_side_srnd_ch_out_gain,            PARAM_RIGHT_SIDE_SRND_CH_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--left-frnt-hgt-ch-out-gain",              left_frnt_hgt_ch_out_gain,              PARAM_LEFT_FRNT_HGT_CH_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--right-frnt-hgt-ch-out-gain",             right_frnt_hgt_ch_out_gain,             PARAM_RIGHT_FRNT_HGT_CH_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--left-rear-hgt-ch-out-gain",              left_rear_hgt_ch_out_gain,              PARAM_LEFT_REAR_HGT_CH_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--right-rear-hgt-ch-out-gain",             right_rear_hgt_ch_out_gain,             PARAM_RIGHT_REAR_HGT_CH_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--frnt-xov-lp-out-gain",                   frnt_xov_lp_out_gain,                   PARAM_FRNT_XOV_LP_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--centre-xov-lp-out-gain",                  centre_xov_lp_out_gain,                  PARAM_CENTRE_XOV_LP_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--frnt-hgt-xov-lp-out-gain",               frnt_hgt_xov_lp_out_gain,               PARAM_FRNT_HGT_XOV_LP_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--side-srnd-xov-lp-out-gain",              side_srnd_xov_lp_out_gain,              PARAM_SIDE_SRND_XOV_LP_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--srnd-xov-lp-out-gain",                   srnd_xov_lp_out_gain,                   PARAM_SRND_XOV_LP_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--rear-hgt-xov-lp-out-gain",               rear_hgt_xov_lp_out_gain,               PARAM_REAR_HGT_XOV_LP_OUT_GAIN),
+    CMD_NAME_USERID_INIT("--lfe-xov-freq",                           lfe_xov_freq,                           PARAM_LFE_XOV_FREQ),
+    CMD_NAME_USERID_INIT("--frnt-xov-freq",                          frnt_xov_freq,                          PARAM_FRNT_XOV_FREQ),
+    CMD_NAME_USERID_INIT("--centre-xov-freq",                        centre_xov_freq,                        PARAM_CENTRE_XOV_FREQ),
+    CMD_NAME_USERID_INIT("--frnt-hgt-xov-freq",                      frnt_hgt_xov_freq,                      PARAM_FRNT_HGT_XOV_FREQ),
+    CMD_NAME_USERID_INIT("--side-srnd-xov-freq",                     side_srnd_xov_freq,                     PARAM_SIDE_SRND_XOV_FREQ),
+    CMD_NAME_USERID_INIT("--srnd-xov-freq",                          srnd_xov_freq,                          PARAM_SRND_XOV_FREQ),
+    CMD_NAME_USERID_INIT("--rear-hgt-xov-freq",                      rear_hgt_xov_freq,                      PARAM_REAR_HGT_XOV_FREQ),
+    CMD_NAME_USERID_INIT("--frnt-redistribute-target",               frnt_redistribute_target,               PARAM_FRNT_REDISTRIBUTE_TARGET),
+    CMD_NAME_USERID_INIT("--centre-redistribute-target",             centre_redistribute_target,             PARAM_CENTRE_REDISTRIBUTE_TARGET),
+    CMD_NAME_USERID_INIT("--frnt-hgt-redistribute-target",           frnt_hgt_redistribute_target,           PARAM_FRNT_HGT_REDISTRIBUTE_TARGET),
+    CMD_NAME_USERID_INIT("--side-srnd-redistribute-target",          side_srnd_redistribute_target,          PARAM_SIDE_SRND_REDISTRIBUTE_TARGET),
+    CMD_NAME_USERID_INIT("--srnd-redistribute-target",               srnd_redistribute_target,               PARAM_SRND_REDISTRIBUTE_TARGET),
+    CMD_NAME_USERID_INIT("--rear-hgt-redistribute-target",           rear_hgt_redistribute_target,           PARAM_REAR_HGT_REDISTRIBUTE_TARGET),
+    CMD_NAME_USERID_INIT("--left-ch-delay",                          left_ch_delay,                          PARAM_LEFT_CH_DELAY),
+    CMD_NAME_USERID_INIT("--right-ch-delay",                         right_ch_delay,                         PARAM_RIGHT_CH_DELAY),
+    CMD_NAME_USERID_INIT("--centre-ch-delay",                        centre_ch_delay,                        PARAM_CENTRE_CH_DELAY),
+    CMD_NAME_USERID_INIT("--lfe-ch-delay",                           lfe_ch_delay,                           PARAM_LFE_CH_DELAY),
+    CMD_NAME_USERID_INIT("--left-side-srnd-ch-delay",                left_side_srnd_ch_delay,                PARAM_LEFT_SIDE_SRND_CH_DELAY),
+    CMD_NAME_USERID_INIT("--right-side-srnd-ch-delay",               right_side_srnd_ch_delay,               PARAM_RIGHT_SIDE_SRND_CH_DELAY),
+    CMD_NAME_USERID_INIT("--left-srnd-ch-delay",                     left_srnd_ch_delay,                     PARAM_LEFT_SRND_CH_DELAY),
+    CMD_NAME_USERID_INIT("--right-srnd-ch-delay",                    right_srnd_ch_delay,                    PARAM_RIGHT_SRND_CH_DELAY),
+    CMD_NAME_USERID_INIT("--left-frnt-hgt-ch-delay",                 left_frnt_hgt_ch_delay,                 PARAM_LEFT_FRNT_HGT_CH_DELAY),
+    CMD_NAME_USERID_INIT("--right-frnt-hgt-ch-delay",                right_frnt_hgt_ch_delay,                PARAM_RIGHT_FRNT_HGT_CH_DELAY),
+    CMD_NAME_USERID_INIT("--left-rear-hgt-ch-delay",                 left_rear_hgt_ch_delay,                 PARAM_LEFT_REAR_HGT_CH_DELAY),
+    CMD_NAME_USERID_INIT("--right-rear-hgt-ch-delay",                right_rear_hgt_ch_delay,                PARAM_RIGHT_REAR_HGT_CH_DELAY),
+    CMD_NAME_USERID_INIT("--bmgmt-input-samplerate",                 bmgmt_input_samplerate,                 PARAM_BMGMT_INPUT_SAMPLERATE),
+    CMD_NAME_USERID_INIT("--bmgmt-output-samplerate",                bmgmt_output_samplerate,                PARAM_BMGMT_OUTPUT_SAMPLERATE),
+    CMD_NAME_USERID_INIT("--bmgmt-input-channels",                   bmgmt_input_channels,                   PARAM_BMGMT_INPUT_CHANNELS),
+    CMD_NAME_USERID_INIT("--bmgmt-output-channels",                  bmgmt_output_channels,                  PARAM_BMGMT_OUTPUT_CHANNELS),
+    CMD_NAME_USERID_INIT("--bmgmt-input-channelmask",                bmgmt_input_channelmask,                PARAM_BMGMT_INPUT_CHANNELMASK),
+    CMD_NAME_USERID_INIT("--bmgmt-output-channelmask",               bmgmt_output_channelmask,               PARAM_BMGMT_OUTPUT_CHANNELMASK),
+};
+
+/*** Matrix Mixer control parameters ***/
+enum virtualx_matrix_mixer_id {
+    matrix_mixer_iomode = 0,
+    matrix_mixer_enable,
+    matrix_mixer_input_gain,
+    matrix_mixer_bypass_gain,
+    matrix_mixer_c_to_c_mix_gain,
+    matrix_mixer_c_to_l_mix_gain,
+    matrix_mixer_c_to_r_mix_gain,
+    matrix_mixer_c_to_ls_mix_gain,
+    matrix_mixer_c_to_rs_mix_gain,
+    matrix_mixer_c_to_lfe_mix_gain,
+    matrix_mixer_c_to_lsr_mix_gain,
+    matrix_mixer_c_to_rsr_mix_gain,
+    matrix_mixer_c_to_lss_mix_gain,
+    matrix_mixer_c_to_rss_mix_gain,
+    matrix_mixer_c_to_lh_mix_gain,
+    matrix_mixer_c_to_rh_mix_gain,
+    matrix_mixer_c_to_lhr_mix_gain,
+    matrix_mixer_c_to_rhr_mix_gain,
+    matrix_mixer_l_to_c_mix_gain,
+    matrix_mixer_l_to_l_mix_gain,
+    matrix_mixer_l_to_r_mix_gain,
+    matrix_mixer_l_to_ls_mix_gain,
+    matrix_mixer_l_to_rs_mix_gain,
+    matrix_mixer_l_to_lfe_mix_gain,
+    matrix_mixer_l_to_lsr_mix_gain,
+    matrix_mixer_l_to_rsr_mix_gain,
+    matrix_mixer_l_to_lss_mix_gain,
+    matrix_mixer_l_to_rss_mix_gain,
+    matrix_mixer_l_to_lh_mix_gain,
+    matrix_mixer_l_to_rh_mix_gain,
+    matrix_mixer_l_to_lhr_mix_gain,
+    matrix_mixer_l_to_rhr_mix_gain,
+    matrix_mixer_r_to_c_mix_gain,
+    matrix_mixer_r_to_l_mix_gain,
+    matrix_mixer_r_to_r_mix_gain,
+    matrix_mixer_r_to_ls_mix_gain,
+    matrix_mixer_r_to_rs_mix_gain,
+    matrix_mixer_r_to_lfe_mix_gain,
+    matrix_mixer_r_to_lsr_mix_gain,
+    matrix_mixer_r_to_rsr_mix_gain,
+    matrix_mixer_r_to_lss_mix_gain,
+    matrix_mixer_r_to_rss_mix_gain,
+    matrix_mixer_r_to_lh_mix_gain,
+    matrix_mixer_r_to_rh_mix_gain,
+    matrix_mixer_r_to_lhr_mix_gain,
+    matrix_mixer_r_to_rhr_mix_gain,
+    matrix_mixer_ls_to_c_mix_gain,
+    matrix_mixer_ls_to_l_mix_gain,
+    matrix_mixer_ls_to_r_mix_gain,
+    matrix_mixer_ls_to_ls_mix_gain,
+    matrix_mixer_ls_to_rs_mix_gain,
+    matrix_mixer_ls_to_lfe_mix_gain,
+    matrix_mixer_ls_to_lsr_mix_gain,
+    matrix_mixer_ls_to_rsr_mix_gain,
+    matrix_mixer_ls_to_lss_mix_gain,
+    matrix_mixer_ls_to_rss_mix_gain,
+    matrix_mixer_ls_to_lh_mix_gain,
+    matrix_mixer_ls_to_rh_mix_gain,
+    matrix_mixer_ls_to_lhr_mix_gain,
+    matrix_mixer_ls_to_rhr_mix_gain,
+    matrix_mixer_rs_to_c_mix_gain,
+    matrix_mixer_rs_to_l_mix_gain,
+    matrix_mixer_rs_to_r_mix_gain,
+    matrix_mixer_rs_to_ls_mix_gain,
+    matrix_mixer_rs_to_rs_mix_gain,
+    matrix_mixer_rs_to_lfe_mix_gain,
+    matrix_mixer_rs_to_lsr_mix_gain,
+    matrix_mixer_rs_to_rsr_mix_gain,
+    matrix_mixer_rs_to_lss_mix_gain,
+    matrix_mixer_rs_to_rss_mix_gain,
+    matrix_mixer_rs_to_lh_mix_gain,
+    matrix_mixer_rs_to_rh_mix_gain,
+    matrix_mixer_rs_to_lhr_mix_gain,
+    matrix_mixer_rs_to_rhr_mix_gain,
+    matrix_mixer_lfe_to_c_mix_gain,
+    matrix_mixer_lfe_to_l_mix_gain,
+    matrix_mixer_lfe_to_r_mix_gain,
+    matrix_mixer_lfe_to_ls_mix_gain,
+    matrix_mixer_lfe_to_rs_mix_gain,
+    matrix_mixer_lfe_to_lfe_mix_gain,
+    matrix_mixer_lfe_to_lsr_mix_gain,
+    matrix_mixer_lfe_to_rsr_mix_gain,
+    matrix_mixer_lfe_to_lss_mix_gain,
+    matrix_mixer_lfe_to_rss_mix_gain,
+    matrix_mixer_lfe_to_lh_mix_gain,
+    matrix_mixer_lfe_to_rh_mix_gain,
+    matrix_mixer_lfe_to_lhr_mix_gain,
+    matrix_mixer_lfe_to_rhr_mix_gain,
+    matrix_mixer_lsr_to_c_mix_gain,
+    matrix_mixer_lsr_to_l_mix_gain,
+    matrix_mixer_lsr_to_r_mix_gain,
+    matrix_mixer_lsr_to_ls_mix_gain,
+    matrix_mixer_lsr_to_rs_mix_gain,
+    matrix_mixer_lsr_to_lfe_mix_gain,
+    matrix_mixer_lsr_to_lsr_mix_gain,
+    matrix_mixer_lsr_to_rsr_mix_gain,
+    matrix_mixer_lsr_to_lss_mix_gain,
+    matrix_mixer_lsr_to_rss_mix_gain,
+    matrix_mixer_lsr_to_lh_mix_gain,
+    matrix_mixer_lsr_to_rh_mix_gain,
+    matrix_mixer_lsr_to_lhr_mix_gain,
+    matrix_mixer_lsr_to_rhr_mix_gain,
+    matrix_mixer_rsr_to_c_mix_gain,
+    matrix_mixer_rsr_to_l_mix_gain,
+    matrix_mixer_rsr_to_r_mix_gain,
+    matrix_mixer_rsr_to_ls_mix_gain,
+    matrix_mixer_rsr_to_rs_mix_gain,
+    matrix_mixer_rsr_to_lfe_mix_gain,
+    matrix_mixer_rsr_to_lsr_mix_gain,
+    matrix_mixer_rsr_to_rsr_mix_gain,
+    matrix_mixer_rsr_to_lss_mix_gain,
+    matrix_mixer_rsr_to_rss_mix_gain,
+    matrix_mixer_rsr_to_lh_mix_gain,
+    matrix_mixer_rsr_to_rh_mix_gain,
+    matrix_mixer_rsr_to_lhr_mix_gain,
+    matrix_mixer_rsr_to_rhr_mix_gain,
+    matrix_mixer_lss_to_c_mix_gain,
+    matrix_mixer_lss_to_l_mix_gain,
+    matrix_mixer_lss_to_r_mix_gain,
+    matrix_mixer_lss_to_ls_mix_gain,
+    matrix_mixer_lss_to_rs_mix_gain,
+    matrix_mixer_lss_to_lfe_mix_gain,
+    matrix_mixer_lss_to_lsr_mix_gain,
+    matrix_mixer_lss_to_rsr_mix_gain,
+    matrix_mixer_lss_to_lss_mix_gain,
+    matrix_mixer_lss_to_rss_mix_gain,
+    matrix_mixer_lss_to_lh_mix_gain,
+    matrix_mixer_lss_to_rh_mix_gain,
+    matrix_mixer_lss_to_lhr_mix_gain,
+    matrix_mixer_lss_to_rhr_mix_gain,
+    matrix_mixer_rss_to_c_mix_gain,
+    matrix_mixer_rss_to_l_mix_gain,
+    matrix_mixer_rss_to_r_mix_gain,
+    matrix_mixer_rss_to_ls_mix_gain,
+    matrix_mixer_rss_to_rs_mix_gain,
+    matrix_mixer_rss_to_lfe_mix_gain,
+    matrix_mixer_rss_to_lsr_mix_gain,
+    matrix_mixer_rss_to_rsr_mix_gain,
+    matrix_mixer_rss_to_lss_mix_gain,
+    matrix_mixer_rss_to_rss_mix_gain,
+    matrix_mixer_rss_to_lh_mix_gain,
+    matrix_mixer_rss_to_rh_mix_gain,
+    matrix_mixer_rss_to_lhr_mix_gain,
+    matrix_mixer_rss_to_rhr_mix_gain,
+    matrix_mixer_lh_to_c_mix_gain,
+    matrix_mixer_lh_to_l_mix_gain,
+    matrix_mixer_lh_to_r_mix_gain,
+    matrix_mixer_lh_to_ls_mix_gain,
+    matrix_mixer_lh_to_rs_mix_gain,
+    matrix_mixer_lh_to_lfe_mix_gain,
+    matrix_mixer_lh_to_lsr_mix_gain,
+    matrix_mixer_lh_to_rsr_mix_gain,
+    matrix_mixer_lh_to_lss_mix_gain,
+    matrix_mixer_lh_to_rss_mix_gain,
+    matrix_mixer_lh_to_lh_mix_gain,
+    matrix_mixer_lh_to_rh_mix_gain,
+    matrix_mixer_lh_to_lhr_mix_gain,
+    matrix_mixer_lh_to_rhr_mix_gain,
+    matrix_mixer_rh_to_c_mix_gain,
+    matrix_mixer_rh_to_l_mix_gain,
+    matrix_mixer_rh_to_r_mix_gain,
+    matrix_mixer_rh_to_ls_mix_gain,
+    matrix_mixer_rh_to_rs_mix_gain,
+    matrix_mixer_rh_to_lfe_mix_gain,
+    matrix_mixer_rh_to_lsr_mix_gain,
+    matrix_mixer_rh_to_rsr_mix_gain,
+    matrix_mixer_rh_to_lss_mix_gain,
+    matrix_mixer_rh_to_rss_mix_gain,
+    matrix_mixer_rh_to_lh_mix_gain,
+    matrix_mixer_rh_to_rh_mix_gain,
+    matrix_mixer_rh_to_lhr_mix_gain,
+    matrix_mixer_rh_to_rhr_mix_gain,
+    matrix_mixer_lhr_to_c_mix_gain,
+    matrix_mixer_lhr_to_l_mix_gain,
+    matrix_mixer_lhr_to_r_mix_gain,
+    matrix_mixer_lhr_to_ls_mix_gain,
+    matrix_mixer_lhr_to_rs_mix_gain,
+    matrix_mixer_lhr_to_lfe_mix_gain,
+    matrix_mixer_lhr_to_lsr_mix_gain,
+    matrix_mixer_lhr_to_rsr_mix_gain,
+    matrix_mixer_lhr_to_lss_mix_gain,
+    matrix_mixer_lhr_to_rss_mix_gain,
+    matrix_mixer_lhr_to_lh_mix_gain,
+    matrix_mixer_lhr_to_rh_mix_gain,
+    matrix_mixer_lhr_to_lhr_mix_gain,
+    matrix_mixer_lhr_to_rhr_mix_gain,
+    matrix_mixer_rhr_to_c_mix_gain,
+    matrix_mixer_rhr_to_l_mix_gain,
+    matrix_mixer_rhr_to_r_mix_gain,
+    matrix_mixer_rhr_to_ls_mix_gain,
+    matrix_mixer_rhr_to_rs_mix_gain,
+    matrix_mixer_rhr_to_lfe_mix_gain,
+    matrix_mixer_rhr_to_lsr_mix_gain,
+    matrix_mixer_rhr_to_rsr_mix_gain,
+    matrix_mixer_rhr_to_lss_mix_gain,
+    matrix_mixer_rhr_to_rss_mix_gain,
+    matrix_mixer_rhr_to_lh_mix_gain,
+    matrix_mixer_rhr_to_rh_mix_gain,
+    matrix_mixer_rhr_to_lhr_mix_gain,
+    matrix_mixer_rhr_to_rhr_mix_gain,
+    matrix_mixer_input_samplerate,
+    matrix_mixer_output_samplerate,
+    matrix_mixer_input_channels,
+    matrix_mixer_output_channels,
+    matrix_mixer_input_channelmask,
+    matrix_mixer_output_channelmask,
+};
+
+static VX_Cmd_Param virtualx_matrix_mixer_params[] = {
+    CMD_NAME_USERID_INIT("--matrix-mixer-iomode",                    matrix_mixer_iomode,                    PARAM_MATRIX_MIXER_IOMODE),
+    CMD_NAME_USERID_INIT("--matrix-mixer-enable",                    matrix_mixer_enable,                    PARAM_MATRIX_MIXER_ENABLE),
+    CMD_NAME_USERID_INIT("--matrix-mixer-input-gain",                matrix_mixer_input_gain,                PARAM_MATRIX_MIXER_INPUT_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-bypass-gain",               matrix_mixer_bypass_gain,               PARAM_MATRIX_MIXER_BYPASS_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-c-mix-gain",           matrix_mixer_c_to_c_mix_gain,           PARAM_MATRIX_MIXER_C_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-l-mix-gain",           matrix_mixer_c_to_l_mix_gain,           PARAM_MATRIX_MIXER_C_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-r-mix-gain",           matrix_mixer_c_to_r_mix_gain,           PARAM_MATRIX_MIXER_C_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-ls-mix-gain",          matrix_mixer_c_to_ls_mix_gain,          PARAM_MATRIX_MIXER_C_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-rs-mix-gain",          matrix_mixer_c_to_rs_mix_gain,          PARAM_MATRIX_MIXER_C_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-lfe-mix-gain",         matrix_mixer_c_to_lfe_mix_gain,         PARAM_MATRIX_MIXER_C_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-lsr-mix-gain",         matrix_mixer_c_to_lsr_mix_gain,         PARAM_MATRIX_MIXER_C_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-rsr-mix-gain",         matrix_mixer_c_to_rsr_mix_gain,         PARAM_MATRIX_MIXER_C_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-lss-mix-gain",         matrix_mixer_c_to_lss_mix_gain,         PARAM_MATRIX_MIXER_C_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-rss-mix-gain",         matrix_mixer_c_to_rss_mix_gain,         PARAM_MATRIX_MIXER_C_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-lh-mix-gain",          matrix_mixer_c_to_lh_mix_gain,          PARAM_MATRIX_MIXER_C_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-rh-mix-gain",          matrix_mixer_c_to_rh_mix_gain,          PARAM_MATRIX_MIXER_C_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-lhr-mix-gain",         matrix_mixer_c_to_lhr_mix_gain,         PARAM_MATRIX_MIXER_C_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-c-to-rhr-mix-gain",         matrix_mixer_c_to_rhr_mix_gain,         PARAM_MATRIX_MIXER_C_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-c-mix-gain",           matrix_mixer_l_to_c_mix_gain,           PARAM_MATRIX_MIXER_L_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-l-mix-gain",           matrix_mixer_l_to_l_mix_gain,           PARAM_MATRIX_MIXER_L_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-r-mix-gain",           matrix_mixer_l_to_r_mix_gain,           PARAM_MATRIX_MIXER_L_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-ls-mix-gain",          matrix_mixer_l_to_ls_mix_gain,          PARAM_MATRIX_MIXER_L_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-rs-mix-gain",          matrix_mixer_l_to_rs_mix_gain,          PARAM_MATRIX_MIXER_L_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-lfe-mix-gain",         matrix_mixer_l_to_lfe_mix_gain,         PARAM_MATRIX_MIXER_L_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-lsr-mix-gain",         matrix_mixer_l_to_lsr_mix_gain,         PARAM_MATRIX_MIXER_L_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-rsr-mix-gain",         matrix_mixer_l_to_rsr_mix_gain,         PARAM_MATRIX_MIXER_L_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-lss-mix-gain",         matrix_mixer_l_to_lss_mix_gain,         PARAM_MATRIX_MIXER_L_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-rss-mix-gain",         matrix_mixer_l_to_rss_mix_gain,         PARAM_MATRIX_MIXER_L_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-lh-mix-gain",          matrix_mixer_l_to_lh_mix_gain,          PARAM_MATRIX_MIXER_L_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-rh-mix-gain",          matrix_mixer_l_to_rh_mix_gain,          PARAM_MATRIX_MIXER_L_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-lhr-mix-gain",         matrix_mixer_l_to_lhr_mix_gain,         PARAM_MATRIX_MIXER_L_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-l-to-rhr-mix-gain",         matrix_mixer_l_to_rhr_mix_gain,         PARAM_MATRIX_MIXER_L_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-c-mix-gain",           matrix_mixer_r_to_c_mix_gain,           PARAM_MATRIX_MIXER_R_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-l-mix-gain",           matrix_mixer_r_to_l_mix_gain,           PARAM_MATRIX_MIXER_R_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-r-mix-gain",           matrix_mixer_r_to_r_mix_gain,           PARAM_MATRIX_MIXER_R_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-ls-mix-gain",          matrix_mixer_r_to_ls_mix_gain,          PARAM_MATRIX_MIXER_R_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-rs-mix-gain",          matrix_mixer_r_to_rs_mix_gain,          PARAM_MATRIX_MIXER_R_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-lfe-mix-gain",         matrix_mixer_r_to_lfe_mix_gain,         PARAM_MATRIX_MIXER_R_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-lsr-mix-gain",         matrix_mixer_r_to_lsr_mix_gain,         PARAM_MATRIX_MIXER_R_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-rsr-mix-gain",         matrix_mixer_r_to_rsr_mix_gain,         PARAM_MATRIX_MIXER_R_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-lss-mix-gain",         matrix_mixer_r_to_lss_mix_gain,         PARAM_MATRIX_MIXER_R_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-rss-mix-gain",         matrix_mixer_r_to_rss_mix_gain,         PARAM_MATRIX_MIXER_R_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-lh-mix-gain",          matrix_mixer_r_to_lh_mix_gain,          PARAM_MATRIX_MIXER_R_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-rh-mix-gain",          matrix_mixer_r_to_rh_mix_gain,          PARAM_MATRIX_MIXER_R_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-lhr-mix-gain",         matrix_mixer_r_to_lhr_mix_gain,         PARAM_MATRIX_MIXER_R_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-r-to-rhr-mix-gain",         matrix_mixer_r_to_rhr_mix_gain,         PARAM_MATRIX_MIXER_R_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-c-mix-gain",          matrix_mixer_ls_to_c_mix_gain,          PARAM_MATRIX_MIXER_LS_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-l-mix-gain",          matrix_mixer_ls_to_l_mix_gain,          PARAM_MATRIX_MIXER_LS_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-r-mix-gain",          matrix_mixer_ls_to_r_mix_gain,          PARAM_MATRIX_MIXER_LS_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-ls-mix-gain",         matrix_mixer_ls_to_ls_mix_gain,         PARAM_MATRIX_MIXER_LS_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-rs-mix-gain",         matrix_mixer_ls_to_rs_mix_gain,         PARAM_MATRIX_MIXER_LS_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-lfe-mix-gain",        matrix_mixer_ls_to_lfe_mix_gain,        PARAM_MATRIX_MIXER_LS_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-lsr-mix-gain",        matrix_mixer_ls_to_lsr_mix_gain,        PARAM_MATRIX_MIXER_LS_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-rsr-mix-gain",        matrix_mixer_ls_to_rsr_mix_gain,        PARAM_MATRIX_MIXER_LS_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-lss-mix-gain",        matrix_mixer_ls_to_lss_mix_gain,        PARAM_MATRIX_MIXER_LS_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-rss-mix-gain",        matrix_mixer_ls_to_rss_mix_gain,        PARAM_MATRIX_MIXER_LS_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-lh-mix-gain",         matrix_mixer_ls_to_lh_mix_gain,         PARAM_MATRIX_MIXER_LS_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-rh-mix-gain",         matrix_mixer_ls_to_rh_mix_gain,         PARAM_MATRIX_MIXER_LS_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-lhr-mix-gain",        matrix_mixer_ls_to_lhr_mix_gain,        PARAM_MATRIX_MIXER_LS_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-ls-to-rhr-mix-gain",        matrix_mixer_ls_to_rhr_mix_gain,        PARAM_MATRIX_MIXER_LS_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-c-mix-gain",          matrix_mixer_rs_to_c_mix_gain,          PARAM_MATRIX_MIXER_RS_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-l-mix-gain",          matrix_mixer_rs_to_l_mix_gain,          PARAM_MATRIX_MIXER_RS_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-r-mix-gain",          matrix_mixer_rs_to_r_mix_gain,          PARAM_MATRIX_MIXER_RS_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-ls-mix-gain",         matrix_mixer_rs_to_ls_mix_gain,         PARAM_MATRIX_MIXER_RS_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-rs-mix-gain",         matrix_mixer_rs_to_rs_mix_gain,         PARAM_MATRIX_MIXER_RS_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-lfe-mix-gain",        matrix_mixer_rs_to_lfe_mix_gain,        PARAM_MATRIX_MIXER_RS_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-lsr-mix-gain",        matrix_mixer_rs_to_lsr_mix_gain,        PARAM_MATRIX_MIXER_RS_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-rsr-mix-gain",        matrix_mixer_rs_to_rsr_mix_gain,        PARAM_MATRIX_MIXER_RS_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-lss-mix-gain",        matrix_mixer_rs_to_lss_mix_gain,        PARAM_MATRIX_MIXER_RS_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-rss-mix-gain",        matrix_mixer_rs_to_rss_mix_gain,        PARAM_MATRIX_MIXER_RS_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-lh-mix-gain",         matrix_mixer_rs_to_lh_mix_gain,         PARAM_MATRIX_MIXER_RS_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-rh-mix-gain",         matrix_mixer_rs_to_rh_mix_gain,         PARAM_MATRIX_MIXER_RS_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-lhr-mix-gain",        matrix_mixer_rs_to_lhr_mix_gain,        PARAM_MATRIX_MIXER_RS_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rs-to-rhr-mix-gain",        matrix_mixer_rs_to_rhr_mix_gain,        PARAM_MATRIX_MIXER_RS_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-c-mix-gain",         matrix_mixer_lfe_to_c_mix_gain,         PARAM_MATRIX_MIXER_LFE_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-l-mix-gain",         matrix_mixer_lfe_to_l_mix_gain,         PARAM_MATRIX_MIXER_LFE_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-r-mix-gain",         matrix_mixer_lfe_to_r_mix_gain,         PARAM_MATRIX_MIXER_LFE_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-ls-mix-gain",        matrix_mixer_lfe_to_ls_mix_gain,        PARAM_MATRIX_MIXER_LFE_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-rs-mix-gain",        matrix_mixer_lfe_to_rs_mix_gain,        PARAM_MATRIX_MIXER_LFE_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-lfe-mix-gain",       matrix_mixer_lfe_to_lfe_mix_gain,       PARAM_MATRIX_MIXER_LFE_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-lsr-mix-gain",       matrix_mixer_lfe_to_lsr_mix_gain,       PARAM_MATRIX_MIXER_LFE_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-rsr-mix-gain",       matrix_mixer_lfe_to_rsr_mix_gain,       PARAM_MATRIX_MIXER_LFE_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-lss-mix-gain",       matrix_mixer_lfe_to_lss_mix_gain,       PARAM_MATRIX_MIXER_LFE_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-rss-mix-gain",       matrix_mixer_lfe_to_rss_mix_gain,       PARAM_MATRIX_MIXER_LFE_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-lh-mix-gain",        matrix_mixer_lfe_to_lh_mix_gain,        PARAM_MATRIX_MIXER_LFE_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-rh-mix-gain",        matrix_mixer_lfe_to_rh_mix_gain,        PARAM_MATRIX_MIXER_LFE_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-lhr-mix-gain",       matrix_mixer_lfe_to_lhr_mix_gain,       PARAM_MATRIX_MIXER_LFE_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lfe-to-rhr-mix-gain",       matrix_mixer_lfe_to_rhr_mix_gain,       PARAM_MATRIX_MIXER_LFE_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-c-mix-gain",         matrix_mixer_lsr_to_c_mix_gain,         PARAM_MATRIX_MIXER_LSR_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-l-mix-gain",         matrix_mixer_lsr_to_l_mix_gain,         PARAM_MATRIX_MIXER_LSR_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-r-mix-gain",         matrix_mixer_lsr_to_r_mix_gain,         PARAM_MATRIX_MIXER_LSR_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-ls-mix-gain",        matrix_mixer_lsr_to_ls_mix_gain,        PARAM_MATRIX_MIXER_LSR_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-rs-mix-gain",        matrix_mixer_lsr_to_rs_mix_gain,        PARAM_MATRIX_MIXER_LSR_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-lfe-mix-gain",       matrix_mixer_lsr_to_lfe_mix_gain,       PARAM_MATRIX_MIXER_LSR_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-lsr-mix-gain",       matrix_mixer_lsr_to_lsr_mix_gain,       PARAM_MATRIX_MIXER_LSR_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-rsr-mix-gain",       matrix_mixer_lsr_to_rsr_mix_gain,       PARAM_MATRIX_MIXER_LSR_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-lss-mix-gain",       matrix_mixer_lsr_to_lss_mix_gain,       PARAM_MATRIX_MIXER_LSR_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-rss-mix-gain",       matrix_mixer_lsr_to_rss_mix_gain,       PARAM_MATRIX_MIXER_LSR_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-lh-mix-gain",        matrix_mixer_lsr_to_lh_mix_gain,        PARAM_MATRIX_MIXER_LSR_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-rh-mix-gain",        matrix_mixer_lsr_to_rh_mix_gain,        PARAM_MATRIX_MIXER_LSR_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-lhr-mix-gain",       matrix_mixer_lsr_to_lhr_mix_gain,       PARAM_MATRIX_MIXER_LSR_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lsr-to-rhr-mix-gain",       matrix_mixer_lsr_to_rhr_mix_gain,       PARAM_MATRIX_MIXER_LSR_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-c-mix-gain",         matrix_mixer_rsr_to_c_mix_gain,         PARAM_MATRIX_MIXER_RSR_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-l-mix-gain",         matrix_mixer_rsr_to_l_mix_gain,         PARAM_MATRIX_MIXER_RSR_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-r-mix-gain",         matrix_mixer_rsr_to_r_mix_gain,         PARAM_MATRIX_MIXER_RSR_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-ls-mix-gain",        matrix_mixer_rsr_to_ls_mix_gain,        PARAM_MATRIX_MIXER_RSR_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-rs-mix-gain",        matrix_mixer_rsr_to_rs_mix_gain,        PARAM_MATRIX_MIXER_RSR_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-lfe-mix-gain",       matrix_mixer_rsr_to_lfe_mix_gain,       PARAM_MATRIX_MIXER_RSR_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-lsr-mix-gain",       matrix_mixer_rsr_to_lsr_mix_gain,       PARAM_MATRIX_MIXER_RSR_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-rsr-mix-gain",       matrix_mixer_rsr_to_rsr_mix_gain,       PARAM_MATRIX_MIXER_RSR_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-lss-mix-gain",       matrix_mixer_rsr_to_lss_mix_gain,       PARAM_MATRIX_MIXER_RSR_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-rss-mix-gain",       matrix_mixer_rsr_to_rss_mix_gain,       PARAM_MATRIX_MIXER_RSR_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-lh-mix-gain",        matrix_mixer_rsr_to_lh_mix_gain,        PARAM_MATRIX_MIXER_RSR_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-rh-mix-gain",        matrix_mixer_rsr_to_rh_mix_gain,        PARAM_MATRIX_MIXER_RSR_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-lhr-mix-gain",       matrix_mixer_rsr_to_lhr_mix_gain,       PARAM_MATRIX_MIXER_RSR_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rsr-to-rhr-mix-gain",       matrix_mixer_rsr_to_rhr_mix_gain,       PARAM_MATRIX_MIXER_RSR_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-c-mix-gain",         matrix_mixer_lss_to_c_mix_gain,         PARAM_MATRIX_MIXER_LSS_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-l-mix-gain",         matrix_mixer_lss_to_l_mix_gain,         PARAM_MATRIX_MIXER_LSS_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-r-mix-gain",         matrix_mixer_lss_to_r_mix_gain,         PARAM_MATRIX_MIXER_LSS_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-ls-mix-gain",        matrix_mixer_lss_to_ls_mix_gain,        PARAM_MATRIX_MIXER_LSS_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-rs-mix-gain",        matrix_mixer_lss_to_rs_mix_gain,        PARAM_MATRIX_MIXER_LSS_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-lfe-mix-gain",       matrix_mixer_lss_to_lfe_mix_gain,       PARAM_MATRIX_MIXER_LSS_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-lsr-mix-gain",       matrix_mixer_lss_to_lsr_mix_gain,       PARAM_MATRIX_MIXER_LSS_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-rsr-mix-gain",       matrix_mixer_lss_to_rsr_mix_gain,       PARAM_MATRIX_MIXER_LSS_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-lss-mix-gain",       matrix_mixer_lss_to_lss_mix_gain,       PARAM_MATRIX_MIXER_LSS_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-rss-mix-gain",       matrix_mixer_lss_to_rss_mix_gain,       PARAM_MATRIX_MIXER_LSS_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-lh-mix-gain",        matrix_mixer_lss_to_lh_mix_gain,        PARAM_MATRIX_MIXER_LSS_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-rh-mix-gain",        matrix_mixer_lss_to_rh_mix_gain,        PARAM_MATRIX_MIXER_LSS_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-lhr-mix-gain",       matrix_mixer_lss_to_lhr_mix_gain,       PARAM_MATRIX_MIXER_LSS_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lss-to-rhr-mix-gain",       matrix_mixer_lss_to_rhr_mix_gain,       PARAM_MATRIX_MIXER_LSS_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-c-mix-gain",         matrix_mixer_rss_to_c_mix_gain,         PARAM_MATRIX_MIXER_RSS_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-l-mix-gain",         matrix_mixer_rss_to_l_mix_gain,         PARAM_MATRIX_MIXER_RSS_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-r-mix-gain",         matrix_mixer_rss_to_r_mix_gain,         PARAM_MATRIX_MIXER_RSS_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-ls-mix-gain",        matrix_mixer_rss_to_ls_mix_gain,        PARAM_MATRIX_MIXER_RSS_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-rs-mix-gain",        matrix_mixer_rss_to_rs_mix_gain,        PARAM_MATRIX_MIXER_RSS_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-lfe-mix-gain",       matrix_mixer_rss_to_lfe_mix_gain,       PARAM_MATRIX_MIXER_RSS_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-lsr-mix-gain",       matrix_mixer_rss_to_lsr_mix_gain,       PARAM_MATRIX_MIXER_RSS_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-rsr-mix-gain",       matrix_mixer_rss_to_rsr_mix_gain,       PARAM_MATRIX_MIXER_RSS_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-lss-mix-gain",       matrix_mixer_rss_to_lss_mix_gain,       PARAM_MATRIX_MIXER_RSS_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-rss-mix-gain",       matrix_mixer_rss_to_rss_mix_gain,       PARAM_MATRIX_MIXER_RSS_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-lh-mix-gain",        matrix_mixer_rss_to_lh_mix_gain,        PARAM_MATRIX_MIXER_RSS_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-rh-mix-gain",        matrix_mixer_rss_to_rh_mix_gain,        PARAM_MATRIX_MIXER_RSS_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-lhr-mix-gain",       matrix_mixer_rss_to_lhr_mix_gain,       PARAM_MATRIX_MIXER_RSS_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rss-to-rhr-mix-gain",       matrix_mixer_rss_to_rhr_mix_gain,       PARAM_MATRIX_MIXER_RSS_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-c-mix-gain",          matrix_mixer_lh_to_c_mix_gain,          PARAM_MATRIX_MIXER_LH_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-l-mix-gain",          matrix_mixer_lh_to_l_mix_gain,          PARAM_MATRIX_MIXER_LH_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-r-mix-gain",          matrix_mixer_lh_to_r_mix_gain,          PARAM_MATRIX_MIXER_LH_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-ls-mix-gain",         matrix_mixer_lh_to_ls_mix_gain,         PARAM_MATRIX_MIXER_LH_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-rs-mix-gain",         matrix_mixer_lh_to_rs_mix_gain,         PARAM_MATRIX_MIXER_LH_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-lfe-mix-gain",        matrix_mixer_lh_to_lfe_mix_gain,        PARAM_MATRIX_MIXER_LH_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-lsr-mix-gain",        matrix_mixer_lh_to_lsr_mix_gain,        PARAM_MATRIX_MIXER_LH_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-rsr-mix-gain",        matrix_mixer_lh_to_rsr_mix_gain,        PARAM_MATRIX_MIXER_LH_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-lss-mix-gain",        matrix_mixer_lh_to_lss_mix_gain,        PARAM_MATRIX_MIXER_LH_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-rss-mix-gain",        matrix_mixer_lh_to_rss_mix_gain,        PARAM_MATRIX_MIXER_LH_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-lh-mix-gain",         matrix_mixer_lh_to_lh_mix_gain,         PARAM_MATRIX_MIXER_LH_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-rh-mix-gain",         matrix_mixer_lh_to_rh_mix_gain,         PARAM_MATRIX_MIXER_LH_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-lhr-mix-gain",        matrix_mixer_lh_to_lhr_mix_gain,        PARAM_MATRIX_MIXER_LH_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lh-to-rhr-mix-gain",        matrix_mixer_lh_to_rhr_mix_gain,        PARAM_MATRIX_MIXER_LH_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-c-mix-gain",          matrix_mixer_rh_to_c_mix_gain,          PARAM_MATRIX_MIXER_RH_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-l-mix-gain",          matrix_mixer_rh_to_l_mix_gain,          PARAM_MATRIX_MIXER_RH_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-r-mix-gain",          matrix_mixer_rh_to_r_mix_gain,          PARAM_MATRIX_MIXER_RH_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-ls-mix-gain",         matrix_mixer_rh_to_ls_mix_gain,         PARAM_MATRIX_MIXER_RH_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-rs-mix-gain",         matrix_mixer_rh_to_rs_mix_gain,         PARAM_MATRIX_MIXER_RH_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-lfe-mix-gain",        matrix_mixer_rh_to_lfe_mix_gain,        PARAM_MATRIX_MIXER_RH_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-lsr-mix-gain",        matrix_mixer_rh_to_lsr_mix_gain,        PARAM_MATRIX_MIXER_RH_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-rsr-mix-gain",        matrix_mixer_rh_to_rsr_mix_gain,        PARAM_MATRIX_MIXER_RH_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-lss-mix-gain",        matrix_mixer_rh_to_lss_mix_gain,        PARAM_MATRIX_MIXER_RH_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-rss-mix-gain",        matrix_mixer_rh_to_rss_mix_gain,        PARAM_MATRIX_MIXER_RH_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-lh-mix-gain",         matrix_mixer_rh_to_lh_mix_gain,         PARAM_MATRIX_MIXER_RH_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-rh-mix-gain",         matrix_mixer_rh_to_rh_mix_gain,         PARAM_MATRIX_MIXER_RH_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-lhr-mix-gain",        matrix_mixer_rh_to_lhr_mix_gain,        PARAM_MATRIX_MIXER_RH_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rh-to-rhr-mix-gain",        matrix_mixer_rh_to_rhr_mix_gain,        PARAM_MATRIX_MIXER_RH_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-c-mix-gain",         matrix_mixer_lhr_to_c_mix_gain,         PARAM_MATRIX_MIXER_LHR_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-l-mix-gain",         matrix_mixer_lhr_to_l_mix_gain,         PARAM_MATRIX_MIXER_LHR_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-r-mix-gain",         matrix_mixer_lhr_to_r_mix_gain,         PARAM_MATRIX_MIXER_LHR_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-ls-mix-gain",        matrix_mixer_lhr_to_ls_mix_gain,        PARAM_MATRIX_MIXER_LHR_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-rs-mix-gain",        matrix_mixer_lhr_to_rs_mix_gain,        PARAM_MATRIX_MIXER_LHR_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-lfe-mix-gain",       matrix_mixer_lhr_to_lfe_mix_gain,       PARAM_MATRIX_MIXER_LHR_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-lsr-mix-gain",       matrix_mixer_lhr_to_lsr_mix_gain,       PARAM_MATRIX_MIXER_LHR_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-rsr-mix-gain",       matrix_mixer_lhr_to_rsr_mix_gain,       PARAM_MATRIX_MIXER_LHR_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-lss-mix-gain",       matrix_mixer_lhr_to_lss_mix_gain,       PARAM_MATRIX_MIXER_LHR_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-rss-mix-gain",       matrix_mixer_lhr_to_rss_mix_gain,       PARAM_MATRIX_MIXER_LHR_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-lh-mix-gain",        matrix_mixer_lhr_to_lh_mix_gain,        PARAM_MATRIX_MIXER_LHR_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-rh-mix-gain",        matrix_mixer_lhr_to_rh_mix_gain,        PARAM_MATRIX_MIXER_LHR_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-lhr-mix-gain",       matrix_mixer_lhr_to_lhr_mix_gain,       PARAM_MATRIX_MIXER_LHR_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-lhr-to-rhr-mix-gain",       matrix_mixer_lhr_to_rhr_mix_gain,       PARAM_MATRIX_MIXER_LHR_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-c-mix-gain",         matrix_mixer_rhr_to_c_mix_gain,         PARAM_MATRIX_MIXER_RHR_TO_C_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-l-mix-gain",         matrix_mixer_rhr_to_l_mix_gain,         PARAM_MATRIX_MIXER_RHR_TO_L_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-r-mix-gain",         matrix_mixer_rhr_to_r_mix_gain,         PARAM_MATRIX_MIXER_RHR_TO_R_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-ls-mix-gain",        matrix_mixer_rhr_to_ls_mix_gain,        PARAM_MATRIX_MIXER_RHR_TO_LS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-rs-mix-gain",        matrix_mixer_rhr_to_rs_mix_gain,        PARAM_MATRIX_MIXER_RHR_TO_RS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-lfe-mix-gain",       matrix_mixer_rhr_to_lfe_mix_gain,       PARAM_MATRIX_MIXER_RHR_TO_LFE_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-lsr-mix-gain",       matrix_mixer_rhr_to_lsr_mix_gain,       PARAM_MATRIX_MIXER_RHR_TO_LSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-rsr-mix-gain",       matrix_mixer_rhr_to_rsr_mix_gain,       PARAM_MATRIX_MIXER_RHR_TO_RSR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-lss-mix-gain",       matrix_mixer_rhr_to_lss_mix_gain,       PARAM_MATRIX_MIXER_RHR_TO_LSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-rss-mix-gain",       matrix_mixer_rhr_to_rss_mix_gain,       PARAM_MATRIX_MIXER_RHR_TO_RSS_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-lh-mix-gain",        matrix_mixer_rhr_to_lh_mix_gain,        PARAM_MATRIX_MIXER_RHR_TO_LH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-rh-mix-gain",        matrix_mixer_rhr_to_rh_mix_gain,        PARAM_MATRIX_MIXER_RHR_TO_RH_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-lhr-mix-gain",       matrix_mixer_rhr_to_lhr_mix_gain,       PARAM_MATRIX_MIXER_RHR_TO_LHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-rhr-to-rhr-mix-gain",       matrix_mixer_rhr_to_rhr_mix_gain,       PARAM_MATRIX_MIXER_RHR_TO_RHR_MIX_GAIN),
+    CMD_NAME_USERID_INIT("--matrix-mixer-input-samplerate",          matrix_mixer_input_samplerate,          PARAM_MATRIX_MIXER_INPUT_SAMPLERATE),
+    CMD_NAME_USERID_INIT("--matrix-mixer-output-samplerate",         matrix_mixer_output_samplerate,         PARAM_MATRIX_MIXER_OUTPUT_SAMPLERATE),
+    CMD_NAME_USERID_INIT("--matrix-mixer-input-channels",            matrix_mixer_input_channels,            PARAM_MATRIX_MIXER_INPUT_CHANNELS),
+    CMD_NAME_USERID_INIT("--matrix-mixer-output-channels",           matrix_mixer_output_channels,           PARAM_MATRIX_MIXER_OUTPUT_CHANNELS),
+    CMD_NAME_USERID_INIT("--matrix-mixer-input-channelmask",         matrix_mixer_input_channelmask,         PARAM_MATRIX_MIXER_INPUT_CHANNELMASK),
+    CMD_NAME_USERID_INIT("--matrix-mixer-output-channelmask",        matrix_mixer_output_channelmask,        PARAM_MATRIX_MIXER_OUTPUT_CHANNELMASK),
+};
+
 enum param_type_t {
     PARAM_TYPE_VIRTUALX_FORCE = 0,
     PARAM_TYPE_VIRTUALX_GENERAL,
@@ -1032,6 +1691,9 @@ enum param_type_t {
     PARAM_TYPE_ILDETECT,
     PARAM_TYPE_DEBUG,
     PARAM_TYPE_AM_UI,
+    PARAM_TYPE_IBE,
+    PARAM_TYPE_BGMT,
+    PARAM_TYPE_MATRIX_MIXER,
     PARAM_TYPE_MAX,
 };
 
@@ -1103,6 +1765,12 @@ enum param_type_t user_id_to_param_type(int userId)
         return PARAM_TYPE_GEQ;
     } else if ((userId > PARAM_IL_PARAM_START) && (userId < PARAM_IL_PARAM_MAX)) {
         return PARAM_TYPE_ILDETECT;
+    } else if ((userId > PARAM_IBE_PARAM_START) && (userId < PARAM_IBE_PARAM_MAX)) {
+        return PARAM_TYPE_IBE;
+    } else if ((userId > PARAM_BMGMT_PARAM_START) && (userId < PARAM_BMGMT_PARAM_MAX)) {
+        return PARAM_TYPE_BGMT;
+    } else if ((userId > PARAM_MATRIX_MIXER_PARAM_START) && (userId < PARAM_MATRIX_MIXER_PARAM_START)) {
+        return PARAM_TYPE_MATRIX_MIXER;
     }
     return PARAM_TYPE_MAX;
 }
@@ -1158,6 +1826,18 @@ int get_vx_cmd_table_from_paramType(VX_Cmd_Param **table, int *size, int paramTy
     case PARAM_TYPE_DEBUG:
         *table = vx_show_config_params;
         *size = AM_ARRAY_SIZE(vx_show_config_params);
+        break;
+    case PARAM_TYPE_IBE:
+        *table = virtualx_ibe_params;
+        *size = AM_ARRAY_SIZE(virtualx_ibe_params);
+        break;
+    case PARAM_TYPE_BGMT:
+        *table = virtualx_bmgmt_params;
+        *size = AM_ARRAY_SIZE(virtualx_bmgmt_params);
+        break;
+    case PARAM_TYPE_MATRIX_MIXER:
+        *table = virtualx_matrix_mixer_params;
+        *size = AM_ARRAY_SIZE(virtualx_matrix_mixer_params);
         break;
     default:
         ALOGE("%s() unknown param_type:%d",__func__, paramType);
@@ -1267,6 +1947,9 @@ void clear_all_VX_Cmd_Params()
     clear_VX_Cmd_Params_group(virtualx_GEQ_params, AM_ARRAY_SIZE(virtualx_GEQ_params));
     clear_VX_Cmd_Params_group(virtualx_ildetect_params, AM_ARRAY_SIZE(virtualx_ildetect_params));
     clear_AEQ_VX_Cmd_Params_group(virtualx_AEQ_multi_band_params, AM_ARRAY_SIZE(virtualx_AEQ_multi_band_params));
+    clear_VX_Cmd_Params_group(virtualx_ibe_params, AM_ARRAY_SIZE(virtualx_ibe_params));
+    clear_VX_Cmd_Params_group(virtualx_bmgmt_params, AM_ARRAY_SIZE(virtualx_bmgmt_params));
+    clear_VX_Cmd_Params_group(virtualx_matrix_mixer_params, AM_ARRAY_SIZE(virtualx_matrix_mixer_params));
     ALOGI("%s() done", __func__);
 }
 
@@ -1420,6 +2103,23 @@ int get_AEQ_enable_CMDs_by_int(VX_Cmd_Param **table, int value)
     return pos;
 }
 
+static int Virtualx_get_model_name(char *model_name, int size)
+{
+    int ret = -1;
+    char node[PROPERTY_VALUE_MAX];
+
+    ret = property_get("vendor.tv.model_name", node, NULL);
+
+    if (ret < 0)
+        snprintf(model_name, size, "FHD");
+    else
+        snprintf(model_name, size, "%s", node);
+
+    ALOGD("%s: Model Name -> %s", __FUNCTION__, model_name);
+
+    return ret;
+}
+
 static int Virtualx_get_ini_file(char *ini_name, int size)
 {
     int result = -1;
@@ -1428,25 +2128,17 @@ static int Virtualx_get_ini_file(char *ini_name, int size)
     const char *ini_value = NULL;
     const char *filename = MODEL_SUM_DEFAULT_PATH;
 
-    get_model_name(model_name, sizeof(model_name));
+    Virtualx_get_model_name(model_name, sizeof(model_name));
     pIniParser = new IniParser();
     if (pIniParser->parse(filename) < 0) {
         ALOGW("%s: Load INI file -> %s Failed", __FUNCTION__, filename);
         goto exit;
     }
 
-    ini_value = pIniParser->GetString(model_name, "AMLOGIC_AUDIO_EFFECT_INI_PATH", AUDIO_EFFECT_DEFAULT_PATH);
-    if (ini_value == NULL) {
-        if (access(AUDIO_EFFECT_DEFAULT_PATH, F_OK) == -1) {
-            ALOGD("%s: Failed to access default INI File:%s", __FUNCTION__, AUDIO_EFFECT_DEFAULT_PATH);
-            goto exit;
-        }
-        ini_value = AUDIO_EFFECT_DEFAULT_PATH;
-    } else {
-        if (access(ini_value, F_OK) == -1) {
-            ALOGD("%s: Failed to access specified INI File:%s for model:%s", __FUNCTION__, ini_value, model_name);
-            goto exit;
-        }
+    ini_value = pIniParser->GetString(model_name, "AMLOGIC_AUDIO_EFFECT_INI_PATH", "null");
+    if (ini_value == NULL || access(ini_value, F_OK) == -1) {
+        ALOGD("%s: INI File is not exist", __FUNCTION__);
+        goto exit;
     }
 
     ALOGD("%s: INI File -> %s", __FUNCTION__, ini_value);
@@ -2023,7 +2715,7 @@ static int parse_vx_param_by_label_title(vxContext *pContext,
     }
 
     freeKeyValuePairs(pairs, pair_count);
-    return 0;
+    return match_count;
 }
 
 int load_vx_ini_by_label_title(vxContext *pContext, int mode, const char *path, const char *name)
@@ -2031,6 +2723,7 @@ int load_vx_ini_by_label_title(vxContext *pContext, int mode, const char *path, 
     char ini_path_name[128] = {0};
     int result = 0;
     vxdata *pData = &pContext->gvxdata;
+    int update_vx_command_count = 0;
 
     snprintf(ini_path_name, 128, "%s/%s", path, name);
 
@@ -2053,7 +2746,8 @@ int load_vx_ini_by_label_title(vxContext *pContext, int mode, const char *path, 
                                             mode);
     if (result < 0) {
         ALOGE("%s parse [VX_CLI_PARAM] fail!", __func__);
-        goto error;
+    } else {
+        update_vx_command_count += result;
     }
 
     //virtualx TSX general parse
@@ -2064,7 +2758,8 @@ int load_vx_ini_by_label_title(vxContext *pContext, int mode, const char *path, 
                                             mode);
     if (result < 0) {
         ALOGE("%s parse [VX_TSX_CLI_PARAM] fail!", __func__);
-        goto error;
+    } else {
+        update_vx_command_count += result;
     }
 
     //virtualx DC parse
@@ -2075,7 +2770,8 @@ int load_vx_ini_by_label_title(vxContext *pContext, int mode, const char *path, 
                                             mode);
     if (result < 0) {
         ALOGE("%s parse [VX_DC_CLI_PARAM] fail!", __func__);
-        goto error;
+    } else {
+        update_vx_command_count += result;
     }
 
     //tbhd parse
@@ -2086,7 +2782,8 @@ int load_vx_ini_by_label_title(vxContext *pContext, int mode, const char *path, 
                                             mode);
     if (result < 0) {
         ALOGE("%s parse [TBHD_CLI_PARAM] fail!", __func__);
-        goto error;
+    } else {
+        update_vx_command_count += result;
     }
 
     //mbhl parse
@@ -2096,8 +2793,9 @@ int load_vx_ini_by_label_title(vxContext *pContext, int mode, const char *path, 
                                             AM_ARRAY_SIZE(virtualx_MBHL_params),
                                             mode);
     if (result < 0) {
-        ALOGE("%s [parse MBHL_CLI_PARAM] fail!", __func__);
-        goto error;
+        ALOGE("%s parse [MBHL_CLI_PARAM] fail!", __func__);
+    } else {
+        update_vx_command_count += result;
     }
 
     //loundness parse
@@ -2107,8 +2805,9 @@ int load_vx_ini_by_label_title(vxContext *pContext, int mode, const char *path, 
                                             AM_ARRAY_SIZE(virtualx_loundness_params),
                                             mode);
     if (result < 0) {
-        ALOGE("%s [parse TVHD_CLI_PARAM] fail!", __func__);
-        goto error;
+        ALOGE("%s parse [TVHD_CLI_PARAM] fail!", __func__);
+    } else {
+        update_vx_command_count += result;
     }
 
     //GEQ parse
@@ -2118,19 +2817,9 @@ int load_vx_ini_by_label_title(vxContext *pContext, int mode, const char *path, 
                                             AM_ARRAY_SIZE(virtualx_GEQ_params),
                                             mode);
     if (result < 0) {
-        ALOGE("%s [parse GEQ_CLI_PARAM] fail!", __func__);
-        goto error;
-    }
-
-    //ILDETECT parse
-    result = parse_vx_param_by_label_title(pContext, pIniParser, "ILD_CLI_PARAM",
-                                            "IldCliParameterString",
-                                            virtualx_ildetect_params,
-                                            AM_ARRAY_SIZE(virtualx_ildetect_params),
-                                            mode);
-    if (result < 0) {
-        ALOGE("%s [parse ILD_CLI_PARAM] fail!", __func__);
-        goto error;
+        ALOGE("%s parse [GEQ_CLI_PARAM] fail!", __func__);
+    } else {
+        update_vx_command_count += result;
     }
 
     //AEQ parse
@@ -2140,23 +2829,72 @@ int load_vx_ini_by_label_title(vxContext *pContext, int mode, const char *path, 
                                             AM_ARRAY_SIZE(virtualx_AEQ_multi_band_params),
                                             mode);
     if (result < 0) {
-        ALOGE("%s [parse AEQ_CLI_PARAM] fail!", __func__);
-        goto error;
+        ALOGW("%s parse [AEQ_CLI_PARAM] fail!", __func__);
+    } else {
+        update_vx_command_count += result;
+    }
+
+    //ILDETECT parse
+    result = parse_vx_param_by_label_title(pContext, pIniParser, "ILD_CLI_PARAM",
+                                            "IldCliParameterString",
+                                            virtualx_ildetect_params,
+                                            AM_ARRAY_SIZE(virtualx_ildetect_params),
+                                            mode);
+    if (result < 0) {
+        ALOGW("%s parse [ILD_CLI_PARAM] fail!", __func__);
+    } else {
+        update_vx_command_count += result;
+    }
+
+    //IBE parse
+    result = parse_vx_param_by_label_title(pContext, pIniParser, "IBE_CLI_PARAM",
+                                    "IBECliParameterString",
+                                    virtualx_ibe_params,
+                                    AM_ARRAY_SIZE(virtualx_ibe_params),
+                                    mode);
+    if (result < 0) {
+        ALOGW("%s parse [IBE_CLI_PARAM] fail!", __func__);
+    } else {
+        update_vx_command_count += result;
+    }
+
+    //BMGMT parse
+    result = parse_vx_param_by_label_title(pContext, pIniParser, "BMGMT_CLI_PARAM",
+                                    "BMGMTCliParameterString",
+                                    virtualx_bmgmt_params,
+                                    AM_ARRAY_SIZE(virtualx_bmgmt_params),
+                                    mode);
+    if (result < 0) {
+        ALOGW("%s parse [BMGMT_CLI_PARAM] fail!", __func__);
+    } else {
+        update_vx_command_count += result;
+    }
+
+    //Martix mixer parse
+    result = parse_vx_param_by_label_title(pContext, pIniParser, "MM_CLI_PARAM",
+                                    "MMCliParameterString",
+                                    virtualx_matrix_mixer_params,
+                                    AM_ARRAY_SIZE(virtualx_matrix_mixer_params),
+                                    mode);
+    if (result < 0) {
+        ALOGE("%s parse [MM_CLI_PARAM] fail!", __func__);
+    } else {
+        update_vx_command_count += result;
     }
 
 #ifdef DEBUG_VX_INI
     //VX_Params_Print_mode(name, pData->vxConfigCmds, pData->vxParamCount, mode);
 #endif
 
-error:
-    if (result == 0) {
+    if (update_vx_command_count >= 0 && mode < VX_INNER_MODE_MAX) {
         pData->ini_mode[pData->ini_count] = mode;
         pData->ini_count++;
     }
-    ALOGD("%s() [%s] load %s, mode:%d, ParamCount:%d", __func__, name, (!result ? "Successful" : "Failed"), mode, pData->vxParamCount);
+
+    ALOGD("%s() [%s] ret: %s, mode: %d, updateVxCommandCount: %d", __func__, name, (result < 0 ? "Successful" : "Failed"), mode, update_vx_command_count);
     delete pIniParser;
     pIniParser = NULL;
-    return result;
+    return (update_vx_command_count >= 0 ? 0 : -1);
 }
 
 #endif
@@ -2460,14 +3198,6 @@ static int unload_Virtualx_lib(vxContext *pContext)
     return 0;
 }
 
-static void setParamsToHal(const String8 &keyValuePairs){
-    if (__ANDROID_API__ >= AML_ANDROID_AIDL_START_VERSION) {
-        setVendorParameters(keyValuePairs);
-    }else{
-        setParameters(keyValuePairs);
-    }
-    return;
-}
 
 static int Virtualx_init(vxContext *pContext)
 {
@@ -2526,6 +3256,16 @@ static int Virtualx_init(vxContext *pContext)
             //set AEQ parameters from INI
             restore_aeq_settings_for_mode(pContext, VX_INNER_MODE_0);
 
+            int ret = (pContext->gVirtualxapi.vx_v4_set_inmode)(pContext->vxInst, 0);
+            pContext->effect_ch_in = 2;
+            pContext->effect_chmask_in = AML_DTS_CHANNEL_MASK_2_0;
+            ALOGI("Set VX input channel:%d ret:%d\n", 2, ret);
+
+            ret = (pContext->gVirtualxapi.vx_v4_set_outmode)(pContext->vxInst, 0);
+            pContext->effect_chmask_out = AML_DTS_CHANNEL_MASK_2_0;
+            pContext->effect_ch_out = popcount(AML_DTS_CHANNEL_MASK_2_0);
+             ALOGI("Set VX output channel:%d ret:%d\n", 2, ret);
+
             data->mode = VX_INNER_MODE_0;
             ALOGI("%s() config libvx with INI, vxParamCount:%d argc:%d\n",__func__, data->vxParamCount, param_argc);
         } else {
@@ -2549,7 +3289,9 @@ static int Virtualx_init(vxContext *pContext)
     }
 
     pContext->effect_ch_in = 2;
+    pContext->effect_chmask_in = AML_DTS_CHANNEL_MASK_2_0;
     pContext->effect_ch_out = 2;
+    pContext->effect_chmask_out = AML_DTS_CHANNEL_MASK_2_0;
     pContext->left_bytes = 0;
     pContext->left_process_bytes = 0;
 
@@ -2558,10 +3300,10 @@ static int Virtualx_init(vxContext *pContext)
         /* set dts decoder output mode: */
         /* mode 0: auto output depending stream content */
         /* mode 2: force 2ch output */
-        setParamsToHal(String8("VX_SET_DTS_Mode=0"));
-        setParamsToHal(String8("Effect_enable=VX_ON"));
+        setParameters(String8("VX_SET_DTS_Mode=0"));
+        setParameters(String8("Effect_enable=VX_ON"));
     } else {
-        setParamsToHal(String8("VX_SET_DTS_Mode=2"));
+        setParameters(String8("VX_SET_DTS_Mode=2"));
     }
 
     ALOGD("%s() mode:%d successful", __FUNCTION__, data->mode);
@@ -2580,6 +3322,7 @@ static int Virtualx_reset(vxContext *pContext)
     memset(pContext->MappedOutTempBuffer, 0, sizeof(int32_t) * VIRTUALX_MAX_IN_CHANNELS * VIRTUALX_FRAME_SIZE);
     pContext->left_bytes = 0;
     pContext->left_process_bytes = 0;
+    ALOGD("%s() successful", __FUNCTION__);
     return 0;
 }
 
@@ -2622,7 +3365,7 @@ static int dump(vxContext *pContext)
     VX_Cmd_Param *pVXCmdParamTable[1] = {NULL};
     int count = get_show_config_CMDs(pVXCmdParamTable);
     set_vx_param_by_cmd_ptrs(pContext, pVXCmdParamTable, count);
-    ALOGD("%s: dump all parmameters from VX lib!", __FUNCTION__);
+    ALOGD("-%s: dump all parmameters from VX lib!", __FUNCTION__);
     return 0;
 }
 
@@ -2675,16 +3418,13 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
             ALOGI("Set VX input channel:%d", value);
             break;
         }
-        case PARAM_IN_CHANNEL_MASK:
+        case PARAM_POST_EFFECT_IN_CHANNEL_MASK:
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
                 pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
-
-            Virtualx_reset(pContext);
-
             set_done = true;
             uint32_t chmask = *(uint32_t *)pValue;
             int inmode = 0;
@@ -2708,15 +3448,17 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
             if (ret != 0) {
                 ALOGE("Set VX input channel mask:0x%x failed:%d\n", chmask, ret);
                 pContext->effect_ch_in = 2;
+                pContext->effect_chmask_in = chmask;
                 ret = pContext->effect_ch_in;
             } else {
                 pContext->effect_ch_in = popcount(chmask);
+                pContext->effect_chmask_in = chmask;
                 ret = pContext->effect_ch_in;
             }
             ALOGI("Set VX input channel mask:0x%x inmode:%d\n", chmask, inmode);
             break;
         }
-        case PARAM_OUT_CHANNEL_NUM:
+        case PARAM_POST_EFFECT_OUT_CHANNEL_NUM:
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
@@ -2753,8 +3495,57 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
             ALOGI("Set VX output channel:%d outmode:%d\n", value, outmode);
             break;
         }
+        case PARAM_POST_EFFECT_OUT_CHANNEL_MASK:
+        {
+            if (!pContext->gVXLibHandler) {
+                ALOGW("%s() gVXLibHandler = NULL", __func__);
+                pthread_mutex_unlock(&virtualx_mutex);
+                return 0;
+            }
+            set_done = true;
+            uint32_t chmask = *(uint32_t *)pValue;
+            int outmode = 0;
+            if (chmask == AML_DTS_CHANNEL_MASK_2_0) {
+                outmode = 0;
+            }
+            else if (chmask == AML_DTS_CHANNEL_MASK_2_1) {
+                outmode = 1;
+            }
+            else if (chmask == AML_DTS_CHANNEL_MASK_2_1_2) {
+                outmode = 10;
+            }
+            else if (chmask == AML_DTS_CHANNEL_MASK_5_1) {
+                outmode = 1;
+            } else if (chmask == AML_DTS_CHANNEL_MASK_7_1) {
+                outmode = 2;
+            } else if (chmask == AML_DTS_CHANNEL_MASK_5_1_2) {
+                outmode = 3;
+            } else if (chmask == AML_DTS_CHANNEL_MASK_5_1_4) {
+                outmode = 4;
+            } else if (chmask == AML_DTS_CHANNEL_MASK_7_1_4) {
+                outmode = 5;
+            } else {
+                ALOGW("Unsupport request chMask:0x%x, using default:0x%x", chmask, AML_DTS_CHANNEL_MASK_2_0);
+                chmask = AML_DTS_CHANNEL_MASK_2_0;
+                outmode = 0;
+            }
+            ret = (pContext->gVirtualxapi.vx_v4_set_outmode)(pContext->vxInst, outmode);
+            if (ret != 0) {
+                ALOGE("Set VX output channel mask:0x%x failed:%d\n", chmask, ret);
+                pContext->effect_chmask_out = chmask;
+                pContext->effect_ch_out = popcount(chmask);
+                ret = pContext->effect_ch_out;
+            } else {
+                pContext->effect_chmask_out = chmask;
+                pContext->effect_ch_out = popcount(chmask);
+                ret = pContext->effect_ch_out;
+            }
+            ALOGI("Set VX output channel mask:0x%x outChNum:%d outmode:%d\n", chmask, ret, outmode);
+            break;
+        }
         case PARAM_VX_ENABLE_I32:
         case VIRTUALX_PARAM_ENABLE:
+        case VIRTUALX_EFFECT_ENABLE:
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
@@ -2763,7 +3554,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
             }
             set_done = true;
 
-            if (paramIndex == VIRTUALX_PARAM_ENABLE) { /* old style parameter: Integer */
+            if (paramIndex == VIRTUALX_PARAM_ENABLE || paramIndex == VIRTUALX_EFFECT_ENABLE) { /* old style parameter: Integer */
                 value = *(int32_t *)pValue;
                 pData->enable = value;
             } else { /*new style parameter: c-string */
@@ -2788,19 +3579,22 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
                 /* set dts decoder output mode: */
                 /* mode 0: auto output depending stream content */
                 /* mode 2: force 2ch output */
-                setParamsToHal(String8("VX_SET_DTS_Mode=0"));
+                setParameters(String8("VX_SET_DTS_Mode=0"));
                 //Dual effect control CMD
-                if (paramIndex == VIRTUALX_PARAM_ENABLE) {
-                    setParamsToHal(String8("Effect_enable=VX_ON"));
+                if (paramIndex == VIRTUALX_PARAM_ENABLE || paramIndex == VIRTUALX_EFFECT_ENABLE) {
+                    setParameters(String8("Effect_enable=VX_ON"));
                 }
             } else {
-                pContext->effect_ch_in = 2;
-                setParamsToHal(String8("VX_SET_DTS_Mode=2"));
+                setParameters(String8("VX_SET_DTS_Mode=2"));
                 //Dual effect control CMD
-                if (paramIndex == VIRTUALX_PARAM_ENABLE) {
-                    setParamsToHal(String8("Effect_enable=VX_OFF"));
+                if (paramIndex == VIRTUALX_PARAM_ENABLE || paramIndex == VIRTUALX_EFFECT_ENABLE) {
+                    setParameters(String8("Effect_enable=VX_OFF"));
                 }
 
+                int inmode = 0; //inmode: 0 -- channelMask: AML_DTS_CHANNEL_MASK_2_0
+                ret = (pContext->gVirtualxapi.vx_v4_set_inmode)(pContext->vxInst, inmode);
+                pContext->effect_ch_in = 2;
+                pContext->effect_chmask_in = AML_DTS_CHANNEL_MASK_2_0;
                 Virtualx_reset(pContext);
             }
 
@@ -2928,19 +3722,6 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
             ALOGI("Set AEQ %s ret:%d\n", value ? "Enable" : "Disable", ret);
             break;
         }
-        case VIRTUALX_EFFECT_ENABLE:
-        {
-            set_done = true;
-            pContext->vx_effect_enable = *(bool *)pValue;
-            if (pContext->vx_effect_enable) {
-                setParamsToHal(String8("Effect_enable=VX_ON"));
-            } else {
-                setParamsToHal(String8("Effect_enable=VX_OFF"));
-                pContext->effect_ch_in = 2;
-            }
-            ALOGD("%s: Virtual effect enable: %d", __FUNCTION__, pContext->vx_effect_enable);
-        }
-        break;
         case VIRTUALX_USER_MODE:
         {
             value = *(int32_t *)pValue;
@@ -3023,7 +3804,7 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
     vxdata *data = &pContext->gvxdata;
     const char *valueStr = NULL;
     int ret = 0;
-    ALOGD("%s() Param:%d pValueSize:%d", __func__, param ,*pValueSize);
+
     if (*pValueSize < sizeof(uint32_t)) {
         *pValueSize = 0;
         return -EINVAL;
@@ -3035,6 +3816,46 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
     pthread_mutex_lock(&virtualx_mutex);
 
     switch (param) {
+    case PARAM_POST_EFFECT_IN_CHANNEL_NUM:
+        if (!pContext->gVXLibHandler) {
+            ret = 0;
+            *(uint32_t *) pValue = 2;
+            break;
+        }
+        value = pContext->effect_ch_in;
+        *(uint32_t *) pValue = value;
+        ALOGD("%s: Get Input Channels -> %d", __FUNCTION__, value);
+        break;
+    case PARAM_POST_EFFECT_IN_CHANNEL_MASK:
+        if (!pContext->gVXLibHandler) {
+            ret = 0;
+            *(uint32_t *) pValue = AML_DTS_CHANNEL_MASK_2_0;
+            break;
+        }
+        value = pContext->effect_chmask_in;
+        *(uint32_t *) pValue = value;
+        ALOGV("%s: Get Input ChannelMask -> 0x%x channels:%d", __FUNCTION__, value, pContext->effect_ch_in);
+        break;
+    case PARAM_POST_EFFECT_OUT_CHANNEL_NUM:
+        if (!pContext->gVXLibHandler) {
+            ret = 0;
+            *(uint32_t *) pValue = AML_DTS_CHANNEL_MASK_2_0;
+            break;
+        }
+        value = pContext->effect_ch_out;
+        *(uint32_t *) pValue = value;
+        ALOGD("%s: Get Output Channels -> %d", __FUNCTION__, value);
+        break;
+    case PARAM_POST_EFFECT_OUT_CHANNEL_MASK:
+        if (!pContext->gVXLibHandler) {
+            ret = 0;
+            *(uint32_t *) pValue = AML_DTS_CHANNEL_MASK_2_0;
+            break;
+        }
+        value = pContext->effect_chmask_out;
+        *(uint32_t *) pValue = value;
+        ALOGD("%s: Get Output ChannelMask -> 0x%x channels:%d", __FUNCTION__, value, pContext->effect_ch_out);
+        break;
     case VIRTUALX_PARAM_ENABLE:
         value = data->enable;
         *(uint32_t *) pValue = value;
@@ -3114,17 +3935,6 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
         *(uint32_t *) pValue = (value == 1 ? 0 : 1);
         ALOGD("%s: Get TruBass Enable:%d", __func__, value);
     break;
-    case PARAM_CHANNEL_NUM:
-        if (!pContext->gVXLibHandler) {
-            *(uint32_t *) pValue = 2;
-            value = 2;
-        } else {
-            *(uint32_t *) pValue = pContext->effect_ch_in;
-            value = pContext->effect_ch_in;
-        }
-        ret = 0;
-        ALOGD("%s: Get Input channels:%d", __func__, value);
-    break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
         ret = -EINVAL;
@@ -3142,7 +3952,7 @@ static int Virtualx_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmd
     effect_param_t *p;
     int voffset;
 
-    ALOGD("%s: cmd = %u", __FUNCTION__, cmdCode);
+    ALOGV("%s: cmd = %u", __FUNCTION__, cmdCode);
 
     if (pContext == NULL || pContext->state == VIRTUALX_STATE_UNINITIALIZED) {
         return -EINVAL;
@@ -3186,16 +3996,14 @@ static int Virtualx_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmd
             *replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + 8 * sizeof(float)) &&
             *replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + 10 * sizeof(float)) &&
             *replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + 6 * sizeof(float)) &&
-            *replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + 3 * sizeof(float)))) {
-            ALOGW("cmdSize:%d replySize:%d sizeof(effect_param_t):%d", cmdSize, *replySize, sizeof(effect_param_t));
+            *replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + 3 * sizeof(float))))
             return -EINVAL;
-        }
         p = (effect_param_t *)pCmdData;
         memcpy(pReplyData, pCmdData, sizeof(effect_param_t) + p->psize);
         p = (effect_param_t *)pReplyData;
 
         voffset = ((p->psize - 1) / sizeof(int32_t) + 1) * sizeof(int32_t);
-        ALOGD("%s() voffset:%d",__func__, voffset);
+
         p->status = Virtualx_getParameter(pContext, p->data, (size_t  *)&p->vsize, p->data + voffset);
         *replySize = sizeof(effect_param_t) + voffset + p->vsize;
         break;
@@ -3257,7 +4065,6 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
     if (pContext == NULL) {
         return -EINVAL;
     }
-
     pthread_mutex_lock(&virtualx_mutex);
     if (inBuffer == NULL || inBuffer->raw == NULL ||
         outBuffer == NULL || outBuffer->raw == NULL ||
@@ -3307,7 +4114,6 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
             *out++ = *in++;
             *out++ = *in++;
         }
-
         pthread_mutex_unlock(&virtualx_mutex);
         return 0;
     }
@@ -3355,9 +4161,16 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
         (pContext->gVirtualxapi.vx_v4_process)(pContext->ppMappedInCh, pContext->ppMappedOutCh);
 
         for (int sampleCount = 0; sampleCount < VIRTUALX_FRAME_SIZE; sampleCount++) {
-            //TODO: should match different output channel
-            *out++  = pContext->ppMappedOutCh[0][sampleCount];
-            *out++  = pContext->ppMappedOutCh[1][sampleCount];
+            if (pContext->effect_ch_out == 2 /*for 2ch process*/) {
+                *out++  = pContext->ppMappedOutCh[0][sampleCount];
+                *out++  = pContext->ppMappedOutCh[1][sampleCount];
+            } else if (pContext->effect_ch_out > 2) {
+                for (int j = 0; j < pContext->effect_ch_out; j++) {
+                    *out++  = pContext->ppMappedOutCh[j][sampleCount];
+                }
+            } else {
+                ALOGW("Not support source channel:%d", pContext->effect_ch_in);
+            }
         }
     }
 
@@ -3397,7 +4210,7 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
     if (VX_prop) {
         FILE *dump_fp = fopen("/data/vendor/audiohal/audio_vx_end_output.pcm", "a+");
         if (dump_fp != NULL) {
-            fwrite((void*)out, 1, vx_frameCount * 2 * sizeof(int32_t), dump_fp);
+            fwrite((void*)out, 1, vx_frameCount * pContext->effect_ch_out * sizeof(int32_t), dump_fp);
             fclose(dump_fp);
         }
     }
@@ -3477,9 +4290,9 @@ int VirtualxLib_Release(effect_handle_t handle)
     unload_Virtualx_lib(pContext);
     pContext->state = VIRTUALX_STATE_UNINITIALIZED;
     pContext->vx_effect_enable = false;
-    setParamsToHal(String8("Effect_enable=VX_OFF"));
+    setParameters(String8("Effect_enable=VX_OFF"));
     //if virtualx exit then notify DCA switch to 2channel
-    setParamsToHal(String8("VX_SET_DTS_Mode=2"));
+    setParameters(String8("VX_SET_DTS_Mode=2"));
     delete pContext;
     ALOGD("VirtualxLib_Release");
     pthread_mutex_unlock(&virtualx_mutex);

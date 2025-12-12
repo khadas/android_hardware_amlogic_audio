@@ -32,10 +32,5 @@
 
 #include <hardware/audio_effect.h>
 #include <system/audio_effects/effect_dynamicsprocessing.h>
-typedef enum
-{
-    PARAM_IN_CHANNEL_MASK = 301,
-    PARAM_OUT_CHANNEL_MASK = 303,
-} t_dynamicsprocessing_ext_params;
 
 #endif /*ANDROID_EFFECT_DYNAMICSPROCESSING_H_*/

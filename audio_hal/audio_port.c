@@ -45,6 +45,7 @@
 #include "aml_audio_command_worker.h"
 #include "audio_post_process.h"
 #include "aml_audio_ai_core.h"
+#include "aml_volume_ease.h"
 
 #ifdef ENABLE_AEC_APP
 #include "audio_aec.h"
@@ -907,6 +908,7 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
     struct aml_stream_out *dts_active_stream = NULL;
     bool need_ease = false;
     enum OUT_PORT output_port = OUTPORT_SPEAKER;
+    float speaker_vol = 1.0;
 
     if (adev->active_outputs[STREAM_RAW_DIRECT]) {
         dts_active_stream = adev->active_outputs[STREAM_RAW_DIRECT];
@@ -952,12 +954,13 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
         if (port->eq_data && port->sink_gain) {
             if (dev == AML_AUDIO_OUT_DEV_TYPE_SPEAKER) {
                 vol *= port->eq_data->p_gain.speaker * port->sink_gain[OUTPORT_SPEAKER];
+                speaker_vol = vol;
+                need_ease = false;
                 if (port->postprocess) {
-                    // aidl_audio_post_process(port->postprocess, vol_buf, frames, src_cfg->format);
-                    //audio_post_process(port->postprocess, vol_buf, frames, src_cfg->format);
-                    audio_post_process_all(port->postprocess, vol_buf, frames, src_cfg->format);
+                    AmlEffectBufferInfo sourceBufferInfo = ASSIGN_AML_EFFECT_BUFFER_INFO_FORMAT_CHANNEL(src_cfg->format, 2, AUDIO_CHANNEL_OUT_STEREO, frames);
+                    AmlEffectBufferInfo outBufferInfo;
+                    aml_audio_post_process(port->postprocess, vol_buf, frames, vol, OUTPORT_SPEAKER, &sourceBufferInfo, &outBufferInfo);
                 }
-                need_ease = true;
                 output_port = OUTPORT_SPEAKER;
                 if (get_debug_value(AML_DUMP_AUDIOHAL_TV) || get_port_dump_enable(DUMP_OUTPUT_PORT_PROCESS)) {
                     aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_spk_processed.raw", vol_buf, src_frame_size * frames);
@@ -981,24 +984,21 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
             aml_audio_delay_process(out_dev_convert_to_delay_type(dev), vol_buf, bytes, src_cfg->format, MM_FULL_POWER_SAMPLING_RATE, 2);
         }
 #endif
-        if (need_ease && adev->volume_ease[output_port].easing_init && adev->volume_ease[output_port].config_easing) {
-            /* start audio volume easing */
-            float vol_now = aml_audio_ease_get_current_volume(adev->volume_ease[output_port].ease);
-            config_volume_easing(adev->volume_ease[output_port].ease, vol_now, vol);
-            adev->volume_ease[output_port].config_easing = false;
-        }
         if (is_bootvideo_running()) {
             vol = BOOT_VIDEO_FIXED_VOLUME;
         }
-        if (need_ease && adev->volume_ease[output_port].easing_init && adev->volume_ease[output_port].ease->do_easing) {
-            apply_volume_2ch_by_format(1.0, vol_buf, samples, src_cfg->format, target_cfg->format);
-            int ret = aml_audio_ease_process(adev->volume_ease[output_port].ease, vol_buf, samples * dest_sample_size, false);
-            if (ret < 0) {
-                apply_volume_2ch_by_format(vol, vol_buf, samples, AUDIO_FORMAT_PCM_32_BIT, AUDIO_FORMAT_PCM_32_BIT);
-            }
+        if (need_ease) {
+            struct audio_data_info dataInfo = {
+              .audio_format = src_cfg->format,
+              .channels = 2,
+              .sample_rate = 48000,
+            };
+            volume_ease_process(&adev->native_postprocess, dev, vol_buf, bytes, vol, &dataInfo);
         } else {
-            //volume process
-            apply_volume_2ch_by_format(vol, vol_buf, samples, src_cfg->format, target_cfg->format);
+            //Speaker volume processing has already been applied in aml_audio_post_process
+            if (dev != AML_AUDIO_OUT_DEV_TYPE_SPEAKER) {
+                apply_volume_2ch_by_format(vol, vol_buf, samples, src_cfg->format, target_cfg->format);
+            }
         }
 
         if (target_cfg->format == AUDIO_FORMAT_PCM_32_BIT) {
@@ -1056,7 +1056,7 @@ static ssize_t output_port_stereo_post_process(output_port *port, void *buffer, 
 
     //aidl_audio_post_process(&adev->native_postprocess, buffer, frames, src_cfg->format);
     //audio_post_process(&adev->native_postprocess, buffer, frames, src_cfg->format);
-    audio_post_process_all(&adev->native_postprocess, buffer, frames, src_cfg->format);
+    //audio_post_process_all(&adev->native_postprocess, buffer, frames, src_cfg->format);
 
     if (adev->enable_soundbar_mode) {
         float port_gain = 1.0;

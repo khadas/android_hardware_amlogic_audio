@@ -100,12 +100,12 @@ int main(void)
     int i;
 
     for (i = 0; i < ARRAY_SIZE(scr_channel_layout); i++) {
-        char *name = cta_speaker_position_to_name(scr_channel_layout[i]);
+        const char *name = cta_speaker_position_to_name(scr_channel_layout[i]);
         if (name)
                 printf("src ch:%d -- (%s)\n", i, name);
     }
     for (i = 0; i < ARRAY_SIZE(sink_channel_layout); i++) {
-        char *name = cta_speaker_position_to_name(sink_channel_layout[i]);
+        const char *name = cta_speaker_position_to_name(sink_channel_layout[i]);
         if (name)
                 printf("sink ch: %d -- (%s)\n", i, name);
     }

@@ -110,6 +110,7 @@
 #include "atv_tuner_hal_audio_wrapper.h"
 #include "aml_audio_limiter.h"
 #include "aml_bt_plc/include/aml_bt_plc_wrapper.h"
+#include "aml_audio_peq.h"
 
 #define ENABLE_NANO_NEW_PATH 1
 #if ENABLE_NANO_NEW_PATH
@@ -5206,6 +5207,25 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
+    ret = str_parms_get_str(parms, "speaker_layout", value, sizeof(value));
+    if (ret >= 0) {
+        val = (int)strtol(value, NULL, 16);
+        if (val >= AUDIO_CHANNEL_OUT_STEREO) {
+            adev->sbr_channel_masks = 0;
+            adev->sbr_channel_masks |= val;
+            ALOGI("[%s:%d] set sbr_speaker_layout = 0x%x.\n",__func__, __LINE__, val);
+#ifndef AUDIO_HAL_DISABLE_MS12
+            pthread_mutex_lock(&adev->lock);
+            set_aq_speaker_layout(&adev->native_postprocess, adev->sbr_channel_masks);
+            convert_channel_mask_2_tuning_data_file(adev);
+            pthread_mutex_unlock(&adev->lock);
+#endif
+        } else {
+            ALOGE("[%s:%d] invalid sbr_speaker_layout!",__func__, __LINE__);
+        }
+        goto exit;
+    }
+
 #ifdef ENABLE_AUTOMOTIVE_AUDIO_FUNCTION
     adev_set_bus_parameters(dev, parms);
 #endif
@@ -5534,6 +5554,7 @@ static int adev_config_process_bitwidth(struct aml_audio_device *adev)
     }
 
     init_vendor_post_process(&adev->native_postprocess, primaryOutFormat);
+    adev->native_postprocess.adev = adev;
     if (is_vendor_support_libvx(&adev->native_postprocess)) {
         dca_set_out_ch_internal(0);
     }

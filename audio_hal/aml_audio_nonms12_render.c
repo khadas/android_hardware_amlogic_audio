@@ -48,6 +48,7 @@
 #include "aml_audio_device_manager.h"
 #include "aml_audio_command_worker.h"
 #include "aml_audio_ai_core.h"
+#include "aml_audio_types_def.h"
 
 static bool aml_nonms12_stream_speed_process(struct aml_stream_out *aml_out,
     void *in_buffer, int in_bytes,
@@ -396,13 +397,30 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 } else {
                     if (is_dts_format(aml_out->hal_internal_format) && (dec_pcm_data->data_ch == 6 || dec_pcm_data->data_ch == 8)) {
                         //the output_format follow dts decoder output format
-                        // ret = aidl_vx_ext_process(VX_postprocess, (int16_t *)dec_data, pcm_len, output_format);
-                        ret = audio_VX_post_process(VX_postprocess, (int16_t *)dec_data, pcm_len, output_format);
+                        //ret = audio_VX_post_process(VX_postprocess, (int16_t *)dec_data, pcm_len, output_format);
+                        ret = pcm_len;
                         if (ret > 0) {
-                            pcm_len = ret; /* VX will downmix 6ch/8ch to 2ch, pcm size will be changed */
-                            dec_pcm_data->data_ch = 2;
-                            pcmDataFormat.channelCount = 2;
-                            pcmDataFormat.channelMask = audio_channel_out_mask_from_count(pcmDataFormat.channelCount);
+                            size_t dec_frame_size = audio_bytes_per_sample(output_format) * dec_pcm_data->data_ch;
+                            size_t dec_frames = pcm_len / dec_frame_size;
+                            AmlEffectBufferInfo sourceBufferInfo = {
+                                .format = output_format,
+                                .channels = dec_pcm_data->data_ch,
+                                .channelMask = audio_channel_out_mask_from_count(dec_pcm_data->data_ch),
+                                .sampleRate = 48000,
+                                .frameCount = dec_frames,
+                                .frameSize = dec_frame_size,
+                                .sourceType = AUDIO_SOURCE_DTS,
+                            };
+                            AmlEffectBufferInfo outBufferInfo = sourceBufferInfo;
+                            ret = outBufferInfo.frameCount;
+                            int pre_vx_len = pcm_len;
+                            ret = aml_audio_post_process(&adev->native_postprocess, dec_data, dec_frames, 1.0, OUTPORT_NULL, &sourceBufferInfo, &outBufferInfo);
+                            if (ret > 0) {
+                                pcm_len = outBufferInfo.frameSize * ret; /* VX will downmix 6ch/8ch to 2ch, pcm size will be changed */
+                                dec_pcm_data->data_ch = outBufferInfo.channels;
+                                pcmDataFormat.channelCount = outBufferInfo.channels;
+                                pcmDataFormat.channelMask = audio_channel_out_mask_from_count(outBufferInfo.channels);
+                            }
                         } else {
                             if (is_TV(adev)) {
                                 AM_LOGW("DTS setting and VX setting may mismatch. ret:%d ch:%d len:%d, force reset to 2ch",
@@ -601,7 +619,6 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                             }
                         }
                     } else { /*no submix */
-                        //AM_LOGI("aml_hw_mixer -> hw_mix -> audio_output");
                         if (out_buf.bytes > 0) {
                             data_info.audio_format = out_buf.format;
                             data_info.channel_mask = audio_channel_out_mask_from_count(dec_pcm_data->data_ch);
@@ -623,6 +640,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                                     AM_LOGE("aml_ai_audio_process failed, ret=%d", ret);
                                 }
                             }
+                            data_info.srcFrom = AUDIO_SOURCE_DTS;
                             ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, out_buf.data, out_buf.bytes, &data_info);
                         }
                     }

@@ -104,8 +104,10 @@ include $(BUILD_PREBUILT)
         aml_audio_delay.c \
         aml_audio_spdifout.c \
         aml_audio_ms12_sync.c \
-        ../vendor_process/audio_post_process.c \
-        ../vendor_process/libaudioeffect/Utility/LibAudioEffect.c \
+        ../vendor_process/audio_post_process.cpp \
+        ../vendor_process/AmlEffectInfo.cpp \
+        ../vendor_process/aml_audio_peq.c \
+        ../vendor_process/aml_volume_ease.c \
         ../aml_aq_hw/audio_eq_drc_compensation.c \
         ../aml_aq_hw/audio_eq_drc_parser.c \
         ../aml_aq_hw/ini/dictionary.c \

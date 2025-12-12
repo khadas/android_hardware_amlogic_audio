@@ -2886,7 +2886,7 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         (*pContext->gVirtualxapi.seteq_band)(4,(void*)p);
         break;
     case PARAM_CHANNEL_NUM:
-    case PARAM_IN_CHANNEL_MASK:
+    case PARAM_POST_EFFECT_IN_CHANNEL_MASK:
         if (!pContext->gVXLibHandler) {
             return 0;
         }
