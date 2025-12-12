@@ -400,10 +400,16 @@ static char *sound_trigger_event_alloc(struct amlogic_sound_trigger_device *
 
 void callback_wakeup_event(void)
 {
+    if (get_sound_trigger_cmd() == SOUND_TRIGGER_CLOSE_DEVICE) {
+        ALOGE("%s soundtrigger is closed", __func__);
+        return;
+    }
+
     struct amlogic_sound_trigger_device *stdev = &a_stdev;
 
     pthread_mutex_lock(&stdev->lock);
-    if (stdev->root_model_context->recognition_callback == NULL) {
+    if (stdev->root_model_context == NULL ||
+        stdev->root_model_context->recognition_callback == NULL) {
         ALOGE("%s recognition_callback is NULL", __func__);
         goto exit;
     }
