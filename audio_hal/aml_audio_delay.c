@@ -156,6 +156,24 @@ int aml_audio_delay_set_time(aml_audio_delay_type_e enAudioDelayType, int s32Del
     return 0;
 }
 
+int aml_audio_delay_get_time_ms(aml_audio_delay_type_e enAudioDelayType)
+{
+    int delay_time_ms = 0;
+
+    if (!g_bAudioDelayInit) {
+        ALOGV("[%s:%d] audio delay not initialized", __func__, __LINE__);
+        return delay_time_ms;
+    }
+
+    if ((int)enAudioDelayType < AML_DELAY_OUTPORT_SPEAKER || enAudioDelayType >= AML_DELAY_OUTPORT_BUTT) {
+        ALOGV("[%s:%d] delay type:%d invalid, min:%d, max:%d",
+            __func__, __LINE__, enAudioDelayType, AML_DELAY_OUTPORT_SPEAKER, AML_DELAY_OUTPORT_BUTT-1);
+        return delay_time_ms;
+    }
+    delay_time_ms = g_stAudioOutputDelay[enAudioDelayType].delay_time;
+    return delay_time_ms;
+}
+
 int aml_audio_delay_clear(aml_audio_delay_type_e enAudioDelayType)
 {
     if (!g_bAudioDelayInit) {
@@ -172,8 +190,8 @@ int aml_audio_delay_clear(aml_audio_delay_type_e enAudioDelayType)
     return 0;
 }
 
-int aml_audio_delay_process(aml_audio_delay_type_e enAudioDelayType, void *pData, int s32Size,
-        audio_format_t enFormat, uint32_t sample_rate)
+int aml_audio_delay_process(aml_audio_delay_type_e enAudioDelayType, void *pData, const int s32Size,
+        audio_format_t enFormat, uint32_t sample_rate, uint32_t pcm_ch_num)
 {
     if (!g_bAudioDelayInit) {
         //ALOGW("[%s:%d] audio delay not initialized", __func__, __LINE__);
@@ -196,10 +214,17 @@ int aml_audio_delay_process(aml_audio_delay_type_e enAudioDelayType, void *pData
         ALOGV("%s:%d delay type:%d, 0byte size, do nothing", __func__, __LINE__, enAudioDelayType);
         return 0;
     }
+    if (pcm_ch_num == 0 || pcm_ch_num > 32) {
+        AM_LOGE("invalid channel_num %d", pcm_ch_num);
+        return 0;
+    }
 
     unsigned int    u32OneMsSize = 48 * 2 * 2;
     int             s32CurNeedDelaySize = 0;
     int             s32AvailDataSize = 0;
+    int             s32DelayRbufferSize = 0;
+    int             s32NewDelayRbufferSize = 0;
+    struct ring_buffer *pstDelayRbuffer = NULL;
 
     if (AML_DELAY_OUTPORT_ALL == enAudioDelayType) {
         if (enFormat == AUDIO_FORMAT_E_AC3) {
@@ -219,11 +244,11 @@ int aml_audio_delay_process(aml_audio_delay_type_e enAudioDelayType, void *pData
         }
     } else if (AML_DELAY_OUTPORT_SPDIF == enAudioDelayType) {
         if (AUDIO_FORMAT_PCM_16_BIT == enFormat) {
-            u32OneMsSize = sample_rate * 2 * 2 / 1000;  // sample_rate * 2ch * 2Byte
+            u32OneMsSize = sample_rate * pcm_ch_num * 2 / 1000;  // sample_rate * 2ch * 2Byte
         } else if (AUDIO_FORMAT_PCM_32_BIT == enFormat) {
-            u32OneMsSize = sample_rate * 2 * 4 / 1000;  // sample_rate * 2ch * 4Byte [Notes: alsa only support 32bit(4Byte)]
+            u32OneMsSize = sample_rate * pcm_ch_num * 4 / 1000;  // sample_rate * 2ch * 4Byte [Notes: alsa only support 32bit(4Byte)]
         } else {
-            u32OneMsSize = sample_rate * 2 * 2 / 1000;  // sample_rate * 2ch * 2Byte
+            u32OneMsSize = sample_rate * pcm_ch_num * 2 / 1000;  // sample_rate * 2ch * 2Byte
         }
     } else if (AML_DELAY_OUTPORT_SPDIF_RAW == enAudioDelayType || AML_DELAY_OUTPORT_SPDIF_B_RAW == enAudioDelayType) {
         if (enFormat == AUDIO_FORMAT_AC3) {
@@ -245,6 +270,16 @@ int aml_audio_delay_process(aml_audio_delay_type_e enAudioDelayType, void *pData
     s32CurNeedDelaySize = ALIGN(g_stAudioOutputDelay[enAudioDelayType].delay_time * u32OneMsSize, 16);
     // get current ring buffer delay data size
     s32AvailDataSize = ALIGN((get_buffer_read_space(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer) / u32OneMsSize) * u32OneMsSize, 16);
+
+    // dynamic check delay buffer size;
+    pstDelayRbuffer = &g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer;
+    s32DelayRbufferSize = get_ring_buffer_size(pstDelayRbuffer);
+    s32NewDelayRbufferSize = s32CurNeedDelaySize + s32Size * 2; // Leave "s32Size * 2" writable space
+    if (s32DelayRbufferSize < s32NewDelayRbufferSize && s32NewDelayRbufferSize > 0) {
+        int ret = ring_buffer_reset_size(pstDelayRbuffer, s32NewDelayRbufferSize);
+        AM_LOGI("enAudioDelayType %d, delayRbuffer size change from %d to %d, ret %d", \
+            enAudioDelayType, s32DelayRbufferSize, s32NewDelayRbufferSize, ret);
+    }
 
     ring_buffer_write(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer, (unsigned char *)pData, s32Size, UNCOVER_WRITE);
     ALOGV("%s:%d AvailDataSize:%d, enFormat:%#x, u32OneMsSize:%d", __func__, __LINE__, s32AvailDataSize, enFormat, u32OneMsSize);

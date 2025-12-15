@@ -49,9 +49,10 @@ typedef enum AML_AUDIO_DELAY_TYPE{
 int aml_audio_delay_init();
 int aml_audio_delay_deinit();
 int aml_audio_delay_set_time(aml_audio_delay_type_e enAudioDelayType, int s32DelayTimeMs);
+int aml_audio_delay_get_time_ms(aml_audio_delay_type_e enAudioDelayType);
 int aml_audio_delay_clear(aml_audio_delay_type_e enAudioDelayType);
-int aml_audio_delay_process(aml_audio_delay_type_e enAudioDelayType, void *pData, int s32Size,
-        audio_format_t enFormat, uint32_t sample_rate);
+int aml_audio_delay_process(aml_audio_delay_type_e enAudioDelayType, void *pData, const int s32Size,
+        audio_format_t enFormat, uint32_t sample_rate, uint32_t pcm_ch_num);
 aml_audio_delay_type_e out_dev_convert_to_delay_type(aml_audio_out_dev_type_e type);
 
 #endif

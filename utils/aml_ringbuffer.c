@@ -414,26 +414,30 @@ Return: 0 for success, otherwise fail
 *************************************************/
 int ring_buffer_reset_size(struct ring_buffer *rbuffer, int buffer_size)
 {
-    R_CHECK_POINTER_LEGAL(-1, rbuffer, "rbuffer")
-    R_CHECK_INTEGER_POSITIVE(-1, buffer_size, "Invalid buffer_size")
-
-    if (buffer_size > rbuffer->size) {
-        ALOGW("resized buffer size exceed largest buffer size, max %d, cur %d\n", \
-              rbuffer->size, buffer_size);
-        ring_buffer_release(rbuffer);
-        /*coverity[missing_lock]*/
-        rbuffer->size = buffer_size;
-        return ring_buffer_init(rbuffer, buffer_size);
-    }
-
-    ALOGI("reset buffer size from %d to %d\n", rbuffer->size, buffer_size);
+    unsigned char * new_start_addr = NULL;
 
     pthread_mutex_lock(&rbuffer->lock);
-    /* coverity[thread1_overwrites_value_in_field] */
+
+    if (buffer_size > rbuffer->size) {
+        ALOGW("resized buffer size exceed largest buffer size, max %d, cur %d\n", rbuffer->size, buffer_size);
+        new_start_addr = malloc(buffer_size * sizeof(unsigned char));
+        if (new_start_addr == NULL) {
+            ALOGE("%s : malloc %d bytes failed!\n", __FUNCTION__, buffer_size);
+            pthread_mutex_unlock(&rbuffer->lock);
+            return -1;
+        }
+        if (rbuffer->start_addr != NULL) {
+            free(rbuffer->start_addr);
+        }
+        rbuffer->start_addr = new_start_addr;
+    }
+    ALOGI("reset buffer size from %d to %d\n", rbuffer->size, buffer_size);
+
     rbuffer->size = buffer_size;
     memset(rbuffer->start_addr, 0, buffer_size);
     rbuffer->rd = rbuffer->start_addr;
     rbuffer->wr = rbuffer->start_addr;
+    rbuffer->last_is_write = 0;
 
     pthread_mutex_unlock(&rbuffer->lock);
 
@@ -602,6 +606,18 @@ int ring_buffer_realloc(struct ring_buffer *rbuffer, int new_buffer_size)
     pthread_mutex_unlock(&buf->lock);
 
     return 0;
+}
+
+/*************************************************
+Function: get_ring_buffer_size
+Description: get the ringbuffer size
+Input: rbuffer: the ring buffer to be queried
+Output:
+Return: ring buffer size
+*************************************************/
+int get_ring_buffer_size(struct ring_buffer *rbuffer)
+{
+    return rbuffer->size;
 }
 
 #ifdef __cplusplus

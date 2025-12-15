@@ -49,6 +49,8 @@ int ring_buffer_clear(struct ring_buffer *rbuffer);
 
 int ring_buffer_alloc(struct ring_buffer *rbuffer, int buffer_size);
 int ring_buffer_realloc(struct ring_buffer *rbuffer, int new_buffer_size);
+int get_ring_buffer_size(struct ring_buffer *rbuffer);
+
 #ifdef __cplusplus
 }
 #endif

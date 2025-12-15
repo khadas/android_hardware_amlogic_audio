@@ -333,7 +333,7 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
 #ifdef ADD_AUDIO_DELAY_INTERFACE
         if (dev != AML_AUDIO_OUT_DEV_TYPE_OTHER) {
             aml_audio_delay_process(out_dev_convert_to_delay_type(dev), processing_buffer, bytes,
-                format, MM_FULL_POWER_SAMPLING_RATE);
+                format, MM_FULL_POWER_SAMPLING_RATE, 2);
         }
 #endif
         if (need_ease && adev->volume_ease[output_port].easing_init && adev->volume_ease[output_port].config_easing) {
@@ -614,7 +614,7 @@ ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
 #ifdef ADD_AUDIO_DELAY_INTERFACE
                 if (dev != AML_AUDIO_OUT_DEV_TYPE_OTHER) {
                     aml_audio_delay_process(out_dev_convert_to_delay_type(dev), adev->out_16_buf, bytes,
-                            AUDIO_FORMAT_PCM_16_BIT, MM_FULL_POWER_SAMPLING_RATE);
+                            AUDIO_FORMAT_PCM_16_BIT, MM_FULL_POWER_SAMPLING_RATE, 2);
                 }
 #endif
                 if (is_bootvideo_running()) {
@@ -807,7 +807,7 @@ ssize_t hw_write (struct audio_stream_out *stream
             aml_audio_delay_type = AML_DELAY_OUTPORT_ALL;
         }
         ret = aml_audio_delay_process(aml_audio_delay_type, (void *) tmp_buffer, bytes,
-                output_format, MM_FULL_POWER_SAMPLING_RATE);
+                output_format, MM_FULL_POWER_SAMPLING_RATE, ch);
         if (ret < 0) {
             //ALOGW("aml_audio_delay_process skip, ret:%#x", ret);
         }

@@ -1408,6 +1408,7 @@ int aml_audio_get_nonms12_tunnel_latency(struct audio_stream_out * stream, audio
     int32_t tuning_delay = 0;
     int32_t alsa_delay = 0;
     int latency_frames = 0;
+    int hdmi_delay = 0;
     bool is_output_ddp_atmos = aml_audio_output_ddp_atmos(stream);
     device_type_t platform_type = STB;
     bool is_earc = is_earc_connected(adev);
@@ -1421,6 +1422,17 @@ int aml_audio_get_nonms12_tunnel_latency(struct audio_stream_out * stream, audio
     }
     else if (is_SBR_active(adev)) {
         platform_type = SBR;
+    }
+
+    /* if the hdmi delay is negative, then we should render video later.
+     * this latency calculation need a positive value to delay video,
+     * so we change the hdmi delay to positive one
+     */
+    //adev->active_outport == OUTPORT_HDMI
+    //active_outport has been removed, replace it with cur_out_devices
+    if (aml_audio_device_get_single_device(adev->cur_out_devices) == OUTPORT_HDMI &&
+        adev->avsync_compensate_delay_ms < 0) {
+        hdmi_delay = abs(adev->avsync_compensate_delay_ms) * 48;
     }
 
     if (is_show_tuning_info) {
@@ -1439,7 +1451,7 @@ int aml_audio_get_nonms12_tunnel_latency(struct audio_stream_out * stream, audio
                                                       is_earc,
                                                       is_show_tuning_info) * 48;
 
-    latency_frames = alsa_delay + tuning_delay;
+    latency_frames = alsa_delay + tuning_delay + hdmi_delay;
 
     if (is_show_tuning_info) {
         ALOGI("latency frames =%d, alsa delay=%d ms  tuning delay=%d ms",
