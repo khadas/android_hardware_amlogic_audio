@@ -130,7 +130,7 @@ int base64_decode(char* input, int input_length, struct aml_audio_device *adev) 
 int assembleMpeghSystemActionEventXml(int key, char* value, char **xmlbuf)
 {
     if (key < 0 || key > 7 || !value || !xmlbuf) {
-        printf("%s Invalid param key:%d, value:%p, xmlbuf:%p\n",
+        ALOGI("%s Invalid param key:%d, value:%p, xmlbuf:%p\n",
                __func__, key, value, (void *)xmlbuf);
         return -1;
     }
@@ -233,8 +233,8 @@ int aml_mpegh_uimanager_process(struct audio_stream_out *stream, aml_audio_buffe
                 adev->mpegh_audioscenexmlsize = xml_len + 1;
                 memcpy(adev->mpegh_audioscenexml, uioper->xmloutbuf, xml_len);
                 adev->mpegh_audioscenexml[xml_len] = '\0';
-             } else {
-                size_t last_len = strlen(adev->mpegh_audioscenexml);
+            } else {
+                size_t last_len = adev->mpegh_audioscenexmlsize - 1;
                 size_t min_len = ( last_len < xml_len) ? last_len : xml_len;
                 if (!memcmp(adev->mpegh_audioscenexml, uioper->xmloutbuf, min_len)) {
                     *asiupdate = 0;
@@ -326,13 +326,46 @@ int aml_uimanager_close(struct aml_audio_device *adev, void *handle)
     return 0;
 }
 
+static int getActionType(const string xml) {
+    const string key = "actionType=\"";
+    size_t pos = xml.find(key);
+    if (pos == string::npos) {
+        ALOGE("%s Not found actionType", __func__);
+        return -1;
+    }
+
+    pos += key.length();
+    size_t end = xml.find('"', pos);
+    if (end == string::npos) {
+        ALOGE("%s Actionevent format error", __func__);
+        return -1;
+    }
+
+    string valueStr = xml.substr(pos, end - pos);
+    size_t converted;
+    int value = stoi(valueStr, &converted);
+    if (value < 0 || value > 90) {
+        ALOGE("%s actionType invalid", __func__);
+        return -1;
+    }
+    ALOGI("%s actionType = %d", __func__, value);
+    return value;
+
+}
+
 int set_MPEGH_parameters(struct aml_audio_device *adev, struct str_parms *parms)
 {
     int ret = -1;
     char value[128] = {'\0'};
+    int actionType = -1;
     //view setting
     ret = str_parms_get_str(parms, "mpegh_action_event", value, sizeof(value));
     if (ret >= 0) {
+        actionType = getActionType(value);
+        if (actionType == 0) {
+            memset(adev->mpegh_audioscenexml, 0, adev->mpegh_audioscenexmlsize);
+            ALOGI("%s mpegh reset, clear mpegh_audioscenexml!", __func__);
+        }
         //save event to queue
         addNewActionEvent(value);
         return ret;
