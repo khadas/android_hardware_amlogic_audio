@@ -101,11 +101,16 @@ ssize_t in_read_from_fetch_buf(struct audio_stream_in *stream, void* buffer, siz
             in->dsp_ffv_in_t->fetched_size = 0;
         }
         ssize_t rd = MIN(bytes, in->dsp_ffv_in_t->fetch_size);
+        if (rd < 0 || rd > bytes) {
+            AM_LOGE("%s invalid rd value: %zd", __func__, rd);
+            rd = 0;
+        }
+
         memcpy(buffer, (void*)((char *)in->dsp_ffv_in_t->fetch_buffer + in->dsp_ffv_in_t->fetched_size), rd);
         if (getprop_bool("vendor.media.audiohal.indump")) {
             aml_dump_audio_bitstreams("/data/audio/fetch_buffer.raw", buffer, rd);
         }
-        if (rd >= 0) {
+        if (rd > 0) {
             in->frames_read += rd / (pcm_format_to_bits(in->config.format) >> 3) * in->config.channels;
         }
         in->dsp_ffv_in_t->fetched_size += rd;

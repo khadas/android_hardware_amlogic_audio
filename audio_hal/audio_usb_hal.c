@@ -782,7 +782,9 @@ int adev_open_usb_input_stream(struct usb_audio_device *hw_dev,
     in->adev->stream_in = (struct audio_stream_in *)in; // check when close
 
 Exit:
-    AM_LOGI("exit, stream = %p, ret = %d", in->adev->stream_in, ret);
+    if (ret == 0) {
+        AM_LOGI("exit, stream = %p, ret = %d", in->adev->stream_in, ret);
+    }
     return ret;
 }
 

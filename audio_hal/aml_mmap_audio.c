@@ -1144,15 +1144,26 @@ static int mmap_audio_init_info_hw(struct audio_mmap_buffer_info *info,
                                                 AML_FAST_MIXER_PCM_GET_POLL_FD, NULL);
 
     /* update buffer size */
-    unsigned int buf_frames = aml_fast_mixer_inport_pcm_func(pstMmapClient->pPostMixer,
+    int buf_frames = aml_fast_mixer_inport_pcm_func(pstMmapClient->pPostMixer,
                                                              pstMmapClient->s32PostMixPortId,
                                                              AML_FAST_MIXER_PCM_GET_BUFFER_SIZE,
                                                              NULL);
-    fast_pcm_data.frames = buf_frames;
-    pstParam->u32BufferSize = aml_fast_mixer_inport_pcm_func(pstMmapClient->pPostMixer,
-                                                             pstMmapClient->s32PostMixPortId,
-                                                             AML_FAST_MIXER_PCM_FRAMES_TO_BYTES,
-                                                             &fast_pcm_data);
+
+    if (buf_frames < 0) {
+        AM_LOGE("%s get buffer frames failed, ret = %d", __func__, buf_frames);
+        pstParam->u32BufferSize = 0;
+        fast_pcm_data.frames = 0;
+        return -1;
+    } else {
+        fast_pcm_data.frames = (unsigned int)buf_frames;
+        pstParam->u32BufferSize = aml_fast_mixer_inport_pcm_func(pstMmapClient->pPostMixer,
+                                                                 pstMmapClient->s32PostMixPortId,
+                                                                 AML_FAST_MIXER_PCM_FRAMES_TO_BYTES,
+                                                                 &fast_pcm_data);
+        if (pstParam->u32BufferSize == 0 && buf_frames > 0) {
+            AM_LOGE("%s frames=%u but buffer size=0", __func__, buf_frames);
+        }
+    }
 
     AM_LOGD("pu8MmapAddr = %p, pcm_fd = %d, buf_frames = %d, u32BufferSize = %d",
              pstParam->pu8MmapAddr, pcm_fd, buf_frames, pstParam->u32BufferSize);

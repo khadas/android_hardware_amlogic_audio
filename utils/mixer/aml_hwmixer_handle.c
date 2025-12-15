@@ -370,7 +370,7 @@ int aml_hwmixer_pcm_mmap_begin(struct aml_hwmixer_handle *mixer, void **pcm_area
     int ret = -1;
     if (mixer->param.pcm_handle) {
         void *temp_areas;
-        unsigned int temp_offset, temp_frames;
+        unsigned int temp_offset = 0, temp_frames = 0;
         ret = pcm_mmap_begin(mixer->param.pcm_handle, &temp_areas, &temp_offset, &temp_frames);
         if (ret < 0) {
             AM_LOGE("err: %s", pcm_get_error(mixer->param.pcm_handle));

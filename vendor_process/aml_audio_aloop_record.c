@@ -34,22 +34,23 @@
 #define AUDIO_ALOOP_DUMP_OUTPUT   "/data/vendor/audiohal/audio_aloop_write.pcm"
 
 int aml_audio_aloop_open(pcm_record_delay_t *aml_pcm_record_delay) {
+    pthread_mutex_lock(&aml_pcm_record_delay->pcm_record_lock);
     struct pcm *pcm = aml_pcm_record_delay->aloop_pcm;
     int card = 0, device = 0;
     struct pcm_config *pcm_cfg = &aml_pcm_record_delay->pcm_cfg;
 
     if (aml_pcm_record_delay->aloop_write_enable) {
         ALOGI("%s, aloop device is already open!\n", __func__);
+        pthread_mutex_unlock(&aml_pcm_record_delay->pcm_record_lock);
         return 0;
     }
 
     if (pcm) {
         ALOGI("%s aloop device already opened, close it!\n", __func__);
-        pthread_mutex_lock(&aml_pcm_record_delay->pcm_record_lock);
         pcm_close (pcm);
         aml_pcm_record_delay->aloop_pcm = NULL;
-        pthread_mutex_unlock(&aml_pcm_record_delay->pcm_record_lock);
     }
+    pthread_mutex_unlock(&aml_pcm_record_delay->pcm_record_lock);
 
     card = alsa_device_get_card_index_by_name("Loopback");
     if (card < 0) {
@@ -85,15 +86,15 @@ int aml_audio_aloop_open(pcm_record_delay_t *aml_pcm_record_delay) {
 }
 
 int aml_audio_aloop_close(pcm_record_delay_t *aml_pcm_record_delay) {
+    pthread_mutex_lock(&aml_pcm_record_delay->pcm_record_lock);
     struct pcm *aloop_pcm = aml_pcm_record_delay->aloop_pcm;
-
     aml_pcm_record_delay->aloop_write_enable = false;
     if (!aloop_pcm) {
         ALOGI("no snd-aloop device, no need close\n");
+        pthread_mutex_unlock(&aml_pcm_record_delay->pcm_record_lock);
         return -1;
     } else {
         ALOGI("%s(), pcm_close audio device aloop_pcm handle %p", __func__, aloop_pcm);
-        pthread_mutex_lock(&aml_pcm_record_delay->pcm_record_lock);
         pcm_close (aloop_pcm);
         aml_pcm_record_delay->aloop_pcm = NULL;
         if (aml_pcm_record_delay->aloop_buf) {

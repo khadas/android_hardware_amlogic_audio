@@ -145,14 +145,14 @@ void aml_audio_limiter_free(void *limiter)
         return;
     }
     if (lim->delay_buf_ptr != NULL) {
-        aml_audio_free(lim->delay_buf_ptr);
         ALOGI("%s free delay_buf_ptr %p, bytes %d", __func__, lim->delay_buf_ptr, lim->delay_buf_size);
+        aml_audio_free(lim->delay_buf_ptr);
         lim->delay_buf_ptr = NULL;
         lim->delay_buf_size = 0;
     }
     if (lim->temp_buf_ptr != NULL) {
-        aml_audio_free(lim->temp_buf_ptr);
         ALOGI("%s free temp_buf_ptr %p, bytes %d", __func__, lim->temp_buf_ptr, lim->temp_buf_size);
+        aml_audio_free(lim->temp_buf_ptr);
         lim->temp_buf_ptr = NULL;
         lim->temp_buf_size = 0;
     }

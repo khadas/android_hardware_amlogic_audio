@@ -198,15 +198,11 @@ int aml_dts_parser_open(void **pparser_handle, void *pParserConfig)
     aml_parser_handle->buf_size = MAX_DTS_FRAME_LENGTH;
     if (aml_parser_handle->buf == NULL) {
         AM_LOGE("%s frame buffer error", __func__);
-        aml_audio_free(aml_parser_handle);
-        aml_parser_handle = NULL;
         goto error;
     }
     aml_parser_handle->frame_buf  = aml_audio_calloc(1, MAX_DTS_FRAME_LENGTH);
     if (aml_parser_handle->frame_buf == NULL) {
         AM_LOGE("%s frame buffer error", __func__);
-        aml_audio_free(aml_parser_handle);
-        aml_parser_handle = NULL;
         goto error;
     }
     aml_parser_handle->remain_size = 0;

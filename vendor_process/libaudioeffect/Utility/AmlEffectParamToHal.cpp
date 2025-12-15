@@ -226,12 +226,20 @@ int32_t AmlEffectParamToHal::getParametersFromLegacyEffect(aml_effect_type_e typ
             }
         }
     } while (0);
-    if (enc_output != NULL && enc_output_length > 0) {
+    if (enc_output_length > 0 && enc_output == NULL) {
+        ALOGE("invalid state: enc_output_length=%d >0 but enc_output=NULL", enc_output_length);
+        enc_output_length = 0;
+    }
+    if (enc_output != NULL) {
         free(enc_output);
         enc_output = NULL;
         enc_output_length = 0;
     }
-    if (dec_output != NULL && dec_output_length > 0) {
+    if (dec_output_length > 0 && dec_output == NULL) {
+        ALOGE("invalid state: dec_output_length=%d >0 but dec_output=NULL", dec_output_length);
+        dec_output_length = 0;
+    }
+    if (dec_output != NULL) {
         free(dec_output);
         dec_output = NULL;
         dec_output_length = 0;

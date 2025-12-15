@@ -296,7 +296,8 @@ enum vx_param_mode_t {
    do {\
         _cmd->mode = VX_INNER_MODE_0;\
         char *_dest = _cmd->value_store[_mode];\
-        strncpy(_dest, _value, MAX_PARAM_VALUE_LEN);\
+        strncpy(_dest, _value, MAX_PARAM_VALUE_LEN - 1);\
+        _dest[MAX_PARAM_VALUE_LEN - 1] = '\0'; \
         _cmd->value = _cmd->value_store[VX_INNER_MODE_0];\
         _cmd->count++;\
     } while(0);\
