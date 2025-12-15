@@ -47,6 +47,7 @@
 #include "aml_malloc_debug.h"
 #include "aml_android_utils.h"
 #include "aml_audio_resample_manager.h"
+#include "audio_hw.h"
 
 static void stream_lock_init(struct stream_lock *lock) {
     pthread_mutex_init(&lock->lock, (const pthread_mutexattr_t *) NULL);
@@ -427,7 +428,7 @@ static int read_from_kara_buffer(struct audio_stream_in *stream, void *buffer, s
 #endif
 
 /* must be called with hw device and output stream mutexes locked */
-static int start_input_stream(struct stream_in *in)
+static int start_usb_input_stream(struct stream_in *in)
 {
     ALOGV("start_input_stream(card:%d device:%d)", in->profile->card, in->profile->device);
 
@@ -470,7 +471,7 @@ static ssize_t in_read(struct audio_stream_in *stream, void* buffer, size_t byte
         stream_lock(&in->lock);
         if (in->standby) {
             device_lock(in->adev);
-            ret = start_input_stream(in);
+            ret = start_usb_input_stream(in);
             device_unlock(in->adev);
             if (ret != 0) {
                 goto err;
@@ -541,7 +542,7 @@ static ssize_t in_read(struct audio_stream_in *stream, void* buffer, size_t byte
         }
 
         /* no need to acquire in->adev->lock to read mic_muted here as we don't change its state */
-        if (num_read_buff_bytes > 0 && in->adev->mic_muted)
+        if (num_read_buff_bytes > 0 && adev->mic_mute)
             memset(buffer, 0, num_read_buff_bytes);
     } else {
         num_read_buff_bytes = 0; // reset the value after USB headset is unplugged
