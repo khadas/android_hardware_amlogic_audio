@@ -1465,7 +1465,7 @@ int aml_audio_get_hdmi_latency_offset(audio_format_t source_format,
             that outputs MPEG-H bitstream, needs to introduce a 250 ms video delay to compensate for the audio delay introduced
             by the sink.*/
             if (is_mpegh_format(sink_format)) {
-                latency_ms = -190;//
+                latency_ms = -110;
             }
         }
     }
