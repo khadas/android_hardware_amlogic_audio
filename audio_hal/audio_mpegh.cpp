@@ -260,10 +260,13 @@ int aml_mpegh_applyxmlaction (char *xmlstr, int xmlsize)
     }
 
     aml_out = aml_get_mpegh_active_stream();
-    uioper = (mpegh_uimanager_oper_t *) aml_out->mpegh_uimanager_handle;
-    AM_LOGI("got mpegh stream: aml_out:%p format:0x%x", aml_out, aml_out->hal_internal_format);
-    int flagsout = 0;
-    ret = aml_mpegh_uimanager_applyxmlaction(uioper, xmlstr, xmlsize, &flagsout);
+    if (aml_out) {
+        uioper = (mpegh_uimanager_oper_t *) aml_out->mpegh_uimanager_handle;
+        AM_LOGI("got mpegh stream: aml_out:%p format:0x%x", aml_out, aml_out->hal_internal_format);
+        int flagsout = 0;
+        if (uioper)
+            ret = aml_mpegh_uimanager_applyxmlaction(uioper, xmlstr, xmlsize, &flagsout);
+    }
     return ret;
 }
 
@@ -275,6 +278,10 @@ char *aml_mpegh_getxmlsceneinfo ()
     int ret = -1;
 
     aml_out = aml_get_mpegh_active_stream();
+    if (!aml_out) {
+        AM_LOGE("There are currently no active mpegh streams");
+        return NULL;
+    }
     uioper = (mpegh_uimanager_oper_t *) aml_out->mpegh_uimanager_handle;
     AM_LOGI("got mpegh stream:aml_out:%p format:0x%x, uioper:%p", aml_out, aml_out->hal_internal_format, uioper);
 
