@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+#include "log/log_main.h"
+#include "system/audio-hal-enums.h"
+#include <cstdint>
 #define LOG_TAG "audio_hw_process_effect_dpe"
 //#define LOG_NDEBUG 0
 
@@ -36,6 +39,10 @@
 #include <dsp/DPFrequency.h>
 #include <aml_malloc_debug.h>
 
+extern "C" {
+    #include "aml_dump_debug.h"
+}
+
 //#define VERY_VERY_VERBOSE_LOGGING
 #ifdef VERY_VERY_VERBOSE_LOGGING
 #define ALOGVV ALOGV
@@ -44,7 +51,8 @@
 #endif
 
 #define DPE_FRAME_SIZE 256
-#define CHANNEL_COUNT 2
+#define DPE_MAX_CHANNEL 20
+#define DPE_MAX_BAND 20
 
 // union to hold command values
 using value_t = union {
@@ -72,7 +80,89 @@ enum dp_state_e {
     DYNAMICS_PROCESSING_STATE_ACTIVE,
 };
 
-struct DynamicsProcessingContext {
+typedef struct {
+    int32_t variant;
+    float preferredFrameDuration;
+    int32_t preEqInUse;
+    int32_t preEqBandCount;
+    int32_t mbcInUse;
+    int32_t mbcBandCount;
+    int32_t postEqInUse;
+    int32_t postEqBandCount;
+    int32_t limiterInUse;
+    uint32_t channels;
+}EngineArch;
+
+typedef struct {
+    float channelGain[DPE_MAX_CHANNEL];
+}InputGain;
+
+typedef struct {
+    int32_t enable;
+    float cutoffFrequency;
+    float gain;
+}EQBand;
+
+typedef struct {
+    int32_t enable;
+    int32_t bandCount;
+    EQBand band[DPE_MAX_BAND];
+}EQBands;
+
+typedef struct {
+    EQBands eqChannel[DPE_MAX_CHANNEL];
+}EQ;
+
+typedef struct {
+    int32_t band;
+    int32_t enable;
+    float cutoffFrequency;
+    float attackTime;
+    float releaseTime;
+    float ratio;
+    float threshold;
+    float kneeWidth;
+    float noiseGateThreshold;
+    float expanderRatio;
+    float preGain;
+    float postGain;
+}MBCBand;
+
+typedef struct {
+    int32_t enable;
+    int32_t bandCount;
+    MBCBand band[DPE_MAX_BAND];
+}MBCBands;
+
+typedef struct {
+    MBCBands mbcChannel[DPE_MAX_CHANNEL];
+}MBC;
+
+typedef struct {
+    int32_t inUse;
+    int32_t enable;
+    int32_t linkGroup;
+    float attackTime;
+    float releaseTime;
+    float ratio;
+    float threshold;
+    float postGain;
+}LimiterBand;
+
+typedef struct {
+    LimiterBand limitChannel[DPE_MAX_CHANNEL];
+}Limiter;
+
+typedef struct {
+    EngineArch mEngineArch;
+    InputGain mInputGain;
+    EQ mPostEq;
+    EQ mPreEq;
+    MBC mMBC;
+    Limiter mLimiter;
+}DynamicProcessRuntimeParams;
+
+typedef struct  {
     const struct effect_interface_s *mItfe;
     effect_config_t mConfig;
     uint8_t mState;
@@ -84,10 +174,14 @@ struct DynamicsProcessingContext {
     float *in_float;
     int32_t left_bytes;
     int32_t left_process_bytes;
+    uint32_t                        channelNum;
+    audio_channel_mask_t            channelMask;
+    bool                            isChannelConfigUpdate;
+    DynamicProcessRuntimeParams     mRuntimeParams;
     /*dpe process one block 256 frames,framessize (sizeof(int32_t) * 2ch )*/
-    int32_t left_pBuffer[DPE_FRAME_SIZE * CHANNEL_COUNT * sizeof(int32_t)];
-    int32_t left_process_pBuffer[DPE_FRAME_SIZE * CHANNEL_COUNT * sizeof(int32_t)];
-};
+    int32_t left_pBuffer[DPE_FRAME_SIZE * DPE_MAX_CHANNEL * sizeof(int32_t)];
+    int32_t left_process_pBuffer[DPE_FRAME_SIZE * DPE_MAX_CHANNEL * sizeof(int32_t)];
+} DynamicsProcessingContext;
 
 // The value offset of an effect parameter is computed by rounding up
 // the parameter size to the next 32 bit alignment.
@@ -128,7 +222,155 @@ void DP_reset(DynamicsProcessingContext *pContext)
     }
     pContext->left_bytes = 0;
     pContext->left_process_bytes = 0;
+}
 
+static void DP_changeVariant(DynamicsProcessingContext *pContext, int newVariant);
+static void DP_configureVariant(DynamicsProcessingContext *pContext, int newVariant);
+static dp_fx::DPChannel* DP_getChannel(DynamicsProcessingContext *pContext, int32_t channel);
+static dp_fx::DPEq* DP_getEq(DynamicsProcessingContext *pContext, int32_t channel, int32_t eqType);
+static dp_fx::DPMbc* DP_getMbc(DynamicsProcessingContext *pContext, int32_t channel);
+
+void DP_resetRuntimeParams(DynamicsProcessingContext *pContext)
+{
+    ALOGV("DP_resetRuntimeParams(%p)", pContext);
+    DP_reset(pContext);
+
+    // reset runtime params
+    // 1.DP_PARAM_ENGINE_ARCHITECTURE
+    pContext->mRuntimeParams.mEngineArch.channels = (uint32_t )audio_channel_count_from_out_mask(pContext->channelMask);
+    int32_t variant = pContext->mRuntimeParams.mEngineArch.variant;
+    float preferredFrameDuration = pContext->mRuntimeParams.mEngineArch.preferredFrameDuration;
+    int32_t preEqInUse = pContext->mRuntimeParams.mEngineArch.preEqInUse;
+    int32_t preEqBandCount = pContext->mRuntimeParams.mEngineArch.preEqBandCount;
+    int32_t mbcInUse = pContext->mRuntimeParams.mEngineArch.mbcInUse;
+    int32_t mbcBandCount = pContext->mRuntimeParams.mEngineArch.mbcBandCount;
+    int32_t postEqInUse = pContext->mRuntimeParams.mEngineArch.postEqInUse;
+    int32_t postEqBandCount = pContext->mRuntimeParams.mEngineArch.postEqBandCount;
+    int32_t limiterInUse = pContext->mRuntimeParams.mEngineArch.limiterInUse;
+    ALOGV("preferredFrameDuration : %f", preferredFrameDuration);
+    ALOGV("variant %d, preEqInuse %d, bands %d, mbcInUse %d, mbc bands %d, postEqInUse %d,"
+            "bands %d, limiterInUse %d", variant, preEqInUse, preEqBandCount, mbcInUse,
+            mbcBandCount, postEqInUse, postEqBandCount, limiterInUse);
+    //set variant (instantiate effect)
+    //initArchitecture for effect
+    DP_changeVariant(pContext, variant);
+    if (pContext->mPDynamics == NULL) {
+        return;
+    }
+    pContext->mPreferredFrameDuration = preferredFrameDuration;
+    pContext->mPDynamics->init((uint32_t)audio_channel_count_from_out_mask(
+            pContext->channelMask),
+            preEqInUse != 0, (uint32_t)preEqBandCount,
+            mbcInUse != 0, (uint32_t)mbcBandCount,
+            postEqInUse != 0, (uint32_t)postEqBandCount,
+            limiterInUse != 0);
+    DP_configureVariant(pContext, variant);
+
+    // DP_PARAM_INPUT_GAIN
+    for (int32_t channel = 0; channel < pContext->mRuntimeParams.mEngineArch.channels; channel++) {
+        dp_fx::DPChannel * pChannel = DP_getChannel(pContext, channel);
+        if (pChannel == NULL) {
+            ALOGE("%s DP_PARAM_INPUT_GAIN invalid channel %d", __func__, channel);
+            break;
+        }
+        float gain = pContext->mRuntimeParams.mInputGain.channelGain[channel];
+        ALOGV("%s DP_PARAM_INPUT_GAIN channel %d, level %f", __func__, channel, gain);
+        pChannel->setInputGain(gain);
+    }
+
+    //case DP_PARAM_PRE_EQ:
+    for (int32_t channel = 0; channel < pContext->mRuntimeParams.mEngineArch.channels; channel++) {
+        dp_fx::DPEq *pEq = DP_getEq(pContext, channel, DP_PARAM_PRE_EQ);
+        int32_t enabled = pContext->mRuntimeParams.mPreEq.eqChannel[channel].enable;
+        ALOGV("DP_PARAM_PRE_EQ channel %d, enabled %d", channel, enabled);
+        for (int32_t band = 0; band < pContext->mRuntimeParams.mEngineArch.preEqBandCount; band++) {
+            int32_t bandEnabled = pContext->mRuntimeParams.mPreEq.eqChannel[channel].band[band].enable;
+            float cutoffFrequency = pContext->mRuntimeParams.mPreEq.eqChannel[channel].band[band].cutoffFrequency;
+            float gain = pContext->mRuntimeParams.mPreEq.eqChannel[channel].band[band].gain;
+            dp_fx::DPEqBand eqBand;
+            eqBand.init(bandEnabled != 0, cutoffFrequency, gain);
+            pEq->setBand(band, eqBand);
+            ALOGV("  band %d, enabled %d, cutoffFrequency %f, gain %f", band, bandEnabled, cutoffFrequency, gain);
+        }
+        pEq->setEnabled(enabled != 0);
+    }
+    //case DP_PARAM_POST_EQ:
+    for (int32_t channel = 0; channel < pContext->mRuntimeParams.mEngineArch.channels; channel++) {
+        dp_fx::DPEq *pEq = DP_getEq(pContext, channel, DP_PARAM_POST_EQ);
+        int32_t enabled = pContext->mRuntimeParams.mPostEq.eqChannel[channel].enable;
+        ALOGV("DP_PARAM_POST_EQ channel %d, enabled %d", channel, enabled);
+        for (int32_t band = 0; band < pContext->mRuntimeParams.mEngineArch.postEqBandCount; band++) {
+            int32_t bandEnabled = pContext->mRuntimeParams.mPostEq.eqChannel[channel].band[band].enable;
+            float cutoffFrequency = pContext->mRuntimeParams.mPostEq.eqChannel[channel].band[band].cutoffFrequency;
+            float gain = pContext->mRuntimeParams.mPostEq.eqChannel[channel].band[band].gain;
+            dp_fx::DPEqBand eqBand;
+            eqBand.init(bandEnabled != 0, cutoffFrequency, gain);
+            pEq->setBand(band, eqBand);
+            ALOGV("  band %d, enabled %d, cutoffFrequency %f, gain %f", band, bandEnabled, cutoffFrequency, gain);
+        }
+        pEq->setEnabled(enabled != 0);
+    }
+
+    // DP_PARAM_MBC
+    for (int32_t channel = 0; channel < pContext->mRuntimeParams.mEngineArch.channels; channel++) {
+        dp_fx::DPMbc *pMbc = DP_getMbc(pContext, channel);
+        int32_t channelEnabled = pContext->mRuntimeParams.mMBC.mbcChannel[channel].enable;
+        if (pMbc == NULL) {
+            ALOGE("%s set DP_PARAM_MBC_BAND invalid channel %d", __func__, channel);
+            break;;
+        }
+        for (int32_t band = 0; band < pContext->mRuntimeParams.mEngineArch.mbcBandCount; band++) {
+            int32_t bandEnabled = pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].enable;
+            float cutoffFrequency = pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].cutoffFrequency;
+            float attackTime = pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].attackTime;
+            float releaseTime = pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].releaseTime;
+            float ratio = pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].ratio;
+            float threshold = pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].threshold;
+            float kneeWidth = pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].kneeWidth;
+            float noiseGateThreshold = pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].noiseGateThreshold;
+            float expanderRatio = pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].expanderRatio;
+            float preGain = pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].preGain;
+            float postGain = pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].postGain;
+            ALOGV(" mbcBand channel: %d, band::%d, enabled:%d, cutoffFrequency:%f, attackTime:%f,"
+                    "releaseTime:%f, ratio:%f, threshold:%f, kneeWidth:%f, noiseGateThreshold:%f,"
+                    "expanderRatio:%f, preGain:%f, postGain:%f\n",
+                    channel, band, bandEnabled, cutoffFrequency, attackTime, releaseTime, ratio,
+                    threshold, kneeWidth, noiseGateThreshold, expanderRatio, preGain, postGain);
+            if (pMbc == NULL) {
+                ALOGE("%s set DP_PARAM_MBC_BAND invalid channel %d", __func__, channel);
+                break;
+            }
+            dp_fx::DPMbcBand mbcBand;
+            mbcBand.init(bandEnabled != 0, cutoffFrequency, attackTime, releaseTime, ratio, threshold,
+                    kneeWidth, noiseGateThreshold, expanderRatio, preGain, postGain);
+            pMbc->setBand(band, mbcBand);
+        }
+        pMbc->setEnabled(channelEnabled != 0);
+    }
+
+    // DP_PARAM_LIMITER
+    for (int32_t channel = 0; channel < pContext->mRuntimeParams.mEngineArch.channels; channel++) {
+        int32_t inUse = pContext->mRuntimeParams.mLimiter.limitChannel[channel].inUse;
+        int32_t enabled = pContext->mRuntimeParams.mLimiter.limitChannel[channel].enable;
+        int32_t linkGroup = pContext->mRuntimeParams.mLimiter.limitChannel[channel].linkGroup;
+        float attackTime = pContext->mRuntimeParams.mLimiter.limitChannel[channel].attackTime;
+        float releaseTime = pContext->mRuntimeParams.mLimiter.limitChannel[channel].releaseTime;
+        float ratio = pContext->mRuntimeParams.mLimiter.limitChannel[channel].ratio;
+        float threshold = pContext->mRuntimeParams.mLimiter.limitChannel[channel].threshold;
+        float postGain = pContext->mRuntimeParams.mLimiter.limitChannel[channel].postGain;
+        ALOGV(" Limiter channel: %d, inUse::%d, enabled:%d, linkgroup:%d attackTime:%f,"
+                "releaseTime:%f, ratio:%f, threshold:%f, postGain:%f\n", channel, inUse,
+                enabled, linkGroup, attackTime, releaseTime, ratio, threshold, postGain);
+        dp_fx::DPChannel * pChannel = DP_getChannel(pContext, channel);
+        if (pChannel == NULL) {
+            ALOGE("%s DP_PARAM_LIMITER invalid channel %d", __func__, channel);
+            break;
+        }
+        dp_fx::DPLimiter limiter;
+        limiter.init(inUse != 0, enabled != 0, linkGroup, attackTime, releaseTime, ratio,
+                threshold, postGain);
+        pChannel->setLimiter(limiter);
+    }
 }
 
 //----------------------------------------------------------------------------
@@ -155,11 +397,11 @@ int DP_setConfig(DynamicsProcessingContext *pContext, effect_config_t *pConfig)
         return -EINVAL;
     if (pConfig->inputCfg.format != pConfig->outputCfg.format)
         return -EINVAL;
-    if (pConfig->inputCfg.channels != AUDIO_CHANNEL_OUT_STEREO) {
-        ALOGW("%s: channels in = 0x%x channels out = 0x%x", __FUNCTION__,
-            pConfig->inputCfg.channels, pConfig->outputCfg.channels);
-        pConfig->inputCfg.channels = pConfig->outputCfg.channels = AUDIO_CHANNEL_OUT_STEREO;
-    }
+    // if (pConfig->inputCfg.channels != AUDIO_CHANNEL_OUT_STEREO) {
+    //     ALOGW("%s: channels in = 0x%x channels out = 0x%x", __FUNCTION__,
+    //         pConfig->inputCfg.channels, pConfig->outputCfg.channels);
+    //     pConfig->inputCfg.channels = pConfig->outputCfg.channels = AUDIO_CHANNEL_OUT_STEREO;
+    // }
     if (pConfig->outputCfg.accessMode != EFFECT_BUFFER_ACCESS_WRITE &&
             pConfig->outputCfg.accessMode != EFFECT_BUFFER_ACCESS_ACCUMULATE)
         return -EINVAL;
@@ -211,8 +453,9 @@ int DP_init(DynamicsProcessingContext *pContext)
     pContext->mPDynamics = NULL;
     pContext->mState = DYNAMICS_PROCESSING_STATE_UNINITIALIZED;
 
+    pContext->channelMask = AUDIO_CHANNEL_OUT_STEREO;
     pContext->mConfig.inputCfg.accessMode = EFFECT_BUFFER_ACCESS_READ;
-    pContext->mConfig.inputCfg.channels = AUDIO_CHANNEL_OUT_STEREO;
+    pContext->mConfig.inputCfg.channels = pContext->channelMask;
     pContext->mConfig.inputCfg.format = AUDIO_FORMAT_PCM_32_BIT;
     pContext->mConfig.inputCfg.samplingRate = 48000;
     pContext->mConfig.inputCfg.bufferProvider.getBuffer = NULL;
@@ -220,7 +463,7 @@ int DP_init(DynamicsProcessingContext *pContext)
     pContext->mConfig.inputCfg.bufferProvider.cookie = NULL;
     pContext->mConfig.inputCfg.mask = EFFECT_CONFIG_ALL;
     pContext->mConfig.outputCfg.accessMode = EFFECT_BUFFER_ACCESS_ACCUMULATE;
-    pContext->mConfig.outputCfg.channels = AUDIO_CHANNEL_OUT_STEREO;
+    pContext->mConfig.outputCfg.channels = pContext->channelMask;
     pContext->mConfig.outputCfg.format = AUDIO_FORMAT_PCM_32_BIT;
     pContext->mConfig.outputCfg.samplingRate = 48000;
     pContext->mConfig.outputCfg.bufferProvider.getBuffer = NULL;
@@ -230,8 +473,9 @@ int DP_init(DynamicsProcessingContext *pContext)
 
     pContext->mCurrentVariant = -1; //none
     pContext->mPreferredFrameDuration = 0; //none
+    pContext->isChannelConfigUpdate = false;
 
-    pContext->in_float = (float*)malloc(DPE_FRAME_SIZE * sizeof(float) * CHANNEL_COUNT);
+    pContext->in_float = (float*)malloc(DPE_FRAME_SIZE * sizeof(float) * DPE_MAX_CHANNEL);
     if (pContext->in_float == NULL) {
         return -EINVAL;
     }
@@ -248,46 +492,46 @@ int DP_init(DynamicsProcessingContext *pContext)
 void DP_changeVariant(DynamicsProcessingContext *pContext, int newVariant) {
     ALOGV("DP_changeVariant from %d to %d", pContext->mCurrentVariant, newVariant);
     switch (newVariant) {
-    case VARIANT_FAVOR_FREQUENCY_RESOLUTION: {
-        pContext->mCurrentVariant = VARIANT_FAVOR_FREQUENCY_RESOLUTION;
-        delete pContext->mPDynamics;
-        pContext->mPDynamics = new dp_fx::DPFrequency();
-        break;
-    }
-    default: {
-        pContext->mCurrentVariant = -1;
-        ALOGW("DynamicsProcessing variant %d not available for creation", newVariant);
-        break;
-    }
+        case VARIANT_FAVOR_FREQUENCY_RESOLUTION: {
+            pContext->mCurrentVariant = VARIANT_FAVOR_FREQUENCY_RESOLUTION;
+            delete pContext->mPDynamics;
+            pContext->mPDynamics = new dp_fx::DPFrequency();
+            break;
+        }
+        default: {
+            pContext->mCurrentVariant = -1;
+            ALOGW("DynamicsProcessing variant %d not available for creation", newVariant);
+            break;
+        }
     } //switch
 }
 
 void DP_configureVariant(DynamicsProcessingContext *pContext, int newVariant) {
     ALOGV("DP_configureVariant %d", newVariant);
     switch (newVariant) {
-    case VARIANT_FAVOR_FREQUENCY_RESOLUTION: {
-        int32_t minBlockSize = (int32_t)dp_fx::DPFrequency::getMinBockSize();
-        int32_t desiredBlock = pContext->mPreferredFrameDuration *
-                pContext->mConfig.inputCfg.samplingRate / 1000.0f;
-        int32_t currentBlock = desiredBlock;
-        ALOGV(" sampling rate: %d, desiredBlock size %0.2f (%d) samples",
-                pContext->mConfig.inputCfg.samplingRate, pContext->mPreferredFrameDuration,
-                desiredBlock);
-        if (desiredBlock < minBlockSize) {
-            currentBlock = minBlockSize;
-        } else if (!powerof2(desiredBlock)) {
-            //find next highest power of 2.
-            currentBlock = 1 << (32 - __builtin_clz(desiredBlock));
+        case VARIANT_FAVOR_FREQUENCY_RESOLUTION: {
+            int32_t minBlockSize = (int32_t)dp_fx::DPFrequency::getMinBockSize();
+            int32_t desiredBlock = pContext->mPreferredFrameDuration *
+                    pContext->mConfig.inputCfg.samplingRate / 1000.0f;
+            int32_t currentBlock = desiredBlock;
+            ALOGV(" sampling rate: %d, desiredBlock size %0.2f (%d) samples",
+                    pContext->mConfig.inputCfg.samplingRate, pContext->mPreferredFrameDuration,
+                    desiredBlock);
+            if (desiredBlock < minBlockSize) {
+                currentBlock = minBlockSize;
+            } else if (!powerof2(desiredBlock)) {
+                //find next highest power of 2.
+                currentBlock = 1 << (32 - __builtin_clz(desiredBlock));
+            }
+            ((dp_fx::DPFrequency*)pContext->mPDynamics)->configure(currentBlock,
+                    currentBlock/2,
+                    pContext->mConfig.inputCfg.samplingRate);
+            break;
         }
-        ((dp_fx::DPFrequency*)pContext->mPDynamics)->configure(currentBlock,
-                currentBlock/2,
-                pContext->mConfig.inputCfg.samplingRate);
-        break;
-    }
-    default: {
-        ALOGE("DynamicsProcessing variant %d not available to configure", newVariant);
-        break;
-    }
+        default: {
+            ALOGE("DynamicsProcessing variant %d not available to configure", newVariant);
+            break;
+        }
     }
 }
 
@@ -389,18 +633,21 @@ int DP_process(effect_handle_t self, audio_buffer_t *inBuffer,
         return 0;
     }
 
+    if (pContext->mPDynamics != NULL && pContext->isChannelConfigUpdate == true) {
+        ALOGD("DP_process() isChannelConfigUpdate true, update now");
+        pContext->isChannelConfigUpdate = false;
+        DP_resetRuntimeParams(pContext);
+    }
+
     int32_t  *in   = (int32_t *)inBuffer->raw;
     int32_t  *out  = (int32_t *)outBuffer->raw;
     int32_t  byte_counter;
     int dpe_frameCount = inBuffer->frameCount;
 
-    int32_t channelCount = (int32_t)audio_channel_count_from_out_mask(
-        pContext->mConfig.inputCfg.channels);
-
+    int32_t channelCount = (int32_t)audio_channel_count_from_out_mask(pContext->channelMask);
     //if dynamics exist...
     if (pContext->mPDynamics != NULL && pContext->mCurrentVariant == 0) {
-
-        byte_counter = inBuffer->frameCount * sizeof(int32_t) * 2;
+        byte_counter = inBuffer->frameCount * sizeof(int32_t) * channelCount;
         if (pContext->left_bytes > 0) {
             memmove((int8_t *)inBuffer->raw + pContext->left_bytes, inBuffer->raw ,byte_counter);
             memcpy((int8_t *)inBuffer->raw, pContext->left_pBuffer ,pContext->left_bytes);
@@ -419,8 +666,20 @@ int DP_process(effect_handle_t self, audio_buffer_t *inBuffer,
             memcpy_to_float_from_i32(pContext->in_float, in + i * DPE_FRAME_SIZE * channelCount,
                 DPE_FRAME_SIZE * channelCount);
 
+            if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+                char filePathName[256] = {0};
+                snprintf(filePathName, 256, "/data/vendor/audiohal/dpe_before_process_float_%dch.raw", channelCount);
+                aml_dump_audio_bitstreams(filePathName, pContext->in_float, DPE_FRAME_SIZE * channelCount * sizeof(float));
+            }
+
             pContext->mPDynamics->processSamples(pContext->in_float, pContext->in_float,
                 DPE_FRAME_SIZE * channelCount);
+
+            if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+                char filePathName[256] = {0};
+                snprintf(filePathName, 256, "/data/vendor/audiohal/dpe_after_process_float_%dch.raw", channelCount);
+                aml_dump_audio_bitstreams(filePathName, pContext->in_float, DPE_FRAME_SIZE * channelCount * sizeof(float));
+            }
 
             if (inBuffer->raw != outBuffer->raw) {
                 if (pContext->mConfig.outputCfg.accessMode != EFFECT_BUFFER_ACCESS_ACCUMULATE) {
@@ -434,36 +693,36 @@ int DP_process(effect_handle_t self, audio_buffer_t *inBuffer,
         }
 
         if (outBuffer->frameCount < dpe_frameCount && pContext->left_process_bytes <= 0) {
-             int tmp_byte = dpe_frameCount * sizeof(int32_t) * 2 - outBuffer->frameCount * sizeof(int32_t) * 2;
-             memmove((int8_t *)out + tmp_byte, out ,outBuffer->frameCount * sizeof(int32_t) * 2);
-             memset((int8_t *)out, 0 , tmp_byte);
+          ALOGD("DP_process() dpe_frameCount %d, outBuffer frameCount %d, "
+                "left_process_bytes %d",
+                dpe_frameCount, outBuffer->frameCount,
+                pContext->left_process_bytes);
+          int tmp_byte = dpe_frameCount * sizeof(int32_t) * channelCount -
+                         outBuffer->frameCount * sizeof(int32_t) * channelCount;
+          memmove((int8_t *)out + tmp_byte, out,
+                  outBuffer->frameCount * sizeof(int32_t) * channelCount);
+          memset((int8_t *)out, 0, tmp_byte);
         }
 
         if (pContext->left_process_bytes > 0) {
-            memmove((int8_t *)out + pContext->left_process_bytes, out, inBuffer->frameCount * sizeof(int32_t) * 2);
+            memmove((int8_t *)out + pContext->left_process_bytes, out, inBuffer->frameCount * sizeof(int32_t) * channelCount);
             memcpy((int8_t *)out, pContext->left_process_pBuffer ,pContext->left_process_bytes);
             outBuffer->frameCount += pContext->left_process_bytes / (sizeof(int32_t) * channelCount);
         }
 
-        pContext->left_process_bytes = outBuffer->frameCount * sizeof(int32_t) * 2 - dpe_frameCount * sizeof(int32_t) * 2;
-
+        pContext->left_process_bytes = outBuffer->frameCount * sizeof(int32_t) * channelCount - dpe_frameCount * sizeof(int32_t) * channelCount;
         if (pContext->left_process_bytes > 0) {
-            memcpy(pContext->left_process_pBuffer, (int8_t *)out + (dpe_frameCount * sizeof(int32_t) * 2), pContext->left_process_bytes);
+            memcpy(pContext->left_process_pBuffer, (int8_t *)out + (dpe_frameCount * sizeof(int32_t) * channelCount), pContext->left_process_bytes);
         }
-
         outBuffer->frameCount = dpe_frameCount;
-
     } else {
         //do nothing. no effect created yet. warning.
-        for (size_t i = 0; i < inBuffer->frameCount; i++) {
-            *out++ = *in++;
+        for (size_t i = 0; i < inBuffer->frameCount * channelCount; i++) {
             *out++ = *in++;
         }
     }
     return 0;
 }
-
-
 
 //helper function
 bool DP_checkSizesInt(uint32_t paramSize, uint32_t valueSize, uint32_t expectedParams,
@@ -664,7 +923,7 @@ int DP_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
         const int32_t unityGain = 1 << 24;
         //channel count
         int32_t channelCount = (int32_t)audio_channel_count_from_out_mask(
-                pContext->mConfig.inputCfg.channels);
+                pContext->channelMask);
         for (int32_t ch = 0; ch < channelCount; ch++) {
 
             dp_fx::DPChannel * pChannel = DP_getChannel(pContext, ch);
@@ -729,6 +988,9 @@ int DP_getParameterCmdSize(uint32_t paramSize,
     case DP_PARAM_POST_EQ_BAND:
     case DP_PARAM_MBC_BAND:
         return (int)(sizeof(effect_param_t) + 3 * sizeof(uint32_t));
+    case PARAM_IN_CHANNEL_MASK:
+    case PARAM_OUT_CHANNEL_MASK:
+        return (int)(sizeof(effect_param_t) + sizeof(uint32_t));
     }
     return 0;
 }
@@ -765,7 +1027,7 @@ int DP_getParameter(DynamicsProcessingContext *pContext,
         }
         *pValueSize = sizeof(uint32_t);
         *(uint32_t *)pValue = (uint32_t)audio_channel_count_from_out_mask(
-                pContext->mConfig.inputCfg.channels);
+                pContext->channelMask);
         ALOGVV("%s DP_PARAM_GET_CHANNEL_COUNT channels %d", __func__, *(int32_t *)pValue);
         break;
     }
@@ -1028,6 +1290,16 @@ int DP_getParameter(DynamicsProcessingContext *pContext,
                 values[7].f/*postGain*/);
         break;
     }
+    case PARAM_IN_CHANNEL_MASK:
+    case PARAM_OUT_CHANNEL_MASK:
+        if (*pValueSize != sizeof(uint32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        } else {
+            uint32_t *pConfig = (uint32_t *)pValue;
+            pConfig[0] = pContext->channelMask;
+        }
+        break;
     default:
         ALOGE("%s invalid param %d", __func__, params[0]);
         status = -EINVAL;
@@ -1084,6 +1356,16 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         const int32_t postEqBandCount = values[7].i;
         const int32_t limiterInUse = values[8].i;
 
+        pContext->mRuntimeParams.mEngineArch.variant = variant;
+        pContext->mRuntimeParams.mEngineArch.preferredFrameDuration = preferredFrameDuration;
+        pContext->mRuntimeParams.mEngineArch.preEqInUse = preEqInUse;
+        pContext->mRuntimeParams.mEngineArch.preEqBandCount = preEqBandCount;
+        pContext->mRuntimeParams.mEngineArch.mbcInUse = mbcInUse;
+        pContext->mRuntimeParams.mEngineArch.mbcBandCount = mbcBandCount;
+        pContext->mRuntimeParams.mEngineArch.postEqInUse = postEqInUse;
+        pContext->mRuntimeParams.mEngineArch.postEqBandCount = postEqBandCount;
+        pContext->mRuntimeParams.mEngineArch.limiterInUse = limiterInUse;
+
         ALOGV("preferredFrameDuration : %f", preferredFrameDuration);
 
         ALOGV("variant %d, preEqInuse %d, bands %d, mbcInUse %d, mbc bands %d, postEqInUse %d,"
@@ -1100,7 +1382,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         }
         pContext->mPreferredFrameDuration = preferredFrameDuration;
         pContext->mPDynamics->init((uint32_t)audio_channel_count_from_out_mask(
-                pContext->mConfig.inputCfg.channels),
+                pContext->channelMask),
                 preEqInUse != 0, (uint32_t)preEqBandCount,
                 mbcInUse != 0, (uint32_t)mbcBandCount,
                 postEqInUse != 0, (uint32_t)postEqBandCount,
@@ -1125,6 +1407,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
             break;
         }
         const float gain = values[0].f;
+        pContext->mRuntimeParams.mInputGain.channelGain[channel] = gain;
         ALOGV("%s DP_PARAM_INPUT_GAIN channel %d, level %f", __func__, channel, gain);
         pChannel->setInputGain(gain);
         break;
@@ -1146,6 +1429,11 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
 
         const int32_t enabled = values[1].i;
         const int32_t bandCount = values[2].i;
+        if (command == DP_PARAM_PRE_EQ) {
+            pContext->mRuntimeParams.mPreEq.eqChannel[channel].enable = enabled;
+        } else {
+            pContext->mRuntimeParams.mPostEq.eqChannel[channel].enable = enabled;
+        }
         ALOGV(" %s channel: %d, inUse::%d, enabled:%d, bandCount:%d\n",
                 (command == DP_PARAM_PRE_EQ ? "preEq" : "postEq"), channel, values[0].i,
                 values[2].i, bandCount);
@@ -1194,6 +1482,20 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         const float cutoffFrequency = values[1].f;
         const float gain = values[2].f;
 
+        if (band >= DPE_MAX_BAND) {
+            ALOGE("%s set PARAM_*_EQ_BAND invalid band %d", __func__, band);
+            status = -EINVAL;
+            break;
+        }
+        if (command == DP_PARAM_PRE_EQ_BAND) {
+            pContext->mRuntimeParams.mPreEq.eqChannel[channel].band[band].enable = enabled;
+            pContext->mRuntimeParams.mPreEq.eqChannel[channel].band[band].cutoffFrequency = cutoffFrequency;
+            pContext->mRuntimeParams.mPreEq.eqChannel[channel].band[band].gain = gain;
+        } else {
+            pContext->mRuntimeParams.mPostEq.eqChannel[channel].band[band].enable = enabled;
+            pContext->mRuntimeParams.mPostEq.eqChannel[channel].band[band].cutoffFrequency = cutoffFrequency;
+            pContext->mRuntimeParams.mPostEq.eqChannel[channel].band[band].gain = gain;
+        }
 
         ALOGV(" %s channel: %d, band::%d, enabled:%d, cutoffFrequency:%f, gain%f\n",
                 (command == DP_PARAM_PRE_EQ_BAND ? "preEqBand" : "postEqBand"), channel, band,
@@ -1229,6 +1531,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
 
         const int32_t enabled = values[1].i;
         const int32_t bandCount = values[2].i;
+        pContext->mRuntimeParams.mMBC.mbcChannel[channel].enable = enabled;
         ALOGV("MBC channel: %d, inUse::%d, enabled:%d, bandCount:%d\n", channel, values[0].i,
                 enabled, bandCount);
 
@@ -1284,6 +1587,18 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         const float preGain = values[9].f;
         const float postGain = values[10].f;
 
+        pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].enable = enabled;
+        pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].cutoffFrequency = cutoffFrequency;
+        pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].attackTime = attackTime;
+        pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].releaseTime = releaseTime;
+        pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].ratio = ratio;
+        pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].threshold = threshold;
+        pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].kneeWidth = kneeWidth;
+        pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].noiseGateThreshold = noiseGateThreshold;
+        pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].expanderRatio = expanderRatio;
+        pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].preGain = preGain;
+        pContext->mRuntimeParams.mMBC.mbcChannel[channel].band[band].postGain = postGain;
+
         ALOGV(" mbcBand channel: %d, band::%d, enabled:%d, cutoffFrequency:%f, attackTime:%f,"
                 "releaseTime:%f, ratio:%f, threshold:%f, kneeWidth:%f, noiseGateThreshold:%f,"
                 "expanderRatio:%f, preGain:%f, postGain:%f\n",
@@ -1322,7 +1637,6 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
 //                             limiter.getPostGain()};
 
         const int32_t channel = params[1];
-
         const int32_t inUse = values[0].i;
         const int32_t enabled = values[1].i;
         const int32_t linkGroup = values[2].i;
@@ -1331,6 +1645,15 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         const float ratio = values[5].f;
         const float threshold = values[6].f;
         const float postGain = values[7].f;
+
+        pContext->mRuntimeParams.mLimiter.limitChannel[channel].inUse = inUse;
+        pContext->mRuntimeParams.mLimiter.limitChannel[channel].enable = enabled;
+        pContext->mRuntimeParams.mLimiter.limitChannel[channel].linkGroup = linkGroup;
+        pContext->mRuntimeParams.mLimiter.limitChannel[channel].attackTime = attackTime;
+        pContext->mRuntimeParams.mLimiter.limitChannel[channel].releaseTime = releaseTime;
+        pContext->mRuntimeParams.mLimiter.limitChannel[channel].ratio = ratio;
+        pContext->mRuntimeParams.mLimiter.limitChannel[channel].threshold = threshold;
+        pContext->mRuntimeParams.mLimiter.limitChannel[channel].postGain = postGain;
 
         ALOGV(" Limiter channel: %d, inUse::%d, enabled:%d, linkgroup:%d attackTime:%f,"
                 "releaseTime:%f, ratio:%f, threshold:%f, postGain:%f\n", channel, inUse,
@@ -1346,6 +1669,34 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         limiter.init(inUse != 0, enabled != 0, linkGroup, attackTime, releaseTime, ratio,
                 threshold, postGain);
         pChannel->setLimiter(limiter);
+        break;
+    }
+    case PARAM_IN_CHANNEL_MASK:
+    case PARAM_OUT_CHANNEL_MASK: {
+        if (valueSize != sizeof(uint32_t)) {
+            ALOGE("%s PARAM_OUT_CHANNEL_MASK invalid valueSize %d", __func__, valueSize);
+            status = -EINVAL;
+            break;
+        } else {
+            uint32_t config = *(uint32_t *)pValue;
+            if (config != pContext->channelMask) {
+                // fill runtime params if channel_mask change
+                int32_t preChannels = (int32_t)audio_channel_count_from_out_mask(pContext->channelMask);
+                int32_t curChannels = (int32_t)audio_channel_count_from_out_mask(config);
+                if (preChannels < curChannels) {
+                    for (int32_t i = preChannels; i < curChannels; i++) {
+                        pContext->mRuntimeParams.mInputGain.channelGain[i] = pContext->mRuntimeParams.mInputGain.channelGain[preChannels-1];
+                        pContext->mRuntimeParams.mLimiter.limitChannel[i] = pContext->mRuntimeParams.mLimiter.limitChannel[preChannels-1];
+                        pContext->mRuntimeParams.mPreEq.eqChannel[i] = pContext->mRuntimeParams.mPreEq.eqChannel[preChannels-1];
+                        pContext->mRuntimeParams.mPostEq.eqChannel[i] = pContext->mRuntimeParams.mPostEq.eqChannel[preChannels-1];
+                        pContext->mRuntimeParams.mMBC.mbcChannel[i] = pContext->mRuntimeParams.mMBC.mbcChannel[preChannels-1];
+                    }
+                }
+                pContext->channelMask = (audio_channel_mask_t)config;
+                pContext->isChannelConfigUpdate = true;
+                ALOGD("update DPE channelMask 0x%x", pContext->channelMask);
+            }
+        }
         break;
     }
     default:

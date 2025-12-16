@@ -20,4 +20,13 @@
 #define BALANCE_CUP_LOAD_ARM9E 100  //Expressed in 0.1 MIPS
 #define BALANCE_MEM_USAGE      50   // Expressed in kB
 
+typedef enum {
+    BALANCE_PARAM_LEVEL = 0,
+    BALANCE_PARAM_ENABLE,
+    BALANCE_PARAM_LEVEL_NUM,
+    BALANCE_PARAM_INDEX,
+    PARAM_IN_CHANNEL_MASK = 301,
+    PARAM_OUT_CHANNEL_MASK = 303,
+} Balanceparams;
+
 #endif

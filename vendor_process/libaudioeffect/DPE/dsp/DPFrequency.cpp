@@ -374,29 +374,29 @@ void DPFrequency::updateParameters(ChannelBuffer &cb, int channelIndex) {
 }
 
 size_t DPFrequency::processSamples(const float *in, float *out, size_t samples) {
-       const float *pIn = in;
-       float *pOut = out;
+        const float *pIn = in;
+        float *pOut = out;
+        int channelCount = mChannelBuffers.size();
+        mBlockSize = samples / channelCount;
+        if (channelCount < 1) {
+            ALOGW("warning: no Channels ready for processing");
+            return 0;
+        }
 
-       mBlockSize = samples / 2;
-       configure(mBlockSize, mOverlapSize, mSamplingRate);
-
-       int channelCount = mChannelBuffers.size();
-       if (channelCount < 1) {
-           ALOGW("warning: no Channels ready for processing");
-           return 0;
-       }
-
+        configure(mBlockSize, mOverlapSize, mSamplingRate);
        //**Check if parameters have changed and update
        for (int ch = 0; ch < channelCount; ch++) {
            updateParameters(mChannelBuffers[ch], ch);
        }
 
        //**separate into channels
+       //ALOGD("processSamples, samples %d, channelCount %d", samples, channelCount);
        for (size_t k = 0; k < samples; k += channelCount) {
            for (int ch = 0; ch < channelCount; ch++) {
                mChannelBuffers[ch].cBInput.write(*pIn++);
            }
        }
+       //ALOGD("processSamples done");
 
        //**process all channelBuffers
        processChannelBuffers(mChannelBuffers);

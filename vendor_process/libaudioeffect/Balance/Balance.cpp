@@ -32,6 +32,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <hardware/audio_effect.h>
+#include <system/audio.h>
 #include <cutils/properties.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -65,13 +66,6 @@ enum balance_state_e {
     BALANCE_STATE_ACTIVE,
 };
 
-typedef enum {
-    BALANCE_PARAM_LEVEL = 0,
-    BALANCE_PARAM_ENABLE,
-    BALANCE_PARAM_LEVEL_NUM,
-    BALANCE_PARAM_INDEX,
-} Balanceparams;
-
 typedef struct Balancecfg_s {
     int32_t num;
     float   *level;
@@ -90,6 +84,8 @@ typedef struct BalanceContext_s{
     effect_config_t                 config;
     balance_state_e                 state;
     Balancedata                     gBalancedata;
+    audio_channel_mask_t            channelMask;
+    bool                            isChannelConfigUpdate;
     pthread_mutex_t                 lock;
 } BalanceContext;
 
@@ -170,9 +166,9 @@ exit:
     return result;
 }
 
-int Balance_parse_level(BalanceContext *pContext, int num, const char *buffer)
+int32_t Balance_parse_level(BalanceContext *pContext, int32_t num, const char *buffer)
 {
-    int i;
+    int32_t i;
     char *Rch = (char *)buffer;
     Balancedata *data = &pContext->gBalancedata;
 
@@ -200,9 +196,26 @@ int Balance_parse_level(BalanceContext *pContext, int num, const char *buffer)
     return 0;
 }
 
-int Balance_load_ini_file(BalanceContext *pContext)
+static int32_t get_channel_index(uint32_t mask, uint32_t target)
 {
-    int result = -1;
+    if (!(mask & target))
+        return -1;
+
+    int32_t index = 0;
+    for (int32_t bit = 0; bit < 32; bit++) {
+        uint32_t b = 1u << bit;
+        if (mask & b) {
+            if (b == target)
+                return index;
+            index++;
+        }
+    }
+    return -1;
+}
+
+int32_t Balance_load_ini_file(BalanceContext *pContext)
+{
+    int32_t result = -1;
     char ini_name[100] = {0};
     const char *ini_value = NULL;
     Balancedata *data = &pContext->gBalancedata;
@@ -245,13 +258,14 @@ error:
     return result;
 }
 
-int Balance_init(BalanceContext *pContext)
+int32_t Balance_init(BalanceContext *pContext)
 {
     Balancedata *data = &pContext->gBalancedata;
     int32_t num = data->usr_cfg.num;
 
+    pContext->channelMask = AUDIO_CHANNEL_OUT_STEREO;
     pContext->config.inputCfg.accessMode = EFFECT_BUFFER_ACCESS_READ;
-    pContext->config.inputCfg.channels = AUDIO_CHANNEL_OUT_STEREO;
+    pContext->config.inputCfg.channels = pContext->channelMask;
     pContext->config.inputCfg.format = AUDIO_FORMAT_PCM_32_BIT;
     pContext->config.inputCfg.samplingRate = 48000;
     pContext->config.inputCfg.bufferProvider.getBuffer = NULL;
@@ -259,7 +273,7 @@ int Balance_init(BalanceContext *pContext)
     pContext->config.inputCfg.bufferProvider.cookie = NULL;
     pContext->config.inputCfg.mask = EFFECT_CONFIG_ALL;
     pContext->config.outputCfg.accessMode = EFFECT_BUFFER_ACCESS_ACCUMULATE;
-    pContext->config.outputCfg.channels = AUDIO_CHANNEL_OUT_STEREO;
+    pContext->config.outputCfg.channels = pContext->channelMask;
     pContext->config.outputCfg.format = AUDIO_FORMAT_PCM_32_BIT;
     pContext->config.outputCfg.samplingRate = 48000;
     pContext->config.outputCfg.bufferProvider.getBuffer = NULL;
@@ -277,12 +291,12 @@ int Balance_init(BalanceContext *pContext)
     return 0;
 }
 
-int Balance_reset(BalanceContext *pContext __unused)
+int32_t Balance_reset(BalanceContext *pContext __unused)
 {
     return 0;
 }
 
-int Balance_configure(BalanceContext *pContext, effect_config_t *pConfig)
+int32_t Balance_configure(BalanceContext *pContext, effect_config_t *pConfig)
 {
     if (pConfig->inputCfg.samplingRate != pConfig->outputCfg.samplingRate)
         return -EINVAL;
@@ -290,9 +304,10 @@ int Balance_configure(BalanceContext *pContext, effect_config_t *pConfig)
         return -EINVAL;
     if (pConfig->inputCfg.format != pConfig->outputCfg.format)
         return -EINVAL;
-    if (pConfig->inputCfg.channels != AUDIO_CHANNEL_OUT_STEREO) {
-        ALOGW("%s: channels in = 0x%x channels out = 0x%x", __FUNCTION__, pConfig->inputCfg.channels, pConfig->outputCfg.channels);
-        pConfig->inputCfg.channels = pConfig->outputCfg.channels = AUDIO_CHANNEL_OUT_STEREO;
+    int32_t processChannelCount = audio_channel_count_from_out_mask(pConfig->inputCfg.channels);
+    if (processChannelCount <= 0) {
+        ALOGW("%s: unsupported channel mask 0x%x", __FUNCTION__, pConfig->inputCfg.channels);
+        return -EINVAL;
     }
     if (pConfig->outputCfg.accessMode != EFFECT_BUFFER_ACCESS_WRITE &&
             pConfig->outputCfg.accessMode != EFFECT_BUFFER_ACCESS_ACCUMULATE)
@@ -307,7 +322,7 @@ int Balance_configure(BalanceContext *pContext, effect_config_t *pConfig)
     return 0;
 }
 
-int Balance_getParameter(BalanceContext *pContext, void *pParam, size_t *pValueSize, void *pValue)
+int32_t Balance_getParameter(BalanceContext *pContext, void *pParam, size_t *pValueSize, void *pValue)
 {
     int32_t param = *(int32_t *)pParam;
     int32_t value;
@@ -345,10 +360,20 @@ int Balance_getParameter(BalanceContext *pContext, void *pParam, size_t *pValueS
     case BALANCE_PARAM_INDEX:
         float *pTmp;
         pTmp = (float *)pValue;
-        for (int i = 0; i < data->usr_cfg.num ; i++) {
+        for (int32_t i = 0; i < data->usr_cfg.num ; i++) {
             *pTmp++ = data->usr_cfg.level[i];
             //ALOGE(" Level[%f]",data->usr_cfg.level[i]);
          }
+        break;
+    case PARAM_IN_CHANNEL_MASK:
+    case PARAM_OUT_CHANNEL_MASK:
+        if (*pValueSize != sizeof(uint32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        } else {
+            *(uint32_t *)pValue = pContext->channelMask;
+            ALOGD("%s: Get channelMask 0x%x", __FUNCTION__, pContext->channelMask);
+        }
         break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
@@ -357,10 +382,11 @@ int Balance_getParameter(BalanceContext *pContext, void *pParam, size_t *pValueS
     return 0;
 }
 
-int Balance_setParameter(BalanceContext *pContext, void *pParam, void *pValue)
+int32_t Balance_setParameter(BalanceContext *pContext, void *pParam, void *pValue)
 {
     int32_t param = *(int32_t *)pParam;
     int32_t value;
+    uint32_t mask;
     Balancedata *data = &pContext->gBalancedata;
 
     pthread_mutex_lock(&pContext->lock);
@@ -377,8 +403,16 @@ int Balance_setParameter(BalanceContext *pContext, void *pParam, void *pValue)
     case BALANCE_PARAM_ENABLE:
         value = *(int32_t *)pValue;
         data->enable = value;
-
         ALOGD("%s: Set status -> %s", __FUNCTION__, BalanceStatusstr[value]);
+        break;
+    case PARAM_IN_CHANNEL_MASK:
+    case PARAM_OUT_CHANNEL_MASK:
+        mask = *(uint32_t *)pValue;
+        if (pContext->channelMask != (audio_channel_mask_t)mask) {
+            pContext->channelMask = (audio_channel_mask_t)mask;
+            pContext->isChannelConfigUpdate = true;
+            ALOGD("%s: update Balance channelMask 0x%x", __FUNCTION__, pContext->channelMask);
+        }
         break;
     default:
         ALOGE("%s: unknown param %08x", __FUNCTION__, param);
@@ -390,7 +424,7 @@ int Balance_setParameter(BalanceContext *pContext, void *pParam, void *pValue)
     return 0;
 }
 
-int Balance_release(BalanceContext *pContext)
+int32_t Balance_release(BalanceContext *pContext)
 {
     Balancedata *data = &pContext->gBalancedata;
 
@@ -403,8 +437,7 @@ int Balance_release(BalanceContext *pContext)
 }
 
 //-------------------Effect Control Interface Implementation--------------------------
-
-int Balance_process(effect_handle_t self, audio_buffer_t *inBuffer, audio_buffer_t *outBuffer)
+int32_t Balance_process(effect_handle_t self, audio_buffer_t *inBuffer, audio_buffer_t *outBuffer)
 {
     BalanceContext * pContext = (BalanceContext *)self;
 
@@ -417,59 +450,143 @@ int Balance_process(effect_handle_t self, audio_buffer_t *inBuffer, audio_buffer
         inBuffer->frameCount == 0)
         return -EINVAL;
 
+    pthread_mutex_lock(&pContext->lock);
+    if (pContext->isChannelConfigUpdate) {
+        ALOGD("Balance_process() isChannelConfigUpdate true, update channelMask channels 0x%x", pContext->channelMask);
+        pContext->isChannelConfigUpdate = false;
+    }
+
     int32_t *in  = (int32_t *)inBuffer->raw;
     int32_t *out = (int32_t *)outBuffer->raw;
     Balancedata *data = &pContext->gBalancedata;
     int32_t val = data->index;
+    uint32_t mask = pContext->channelMask;
+    uint32_t processChannelCount = audio_channel_count_from_out_mask((audio_channel_mask_t)mask);
 
-    pthread_mutex_lock(&pContext->lock);
-    if (!data->enable) {
-        for (size_t i = 0; i < inBuffer->frameCount; i++) {
-            *out++ = *in++;
-            *out++ = *in++;
-        }
-    } else if (val < (data->usr_cfg.num >> LSR)) {
-        for (int i = 0; i < inBuffer->frameCount; i++) {
-            *out++ = *in++;
-            if (data->RampVolumeR != data->usr_cfg.level[val]) {
-                const float Deltas =
-                    (data->usr_cfg.level[val] - data->RampVolumeR) / inBuffer->frameCount;
-                *out++ = clamp32((int64_t)(*in++ * (data->RampVolumeR + Deltas * i)));
-            } else {
-                *out++ = clamp32((int64_t)(*in++ * data->usr_cfg.level[val]));
-            }
-        }
-        data->RampVolumeL = 1.0;
-        data->RampVolumeR = data->usr_cfg.level[val];
-    } else {
-        for (int i = 0; i < inBuffer->frameCount; i++) {
-            if (data->RampVolumeL != data->usr_cfg.level[val]) {
-                const float Deltas =
-                    (data->usr_cfg.level[val] - data->RampVolumeL) / inBuffer->frameCount;
-                *out++ = clamp32((int64_t)(*in++ * (data->RampVolumeL + Deltas * i)));
-            } else {
-                *out++ = clamp32((int64_t)(*in++ * data->usr_cfg.level[val]));
-            }
-            *out++ = *in++;
-        }
-        data->RampVolumeL = data->usr_cfg.level[val];
-        data->RampVolumeR = 1.0;
+    if (processChannelCount <= 0) {
+        pthread_mutex_unlock(&pContext->lock);
+        return -EINVAL;
     }
+
+    int32_t leftIdx[8];
+    int32_t rightIdx[8];
+    int32_t pairCount = 0;
+
+    int32_t l, r;
+
+    l = get_channel_index(mask, AUDIO_CHANNEL_OUT_FRONT_LEFT);
+    r = get_channel_index(mask, AUDIO_CHANNEL_OUT_FRONT_RIGHT);
+    if (l >= 0 && r >= 0) {
+        leftIdx[pairCount] = l;
+        rightIdx[pairCount] = r;
+        pairCount++;
+    }
+
+    l = get_channel_index(mask, AUDIO_CHANNEL_OUT_BACK_LEFT);
+    r = get_channel_index(mask, AUDIO_CHANNEL_OUT_BACK_RIGHT);
+    if (l >= 0 && r >= 0 && pairCount < (int32_t)(sizeof(leftIdx)/sizeof(leftIdx[0]))) {
+        leftIdx[pairCount] = l;
+        rightIdx[pairCount] = r;
+        pairCount++;
+    }
+
+    l = get_channel_index(mask, AUDIO_CHANNEL_OUT_SIDE_LEFT);
+    r = get_channel_index(mask, AUDIO_CHANNEL_OUT_SIDE_RIGHT);
+    if (l >= 0 && r >= 0 && pairCount < (int32_t)(sizeof(leftIdx)/sizeof(leftIdx[0]))) {
+        leftIdx[pairCount] = l;
+        rightIdx[pairCount] = r;
+        pairCount++;
+    }
+
+    l = get_channel_index(mask, AUDIO_CHANNEL_OUT_TOP_FRONT_LEFT);
+    r = get_channel_index(mask, AUDIO_CHANNEL_OUT_TOP_FRONT_RIGHT);
+    if (l >= 0 && r >= 0 && pairCount < (int32_t)(sizeof(leftIdx)/sizeof(leftIdx[0]))) {
+        leftIdx[pairCount] = l;
+        rightIdx[pairCount] = r;
+        pairCount++;
+    }
+
+    l = get_channel_index(mask, AUDIO_CHANNEL_OUT_TOP_BACK_LEFT);
+    r = get_channel_index(mask, AUDIO_CHANNEL_OUT_TOP_BACK_RIGHT);
+    if (l >= 0 && r >= 0 && pairCount < (int32_t)(sizeof(leftIdx)/sizeof(leftIdx[0]))) {
+        leftIdx[pairCount] = l;
+        rightIdx[pairCount] = r;
+        pairCount++;
+    }
+
+    int32_t mid = (data->usr_cfg.num >> LSR);
+    if (!data->enable || pairCount == 0 || val < 0 || val >= data->usr_cfg.num) {
+        for (size_t f = 0; f < inBuffer->frameCount; f++) {
+            size_t base = f * processChannelCount;
+            for (int32_t ch = 0; ch < processChannelCount; ch++) {
+                out[base + ch] = in[base + ch];
+            }
+        }
+    } else {
+        float targetL = 1.0f;
+        float targetR = 1.0f;
+
+        if (val < mid) {
+            targetR = data->usr_cfg.level[val];
+            targetL = 1.0f;
+        } else if (val > mid) {
+            targetL = data->usr_cfg.level[val];
+            targetR = 1.0f;
+        } else {
+            targetL = 1.0f;
+            targetR = 1.0f;
+        }
+
+        float startL = data->RampVolumeL;
+        float startR = data->RampVolumeR;
+
+        size_t frames = inBuffer->frameCount;
+        float stepL = (frames > 0) ? (targetL - startL) / (float)frames : 0.0f;
+        float stepR = (frames > 0) ? (targetR - startR) / (float)frames : 0.0f;
+
+        for (size_t f = 0; f < frames; f++) {
+            size_t base = f * processChannelCount;
+            for (int32_t ch = 0; ch < processChannelCount; ch++) {
+                out[base + ch] = in[base + ch];
+            }
+
+            float gainL = (stepL == 0.0f) ? targetL : (startL + stepL * (float)f);
+            float gainR = (stepR == 0.0f) ? targetR : (startR + stepR * (float)f);
+
+            if (gainL != 1.0f) {
+                for (int32_t p = 0; p < pairCount; p++) {
+                    int32_t lidx = base + leftIdx[p];
+                    out[lidx] = clamp32((int64_t)((int64_t)in[lidx] * gainL));
+                }
+            }
+
+            if (gainR != 1.0f) {
+                for (int32_t p = 0; p < pairCount; p++) {
+                    int32_t ridx = base + rightIdx[p];
+                    out[ridx] = clamp32((int64_t)((int64_t)in[ridx] * gainR));
+                }
+            }
+        }
+
+        data->RampVolumeL = targetL;
+        data->RampVolumeR = targetR;
+    }
+
     pthread_mutex_unlock(&pContext->lock);
     return 0;
 }
 
-int dump(BalanceContext *pContext __unused)
+int32_t dump(BalanceContext *pContext __unused)
 {
     return 0;
 }
 
-int Balance_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
+int32_t Balance_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
         void *pCmdData, uint32_t *replySize, void *pReplyData)
 {
     BalanceContext * pContext = (BalanceContext *)self;
     effect_param_t *p;
-    int voffset;
+    int32_t voffset;
 
     if (pContext == NULL || pContext->state == BALANCE_STATE_UNINITIALIZED)
         return -EINVAL;
@@ -477,66 +594,54 @@ int Balance_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
     ALOGD("%s: cmd = %u", __FUNCTION__, cmdCode);
     switch (cmdCode) {
     case EFFECT_CMD_INIT:
-        if (pReplyData == NULL || replySize == NULL || *replySize != sizeof(int))
+        if (pReplyData == NULL || replySize == NULL || *replySize != sizeof(int32_t))
             return -EINVAL;
-        *(int *) pReplyData = Balance_init(pContext);
+        *(int32_t *) pReplyData = Balance_init(pContext);
         break;
     case EFFECT_CMD_SET_CONFIG:
-        if (pCmdData == NULL || cmdSize != sizeof(effect_config_t) || pReplyData == NULL || replySize == NULL || *replySize != sizeof(int))
+        if (pCmdData == NULL || cmdSize != sizeof(effect_config_t) || pReplyData == NULL || replySize == NULL || *replySize != sizeof(int32_t))
             return -EINVAL;
-        *(int *) pReplyData = Balance_configure(pContext,(effect_config_t *) pCmdData);
+        *(int32_t *) pReplyData = Balance_configure(pContext,(effect_config_t *) pCmdData);
         break;
     case EFFECT_CMD_RESET:
         Balance_reset(pContext);
         break;
     case EFFECT_CMD_ENABLE:
-        if (pReplyData == NULL || replySize == NULL || *replySize != sizeof(int))
+        if (pReplyData == NULL || replySize == NULL || *replySize != sizeof(int32_t))
             return -EINVAL;
         if (pContext->state != BALANCE_STATE_INITIALIZED)
             return -ENOSYS;
         pContext->state = BALANCE_STATE_ACTIVE;
-        *(int *)pReplyData = 0;
+        *(int32_t *)pReplyData = 0;
         break;
     case EFFECT_CMD_DISABLE:
-        if (pReplyData == NULL || replySize == NULL || *replySize != sizeof(int))
+        if (pReplyData == NULL || replySize == NULL || *replySize != sizeof(int32_t))
             return -EINVAL;
         if (pContext->state != BALANCE_STATE_ACTIVE)
             return -ENOSYS;
         pContext->state = BALANCE_STATE_INITIALIZED;
-        *(int *)pReplyData = 0;
+        *(int32_t *)pReplyData = 0;
         break;
     case EFFECT_CMD_GET_PARAM:
-        if (pCmdData == NULL ||
-            cmdSize != (int)(sizeof(effect_param_t) + sizeof(uint32_t)) ||
-            pReplyData == NULL || replySize == NULL ||
-            *replySize < (int)(sizeof(effect_param_t) + sizeof(uint32_t) + sizeof(uint32_t)))
+        if (pCmdData == NULL || pReplyData == NULL || replySize == NULL)
             return -EINVAL;
         p = (effect_param_t *)pCmdData;
         memcpy(pReplyData, pCmdData, sizeof(effect_param_t) + p->psize);
         p = (effect_param_t *)pReplyData;
-
         voffset = ((p->psize - 1) / sizeof(int32_t) + 1) * sizeof(int32_t);
-
         p->status = Balance_getParameter(pContext, p->data, (size_t  *)&p->vsize, p->data + voffset);
         *replySize = sizeof(effect_param_t) + voffset + p->vsize;
         break;
     case EFFECT_CMD_SET_PARAM:
-        if (pCmdData == NULL ||
-            cmdSize != (int)(sizeof(effect_param_t) + sizeof(uint32_t) + sizeof(uint32_t)) ||
-            pReplyData == NULL || replySize == NULL || *replySize != sizeof(int32_t)) {
+        if (pCmdData == NULL || pReplyData == NULL || replySize == NULL) {
             ALOGW("%s() Warning, cmdSize:%d replySize:%d", __func__, cmdSize, *replySize);
             return -EINVAL;
         }
         p = (effect_param_t *)pCmdData;
-        if (p->psize != sizeof(uint32_t) || p->vsize != sizeof(uint32_t)) {
-            ALOGW("%s() Warning, psize:%d vsize:%d", __func__, p->psize, p->vsize);
-            *(int32_t *)pReplyData = -EINVAL;
-            break;
-        }
-        *(int *)pReplyData = Balance_setParameter(pContext, (void *)p->data, p->data + p->psize);
+        *(int32_t *)pReplyData = Balance_setParameter(pContext, (void *)p->data, p->data + p->psize);
         break;
     case EFFECT_CMD_OFFLOAD:
-        *(int *)pReplyData = 0;
+        *(int32_t *)pReplyData = 0;
         break;
     case EFFECT_CMD_SET_DEVICE:
     case EFFECT_CMD_SET_VOLUME:
@@ -553,7 +658,7 @@ int Balance_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
     return 0;
 }
 
-int Balance_getDescriptor(effect_handle_t self, effect_descriptor_t *pDescriptor)
+int32_t Balance_getDescriptor(effect_handle_t self, effect_descriptor_t *pDescriptor)
 {
     BalanceContext * pContext = (BalanceContext *) self;
 
@@ -569,9 +674,9 @@ int Balance_getDescriptor(effect_handle_t self, effect_descriptor_t *pDescriptor
 
 //-------------------- Effect Library Interface Implementation------------------------
 
-int BalanceLib_Create(const effect_uuid_t *uuid, int32_t sessionId __unused, int32_t ioId __unused, effect_handle_t *pHandle)
+int32_t BalanceLib_Create(const effect_uuid_t *uuid, int32_t sessionId __unused, int32_t ioId __unused, effect_handle_t *pHandle)
 {
-    int i;
+    int32_t i;
     ALOGD("+++%s()", __func__);
     if (pHandle == NULL || uuid == NULL) {
         ALOGE("%s: Invalid! pHandle or uuid is null", __FUNCTION__);
@@ -615,13 +720,12 @@ int BalanceLib_Create(const effect_uuid_t *uuid, int32_t sessionId __unused, int
     return 0;
 }
 
-int BalanceLib_Create_3_1(const effect_uuid_t *uuid, int32_t sessionId, int32_t ioId, int32_t deviceId __unused, effect_handle_t *pHandle)
+int32_t BalanceLib_Create_3_1(const effect_uuid_t *uuid, int32_t sessionId, int32_t ioId, int32_t deviceId __unused, effect_handle_t *pHandle)
 {
     return BalanceLib_Create(uuid, sessionId, ioId, pHandle);
 }
 
-
-int BalanceLib_Release(effect_handle_t handle)
+int32_t BalanceLib_Release(effect_handle_t handle)
 {
     BalanceContext * pContext = (BalanceContext *)handle;
 
@@ -635,7 +739,7 @@ int BalanceLib_Release(effect_handle_t handle)
     return 0;
 }
 
-int BalanceLib_GetDescriptor(const effect_uuid_t *uuid, effect_descriptor_t *pDescriptor)
+int32_t BalanceLib_GetDescriptor(const effect_uuid_t *uuid, effect_descriptor_t *pDescriptor)
 {
     if (pDescriptor == NULL || uuid == NULL) {
         ALOGE("%s: called with NULL pointer", __FUNCTION__);
@@ -664,9 +768,9 @@ audio_effect_library_t AUDIO_EFFECT_LIBRARY_INFO_SYM = {
     .name = "Balance",
     .implementor = "Amlogic",
     .create_effect = BalanceLib_Create,
-    .create_effect_3_1 = BalanceLib_Create_3_1,
     .release_effect = BalanceLib_Release,
     .get_descriptor = BalanceLib_GetDescriptor,
+    .create_effect_3_1 = BalanceLib_Create_3_1,
 };
 
 }; // extern "C"
