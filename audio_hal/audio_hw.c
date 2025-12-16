@@ -3795,7 +3795,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
             if (adev->ms12.dolby_ms12_enable
                 && !is_arc_connected(adev)
                 && adev->is_ui_force_dap_disable == false
-                && adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) {
+                && ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_AUTO))) {
                 set_ms12_full_dap_disable(&adev->ms12, false);
             }
             audiohal_send_msg_2_ms12(&adev->ms12, MS12_MESG_TYPE_RESET_MS12_ENCODER);
@@ -8318,13 +8318,8 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
         aml_dev->sink_gain[OUTPORT_A2DP], patchSrc2Str(get_dev_patch_src(aml_dev)));
     dprintf(fd, "[AML_HAL]      SPEAKER gain    : %10f |  HDMI gain         :    %f\n",
         aml_dev->sink_gain[OUTPORT_SPEAKER], aml_dev->sink_gain[OUTPORT_HDMI]);
-    dprintf(fd, "[AML_HAL]      ms12 main mute  : %10d\n", aml_dev->ms12.is_muted);
     dprintf(fd, "[AML_HAL]      aed master vol  : %10d\n", aml_dev->eq_data.aed_master_volume);
     dprintf(fd, "[AML_HAL]      aed l/r ch vol  : %10d | %10d\n", aml_dev->eq_data.aed_lch_volume, aml_dev->eq_data.aed_rch_volume);
-
-    dprintf(fd, "[AML_HAL]      PCM(AAC/HEAAC/MPEG-L1~L3) data only do pre attenuation for DTV-patch&System PCM on DRC-RF mode\n");
-    dprintf(fd, "[AML_HAL]      system sound target: %2d dB\n", aml_dev->ms12.system_sound_target);
-    dprintf(fd, "[AML_HAL]      DRC mode: %s\n", (aml_dev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE) ? "RF MODE" : "LINE MODE");
     dprintf(fd, "[AML_HAL]      HW SameSource status: %s\n", aml_is_audio_samesource_enable() ? "enable" : "disable");
     dprintf(fd, "[AML_HAL]      tv_mute: %s\n", get_tv_mute_flag(aml_dev) ? "enable" : "disable");
 
@@ -8353,6 +8348,19 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
     adev_audio_patches_dump(aml_dev, fd);
 
 #ifndef AUDIO_HAL_DISABLE_MS12
+    dprintf(fd, "[AML_HAL]      MS12 main mute  : %10d\n", aml_dev->ms12.is_muted);
+    dprintf(fd, "[AML_HAL]      PCM(AAC/HEAAC/MPEG-L1~L3) data only do pre attenuation for DTV-patch&System PCM on DRC-RF mode\n");
+    dprintf(fd, "[AML_HAL]      MS12 system sound target: %2d dB\n", aml_dev->ms12.system_sound_target);
+    dprintf(fd, "[AML_HAL]      MS12 DRC mode: %s\n", (aml_dev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE) ? "RF MODE" : "LINE MODE");
+    dprintf(fd, "[AML_HAL]      MS12 Downmix mode of Stereo out: %s\n", aml_dev->ms12.dmx ? "Surround(Lt/Rt)" : "Stereo(Lo/Ro)");
+
+    dprintf(fd, "[AML_HAL]      MS12 is_ui_force_dap_disable: %d\n", aml_dev->is_ui_force_dap_disable);;
+    dprintf(fd, "[AML_HAL]      MS12 is_ms12_tuning_dat(def: /vendor/etc/ms12_tuning.dat): %d\n", aml_dev->is_ms12_tuning_dat);
+    dprintf(fd, "[AML_HAL]      MS12 output_config: 0x%x contains DAP node %d\n", aml_dev->ms12.output_config, !!(aml_dev->ms12.output_config & MS12_OUTPUT_MASK_SPEAKER));
+    dprintf(fd, "[AML_HAL]      MS12 dap_bypass_enable: %d\n", aml_dev->ms12.dap_bypass_enable);
+    dprintf(fd, "[AML_HAL]      MS12 dap_full_disable: %d\n", aml_dev->ms12.dap_full_disable);
+    dprintf(fd, "[AML_HAL]      MS12 DAP output status: %s\n", is_audio_postprocessing_add_dolbyms12_dap(aml_dev) ? "available" : "not available" );
+
     dolby_ms12_info_dump(fd);
     switch (aml_dev->board_config.dolby_ms12_audio_config) {
     case MS12_CONFIG_Y:

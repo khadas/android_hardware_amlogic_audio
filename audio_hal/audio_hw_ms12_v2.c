@@ -6546,6 +6546,7 @@ bool is_audio_postprocessing_add_dolbyms12_dap(struct aml_audio_device *adev)
     if (adev->ms12.dap_full_disable) {
         is_dap_enable = false;
     }
+
     return is_dap_enable;
 }
 

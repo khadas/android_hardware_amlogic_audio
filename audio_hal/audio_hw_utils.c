@@ -4476,7 +4476,7 @@ void aml_exit_hdmi_game_mode(struct aml_audio_device *adev)
     if (adev->ms12.dolby_ms12_enable
         && !is_arc_connected(adev)
         && adev->is_ui_force_dap_disable == false
-        && adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) {
+        && ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_AUTO))) {
         set_ms12_full_dap_disable(&adev->ms12, false);
     }
     set_ms12_alsa_limit_frame(&adev->ms12, MS12_ALSA_DEFAULT_LIMIT_FRAME);

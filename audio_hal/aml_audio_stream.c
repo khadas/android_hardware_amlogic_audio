@@ -495,7 +495,7 @@ void get_sink_format(struct audio_stream_out *stream)
             if (adev->ms12.dolby_ms12_enable
                 && !is_arc_connected(adev)
                 && adev->is_ui_force_dap_disable == false
-                && adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) {
+                && ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_AUTO))) {
                 // LLP not request dap
                 set_ms12_full_dap_disable(&adev->ms12, true);
             }
