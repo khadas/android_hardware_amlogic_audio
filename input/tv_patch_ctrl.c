@@ -917,12 +917,9 @@ bool is_spdif_in_stable_hw(struct audio_stream_in *stream, struct aml_audio_patc
     struct aml_audio_device *aml_dev = in->dev;
     int type = aml_mixer_ctrl_get_int (&aml_dev->alsa_mixer, AML_MIXER_ID_SPDIFIN_AUDIO_TYPE);
 
-    if (type > PAUSE || type < LPCM) {
-        AM_LOGV("%s(), in type is not ready yet", __func__);
-        return true;
-    }
-
-    if (type != patch->param_config.spdif_fmt_hw) {
+    //spdifin driver is not stable(NOT_READY), or type changed.
+    //Here should be regarded as unstable in AudioHal.
+    if (type == NOT_READY || type != patch->param_config.spdif_fmt_hw) {
         ALOGI ("%s(), in type changed from %d to %d", __func__, patch->param_config.spdif_fmt_hw, type);
         patch->param_config.spdif_fmt_hw = type;
         return false;
