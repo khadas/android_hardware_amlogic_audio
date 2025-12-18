@@ -3929,6 +3929,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     AM_LOGI("io %d: out:%p exit ------", out->io_handle, out);
     aml_audio_stream_delete_migrate_flag(out);
 
+#ifndef AUDIO_HAL_DISABLE_MS12
     //volume control for PCM out
     if (ms12->dolby_ms12_enable) {
         set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
@@ -3937,6 +3938,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
             , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format when stream is end.
             );
     }
+#endif
 
     /*all the ms12 related resource is released, free the handle itself*/
     dolby_ms12_release_dec_handle(stream);
