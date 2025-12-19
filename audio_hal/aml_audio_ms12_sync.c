@@ -677,6 +677,13 @@ int get_ms12_port_latency(enum OUT_PORT port, audio_format_t output_format, bool
                 latency_ms = AVSYNC_MS12_SPEAKER_LATENCY;
                 prop_name = AVSYNC_MS12_SPEAKER_LATENCY_PROPERTY;
             }
+            break;
+        case OUTPORT_A2DP:
+        case OUTPORT_BT_SCO:
+        case OUTPORT_BT_SCO_HEADSET:
+            latency_ms = AVSYNC_MS12_A2DP_OUT_LATENCY;
+            prop_name = AVSYNC_MS12_A2DP_OUT_LATENCY_PROPERTY;
+            break;
         default :
             break;
     }

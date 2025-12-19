@@ -1502,6 +1502,27 @@ int aml_audio_get_speaker_latency_offset(int aformat, int ms12_enable, bool is_s
     return latency_ms;
 }
 
+int aml_audio_get_a2dp_latency_offset(int aformat, int ms12_enable, bool is_show_tuning_info)
+{
+    char *prop_name = NULL;
+    int latency_ms = 0;
+
+    (void)aformat;
+    // PCM latency
+    if (aformat == AUDIO_FORMAT_PCM_16_BIT || aformat == AUDIO_FORMAT_PCM_32_BIT) {
+        prop_name = "vendor.media.audio.hal.a2dp_latency.pcm";
+        if (ms12_enable)
+           latency_ms = 105;
+        else
+           latency_ms = 0;
+    } else {
+        prop_name = "vendor.media.audio.hal.a2dp_latency.raw";
+    }
+
+    latency_ms = get_the_final_value(prop_name, latency_ms, is_show_tuning_info);
+    return latency_ms;
+}
+
 int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
                                       audio_format_t sink_format, int ms12_enable, int is_eARC, const struct audio_stream_out *stream)
 {
@@ -1534,6 +1555,8 @@ int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
     } else if (aml_audio_device_contains(devices, AUDIO_DEVICE_OUT_SPEAKER) ||
                 aml_audio_device_contains(devices, AUDIO_DEVICE_OUT_LINE)) {
         latency_ms = aml_audio_get_speaker_latency_offset(source_format, ms12_enable, is_show_tuning_info);
+    } else if (aml_audio_device_contains_out_a2dp(devices)) {
+        latency_ms = aml_audio_get_a2dp_latency_offset(source_format, ms12_enable, is_show_tuning_info);
     }
 
     out->flag_print_done = true;
