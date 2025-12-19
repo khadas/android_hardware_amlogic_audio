@@ -140,6 +140,16 @@ bool isInDevicePort(const AudioPort& audioPort) {
          audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_TELEPHONY_RX);
 }
 
+bool isTifInDevicePort(const  AudioDeviceDescription& description) {
+    return description.type == AudioDeviceType::IN_TV_TUNER ||
+           (description.type == AudioDeviceType::IN_DEVICE &&
+            (description.connection == AudioDeviceDescription::CONNECTION_HDMI ||
+              description.connection == AudioDeviceDescription::CONNECTION_HDMI_ARC ||
+              description.connection == AudioDeviceDescription::CONNECTION_HDMI_EARC ||
+              description.connection == AudioDeviceDescription::CONNECTION_ANALOG ||
+              description.connection == AudioDeviceDescription::CONNECTION_SPDIF));
+}
+
 }  // namespace
 
 // static
@@ -1033,6 +1043,19 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
     } else {
         LOG(ERROR) << __func__ << ":AmlAidlConversion::get_audio_port_v7 fail status:" << status << "return EX_ILLEGAL_ARGUMENT,audioPort:" <<audioPort->toString();
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
+    if (audioPort->ext.getTag() == AudioPortExt::Tag::device &&
+        isTifInDevicePort(audioPort->ext.get<AudioPortExt::Tag::device>().device.type)) {
+        audioPort->profiles.push_back(
+            AudioProfile{.format = AudioFormatDescription{.type = AudioFormatType::PCM,
+                                                            .pcm = PcmType::INT_32_BIT},
+                        .channelMasks = {AudioChannelLayout::make<AudioChannelLayout::layoutMask>(
+                                                    AudioChannelLayout::LAYOUT_STEREO)},
+                        .sampleRates = {48000}});
+
+        LOG(DEBUG) << __func__ << ": isTifInDevicePort audioPort :" << audioPort->toString() << "nextPortId:" << nextPortId;
+        return ndk::ScopedAStatus::ok();
     }
 
     bool isInDevice = isInDevicePort(*audioPort);
