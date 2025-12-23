@@ -3153,7 +3153,7 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
     return 0;
 }
 
-static int dolby_mat_encoder_process(struct dolby_ms12_desc *ms12, void *buffer, size_t bytes, int *nbytes_consumed)
+static int dolby_mat_encoder_process(struct aml_audio_device *adev, struct dolby_ms12_desc *ms12, void *buffer, size_t bytes, int *nbytes_consumed)
 {
     int ret = 0;
     int offset = 0;
@@ -3190,10 +3190,12 @@ static int dolby_mat_encoder_process(struct dolby_ms12_desc *ms12, void *buffer,
         /* when (mat encoder output data(mat_enc_out_bytes) not 0), send them to alsa */
         if (ms12->mat_enc_out_bytes) {
             endian16_convert(ms12->mat_enc_out_buffer, ms12->mat_enc_out_bytes);
+            pthread_mutex_lock(&adev->bitstream_lock);
             aml_audio_spdifout_process
                         (bitstream_out->spdifout_handle
                         , ms12->mat_enc_out_buffer
                         , ms12->mat_enc_out_bytes);
+            pthread_mutex_unlock(&adev->bitstream_lock);
             /*
              * usage to dump the IEC61937 within MAT(TrueHD inside):
              *        setenforce 0
@@ -3364,7 +3366,7 @@ int dolby_truehd_bypass_process(struct audio_stream_out *stream, void *buffer, s
                         dump_ms12_output_data(frame_buffer, frame_buffer_size, AML_PARSED_TRUEHD_FILE);
                     }
                     int nbytes_matenc_consumed = 0;
-                    ret = dolby_mat_encoder_process(ms12, frame_buffer, frame_buffer_size, &nbytes_matenc_consumed);
+                    ret = dolby_mat_encoder_process(adev, ms12, frame_buffer, frame_buffer_size, &nbytes_matenc_consumed);
 
                     if (ret) {
                         ALOGE("[%s:%d] mat enc error! ret %d, nbytes_matenc_consumed %d\n", __func__, __LINE__ , ret, nbytes_matenc_consumed);
@@ -3450,9 +3452,10 @@ int mat_bypass_process(struct audio_stream_out *stream, void *buffer, size_t byt
                 aml_audio_spdifout_mute(bitstream_out->spdifout_handle, 0);
             }
         }
-        pthread_mutex_unlock(&adev->bitstream_lock);
+
         /* send these IEC61937 data to alsa */
         aml_audio_spdifout_process(bitstream_out->spdifout_handle, buffer, bytes);
+        pthread_mutex_unlock(&adev->bitstream_lock);
     }
     return 0;
 }
