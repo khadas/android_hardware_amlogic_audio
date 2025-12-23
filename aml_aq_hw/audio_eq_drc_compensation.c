@@ -37,9 +37,9 @@
 #include "aml_audio_enhancement.h"
 #include "dolby_lib_api.h"
 #include "alsa_device_parser.h"
+#include "aml_audio_command_worker.h"
 #include "aml_audio_aloop_record.h"
 #include "../vendor_process/libaudioeffect/Utility/LibAudioEffect.h"
-
 
 #undef  LOG_TAG
 #define LOG_TAG  "audio_hw_aq"
@@ -1151,6 +1151,42 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
 
         pcm_record->delay_in_ms = delay_in_ms;
         ALOGI("audio_pcm_record_enable: %s, audio delay %dms\n", (record_enable == 1) ? "enable":"disable", delay_in_ms);
+        goto exit;
+    }
+
+    ret = str_parms_get_str(parms, "hal_param_device_mute_duration", value, sizeof(value));
+    if (ret >= 0) {
+        //AUDIO_DEVICE_OUT_SPEAKER                   = 0x2u,      (HEX:0x2 --> DEC:2)
+        //AUDIO_DEVICE_OUT_HDMI_ARC                  = 0x40000u,  (HEX:0x40000 --> DEC:262144)
+
+        //for example:
+        //1)setup spk device mute 3s (time precision is in milliseconds.)
+        //param_set 0 "hal_param_device_mute_duration=device 2 duration 3000"
+
+        //2)setup arc device mute 2s (time precision is in milliseconds.)
+        //param_set 0 "hal_param_device_mute_duration=device 262144 duration 2000"
+
+        //the duration time is limited to be more than 0 and less than 6000ms.
+        //the device should be a valid one.
+        int cmd_device = -1, duration_time = -1;
+        char *temp_parm = strstr(value, "device");
+        if (temp_parm) {
+            temp_parm += strlen("device");
+            sscanf(temp_parm, "%d", &cmd_device);
+        }
+        temp_parm = strstr(value, "duration");
+        if (temp_parm) {
+            temp_parm += strlen("duration");
+            sscanf(temp_parm, "%d", &duration_time);
+        }
+        if (duration_time > 6000) {
+            AM_LOGI(" duration_time is %d, that is more than 6s, so force change to 6000ms", duration_time);
+            duration_time = 6000;
+        }
+        AM_LOGI(" value:%s  cmd_device:%d duration_time:%d", value, cmd_device, duration_time);
+        if (cmd_device > 0 && duration_time > 0) {
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, cmd_device, duration_time);
+        }
         goto exit;
     }
 
