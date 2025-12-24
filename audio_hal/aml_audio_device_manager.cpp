@@ -22,14 +22,32 @@
 #include <string>
 #include <media/AudioContainers.h>
 #include "aml_audio_device_manager.h"
+#include <mutex>
+#include <shared_mutex>
 extern "C" {
+
 #include "audio_hw.h"
+
 #include "audio_hw_utils.h"
 }
+#include <unordered_set>
+#include <memory>
+#include <atomic>
 using namespace std;
 using android::DeviceTypeSet;
 using android::deviceTypesToBitMask;
 using android::deviceTypesToString;
+
+
+// Copy-On-Write handle wrapper. The external API keeps `void*` handles,
+// internally we allocate a `DeviceHandle` and return it as `void*`.
+struct DeviceHandle {
+    std::shared_ptr<DeviceTypeSet> set;
+    std::mutex mtx; // protects write / copy-on-write
+    DeviceHandle() : set(std::make_shared<DeviceTypeSet>()) {}
+};
+
+static std::shared_mutex g_live_handles_mtx;
 
 int32_t aml_audio_device_create(void** ppHandle) {
     R_CHECK_POINTER_LEGAL(-1, ppHandle,);
@@ -37,50 +55,75 @@ int32_t aml_audio_device_create(void** ppHandle) {
         AM_LOGE("the device has been created.");
         return -1;
     }
-    *ppHandle = new DeviceTypeSet();
+    *ppHandle = new DeviceHandle();
     return 0;
 }
 
 int32_t aml_audio_device_destroy(void** ppHandle) {
     R_CHECK_POINTER_LEGAL(-1, ppHandle,);
     R_CHECK_POINTER_LEGAL(-1, *ppHandle, "the device has been destroyed.");
-    DeviceTypeSet* pDevSet = static_cast<DeviceTypeSet*>(*ppHandle);
+    DeviceHandle* h = static_cast<DeviceHandle*>(*ppHandle);
+    std::unique_lock<std::shared_mutex> lk(g_live_handles_mtx);
     *ppHandle = NULL;
-    delete pDevSet;
+    delete h;
     return 0;
 }
 
 int32_t aml_audio_device_add(void* pHandle, audio_devices_t device) {
+    std::shared_lock<std::shared_mutex> global_lk(g_live_handles_mtx);
     R_CHECK_POINTER_LEGAL(-1, pHandle,);
-    DeviceTypeSet* pDevSet = static_cast<DeviceTypeSet*>(pHandle);
-    pDevSet->insert(device);
+    DeviceHandle* h = static_cast<DeviceHandle*>(pHandle);
+    std::lock_guard<std::mutex> lk(h->mtx);
+    h->set->insert(device);
     return 0;
 }
 
 int32_t aml_audio_device_remove(void* pHandle, audio_devices_t device) {
+    std::shared_lock<std::shared_mutex> global_lk(g_live_handles_mtx);
     R_CHECK_POINTER_LEGAL(-1, pHandle,);
-    DeviceTypeSet* pDevSet = static_cast<DeviceTypeSet*>(pHandle);
-    pDevSet->erase(device);
+
+    DeviceHandle* h = static_cast<DeviceHandle*>(pHandle);
+    std::lock_guard<std::mutex> lk(h->mtx);
+    h->set->erase(device);
     return 0;
 }
 
 bool aml_audio_device_contains(void* pHandle, audio_devices_t device) {
+    std::shared_lock<std::shared_mutex> global_lk(g_live_handles_mtx);
     R_CHECK_POINTER_LEGAL(false, pHandle,);
-    DeviceTypeSet* pDevSet = static_cast<DeviceTypeSet*>(pHandle);
-    return pDevSet->find(device) != pDevSet->end();
+    DeviceHandle* h = static_cast<DeviceHandle*>(pHandle);
+    std::lock_guard<std::mutex> lk(h->mtx);
+    return h->set->find(device) != h->set->end();
 }
 
+
 bool aml_audio_device_contains_all(void* pHandle, void* pTargetHandle) {
+    std::shared_lock<std::shared_mutex> global_lk(g_live_handles_mtx);
     R_CHECK_POINTER_LEGAL(false, pHandle,);
     R_CHECK_POINTER_LEGAL(false, pTargetHandle,);
-    DeviceTypeSet* pDevSet1 = static_cast<DeviceTypeSet*>(pHandle);
-    DeviceTypeSet* pTargetDevSet = static_cast<DeviceTypeSet*>(pTargetHandle);
-    if (pTargetDevSet->empty()) {
+
+    DeviceHandle* h1 = static_cast<DeviceHandle*>(pHandle);
+    DeviceHandle* h2 = static_cast<DeviceHandle*>(pTargetHandle);
+    if (h1 == h2) {
+        std::lock_guard<std::mutex> lk(h1->mtx);
+        if (h2->set->empty()) {
+            AM_LOGW("target devices size is 0, return false");
+            return false;
+        }
+        for (const audio_devices_t& elem : *h2->set) {
+            if (h1->set->count(elem) == 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+    std::scoped_lock lk(h1->mtx, h2->mtx);
+    if (h2->set->empty()) {
         AM_LOGW("target devices size is 0, return false");
         return false;
     }
-    for (const audio_devices_t& elem : *pTargetDevSet) {
-        if (pDevSet1->count(elem) == 0) {
+    for (const audio_devices_t& elem : *h2->set) {
+        if (h1->set->count(elem) == 0) {
             return false;
         }
     }
@@ -88,57 +131,77 @@ bool aml_audio_device_contains_all(void* pHandle, void* pTargetHandle) {
 }
 
 bool aml_audio_device_equal(void* pHandle1, void* pHandle2) {
+    std::shared_lock<std::shared_mutex> global_lk(g_live_handles_mtx);
     R_CHECK_POINTER_LEGAL(false, pHandle1,);
     R_CHECK_POINTER_LEGAL(false, pHandle2,);
-    DeviceTypeSet* pDevSet1 = static_cast<DeviceTypeSet*>(pHandle1);
-    DeviceTypeSet* pDevSet2 = static_cast<DeviceTypeSet*>(pHandle2);
-    return (*pDevSet1 == *pDevSet2);
+
+    DeviceHandle* h1 = static_cast<DeviceHandle*>(pHandle1);
+    DeviceHandle* h2 = static_cast<DeviceHandle*>(pHandle2);
+    if (h1 == h2) {
+        std::lock_guard<std::mutex> lk(h1->mtx);
+        return (*h1->set == *h2->set);
+    }
+    std::scoped_lock lk(h1->mtx, h2->mtx);
+    return (*h1->set == *h2->set);
 }
 
 int32_t aml_audio_device_assign(void* pHandle1Dst, void* pHandleSrc) {
+    std::shared_lock<std::shared_mutex> global_lk(g_live_handles_mtx);
     R_CHECK_POINTER_LEGAL(-1, pHandle1Dst,);
     R_CHECK_POINTER_LEGAL(-1, pHandleSrc,);
-    DeviceTypeSet* pDevSetDst = static_cast<DeviceTypeSet*>(pHandle1Dst);
-    DeviceTypeSet* pDevSetSrc = static_cast<DeviceTypeSet*>(pHandleSrc);
-    pDevSetDst->clear();
-    pDevSetDst->insert(pDevSetSrc->begin(), pDevSetSrc->end());
+
+    DeviceHandle* dst = static_cast<DeviceHandle*>(pHandle1Dst);
+    DeviceHandle* src = static_cast<DeviceHandle*>(pHandleSrc);
+    // copy semantics: read src under lock, then assign copy to dst under dst lock
+    std::shared_ptr<DeviceTypeSet> tmp;
+    {
+        std::lock_guard<std::mutex> lksrc(src->mtx);
+        tmp = std::make_shared<DeviceTypeSet>(*src->set);
+    }
+    {
+        std::lock_guard<std::mutex> lkd(dst->mtx);
+        dst->set = std::move(tmp);
+    }
     return 0;
 }
 
 audio_devices_t aml_audio_device_to_mask(void* pHandle) {
+    std::shared_lock<std::shared_mutex> global_lk(g_live_handles_mtx);
     R_CHECK_POINTER_LEGAL(AUDIO_DEVICE_NONE, pHandle,);
-    DeviceTypeSet* pDevSet = static_cast<DeviceTypeSet*>(pHandle);
-    return deviceTypesToBitMask(*pDevSet);
+    DeviceHandle* h = static_cast<DeviceHandle*>(pHandle);
+    std::lock_guard<std::mutex> lk(h->mtx);
+    return deviceTypesToBitMask(*h->set);
 }
 
 audio_devices_t aml_audio_device_get_one_ext_device(void* pHandle) {
+    std::shared_lock<std::shared_mutex> global_lk(g_live_handles_mtx);
     R_CHECK_POINTER_LEGAL(AUDIO_DEVICE_OUT_SPEAKER, pHandle,);
-    DeviceTypeSet pDevSet = *static_cast<DeviceTypeSet*>(pHandle);
-    if (pDevSet.empty()) {
+
+    DeviceHandle* h = static_cast<DeviceHandle*>(pHandle);
+    std::lock_guard<std::mutex> lk(h->mtx);
+    if (h->set->empty()) {
         return AUDIO_DEVICE_OUT_SPEAKER;
-    } else if (pDevSet.size() == 1) {
-        if (*pDevSet.begin() == AUDIO_DEVICE_OUT_FM) {
+    } else if (h->set->size() == 1) {
+        if (*h->set->begin() == AUDIO_DEVICE_OUT_FM) {
             return AUDIO_DEVICE_OUT_SPEAKER;
         } else {
-            return *pDevSet.begin();
+            return *h->set->begin();
         }
-    } else if (pDevSet.size() == 2) {
-        if (aml_audio_device_contains(&pDevSet, AUDIO_DEVICE_OUT_SPDIF)) {
-            pDevSet.erase(AUDIO_DEVICE_OUT_SPDIF);
-            return *pDevSet.begin();
-        } else if (aml_audio_device_contains(&pDevSet, AUDIO_DEVICE_OUT_HDMI)) {
-            // Hdmitx does not coexist with other devices, if there is coexist hdmitx
-            // in cur_devices, use the another device.
-            pDevSet.erase(AUDIO_DEVICE_OUT_HDMI);
-            return *pDevSet.begin();
+    } else if (h->set->size() == 2) {
+        if (h->set->count(AUDIO_DEVICE_OUT_SPDIF)) {
+            for (const audio_devices_t& d : *h->set) {
+                if (d != AUDIO_DEVICE_OUT_SPDIF) return d;
+            }
+        } else if (h->set->count(AUDIO_DEVICE_OUT_HDMI)) {
+            for (const audio_devices_t& d : *h->set) {
+                if (d != AUDIO_DEVICE_OUT_HDMI) return d;
+            }
         } else {
             AM_LOGW("two devices now, return default speaker.");
             return AUDIO_DEVICE_OUT_SPEAKER;
         }
     } else {
-        char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
-        AM_LOGW("devices nums:%zu invalid, devices:%s, return default speaker.",
-            pDevSet.size(), aml_audio_device_to_string(&pDevSet, strBuf));
+        AM_LOGW("devices nums:%zu invalid, return default speaker.", h->set->size());
     }
     return AUDIO_DEVICE_OUT_SPEAKER;
 }
@@ -197,16 +260,22 @@ enum OUT_PORT aml_audio_device_get_single_device(void* pHandle) {
 }
 
 int32_t aml_audio_device_get_size(void* pHandle) {
+    std::shared_lock<std::shared_mutex> global_lk(g_live_handles_mtx);
     R_CHECK_POINTER_LEGAL(0, pHandle,);
-    return static_cast<DeviceTypeSet*>(pHandle)->size();
+    DeviceHandle* h = static_cast<DeviceHandle*>(pHandle);
+    std::lock_guard<std::mutex> lk(h->mtx);
+    return static_cast<int32_t>(h->set->size());
 }
 
 const char* aml_audio_device_to_string(void* pHandle, char* strBuf) {
+    std::shared_lock<std::shared_mutex> global_lk(g_live_handles_mtx);
     R_CHECK_POINTER_LEGAL("strBuf is NULL", strBuf,);
     R_CHECK_POINTER_LEGAL("Invalid device handle", pHandle,);
-    DeviceTypeSet* pDevSet = static_cast<DeviceTypeSet*>(pHandle);
+
+    DeviceHandle* h = static_cast<DeviceHandle*>(pHandle);
+    std::lock_guard<std::mutex> lk(h->mtx);
     string tempStr = "";
-    for (audio_devices_t device : *pDevSet) {
+    for (audio_devices_t device : *h->set) {
         tempStr += audioDevType2Str(device);
         tempStr += "|";
     }
@@ -234,19 +303,34 @@ void aml_audio_output_routing(struct aml_audio_device* adev, void* output_device
     char str2Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     AM_LOGI("routing: %s -> %s", aml_audio_device_to_string(adev->cur_out_devices, str1Buf),
         aml_audio_device_to_string(output_device, str2Buf));
-    DeviceTypeSet* pPreDev = static_cast<DeviceTypeSet*>(adev->cur_out_devices);
-    DeviceTypeSet* pCurDev = static_cast<DeviceTypeSet*>(output_device);
-    DeviceTypeSet tempPrevDevices = *pPreDev;
+    DeviceHandle* pPreHandle = static_cast<DeviceHandle*>(adev->cur_out_devices);
+    DeviceHandle* pCurHandle = static_cast<DeviceHandle*>(output_device);
+    if (pPreHandle == nullptr || pCurHandle == nullptr) return;
+    if (pPreHandle == pCurHandle) return; // no change
+
+    DeviceTypeSet tempPrevDevices;
+    {
+        std::lock_guard<std::mutex> lk(pPreHandle->mtx);
+        tempPrevDevices = *pPreHandle->set;
+    }
+
+    DeviceTypeSet tempCurDevices;
+    {
+        std::lock_guard<std::mutex> lk(pCurHandle->mtx);
+        tempCurDevices = *pCurHandle->set;
+    }
+
     for (const audio_devices_t& device : tempPrevDevices) {
-        if (pCurDev->find(device) == pCurDev->end()) {
+        if (tempCurDevices.find(device) == tempCurDevices.end()) {
             aml_audio_outport_enable(adev, device, false);
         }
     }
-    for (const audio_devices_t& device : *pCurDev) {
-        if (pPreDev->find(device) == pPreDev->end()) {
+    for (const audio_devices_t& device : tempCurDevices) {
+        if (tempPrevDevices.find(device) == tempPrevDevices.end()) {
             aml_audio_outport_enable(adev, device, true);
         }
     }
+
 }
 
 
