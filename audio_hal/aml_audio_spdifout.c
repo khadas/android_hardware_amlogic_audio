@@ -762,6 +762,29 @@ int aml_audio_spdifout_process(void *phandle, void *buffer, size_t byte)
     return ret;
 }
 
+int aml_audio_spdifout_start(void *phandle)
+{
+    int ret = 0;
+    struct spdifout_handle *spdifout_phandle = (struct spdifout_handle *)phandle;
+    struct aml_audio_device *aml_dev = (struct aml_audio_device *)adev_get_handle();
+    int device_id = -1;
+    void *alsa_handle = NULL;
+    ALOGI("%s enter", __func__);
+    if (phandle == NULL) {
+        ALOGE("[%s:%d] invalid param, phandle:%p", __func__, __LINE__, phandle);
+        return -1;
+    }
+    device_id = spdifout_phandle->device_id;
+    if (device_id < 0 || device_id >= ALSA_DEVICE_CNT) {
+        ALOGE("[%s:%d] invalid device_id:%d", __func__, __LINE__, device_id);
+        return -1;
+    }
+    alsa_handle = aml_dev->alsa_handle[device_id];
+
+    ret = aml_alsa_output_start_new(alsa_handle);
+    return ret;
+}
+
 int aml_audio_spdifout_close(void *phandle)
 {
     int ret = -1;

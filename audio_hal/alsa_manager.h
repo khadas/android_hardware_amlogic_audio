@@ -107,6 +107,7 @@ size_t aml_alsa_output_write_new(void *handle, const void *buffer, size_t bytes)
 int aml_alsa_output_getinfo(void *handle, alsa_info_type_t type, alsa_output_info_t * info);
 int aml_alsa_output_pause_new(void *handle);
 int aml_alsa_output_resume_new(void *handle);
+int aml_alsa_output_start_new(void *handle);
 int aml_alsa_output_stop_new(void *handle);
 int aml_alsa_output_data_handle(void *handle, void *output_buffer, size_t size, int value, bool is_mute);
 

@@ -97,6 +97,8 @@ int aml_audio_spdifout_pause(void *phandle);
 
 int aml_audio_spdifout_resume(void *phandle);
 
+int aml_audio_spdifout_start(void *phandle);
+
 int aml_audio_spdifout_stop(void *phandle);
 
 int aml_audio_spdifout_reset_hdmitx(void *phandle);

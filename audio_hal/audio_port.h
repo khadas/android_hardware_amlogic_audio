@@ -211,6 +211,7 @@ typedef struct OUTPUT_PORT {
 
     struct timespec alsa_delay_ts;
     uint32_t alsa_delay_ms;
+    int alsa_limit_frame;
 } output_port;
 
 bool is_inport_valid(aml_mixer_input_port_type_e index);

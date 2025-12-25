@@ -1428,6 +1428,7 @@ output_port *new_output_port(
     port->standby = output_port_standby;
     port->write = output_port_write;
     port->port_status = STOPPED;
+    port->alsa_limit_frame = 0;
     list_init(&port->msg_list);
 
     port->volume = 1.0;
@@ -1513,7 +1514,7 @@ static ssize_t multich_output_port_write(output_port *mc_port, void *buffer, int
     ssize_t ret = 0;
     int64_t system_time_diff_ms = 0;
     int calculate_delay_ms = 0;
-
+    bool is_running = false;
 
     if (mc_port->pcm_restart) {
         aml_audio_spdifout_reset_hdmitx(mc_port->spdifout_handle);
@@ -1527,6 +1528,20 @@ static ssize_t multich_output_port_write(output_port *mc_port, void *buffer, int
     }
     clock_gettime(CLOCK_MONOTONIC, &ts_start);
     ret = aml_audio_spdifout_process(mc_port->spdifout_handle, buffer, bytes);
+    is_running = aml_audio_spdifout_get_status(mc_port->spdifout_handle);
+    if (!is_running) {
+        int delay_frames = delay_ms * 48;
+        AM_LOGD("not running, delay_frames %d, alsa_limit_frame %d", delay_frames, mc_port->alsa_limit_frame);
+
+        // dynamic start alsa to control alsa buffer level.
+        if (delay_frames >= mc_port->alsa_limit_frame) {
+            if (aml_audio_spdifout_start(mc_port->spdifout_handle) == 0) {
+                AM_LOGI("aml_audio_spdifout_start ok !");
+            } else {
+                AM_LOGE("aml_audio_spdifout_start fail !");
+            }
+        }
+    }
     clock_gettime(CLOCK_MONOTONIC, &ts_end);
 
     system_time_diff_ms = calc_time_interval_us(&ts_start, &ts_end) / MSEC_PER_SEC;
@@ -1607,6 +1622,15 @@ output_port *new_mc_output_port(struct audioCfg *config, size_t buf_frames)
     mc_port->start = multich_output_port_start;
     mc_port->standby = multich_output_port_standby;
     mc_port->port_status = STOPPED;
+
+    /*
+     * For NTS ninja12 AUDIO-LATENCY-ABSOLUTE-WEBAUDIO-** test cases,
+     * non-dolby aaudio pipeline is too large to pass netflix test requirements.
+     *
+     * We should reduce non-dolby multi-ch alsa buffer level to reduce aaudio pipeline latency.
+     * currently use 24 ms.
+    */
+    mc_port->alsa_limit_frame = 48 * 24;  // 24 ms
 
     memcpy(&mc_port->cfg, config, sizeof(struct audioCfg));
     AM_LOGI("mc_port: frame_size:%d, format:%#x, sampleRate:%d, channels:%d, channelMask:0x%x",

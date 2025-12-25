@@ -1006,6 +1006,22 @@ exit:
 
 }
 
+int aml_alsa_output_start_new(void *handle)
+{
+    int ret = -1;
+    alsa_handle_t * alsa_handle = (alsa_handle_t *)handle;
+
+    if (handle == NULL) {
+        return -1;
+    }
+    if (alsa_handle->pcm) {
+        ret = pcm_start(alsa_handle->pcm);
+        if (ret < 0) {
+            ALOGE("%s error %d", __func__, ret);
+        }
+    }
+    return ret;
+}
 
 void aml_alsa_output_close_new(void *handle) {
     ALOGI("\n+%s() handle %p\n", __func__, handle);
