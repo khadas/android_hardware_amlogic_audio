@@ -610,6 +610,9 @@ multi_aaudio_init:
     port->mute_flag = false;
     inport_reset_speed_info(port);
     list_init(&port->msg_list);
+    port->need_pause_signal = false;
+    pthread_mutex_init (&port->pause_mutex, NULL);
+    pthread_cond_init(&port->pause_cond, NULL);
     //TODO
     //set_inport_hwsync(port);
     //if (port_index == AML_MIXER_INPUT_PORT_PCM_SYSTEM && !direct_on) {
@@ -635,6 +638,8 @@ int free_input_port(input_port *port)
         ring_buffer_release(port->r_buf);
         aml_audio_free(port->r_buf);
     }
+    pthread_cond_destroy(&port->pause_cond);
+    pthread_mutex_destroy(&port->pause_mutex);
     aml_audio_free(port->data);
     aml_audio_free(port);
 

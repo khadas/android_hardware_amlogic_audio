@@ -148,6 +148,9 @@ typedef struct INPUT_PORT {
     uint32_t mux_channels;
     unsigned int last_avail;
     port_speed_info speed;
+    bool need_pause_signal;
+    pthread_mutex_t pause_mutex;
+    pthread_cond_t pause_cond;
     bool mute_flag;
 } input_port;
 
