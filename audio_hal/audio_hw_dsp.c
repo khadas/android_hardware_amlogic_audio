@@ -41,13 +41,17 @@ struct tAmlPcmCtx {
     int aipchdl;
 };
 
+/**
+ * @brief DSP data dumper structure (used to fetch data from DSP after system suspend wake-up via voice)
+ */
 typedef struct {
-    AML_FLATBUF_HANDLE hFlat;
-    void *buf_fetch;
-    void *buf;
-    uint32_t size;
-    uint32_t fetched_size;
-    pthread_t task;
+    bool watch;             /**< Data read completion flag: Set by DSP after writing all data to shared memory, ARM stops reading accordingly to avoid data loss */
+    AML_FLATBUF_HANDLE hFlat; /**< Flat buffer handle: Core handle for managing audio data flat buffer */
+    void *buf_fetch;        /**< Buffer pointer to fetch data: Points to ARM-side buffer for fetching data from DSP */
+    void *buf;              /**< Upper-layer data buffer pointer: Stores converted audio data delivered to upper-layer modules */
+    uint32_t size;          /**< Total buffer size (bytes): Total capacity of shared memory/data buffer */
+    uint32_t fetched_size;  /**< Fetched data size (bytes): Actual data size read by ARM from DSP */
+    pthread_t task;         /**< Data read thread ID: Identifier of the thread responsible for reading data from DSP */
 } dumper_t;
 
 void * sound_trigger_hdl = NULL;
@@ -264,22 +268,22 @@ void *dumper_thread(void *t)
 {
     dumper_t *p = (dumper_t *)t;
     int ret = 0;
-    ret = AML_FLATBUF_Read(p->hFlat, p->buf_fetch, p->size, 10);
-    if (ret > 0)
-        adjustData(ret/2, (int16_t*)p->buf_fetch, (int16_t*)p->buf);
-    p->fetched_size += ret;
+    while (p->watch) {
+        ret = AML_FLATBUF_Read(p->hFlat, (char *)p->buf_fetch + p->fetched_size, p->size, 10);
+        ALOGD("%s p->size=%u ret = %d\n", __func__, p->size, ret);
+        p->fetched_size += ret;
+    }
+    if (p->fetched_size > 0)
+        adjustData(p->fetched_size/2, (int16_t*)p->buf_fetch, (int16_t*)p->buf);
     return p;
 }
 
-dumper_t *dumper_open(const char *id, void* buf, size_t chunk_size)
+dumper_t *dumper_open(const char *id, void* buf, size_t chunk_size, dumper_t *p)
 {
-    dumper_t *p = aml_audio_malloc(sizeof(dumper_t));
     if (p == NULL) {
         ALOGE("fail to allocate dumper\n");
         return NULL;
     }
-    memset(p, 0x00, sizeof(dumper_t));
-
     p->buf = buf;
     struct flatbuffer_config cfg;
     cfg.size = chunk_size;
@@ -290,7 +294,7 @@ dumper_t *dumper_open(const char *id, void* buf, size_t chunk_size)
         goto fail;
     }
 
-    p->buf_fetch = aml_audio_malloc(chunk_size);
+    p->buf_fetch = aml_audio_malloc(16 * 2 * 2000 * 2);
     if (p->buf_fetch == NULL) {
         ALOGE("fail to create transfer buffer size=%zu\n", chunk_size);
         goto fail;
@@ -313,21 +317,26 @@ fail:
 int fetch_suspend_data_from_dsp(void* buf)
 {
     int ret;
-    dumper_t *d0 = dumper_open("VWE.ASR", buf, 16 * 2 * 2000 * 2); /* 16KHz 16bit 2s 2ch */
-    if (d0 == NULL) {
-        ALOGE("%s %d fail to create dumper\n", __func__, __LINE__);
-        return -1;
+    dumper_t *p = aml_audio_malloc(sizeof(dumper_t));
+
+    if (p == NULL) {
+        ALOGE("fail to allocate dumper\n");
+        return 0;
     }
+    memset(p, 0x00, sizeof(dumper_t));
+    p->watch = true;
+    p = dumper_open("VWE.ASR", buf, 16 * 2 * 50 * 2, p); /* 16KHz 16bit 50ms 2ch */
 
     int h = xAudio_Ipc_init();
     if (h < 0) {
-        dumper_close(d0);
+        dumper_close(p);
         return 0;
     }
     xAIPC(h, MBX_CMD_VAD_AWE_WAKEUP_END, NULL, 0);
     xAudio_Ipc_Deinit(h);
 
-    ret = dumper_close(d0);
+    p->watch = false;
+    ret = dumper_close(p);
 
     return ret;
 }
