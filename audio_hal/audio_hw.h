@@ -1024,6 +1024,7 @@ struct aml_stream_out {
     //downmix use for multi ch pcm.
     aml_pcm_downmix_st data_downmix;
     int ac4_pres_group_idx;//[ac4] Presentation group index
+    int ac4_short_prog_id;//[ac4] short program identifier
     struct tv_stream_param tv_param;
     int audio_dbg_trigger;
     int flag_print_done;

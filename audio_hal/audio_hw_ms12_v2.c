@@ -787,6 +787,11 @@ void set_ms12_ac4_short_prog_identifier(struct audio_stream_out *stream, int sho
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     int ret = -1;
+
+    if (aml_out) {
+        aml_out->ac4_short_prog_id = short_program_identifier;
+    }
+
     if (ms12 && aml_out->ms12_dec_handle) {
         ret = aml_ms12_decoder_setparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_AC4_SHORT_PROG_ID, &short_program_identifier, sizeof(short_program_identifier));
     }
@@ -928,8 +933,18 @@ void set_ms12_decoder_parameters(struct aml_audio_device *adev, char * parm)
                     set_ms12_ac4_dialogue_enhancement((struct audio_stream_out *)stream, ac4_de);
                 }
             }
+        } else if (strstr(string_tok, "ac4_voice_boost")) {
+            int ac4_voice_boost = atoi(string_tok+16);
+            ms12_desc->ac4_de = ac4_voice_boost;
+            AM_LOGI("ac4_voice_boost=%d", ac4_voice_boost);
+            for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
+                stream = adev->active_outputs[i];
+                if (stream && stream->is_ms12_main_decoder && (stream->hal_internal_format == AUDIO_FORMAT_AC4)) {
+                    set_ms12_ac4_dialogue_enhancement((struct audio_stream_out *)stream, ac4_voice_boost);
+                }
+            }
         } else if (strstr(string_tok, "lang2")) {
-            strncpy(ms12_desc->lang2, string_tok+6, 2);
+            strncpy(ms12_desc->lang2, string_tok+6, 3);
             strncpy(adev->second_preferred_lang2, ms12_desc->lang, sizeof(adev->second_preferred_lang2));
             AM_LOGI("2nd lang=%s", ms12_desc->lang2);
             for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
@@ -939,7 +954,7 @@ void set_ms12_decoder_parameters(struct aml_audio_device *adev, char * parm)
                 }
             }
         } else if (strstr(string_tok, "lang")) {
-            strncpy(ms12_desc->lang, string_tok+5, 2);
+            strncpy(ms12_desc->lang, string_tok+5, 3);
             strncpy(adev->first_preferred_lang, ms12_desc->lang, sizeof(adev->first_preferred_lang));
             AM_LOGI("1st lang=%s", ms12_desc->lang);
             for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
@@ -973,7 +988,7 @@ void set_ms12_decoder_parameters(struct aml_audio_device *adev, char * parm)
             int dap_de_amount = atoi(string_tok+24);
             ms12_desc->dap_dialogue_enhancer[0] = dap_de_enable;
             ms12_desc->dap_dialogue_enhancer[1] = dap_de_amount;
-            ALOGI("dap_dialogue_enhancer=%d,%d", dap_de_enable, dap_de_amount);
+            AM_LOGI("dap_dialogue_enhancer=%d,%d", dap_de_enable, dap_de_amount);
             for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
                 stream = adev->active_outputs[i];
                 if (stream && stream->is_ms12_main_decoder) {
@@ -985,11 +1000,23 @@ void set_ms12_decoder_parameters(struct aml_audio_device *adev, char * parm)
             int dap_leveler_amount = atoi(string_tok+14);
             ms12_desc->dap_leveler[0] = dap_leveler_setting;
             ms12_desc->dap_leveler[1] = dap_leveler_amount;
-            ALOGI("dap_leveler=%d,%d", dap_leveler_setting, dap_leveler_amount);
+            AM_LOGI("dap_leveler=%d,%d", dap_leveler_setting, dap_leveler_amount);
             for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
                 stream = adev->active_outputs[i];
                 if (stream && stream->is_ms12_main_decoder) {
                     set_ms12_content_volume_leveler((struct audio_stream_out *)stream, ms12_desc->dap_leveler);
+                }
+            }
+        } else if (strstr(string_tok, "dialogue_enhancement")) {
+            //MS12_V2.8
+            int dialogue_enhancement = atoi(string_tok+21);
+            ms12_desc->dap_dialogue_enhancer[0] = 1;
+            ms12_desc->dap_dialogue_enhancer[1] = dialogue_enhancement;
+            AM_LOGI("dialogue_enhancement=%d", dialogue_enhancement);
+            for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
+                stream = adev->active_outputs[i];
+                if (stream && stream->is_ms12_main_decoder) {
+                    set_ms12_content_dialogue_enhancer((struct audio_stream_out *)stream, ms12_desc->dap_dialogue_enhancer);
                 }
             }
         }
@@ -5853,7 +5880,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
-    int ret = 0, associate_audio_mixing_enable = 0 , media_presentation_id = -1, mixing_level = 0,ad_vol = 100;
+    int ret = 0, associate_audio_mixing_enable = 0 , media_presentation_id = -1, short_program_identifier = -1, mixing_level = 0,ad_vol = 100;
     struct aml_audio_patch *patch = get_dev_patch(adev);
     unsigned int sample_rate = aml_out->hal_rate;
     aml_stream_speed_info_t *speed_info = &aml_out->speed_info;
@@ -5864,10 +5891,13 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     char first_preferred_lang[4] = {0};
     char second_preferred_lang2[4] = {0};
     int ac4_preferred_associated_type = 1;//default
-    int ac4_short_prog_id = -1;//default -1;
 
-    if ((adev->ms12.at) >= 1 && (adev->ms12.at <= 3)) {
-        ac4_preferred_associated_type = adev->ms12.at;
+    if (adev->dev_ms12_version == eDolbyMS12_V282) {
+        if ((adev->ms12.at) >= 1 && (adev->ms12.at <= 5))
+            ac4_preferred_associated_type = adev->ms12.at;
+    } else {
+        if ((adev->ms12.at) >= 1 && (adev->ms12.at <= 3))
+            ac4_preferred_associated_type = adev->ms12.at;
     }
 
     memset(&codec_info, 0, sizeof(AML_MS12_CodecInfo_t));
@@ -5963,6 +5993,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
             associate_audio_mixing_enable = 0;
             if (hal_internal_format == AUDIO_FORMAT_AC4) {
                 media_presentation_id = aml_out->ac4_pres_group_idx;
+                short_program_identifier = aml_out->ac4_short_prog_id;
                 associate_audio_mixing_enable = 1;//use the default AD(ON)
                 strncpy(first_preferred_lang, adev->first_preferred_lang, sizeof(first_preferred_lang));
                 strncpy(second_preferred_lang2, adev->second_preferred_lang2, sizeof(second_preferred_lang2));
@@ -5979,6 +6010,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
 #else
     if (hal_internal_format == AUDIO_FORMAT_AC4) {
         media_presentation_id = aml_out->ac4_pres_group_idx;
+        short_program_identifier = aml_out->ac4_short_prog_id;
     }
 #endif
 
@@ -6018,14 +6050,14 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
 
     if (hal_internal_format == AUDIO_FORMAT_AC4) {
         AM_LOGI("%s() ac4_de=%d lang=%s lang2=%s at=%d pat=%d\n",__func__, adev->ms12.ac4_de,  first_preferred_lang, second_preferred_lang2, ac4_preferred_associated_type, ac4_pat);
-        AM_LOGI("%s() media_presentation_id=%d\n",__func__, media_presentation_id);
+        AM_LOGI("%s() media_presentation_id=%d short_program_identifier=%d\n",__func__, media_presentation_id, short_program_identifier);
         set_ms12_ac4_dialogue_enhancement(stream, adev->ms12.ac4_de);
         set_ms12_ac4_1st_preferred_language_code(stream, first_preferred_lang);
         set_ms12_ac4_2nd_preferred_language_code(stream, second_preferred_lang2);
         set_ms12_ac4_preferred_associated_type(stream, ac4_preferred_associated_type);
         set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language(stream, ac4_pat);
         set_ms12_ac4_presentation_group_index(stream, media_presentation_id);
-        set_ms12_ac4_short_prog_identifier(stream, ac4_short_prog_id);
+        set_ms12_ac4_short_prog_identifier(stream, short_program_identifier);
     }
 
     set_start_threshold_for_ms12(aml_out);

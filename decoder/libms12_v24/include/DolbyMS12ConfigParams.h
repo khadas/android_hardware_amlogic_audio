@@ -673,6 +673,7 @@ private:
     int mAssociatedAudioMixing;//0 off;1 on&default;
     int mSystemAPPAudioMixing;//0 off;1 on&default;
     int mUserControlVal;//-32(mute assoc) <--> 32(mute main)
+    int mEnforceSingleObjectAudioElement;//default is 0
 
     //fixme, which params are suitable
     MixGain mMain1MixGain = {

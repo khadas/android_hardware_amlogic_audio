@@ -959,7 +959,7 @@ char*  get_hdmi_sink_cap_new(const char *keys, audio_format_t format, struct aml
                 //Byte3 bit0:1 bit1:0
                 //eg: "MAT, 8 ch, 32/44.1/48/88.2/96/176.4/192 kHz, DepValue 0x1"
                 if (report_aml_truehd)
-                    size += sprintf(aud_cap + size, "|%s", "AUDIO_FORMAT_DOLBY_TRUEHD|AUDIO_FORMAT_MAT_1_0|AUDIO_FORMAT_MAT_2_0");
+                    size += sprintf(aud_cap + size, "|%s", "AUDIO_FORMAT_DOLBY_TRUEHD|AUDIO_FORMAT_MAT_1_0|AUDIO_FORMAT_MAT_2_0|AUDIO_FORMAT_MAT");
                 p_hdmi_descs->mat_fmt.is_support = 1;
                 p_hdmi_descs->mat_fmt.enforce_single_oa_element = 1;
                 p_hdmi_descs->mat_fmt.mat_truehd_only = 0;
@@ -967,7 +967,7 @@ char*  get_hdmi_sink_cap_new(const char *keys, audio_format_t format, struct aml
                 //Byte3 bit0:0 bit1:0
                 //eg: "MAT, 8 ch, 48/96/192 kHz, DepValue 0x0"
                 if (report_aml_truehd)
-                    size += sprintf(aud_cap + size, "|%s", "AUDIO_FORMAT_DOLBY_TRUEHD|AUDIO_FORMAT_MAT_1_0");
+                    size += sprintf(aud_cap + size, "|%s", "AUDIO_FORMAT_DOLBY_TRUEHD|AUDIO_FORMAT_MAT_1_0|AUDIO_FORMAT_MAT");
                 p_hdmi_descs->mat_fmt.is_support = 0;//fixme about the mat_fmt.is_support
                 p_hdmi_descs->mat_fmt.mat_truehd_only = 1;
 
@@ -981,7 +981,7 @@ char*  get_hdmi_sink_cap_new(const char *keys, audio_format_t format, struct aml
                 //eg: "MAT, 8 ch, 48 kHz, DepValue 0x7"
                 //eg: "MAT, 8 ch, 48 kHz, DepValue 0xf"
                 if (report_aml_truehd)
-                    size += sprintf(aud_cap + size, "|%s", "AUDIO_FORMAT_DOLBY_TRUEHD|AUDIO_FORMAT_MAT_1_0|AUDIO_FORMAT_MAT_2_0|AUDIO_FORMAT_MAT_2_1");
+                    size += sprintf(aud_cap + size, "|%s", "AUDIO_FORMAT_DOLBY_TRUEHD|AUDIO_FORMAT_MAT_1_0|AUDIO_FORMAT_MAT_2_0|AUDIO_FORMAT_MAT_2_1|AUDIO_FORMAT_MAT");
                 p_hdmi_descs->mat_fmt.is_support = 1;
                 p_hdmi_descs->mat_fmt.enforce_single_oa_element = 0;
                 p_hdmi_descs->mat_fmt.mat_truehd_only = 0;

@@ -3553,6 +3553,8 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->audiomixer_standby = true;
     out->last_timestamp_valid = false;
     out->is_ms12_main_decoder_disable = false;
+    out->ac4_pres_group_idx = -1;
+    out->ac4_short_prog_id = -1;
     out->output_speed = 1.0f;
     speed_info->speed = 1.0f;
     speed_info->mPitch = 1.0f;
@@ -4948,8 +4950,8 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
             if (parm) {
                 if (strstr(parm+1, "-atmos_lock")) {
                     aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
-                } else if (strstr(parm+1, "-ac4_de")|| strstr(parm+1, "-at") || strstr(parm+1, "-pat") || strstr(parm+1, "-lang") ||
-                strstr(parm+1, "-lang2")) {
+                } else if (strstr(parm+1, "-ac4_voice_boost") || strstr(parm+1, "-ac4_de") || strstr(parm+1, "-at") || strstr(parm+1, "-pat") ||
+                strstr(parm+1, "-lang") || strstr(parm+1, "-lang2")) {
                     set_ms12_decoder_parameters(adev, parm+1);
                 } else if (strstr(parm+1, "-dap_dialogue_enhancer") || strstr(parm+1, "-dap_leveler")) {
                     if ((adev->dolby_ms12_dap_init_mode == 1) && (get_ms12_config_level(adev) == MS12_CONFIG_X)) {
@@ -4959,6 +4961,8 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
                         //for TV/Soundbar config X/Z
                         aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
                     }
+                } else if (strstr(parm+1, "-dialogue_enhancement")) {
+                    set_ms12_decoder_parameters(adev, parm+1);
                 } else {
                     aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
                 }
@@ -4973,6 +4977,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
             dolby_ms12_set_ddp_5_1_out(legacy_ddplus_out_falg);
             ALOGI("-legacy_ddplus_out = %s\n", val ? "true" : "false");
         }
+
     }
 #endif
 
@@ -5350,6 +5355,14 @@ static char *adev_get_parameters(const struct audio_hw_device *dev,
 #else
         sprintf(temp_buf, "isAc4PresentationSelectionByIndexSupported=%d", 0);
 #endif
+        ALOGI("temp_buf %s", temp_buf);
+        return strdup(temp_buf);
+    } else if (strstr (keys, "maxSupportedEac3Decoders")) {
+        sprintf(temp_buf, "maxSupportedEac3Decoders=%d", 2);
+        ALOGI("temp_buf %s", temp_buf);
+        return strdup(temp_buf);
+    } else if (strstr (keys, "maxSupportedEac3JocDecoders")) {
+        sprintf(temp_buf, "maxSupportedEac3JocDecoders=%d", 2);
         ALOGI("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (strstr(keys, "cmd_aed_lr_ch_volume_mute")) {

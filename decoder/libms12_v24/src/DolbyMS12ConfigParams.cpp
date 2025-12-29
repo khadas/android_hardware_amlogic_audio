@@ -2274,7 +2274,19 @@ char **DolbyMS12ConfigParams::UpdateDolbyMS12RuntimeConfigParams(int *argc, char
         } else if (strcmp(opt, "dap_tuning") == 0) {
             ALOGI("-dap_tuning %s", mRuntimeConfigParams[index]);
             strncpy(mUserDapTuningFile, mRuntimeConfigParams[index], (MS12_DAP_USER_DAT_PATH_LENGTH - 1));
-        }
+        } else if (strcmp(opt, "rp") == 0) {
+            val = atoi(mRuntimeConfigParams[index]);
+            if ((val >= 0) && (val <= 5)) {
+                mCompressorProfile = val;
+            }
+            ALOGI("-rp mCompressorProfile: %d", mCompressorProfile);
+        } else if (strcmp(opt, "enforce_single_oa_element") == 0) {
+            val = atoi(mRuntimeConfigParams[index]);
+            if ((val >= 0) && (val <= 1)) {
+                ALOGI("-enforce_single_oa_element mEnforceSingleObjectAudioElement: %d", val);
+                mEnforceSingleObjectAudioElement = val;
+            }
+         }
 
 eq_error:
         index++;
