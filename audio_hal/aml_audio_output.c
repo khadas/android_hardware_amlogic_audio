@@ -57,6 +57,7 @@
 #include "device_proxy/alsa_proxy_manager.h"
 #include "device_proxy/channel_layout.h"
 #include "aml_volume_ease.h"
+#include "audio_hw_ms12_expand_app.h"
 
 static int bt_or_usb_sound_output(struct audio_stream_out *stream,
                                 const void *buffer, /* pcm buffer address */
@@ -1048,7 +1049,16 @@ static ssize_t hw_write (struct audio_stream_out *stream
 #ifndef AUDIO_HAL_DISABLE_MS12
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
         /* check sys audio position */
-        sys_total_cost = dolby_ms12_get_consumed_sys_audio();
+        struct timespec temp_timestamp;
+        void *expand_mixer = adev->ms12_expand_sys_mixer;
+        int mixer_port_id = adev->sys_audio_stream_mixer_port_id;
+
+        if (expand_mixer && mixer_port_id >= 0) {
+            ms12_expand_sys_mix_inport_get_position(expand_mixer, mixer_port_id, &sys_total_cost, &temp_timestamp);
+        } else {
+            sys_total_cost = dolby_ms12_get_consumed_sys_audio();
+        }
+
         if (adev->ms12.last_sys_audio_cost_pos != sys_total_cost) {
             struct timespec ts;
             clock_gettime(CLOCK_MONOTONIC, &ts);

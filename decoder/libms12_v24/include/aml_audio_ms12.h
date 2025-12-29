@@ -108,8 +108,17 @@ typedef enum {
 
 typedef enum {
     MS12_CONTINUOUS_CALLBACK_CONTENT_PROCESS,
+    MS12_CONTINUOUS_CALLBACK_EXPAND_MIXER,
     MS12_CONTINUOUS_CALLBACK_MAX,
 } ms12_continuous_callback_type_t;
+
+typedef enum {
+    MIXER_BUFFER_STEREO = 0,
+    MIXER_BUFFER_DAP,
+    MIXER_BUFFER_MCH,
+    MIXER_BUFFER_ENC,
+    MIXER_BUFFER_MAX = 4,
+} MIXER_BUFFER;
 
 enum MS12_PROCESS_CALLBACK_PCM_TYPE {
     PCM_INT16 = 0,
@@ -181,6 +190,22 @@ typedef struct Aml_MS12_BypassInfo_s {
     int as32Acmod[2];
     int as32Reserved[16];
 } Aml_MS12_BypassInfo_t;
+
+typedef struct ms12_buffer_s
+{
+    unsigned channel;
+    ptrdiff_t n;
+    int type;
+    void **data;
+} ms12_buffer_t;
+
+typedef struct Aml_MS12_MixerInfo_s {
+    ms12_buffer_t *buffer[MIXER_BUFFER_MAX];
+    int buffer_acmod[MIXER_BUFFER_MAX];
+    int buffer_lfe[MIXER_BUFFER_MAX];
+    int process_frame;
+    int as32Reserved[8];
+} Aml_MS12_MixerInfo_t;
 
 struct dolby_ms12_desc {
     bool dolby_ms12_enable;
@@ -388,6 +413,9 @@ struct dolby_ms12_desc {
     pthread_mutex_t bypass_lock;
     bool is_mc_active;//is multi ch stream active.
     void *dap_audio_stream;
+    void *ms12_expand_handle;
+    void *expand_sys_handle;
+    void *expand_post_handle;
 };
 
 struct dolby_ms12_dec_desc {

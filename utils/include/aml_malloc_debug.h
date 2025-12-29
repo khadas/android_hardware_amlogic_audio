@@ -36,11 +36,13 @@ enum {
 #define aml_audio_free(x)   aml_audio_debug_free(x)
 #define aml_audio_realloc(x, y) aml_audio_debug_realloc(x, y, __FILE__, __LINE__)
 #define aml_audio_calloc(x, y) aml_audio_debug_calloc(x, y, __FILE__, __LINE__)
+#define aml_audio_check_and_realloc(x, y, z)  aml_audio_debug_check_and_realloc(x, y, z, __FILE__, __LINE__)
 #else
 #define aml_audio_malloc(x) malloc(x)
 #define aml_audio_free(x)   free(x)
 #define aml_audio_realloc(x, y) realloc(x, y)
 #define aml_audio_calloc(x, y) calloc(x, y)
+#define aml_audio_check_and_realloc(x, y, z)  aml_audio_debug_check_and_realloc(x, y, z, "", 0)
 #endif
 
 void aml_audio_debug_malloc_open(void);
@@ -50,7 +52,8 @@ void* aml_audio_debug_realloc(void* pointer, size_t bytes, const char * file_nam
 void* aml_audio_debug_calloc(size_t nmemb, size_t bytes, const char * file_name, uint32_t line);
 void aml_audio_debug_free(void* pointer);
 void aml_audio_debug_malloc_showinfo(uint32_t level);
-int aml_audio_check_and_realloc(void** pointer, size_t* cur_size, size_t need_size);
+//int aml_audio_check_and_realloc(void** pointer, size_t* cur_size, size_t need_size);
+int aml_audio_debug_check_and_realloc(void** pointer, size_t* cur_size, size_t need_size, const char *file_name, uint32_t line);
 
 #ifdef __cplusplus
 }

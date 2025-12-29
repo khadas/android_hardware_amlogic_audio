@@ -675,6 +675,8 @@ struct aml_audio_device {
     bool is_dtg_case;//dtg case at the UK
     void *zero_data_detect_list;
     void *hal_post_mixer;
+    void *ms12_expand_sys_mixer;
+    int sys_audio_stream_mixer_port_id;
     void *aml_command_worker;
     void *mpegh_ui_persistencemem;
     int mpegh_ui_persistencememsize;
@@ -1055,6 +1057,8 @@ struct aml_stream_out {
     /* If it is driven by ms12 continuous thread, it is dummy Android stream.Otherwise it is real */
     /* Android stream. */
     bool is_ms12_stream;
+    void *ms12_expand_mixer;
+    int ms12_expand_mixer_port_id;
 };
 
 #ifdef LOWPOWER_DSP_FFV

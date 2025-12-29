@@ -82,6 +82,9 @@
 #include "aml_avsync_sampler.h"
 #include "device_proxy/alsa_proxy_manager.h"
 
+#include "audio_hw_ms12_expand.h"
+#include "audio_hw_ms12_expand_app.h"
+
 #define DDP_MAX_BUFFER_SIZE 2560//dolby ms12 input buffer threshold
 #define CONVERT_ONEDB_TO_GAIN  1.122018f
 #define MS12_MAIN_INPUT_BUF_PCM_NS         (64000000LL)
@@ -1611,6 +1614,25 @@ int get_the_dolby_ms12_prepared(
         dolby_ms12_continuous_register_callback(ms12->dolby_ms12_ptr, MS12_CONTINUOUS_CALLBACK_CONTENT_PROCESS, ms12_content_process_callback, (void *)out);
     }
 
+    // Currently only ms12 v2.8 support
+    if (adev->dev_ms12_version == eDolbyMS12_V282) {
+        int reg_ret = -1;
+        ms12->ms12_expand_handle = ms12_expand_init();
+        if (ms12->ms12_expand_handle != NULL) {
+            reg_ret = dolby_ms12_continuous_register_callback(ms12->dolby_ms12_ptr, MS12_CONTINUOUS_CALLBACK_EXPAND_MIXER, ms12_expand_mixer_callback, (void *)ms12->ms12_expand_handle);
+        }
+
+        if (reg_ret == 0 && ms12->expand_sys_handle == NULL && ms12->ms12_expand_handle != NULL) {
+            ms12->expand_sys_handle = ms12_open_expand_sys_handle(ms12->ms12_expand_handle, adev->ms12_expand_sys_mixer);
+            if (ms12->expand_sys_handle != NULL) {
+                set_ms12_expand_sys_mixer_enable(true);
+            }
+        }
+        if (reg_ret == 0 && ms12->expand_post_handle == NULL && ms12->ms12_expand_handle != NULL) {
+            ms12->expand_post_handle = ms12_open_expand_post_handle(ms12->ms12_expand_handle, adev->hal_post_mixer);
+        }
+    }
+
     ms12->dolby_ms12_init_flags = true;
     ms12->dap_full_disable = false;
     if (ms12->dolby_ms12_enable) {
@@ -2335,6 +2357,110 @@ exit:
     return ret;
 }
 
+/*
+ * return true  : buffer level is too high, should stop rendering data to ms12
+ * return false : buffer level is suitable, continue to render data to ms12
+*/
+static bool ms12_system_audio_buffer_control(struct audio_stream_out *stream)
+{
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    int delay_frame = 0;
+    bool debug_enable = adev->debug_flag;
+    void *mixer = aml_out->ms12_expand_mixer;
+    int mixer_port_id = aml_out->ms12_expand_mixer_port_id;
+
+
+    // deep buffer case or netflix case, don't control it
+    if ((aml_out->flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER) || adev->is_netflix) {
+        return false;
+    }
+
+    // New ms12 mixer callback case
+    if (mixer && mixer_port_id >=0) {
+        delay_frame = ms12_expand_sys_mix_inport_avail_frames(mixer, mixer_port_id);
+        if (delay_frame >= 4096) {
+            if (debug_enable) {
+                ALOGI("%s there is enough, frame %d", __func__, delay_frame);
+            }
+            return true;
+        }
+    }
+
+    // Legacy ms12 buffer level control code, will be removed in the future.
+    dolby_ms12_get_system_buffer_frame(&delay_frame);
+    if (delay_frame >= 0) {
+        if (delay_frame >= 4096) {
+            if (debug_enable) {
+                ALOGI("%s there is enough, frame %d", __func__, delay_frame);
+            }
+            return true;
+        }
+    } else {
+        int max = 0;
+        int avail_data_size = 0;
+        size_t frame_size = audio_stream_out_frame_size(stream);
+        avail_data_size = dolby_ms12_get_system_buffer_avail(&max);
+        if (debug_enable) {
+            ALOGI("%s avail =%d max=%d", __func__, avail_data_size, max);
+        }
+        if (adev->dev_ms12_version == eDolbyMS12_V282) {
+            delay_frame = avail_data_size;
+        } else {
+            delay_frame = avail_data_size / frame_size;
+        }
+
+        /*there is too much data in system */
+        if (delay_frame > 2048) {
+            if (debug_enable) {
+                ALOGI("%s there is enough data =%d frame size=%zu", __func__, avail_data_size, frame_size);
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+static void ms12_system_audio_init_mixer(struct aml_stream_out *aml_out)
+{
+    int port_id = -1;
+    aml_fast_mixer_inport_param_st mixer_param;
+    struct aml_audio_device *adev = NULL;
+
+    if (aml_out == NULL
+        || aml_out->ms12_expand_mixer == NULL
+        || aml_out->ms12_expand_mixer_port_id >= 0
+        || !get_ms12_expand_sys_mixer_enable()) {
+        return;
+    }
+    adev = aml_out->dev;
+
+    /* init inport parameters */
+    memset(&mixer_param, 0, sizeof(mixer_param));
+    mixer_param.config.sampleRate = aml_out->hal_rate;
+    mixer_param.config.channelCnt = aml_out->hal_ch;
+    mixer_param.config.channelMask = aml_out->hal_channel_mask;
+    mixer_param.config.format = aml_out->hal_internal_format;
+    mixer_param.config.frame_size = aml_out->hal_frame_size;
+
+    mixer_param.mixer_type = AML_FAST_MIX_TYPE_SW;
+    mixer_param.start_threshold_frame = 30 * 48;  // 30 ms
+    mixer_param.buffer_frame_count = 96 * 48;  // 96 ms
+    mixer_param.estimate_buffer_level = false;
+    mixer_param.disable_fading = true;
+    snprintf(mixer_param.desc_info, FAST_MIXER_INPORT_DESC_MAX_LEN-1, "system audio %p", aml_out);
+
+    port_id = ms12_expand_sys_mix_inport_add(aml_out->ms12_expand_mixer, &mixer_param);
+    if (port_id < 0) {
+        ALOGE("%s : expand_sys_mix_inport_add fail !", __func__);
+    } else {
+        aml_out->ms12_expand_mixer_port_id = port_id;
+        adev->sys_audio_stream_mixer_port_id = port_id;
+        ALOGI("%s : expand_sys_mix_inport_add ok, port_id %d", __func__, port_id);
+        ms12_expand_sys_mix_inport_send_msg(aml_out->ms12_expand_mixer, port_id, AML_FAST_MIXER_MSG_RESUME);
+    }
+}
 
 /*
  *@brief dolby ms12 system process
@@ -2361,46 +2487,23 @@ int dolby_ms12_system_process(
     int ms12_output_size = 0;
     int ret = -1;
     int delay_frame = 0;
+    void *expand_mixer = NULL;
+    int expand_mixer_port_id = -1;
 
     if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
         check_audio_level("ms12_system", buffer, bytes);
     }
 
+    ms12_system_audio_init_mixer(aml_out);
+    expand_mixer = aml_out->ms12_expand_mixer;
+    expand_mixer_port_id = aml_out->ms12_expand_mixer_port_id;
+
     pthread_mutex_lock(&ms12->lock);
     if (ms12->dolby_ms12_enable) {
-        /*not deep buffer case and not netflix case */
-        if ((aml_out->flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER) == 0 && !adev->is_netflix)
-        {
-            dolby_ms12_get_system_buffer_frame(&delay_frame);
-            if (delay_frame >= 0) {
-                if (delay_frame >= 4096) {
-                    if (adev->debug_flag)
-                        ALOGI("%s there is enough, frame %d", __func__, delay_frame);
-                    pthread_mutex_unlock(&ms12->lock);
-                    *use_size = 0;
-                    return ret;
-                }
-            } else {
-                int max = 0;
-                int avail_data_size = 0;
-                size_t frame_size = audio_stream_out_frame_size(stream);
-                avail_data_size = dolby_ms12_get_system_buffer_avail(&max);
-                if (adev->debug_flag)
-                    ALOGI("%s avail =%d max=%d", __func__, avail_data_size, max);
-                if (adev->dev_ms12_version == eDolbyMS12_V282) {
-                    delay_frame = avail_data_size;
-                } else {
-                    delay_frame = avail_data_size / frame_size;
-                }
-                /*there is too much data in system */
-                if (delay_frame > 2048) {
-                    if (adev->debug_flag)
-                        ALOGI("%s there is enough data =%d frame size=%zu", __func__, avail_data_size, frame_size);
-                    pthread_mutex_unlock(&ms12->lock);
-                    *use_size = 0;
-                    return ret;
-                }
-            }
+        if (ms12_system_audio_buffer_control(stream)) {
+            pthread_mutex_unlock(&ms12->lock);
+            *use_size = 0;
+            return ret;
         }
 
         if (ms12->tv_tuning_flag && ms12->input_config_format == AUDIO_FORMAT_MAT) {
@@ -2413,14 +2516,20 @@ int dolby_ms12_system_process(
         dolby_ms12_enable_debug();
 
         //Dual input, here get the system data
-        dolby_ms12_input_bytes =
-            dolby_ms12_input_system(
-                ms12->dolby_ms12_ptr
-                , buffer
-                , bytes
-                , aml_out->hal_internal_format
-                , aml_out->hal_ch
-                , mixer_default_samplerate);
+        if (expand_mixer == NULL || expand_mixer_port_id < 0) {
+            dolby_ms12_input_bytes =
+                dolby_ms12_input_system(
+                    ms12->dolby_ms12_ptr
+                    , buffer
+                    , bytes
+                    , aml_out->hal_internal_format
+                    , aml_out->hal_ch
+                    , mixer_default_samplerate);
+        } else {
+            dolby_ms12_input_bytes =
+                ms12_expand_sys_mix_inport_write(expand_mixer, expand_mixer_port_id, buffer, bytes);
+        }
+
         if (dolby_ms12_input_bytes > 0) {
             *use_size = dolby_ms12_input_bytes;
             ms12->sys_audio_bytes_send += dolby_ms12_input_bytes;
@@ -2755,6 +2864,22 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
     if (adev->board_config.ai_audio_config == 1) {
         dolby_ms12_continuous_unregister_callback(ms12->dolby_ms12_ptr, MS12_CONTINUOUS_CALLBACK_CONTENT_PROCESS);
     }
+
+    set_ms12_expand_sys_mixer_enable(false);
+    dolby_ms12_continuous_unregister_callback(ms12->dolby_ms12_ptr, MS12_CONTINUOUS_CALLBACK_EXPAND_MIXER);
+    if (ms12->ms12_expand_handle != NULL && ms12->expand_sys_handle != NULL) {
+        ms12_close_expand_sys_handle(ms12->ms12_expand_handle, ms12->expand_sys_handle);
+        ms12->expand_sys_handle = NULL;
+    }
+    if (adev->ms12_expand_sys_mixer != NULL) {
+        aml_fast_mixer_all_inports_flush(adev->ms12_expand_sys_mixer);
+    }
+    if (ms12->ms12_expand_handle != NULL && ms12->expand_post_handle != NULL) {
+        ms12_close_expand_post_handle(ms12->ms12_expand_handle, ms12->expand_post_handle);
+        ms12->expand_post_handle = NULL;
+    }
+    ms12_expand_release(ms12->ms12_expand_handle);
+    ms12->ms12_expand_handle = NULL;
 
     set_audio_system_format(AUDIO_FORMAT_INVALID);
     set_audio_app_format(AUDIO_FORMAT_INVALID);
@@ -4356,6 +4481,12 @@ static int acmod_convert_to_channel_mask(AML_DOLBY_ACMOD acmod, int lfeon) {
     return ch_mask;
 }
 
+int ms12_acmod_convert_to_channel_mask(int acmod, int lfeon)
+{
+    return acmod_convert_to_channel_mask(acmod, lfeon);
+}
+
+
 int mc_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t *ms12_info)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
@@ -5539,6 +5670,14 @@ int ms12_content_process_callback(void *priv_data, void *info) {
     return ret;
 }
 
+static inline bool ms12_low_latency_mode(struct aml_audio_device *adev)
+{
+    if (adev->aaudio_low_latency == true || is_tv_game_mode(adev)) {
+        return true;
+    }
+    return false;
+}
+
 static int dolby_ms12_sleep(struct aml_audio_device *adev, struct dolby_ms12_desc *ms12, int alsa_delay_frame, int req_sleep_us)
 {
     int sleep_time_us = 1000;
@@ -5584,7 +5723,7 @@ static int dolby_ms12_sleep(struct aml_audio_device *adev, struct dolby_ms12_des
 
     if (ms12->scheduler_run_count <= 300) {
         // ms12 output is not stable, use default value
-    } else if (adev->aaudio_low_latency == true || is_tv_game_mode(adev)) {
+    } else if (ms12_low_latency_mode(adev)) {
         // low_latency mode, need alsa buffer level more stable.
         if (req_sleep_us >= 0 && req_sleep_us <= ms12->alsa_limit_frame * 1000 / 48) {
             sleep_time_us = req_sleep_us;
@@ -5617,9 +5756,18 @@ static int dolby_ms12_sleep(struct aml_audio_device *adev, struct dolby_ms12_des
 
 static inline bool ms12_post_mix_active(struct aml_audio_device *adev)
 {
+    void *post_mixer = NULL;
+
+    if (adev == NULL || adev->hal_post_mixer == NULL) {
+        return false;
+    }
+    post_mixer = adev->hal_post_mixer;
+
     if ((adev->is_netflix || adev->is_xbox) && adev->aaudio_low_latency) {
         return true;
     } else if (is_tv_game_mode(adev)) {
+        return true;
+    } else if (aml_fast_mixer_inports_active(post_mixer)) {
         return true;
     }
     return false;
@@ -5629,6 +5777,11 @@ static int ms12_post_mix_first_stage(void *fast_mixer, struct aml_audio_device *
 {
     int readframe = 0;
     const struct dolby_ms12_desc *ms12 = &(adev->ms12);
+
+    if (get_ms12_expand_post_enable()) {
+        // ms12 expand post handle will read the input port data
+        return 0;
+    }
 
     if (ms12_post_mix_active(adev) && alsa_frame <= ms12->alsa_limit_frame) {
         readframe = aml_fast_mixer_inports_read(fast_mixer, MS12_PROCESS_FRAME);
@@ -5658,7 +5811,13 @@ static int ms12_post_mix_last_stage(void *fast_mixer, struct aml_audio_device *a
         aml_fast_mixer_set_data_used(fast_mixer, false);
         active = true;
     }
-    if (readframe <= 0 || !ms12_post_mix_active(adev)) {
+
+    if (get_ms12_expand_post_enable() && ms12->expand_post_handle) {
+        readframe = get_ms12_expand_post_read_frames(ms12->expand_post_handle);
+        set_ms12_expand_post_read_frames(ms12->expand_post_handle, 0);
+    }
+
+    if (readframe <= 0 || !ms12_post_mix_active(adev) || !ms12_low_latency_mode(adev)) {
         return req_sleep_us;
     }
 

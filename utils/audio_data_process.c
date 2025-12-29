@@ -480,8 +480,11 @@ void deinit_aml_pcm_mixer(aml_pcm_mixing_st *p_mixer)
         aml_audio_free(p_mixer->limiter_buf);
         p_mixer->limiter_buf = NULL;
     }
-    if (p_mixer->mixed_buf && !p_mixer->mixed_buf_is_static) {
-        aml_audio_free(p_mixer->mixed_buf);
+    if (!p_mixer->mixed_buf_is_static) {
+        if (p_mixer->mixed_buf) {
+            aml_audio_free(p_mixer->mixed_buf);
+        }
+        aml_planar_free_buf(&p_mixer->mixed_planar_buf);
     }
     if (p_mixer->format_buf) {
         aml_audio_free(p_mixer->format_buf);
@@ -803,7 +806,7 @@ void static_pcm_mixer_start(aml_pcm_mixing_st *p_mixer, const struct audioCfg *p
     p_mixer->mixed_buf_size = data_bytes;
     p_mixer->mixed_frames = data_bytes/p_mixer->mixed_frame_size;
     p_mixer->mixed_buf = p_in_data;
-    p_mixer->mixed_buf_is_static = 1;
+    p_mixer->mixed_buf_is_static = true;
 
     // If limiter enabled, should flush limiter internal delay buffer when channel count changed.
     if (p_data_cfg->channelCnt != p_mixer->cfg.channelCnt && p_mixer->limiter_enable) {
@@ -838,7 +841,119 @@ void static_pcm_mixer_end(aml_pcm_mixing_st *p_mixer)
         p_mixer->mixed_buf_size = 0;
         p_mixer->mixed_frames = 0;
         p_mixer->mixed_buf = NULL;
-        p_mixer->mixed_buf_is_static = 0;
+        p_mixer->mixed_buf_is_static = false;
+        p_mixer->first_mix = false;
+    }
+}
+
+
+int planar_pcm_mixer_add_data(aml_pcm_mixing_st *p_mixer, const aml_planar_buf_st *p_input_buf, bool unlimited_float)
+{
+    int i = 0;
+    int j = 0;
+    int ret = 0;
+    int in_frames = 0;
+    int mix_frames = 0;
+    size_t req_buf_size = 0;
+    const aml_planar_buf_st *p_planar_src = NULL;
+    aml_planar_buf_st *p_planar_dst = NULL;
+    void *data_dst = NULL;
+    const void *data_src = NULL;
+
+    if (p_mixer == NULL || p_input_buf == NULL) {
+        AM_LOGE("invalid p_mixer %p, p_input_buf %p", p_mixer, p_input_buf);
+        return -1;
+    }
+    p_planar_src = p_input_buf;
+    p_planar_dst = &p_mixer->mixed_planar_buf;
+    in_frames = p_planar_src->per_ch_frames;
+    mix_frames = p_planar_dst->per_ch_frames;
+
+    audio_format_t in_format = p_planar_src->format;
+    uint32_t in_channelCnt = p_planar_src->ch_num;
+    audio_format_t out_format = p_planar_dst->format;
+    uint32_t out_channelCnt = p_planar_dst->ch_num;
+
+    if (in_frames > mix_frames) {
+        AM_LOGE("in_frames(%d > %d) is too large !", in_frames, mix_frames);
+        return -1;
+    }
+    if (out_channelCnt == 0 || in_channelCnt == 0 || in_channelCnt > out_channelCnt) {
+        AM_LOGE("invalid : out_channelCnt(%d) in_channelCnt(%d) !", out_channelCnt, in_channelCnt);
+        return -1;
+    }
+
+    for (i = 0; i < in_channelCnt; i++) {
+        data_src = p_planar_src->ch_data[i];
+        data_dst = p_planar_dst->ch_data[i];
+        if (out_format != in_format) {
+            req_buf_size = in_frames * audio_bytes_per_sample(out_format);
+            ret = aml_audio_check_and_realloc(&p_mixer->format_buf, &p_mixer->format_buf_size, req_buf_size);
+            if ((ret != 0) || (p_mixer->format_buf == NULL)) {
+                AM_LOGE("allocate format_buf(%zu bytes) failed", req_buf_size);
+                return -1;
+            }
+            memcpy_by_audio_format(p_mixer->format_buf, out_format, data_src, in_format, in_frames);
+            data_src = p_mixer->format_buf;
+        }
+
+        if (out_format == AUDIO_FORMAT_PCM_16_BIT) {
+            const int16_t *in = data_src;
+            int16_t *out = data_dst;
+            int32_t tmp = 0;
+            for (j = 0; j < in_frames; j++) {
+                tmp = (int32_t)*out + (int32_t)*in++;
+                *out++ = CLIPSHORT(tmp);
+            }
+        } else if (out_format == AUDIO_FORMAT_PCM_32_BIT) {
+            const int32_t *in = data_src;
+            int32_t *out = data_dst;
+            int64_t tmp = 0;
+            for (j = 0; j < in_frames; j++) {
+                tmp = (int64_t)*out + (int64_t)*in++;
+                *out++ = CLIPINT(tmp);
+            }
+        } else if (out_format == AUDIO_FORMAT_PCM_FLOAT) {
+            const float *in = data_src;
+            float *out = data_dst;
+            if (unlimited_float) {
+                for (j = 0; j < in_frames; j++) {
+                    *out = *out + *in;
+                    out++;
+                    in++;
+                }
+            } else {
+                for (j = 0; j < in_frames; j++) {
+                    *out = clamp_float(*out + *in);
+                    out++;
+                    in++;
+                }
+            }
+        } else {
+            AM_LOGE("not support p_mixer format:0x%x", out_format);
+            return -1;
+        }
+    }
+
+    return in_frames;
+}
+
+
+void static_planar_pcm_mixer_start(aml_pcm_mixing_st *p_mixer, const aml_planar_buf_st *p_planar_buf)
+{
+    if (p_mixer == NULL || p_planar_buf == NULL) {
+        return;
+    }
+    memcpy(&p_mixer->mixed_planar_buf, p_planar_buf, sizeof(*p_planar_buf));
+    p_mixer->mixed_buf_is_static = true;
+    p_mixer->first_mix = false;
+}
+
+void static_planar_pcm_mixer_end(aml_pcm_mixing_st *p_mixer)
+{
+    if (p_mixer && p_mixer->mixed_buf_is_static) {
+        memset(&p_mixer->mixed_planar_buf, 0, sizeof(p_mixer->mixed_planar_buf));
+        p_mixer->mixed_buf_is_static = false;
         p_mixer->first_mix = false;
     }
 }
@@ -1375,4 +1490,317 @@ int aml_convert_audio_format(unsigned int samples, void *in_buffer, void *out_bu
 err:
     AM_LOGE("out_format:%#x in_format:%#x not supported", out_format, in_format);
     return -EINVAL;
+}
+
+int aml_planar_to_interleaved_pcm(const aml_planar_buf_st *p_src_buf, void *p_dst_buf, int dst_buf_size)
+{
+    if (p_src_buf == NULL || p_src_buf->per_ch_frames <= 0 || p_src_buf->ch_num <= 0
+        || p_dst_buf == NULL || dst_buf_size <= 0) {
+        ALOGE("%s invalid parameters", __func__);
+        return 0;
+    }
+
+    int i, j;
+    int convert_ch_frames = 0;
+    const int ch_num = p_src_buf->ch_num;
+    const int frame_bytes = audio_bytes_per_frame(ch_num, p_src_buf->format);
+    const int src_ch_frames = p_src_buf->per_ch_frames;
+
+    if (frame_bytes <= 0) {
+        AM_LOGE("not support format 0x%x or ch_num %d", p_src_buf->format, ch_num);
+        return 0;
+    }
+    convert_ch_frames = dst_buf_size / frame_bytes;
+    if (convert_ch_frames >= src_ch_frames) {
+        convert_ch_frames = src_ch_frames;
+    } else {
+        AM_LOGW("dst_buf_size %d is too small, convert_ch_frames %d, src_ch_frames %d", \
+            dst_buf_size, convert_ch_frames, src_ch_frames);
+    }
+
+    switch (p_src_buf->format) {
+        case AUDIO_FORMAT_PCM_16_BIT:
+            for (i = 0; i < ch_num; i++) {
+                for (j = 0; j < convert_ch_frames; j++) {
+                    ((short *)p_dst_buf)[j * ch_num + i] = ((short *)p_src_buf->ch_data[i])[j];
+                }
+            }
+            break;
+        case AUDIO_FORMAT_PCM_32_BIT:
+            for (i = 0; i < ch_num; i++) {
+                for (j = 0; j < convert_ch_frames; j++) {
+                    ((int32_t *)p_dst_buf)[j * ch_num + i] = ((int32_t *)p_src_buf->ch_data[i])[j];
+                }
+            }
+            break;
+        case AUDIO_FORMAT_PCM_FLOAT:
+            for (i = 0; i < ch_num; i++) {
+                for (j = 0; j < convert_ch_frames; j++) {
+                    ((float *)p_dst_buf)[j * ch_num + i] = ((float *)p_src_buf->ch_data[i])[j];
+                }
+            }
+            break;
+        default:
+            AM_LOGE("not support format 0x%x", p_src_buf->format);
+            convert_ch_frames = 0;
+            break;
+    }
+    return convert_ch_frames;
+}
+
+
+int aml_interleaved_to_planar_pcm(const void *p_src_buf, int src_ch_num, int src_frames,
+            audio_format_t src_format, aml_planar_buf_st *p_dst_buf)
+{
+    int i = 0, j = 0, k = 0;
+    size_t req_buf_size = 0;
+
+    if (p_src_buf == NULL || src_frames <= 0 || p_dst_buf == NULL) {
+        ALOGE("%s invalid parameters", __func__);
+        return 0;
+    }
+    if (src_ch_num <= 0 || src_ch_num > AML_PLANAR_MAX_CH_NUM) {
+        ALOGE("%s : not support src_ch_num %d", __func__, src_ch_num);
+        return 0;
+    }
+    req_buf_size = audio_bytes_per_sample(src_format) * src_frames;
+
+    for (i = 0; i < src_ch_num; i++) {
+        if (p_dst_buf->ch_buf_size[i] < req_buf_size) {
+            ALOGE("%s : ch_buf_size[%d] %zu < req_buf_size %zu, too small !", __func__, \
+                i, p_dst_buf->ch_buf_size[i], req_buf_size);
+            return 0;
+        }
+    }
+    p_dst_buf->ch_num = src_ch_num;
+    p_dst_buf->per_ch_frames = src_frames;
+    p_dst_buf->format = src_format;
+    p_dst_buf->data_valid = true;
+
+    switch (src_format) {
+        case AUDIO_FORMAT_PCM_16_BIT:
+            for (j = 0; j < src_frames; j++) {
+                for (i = 0; i < src_ch_num; i++) {
+                    ((short *)p_dst_buf->ch_data[i])[j] = ((short *)p_src_buf)[k++];
+                }
+            }
+            break;
+        case AUDIO_FORMAT_PCM_32_BIT:
+            for (j = 0; j < src_frames; j++) {
+                for (i = 0; i < src_ch_num; i++) {
+                    ((int32_t *)p_dst_buf->ch_data[i])[j] = ((int32_t *)p_src_buf)[k++];
+                }
+            }
+            break;
+        case AUDIO_FORMAT_PCM_FLOAT:
+            for (j = 0; j < src_frames; j++) {
+                for (i = 0; i < src_ch_num; i++) {
+                    ((float *)p_dst_buf->ch_data[i])[j] = ((float *)p_src_buf)[k++];
+                }
+            }
+            break;
+        default:
+            AM_LOGE("not support format 0x%x", src_format);
+            src_frames = 0;
+            p_dst_buf->data_valid = false;
+            break;
+    }
+    return src_frames;
+}
+
+void aml_planar_fill_buf(aml_planar_buf_st *p_buffer,
+            void **ppdata, int frames, int ch_num, audio_format_t format)
+{
+    int i = 0;
+    int ch_buf_size = 0;
+    if (p_buffer == NULL || ppdata == NULL || ch_num <= 0 || ch_num > AML_PLANAR_MAX_CH_NUM) {
+        return;
+    }
+    ch_buf_size = audio_bytes_per_sample(format) * frames;
+
+    for (i = 0; i < ch_num; i++) {
+        p_buffer->ch_data[i] = ppdata[i];
+        p_buffer->ch_buf_size[i] = ch_buf_size;
+    }
+    for (; i < AML_PLANAR_MAX_CH_NUM; i++) {
+        p_buffer->ch_data[i] = NULL;
+        p_buffer->ch_buf_size[i] = 0;
+    }
+
+    p_buffer->ch_num = ch_num;
+    p_buffer->per_ch_frames = frames;
+    p_buffer->format = format;
+    p_buffer->data_valid = true;
+}
+
+int aml_planar_malloc_buf(aml_planar_buf_st *p_buffer,
+            int frame_count, int ch_num, audio_format_t format)
+{
+    int i = 0;
+    size_t req_buf_size = 0;
+    if (p_buffer == NULL || frame_count <= 0 || ch_num <= 0 || ch_num > AML_PLANAR_MAX_CH_NUM) {
+        ALOGE("%s : invalid param, p_buffer %p, frame_count %d, ch_num %d !", __func__, \
+            p_buffer, frame_count, ch_num);
+        return -1;
+    }
+
+    req_buf_size = audio_bytes_per_sample(format) * frame_count;
+    memset(p_buffer, 0, sizeof(*p_buffer));
+
+    for (i = 0; i < ch_num; i++) {
+        p_buffer->ch_data[i] = aml_audio_malloc(req_buf_size);
+        if (p_buffer->ch_data[i] == NULL) {
+            ALOGE("%s : malloc %d bytes fail !", __func__, req_buf_size);
+            return -1;
+        }
+        p_buffer->ch_buf_size[i] = req_buf_size;
+    }
+    p_buffer->ch_num = ch_num;
+    p_buffer->per_ch_frames = frame_count;
+    p_buffer->format = format;
+    p_buffer->data_valid = false;
+    return 0;
+}
+
+int aml_planar_check_and_realloc_buf(aml_planar_buf_st *p_buffer,
+            int frame_count, int ch_num, audio_format_t format)
+{
+    int i = 0;
+    int ret = 0;
+    size_t req_buf_size = 0;
+    if (p_buffer == NULL || frame_count <= 0 || ch_num <= 0 || ch_num > AML_PLANAR_MAX_CH_NUM) {
+        ALOGE("%s : invalid param, p_buffer %p, frame_count %d, ch_num %d !", __func__, \
+            p_buffer, frame_count, ch_num);
+        return -1;
+    }
+
+    if (p_buffer->ch_num == ch_num
+        && p_buffer->per_ch_frames == frame_count
+        && p_buffer->format == format) {
+        ALOGV("%s : not need to check", __func__);
+        return 0;
+    }
+    req_buf_size = audio_bytes_per_sample(format) * frame_count;
+
+    for (i = 0; i < ch_num; i++) {
+        ret = aml_audio_check_and_realloc(&p_buffer->ch_data[i], &p_buffer->ch_buf_size[i], req_buf_size);
+        if (ret != 0 || p_buffer->ch_data[i] == NULL) {
+            ALOGE("%s : ch %d, realloc %zu bytes fail !", __func__, i, req_buf_size);
+            return -1;
+        }
+    }
+    p_buffer->ch_num = ch_num;
+    p_buffer->per_ch_frames = frame_count;
+    p_buffer->format = format;
+    p_buffer->data_valid = false;
+    return 0;
+}
+
+
+int aml_planar_memcpy_buf(
+            aml_planar_buf_st *p_dst_buf, int dst_frame_offset, audio_format_t dst_format,
+            const aml_planar_buf_st *p_src_buf, int src_frame_offset, int copy_frames)
+{
+    int i = 0;
+    int src_ch_num = 0;
+    int src_sample_size = 0;
+    int src_frame_num = 0;
+    int dst_sample_size = 0;
+    int dst_ch_buf_size = 0;
+    void *p_dst_ch = NULL;
+    const void *p_src_ch = NULL;
+
+    if (p_dst_buf == NULL || p_src_buf == NULL) {
+        ALOGE("%s : invalid p_dst_buf %p, p_src_buf %p", __func__, p_dst_buf, p_src_buf);
+        return -1;
+    }
+    if (dst_frame_offset < 0 || src_frame_offset < 0 || copy_frames <= 0) {
+        ALOGE("%s : invalid dst_frame_offset %d, src_frame_offset %d, copy_frames %d",
+            __func__, dst_frame_offset, src_frame_offset, copy_frames);
+        return -1;
+    }
+    src_frame_num = p_src_buf->per_ch_frames;
+
+    if (src_frame_offset + copy_frames > src_frame_num) {
+        ALOGW("%s : offset %d + copy %d > buf_frames %d", __func__, src_frame_offset, copy_frames, src_frame_num);
+        copy_frames = src_frame_num - src_frame_offset;
+        ALOGW("%s : copy_frames truncate to %d", __func__, copy_frames);
+        if (copy_frames <= 0) {
+            return -1;
+        }
+    }
+
+    src_ch_num = p_src_buf->ch_num;
+    src_sample_size = audio_bytes_per_sample(p_src_buf->format);
+    dst_sample_size = audio_bytes_per_sample(dst_format);
+
+    for (i = 0; i < src_ch_num; i++) {
+        if (p_src_buf->ch_data[i] == NULL || p_dst_buf->ch_data[i] == NULL) {
+            ALOGE("%s ch_data[%d] src %p, dst %p, skip ...", __func__, i,
+                p_src_buf->ch_data[i], p_dst_buf->ch_data[i]);
+            continue;
+        }
+        dst_ch_buf_size = (dst_frame_offset + copy_frames) * dst_sample_size;
+        if (p_dst_buf->ch_buf_size[i] < dst_ch_buf_size) {
+            ALOGE("%s dst ch_buf_size[%d] %zu < %d, skip ...", __func__, i,
+                p_dst_buf->ch_buf_size[i], dst_ch_buf_size);
+            continue;
+        }
+
+        p_dst_ch = (uint8_t *)p_dst_buf->ch_data[i] + dst_sample_size * dst_frame_offset;
+        p_src_ch = (uint8_t *)p_src_buf->ch_data[i] + src_sample_size * src_frame_offset;
+
+        if (dst_format != p_src_buf->format) {
+            memcpy_by_audio_format(p_dst_ch, dst_format, p_src_ch, p_src_buf->format, copy_frames);
+        } else {
+            memcpy(p_dst_ch, p_src_ch, copy_frames * src_sample_size);
+        }
+    }
+
+    p_dst_buf->ch_num = src_ch_num;
+    if (p_dst_buf != p_src_buf) {
+        p_dst_buf->per_ch_frames = dst_frame_offset + copy_frames;
+    } else {
+        // nothing to do
+    }
+    p_dst_buf->format = dst_format;
+    p_dst_buf->data_valid = true;
+    return 0;
+}
+
+int aml_planar_clear_buf(aml_planar_buf_st *p_planar_buf)
+{
+    int i = 0;
+    if (p_planar_buf == NULL) {
+        ALOGE("%s : p_planar_buf is NULL", __func__);
+        return -1;
+    }
+
+    for (i = 0; i < AML_PLANAR_MAX_CH_NUM; i++) {
+        if (p_planar_buf->ch_data[i] == NULL || p_planar_buf->ch_buf_size[i] == 0) {
+            continue;
+        }
+        memset(p_planar_buf->ch_data[i], 0, p_planar_buf->ch_buf_size[i]);
+    }
+    return 0;
+}
+
+void aml_planar_free_buf(aml_planar_buf_st *p_buffer)
+{
+    int i = 0;
+    if (p_buffer == NULL) {
+        return;
+    }
+
+    for (i = 0; i < AML_PLANAR_MAX_CH_NUM; i++) {
+        if (p_buffer->ch_data[i] != NULL) {
+            aml_audio_free(p_buffer->ch_data[i]);
+            p_buffer->ch_data[i] = NULL;
+        }
+        p_buffer->ch_buf_size[i] = 0;
+    }
+    p_buffer->ch_num = 0;
+    p_buffer->per_ch_frames = 0;
+    p_buffer->format = AUDIO_FORMAT_INVALID;
+    p_buffer->data_valid = false;
 }

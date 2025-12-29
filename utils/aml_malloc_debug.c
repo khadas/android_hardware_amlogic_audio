@@ -33,6 +33,10 @@ extern "C" {
 
 #define MEMINFO_SHOW_FILENAME  "/data/audio_meminfo"
 
+#ifndef UNUSED
+#define UNUSED(x) (void)(x)
+#endif
+
 struct aml_malloc_node {
     struct listnode list;
     char file_name[128];
@@ -232,6 +236,7 @@ void aml_audio_debug_malloc_showinfo(uint32_t level)
     struct aml_malloc_debug *pmalloc_handle = NULL;
     FILE *fp1 = NULL;
     uint32_t total_mem = 0;
+    int bytes = 0;
     pmalloc_handle = gaudio_malloc_handle;
 
     if (level == MEMINFO_SHOW_FILE) {
@@ -251,8 +256,11 @@ void aml_audio_debug_malloc_showinfo(uint32_t level)
             } else if (level == MEMINFO_SHOW_FILE) {
                 if (fp1) {
                     memset(aml_malloc_temp_buf, 0, sizeof(aml_malloc_temp_buf));
-                    sprintf(aml_malloc_temp_buf, "mem info:%s line=%d pointer =%p size=0x%zx\n", malloc_node->file_name, malloc_node->line, malloc_node->pointer, malloc_node->size);
-                    fwrite((char *)aml_malloc_temp_buf, 1, sizeof(aml_malloc_temp_buf), fp1);
+                    bytes = sprintf(aml_malloc_temp_buf, "mem info:%s line=%d pointer =%p size=0x%zx\n", malloc_node->file_name, malloc_node->line, malloc_node->pointer, malloc_node->size);
+                    if (bytes > sizeof(aml_malloc_temp_buf) || bytes <= 0) {
+                        bytes = sizeof(aml_malloc_temp_buf);
+                    }
+                    fwrite((char *)aml_malloc_temp_buf, 1, bytes, fp1);
                 }
             }
         }
@@ -261,15 +269,18 @@ void aml_audio_debug_malloc_showinfo(uint32_t level)
         ALOGI("HAL Audio total use mem =0x%x\n", total_mem);
     } else if (level == MEMINFO_SHOW_FILE) {
         memset(aml_malloc_temp_buf, 0, sizeof(aml_malloc_temp_buf));
-        sprintf(aml_malloc_temp_buf, "HAL Audio total use mem =0x%x\n", total_mem);
-        fwrite((char *)aml_malloc_temp_buf, 1, sizeof(aml_malloc_temp_buf), fp1);
+        bytes = sprintf(aml_malloc_temp_buf, "HAL Audio total use mem =0x%x\n", total_mem);
+        if (bytes > sizeof(aml_malloc_temp_buf) || bytes <= 0) {
+            bytes = sizeof(aml_malloc_temp_buf);
+        }
+        fwrite((char *)aml_malloc_temp_buf, 1, bytes, fp1);
         fclose(fp1);
     }
     pthread_mutex_unlock(&pmalloc_handle->malloc_lock);
     return;
 }
 
-int aml_audio_check_and_realloc(void** pointer, size_t* cur_size, size_t need_size)
+int aml_audio_debug_check_and_realloc(void** pointer, size_t* cur_size, size_t need_size, const char *file_name, uint32_t line)
 {
     if (pointer == NULL || cur_size == NULL) {
         ALOGE("[%s:%d] pointer:%p or cur_size:%p is null", __func__, __LINE__, pointer, cur_size);
@@ -277,7 +288,14 @@ int aml_audio_check_and_realloc(void** pointer, size_t* cur_size, size_t need_si
     }
 
     if (*cur_size < need_size || *pointer == NULL) {
+#ifdef AML_MALLOC_DEBUG
+        void *p = aml_audio_debug_realloc(*pointer, need_size, file_name, line);
+#else
         void *p = aml_audio_realloc(*pointer, need_size);
+        UNUSED(file_name);
+        UNUSED(line);
+#endif
+
         if (p == NULL) {
             ALOGE("[%s:%d] realloc buffer failed size:%zu", __func__, __LINE__, need_size);
             return -ENOMEM;

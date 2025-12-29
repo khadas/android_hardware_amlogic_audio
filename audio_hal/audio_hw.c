@@ -111,6 +111,7 @@
 #include "aml_audio_limiter.h"
 #include "aml_bt_plc/include/aml_bt_plc_wrapper.h"
 #include "aml_audio_peq.h"
+#include "audio_hw_ms12_expand_app.h"
 
 #define ENABLE_NANO_NEW_PATH 1
 #if ENABLE_NANO_NEW_PATH
@@ -1862,20 +1863,27 @@ static void out_update_source_metadata_v7 (struct audio_stream_out *stream,
             // for platform who do not apply low latency patch(offload game usage when open aaudio output stream)
             // NTS override parameter : queryparam.toneDurationGraceMs=3000
             if (adev && out->is_netflix_src_stream && (out->flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ)) {
+                bool low_latency_updated = false;
                 if (out->track_base_usage == AUDIO_USAGE_GAME) {
                     if (!out->aaudio_low_latency) {
+                        AM_LOGI("Start aaudio_low_latency, stream %p", out);
                         aml_enter_aaudio_low_latency(adev);
                         out->aaudio_low_latency = true;
-                        get_sink_format((struct audio_stream_out *)out);
-                        adev->aaudio_low_latency_updated = true;
+                        low_latency_updated = true;
                     }
                 } else {
                     if (out->aaudio_low_latency) {
+                        AM_LOGI("Stop aaudio_low_latency, stream %p", out);
                         aml_leave_aaudio_low_latency(adev);
                         out->aaudio_low_latency = false;
-                        get_sink_format((struct audio_stream_out *)out);
-                        adev->aaudio_low_latency_updated = true;
+                        low_latency_updated = true;
                     }
+                }
+
+                if (low_latency_updated) {
+                    get_sink_format((struct audio_stream_out *)out);
+                    adev->aaudio_low_latency_updated = true;
+                    mmap_audio_update_stream_mixer_port(out);
                 }
             }
         } else {
@@ -3610,6 +3618,8 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->last_pcm_attenuation = 1.0f;
     out->last_video_delay_ms = 0;
     out->video_delay_changed = false;
+    out->ms12_expand_mixer = adev->ms12_expand_sys_mixer;
+    out->ms12_expand_mixer_port_id = -1;
 
     clock_gettime(CLOCK_MONOTONIC, &out->last_info_timestamp);
     clock_gettime(CLOCK_MONOTONIC, &out->last_avsync_timestamp);
@@ -3635,11 +3645,13 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         AM_LOGI("offload_info.usage %d(GAME %d)", config->offload_info.usage, AUDIO_USAGE_GAME);
 
         if (config->offload_info.usage == AUDIO_USAGE_GAME) {
+            AM_LOGI("Start aaudio_low_latency, stream %p", out);
             aml_enter_aaudio_low_latency(adev);
             out->aaudio_low_latency = true;
             get_sink_format((struct audio_stream_out *)out);
             adev->aaudio_low_latency_updated = true;
         }
+        mmap_audio_update_stream_mixer_port(out);
     }
 
     /* FIXME: when we support multiple output devices, we will want to
@@ -3796,6 +3808,22 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         close_ms12_output_main_stream(stream);
     }
 
+    {
+        void *p_mixer = out->ms12_expand_mixer;
+        int port_id = out->ms12_expand_mixer_port_id;
+
+        if (p_mixer && port_id >= 0) {
+            ALOGI("%s : ms12_sys_expand_mix_inport_remove %p, %d ", __func__, p_mixer, port_id);
+            ms12_expand_sys_mix_inport_remove(p_mixer, port_id);
+            out->ms12_expand_mixer = NULL;
+            out->ms12_expand_mixer_port_id = -1;
+            if (p_mixer == adev->ms12_expand_sys_mixer && port_id == adev->sys_audio_stream_mixer_port_id) {
+                adev->sys_audio_stream_mixer_port_id = -1;
+                ALOGI("%s : sys_audio_stream_mixer_port_id has been removed !", __func__);
+            }
+        }
+    }
+
 #if ENABLE_DVB_PATCH
 #if ANDROID_PLATFORM_SDK_VERSION > 29
     if (dtv_tuner_framework(stream)) {
@@ -3826,12 +3854,10 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
 
     if (out->flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ) {
         bool last_low_latency_mode = adev->aaudio_low_latency;
-
-        if (out->aaudio_low_latency) {
-            mmap_audio_enable_post_mix(adev->mmap_audio_manager, out->mmap_audio_client_id, adev->hal_post_mixer, false);
-        }
+        bool effect_low_latency = false;
         ret = outMmapDeInit(out);
         if (ret == 0 && out->aaudio_low_latency) {
+            AM_LOGI("Stop aaudio_low_latency, stream %p", out);
             aml_leave_aaudio_low_latency(adev);
             get_sink_format((struct audio_stream_out *)out);
             out->aaudio_low_latency = false;
@@ -3846,6 +3872,17 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
                 && ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_AUTO))) {
                 set_ms12_full_dap_disable(&adev->ms12, false);
             }
+            if (get_dev_pic_mode(adev) == PQ_GAME) {
+                // If HDMI IN GAME MODE and AAudio Low Latency stream exist at the same time,
+                // keep the sound effect low latency mode(adev_set_parameters picture_mode)
+                adev->native_postprocess.effect_ctrl.is_low_latency_mode = true;
+                effect_low_latency = true;
+            } else {
+                adev->native_postprocess.effect_ctrl.is_low_latency_mode = false;
+            }
+            ALOGI("%s : stream %p, pic_mode %d (PQ_GAME %d), effect_ctrl.is_low_latency_mode %d",
+                __func__, out, get_dev_pic_mode(adev), PQ_GAME, effect_low_latency);
+
             audiohal_send_msg_2_ms12(&adev->ms12, MS12_MESG_TYPE_RESET_MS12_ENCODER);
             set_ms12_alsa_limit_frame(&adev->ms12, MS12_ALSA_DEFAULT_LIMIT_FRAME);
         }
@@ -6200,6 +6237,8 @@ int out_standby_new(struct audio_stream *stream)
     bool is_hdmi_connecting = is_HDMI_connected(aml_dev);
     /*when it is speaker output, we need support standby function*/
     bool need_schedule = !is_hdmi_connecting || aml_dev->low_power;
+    void *expand_mixer = aml_out->ms12_expand_mixer;
+    int mixer_port_id = aml_out->ms12_expand_mixer_port_id;
 
     if (aml_dev->is_netflix) {
         need_schedule = false;
@@ -6207,6 +6246,9 @@ int out_standby_new(struct audio_stream *stream)
     AM_LOGD("io %d: out:%p streamType:%s", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
 
     aml_audio_trace_int("out_standby_new", 1);
+    if (eDolbyMS12Lib == aml_dev->dolby_lib_type && expand_mixer != NULL && mixer_port_id >= 0) {
+        ms12_expand_sys_mix_inport_send_msg(expand_mixer, mixer_port_id, AML_FAST_MIXER_MSG_STANDBY);
+    }
     aml_out->trace_last_write_time_ms = 0;
     if (aml_out->stream_status == STREAM_STANDBY) {
         ALOGI("already standby, do nothing");
@@ -7097,6 +7139,8 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
     bool useAudioMixer = false;
     bool is_deep_buf = aml_out->flags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER;
     int fadein_detect_time_ms = adev->is_netflix ? NETFLIX_FADEIN_MAX_DETECT_TIME_MS : 0;
+    void *expand_mixer = aml_out->ms12_expand_mixer;
+    int mixer_port_id = aml_out->ms12_expand_mixer_port_id;
 
     if (eDolbyMS12Lib == adev->dolby_lib_type && continuous_mode(adev)) {
         enter_ns = aml_audio_get_systime_ns();
@@ -7153,6 +7197,9 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
                 , ms12
                 , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format when stream is end.
                 );
+        }
+        if (eDolbyMS12Lib == adev->dolby_lib_type && expand_mixer && mixer_port_id >= 0) {
+            ms12_expand_sys_mix_inport_send_msg(expand_mixer, mixer_port_id, AML_FAST_MIXER_MSG_RESUME);
         }
 #endif
     }
@@ -7423,10 +7470,19 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
             if (is_deep_buf) {
                 system_latency = dolby_ms12_get_deep_buffer_avail_frames(NULL);
             } else {
-                if (adev->dev_ms12_version == eDolbyMS12_V282) {
-                    system_latency = dolby_ms12_get_system_buffer_avail(NULL);
+                expand_mixer = aml_out->ms12_expand_mixer;
+                mixer_port_id = aml_out->ms12_expand_mixer_port_id;
+
+                if (expand_mixer != NULL && mixer_port_id >= 0) {
+                    // New ms12 mixer callback case
+                    system_latency = ms12_expand_sys_mix_inport_avail_frames(expand_mixer, mixer_port_id);
                 } else {
-                    system_latency = dolby_ms12_get_system_buffer_avail(NULL) / frame_size;
+                    // Legacy ms12 buffer level control code
+                    if (adev->dev_ms12_version == eDolbyMS12_V282) {
+                        system_latency = dolby_ms12_get_system_buffer_avail(NULL);
+                    } else {
+                        system_latency = dolby_ms12_get_system_buffer_avail(NULL) / frame_size;
+                    }
                 }
             }
         }
@@ -8681,6 +8737,7 @@ static int adev_close(hw_device_t *device)
         ms12_mesg_thread_destroy(&adev->ms12);
         ALOGD("%s, ms12_mesg_thread_destroy finished!\n", __func__);
     }
+    adev_destroy_ms12_expand_sys_mixer(adev);
     pthread_mutex_destroy(&adev->ms12_init_lock);
     aml_audio_all_timer_delete();
     pthread_mutex_destroy(&adev->bitstream_lock);
@@ -9123,6 +9180,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
         AM_LOGI("adev exists, reuse adev:%p", *device);
         /*if we reuse adev open, but ms12 is not init, we should init it*/
         if (eDolbyMS12Lib == adev->dolby_lib_type && !adev->ms12.dolby_ms12_enable) {
+            adev_create_ms12_expand_sys_mixer(adev);
             adev_ms12_prepare((struct audio_hw_device *)adev);
         }
         if (is_TV(adev) && is_load_edid_in_audio_hal(adev))
@@ -9517,6 +9575,9 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     //this init is simple,no need check return value.
     aml_init_stream_manager(adev);
 
+    aml_init_zero_detect_list(&adev->zero_data_detect_list);
+    adev->hal_post_mixer = aml_fast_mixer_new("post", false);
+
     if (pthread_mutex_init(&adev->bitstream_lock, NULL)) {
         ALOGE("%s pthread_mutex_init(bitstream_lock) failed", __func__);
         goto Err_MS12_MesgThreadCreate;
@@ -9531,7 +9592,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
             ALOGE("%s, ms12_mesg_thread_create fail!\n", __func__);
             goto Err_MS12_MesgThreadCreate;
         }
-
+        adev_create_ms12_expand_sys_mixer(adev);
         ret = adev_ms12_prepare((struct audio_hw_device *)adev);
         if (0 != ret) {
             ALOGE("%s, adev_ms12_prepare fail!\n", __func__);
@@ -9578,8 +9639,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
             set_ms12_app_start_threshold(&adev->ms12, mmap_audio_get_write_frame(adev->mmap_audio_manager) * 2);
         }
     }
-    aml_init_zero_detect_list(&adev->zero_data_detect_list);
-    adev->hal_post_mixer = aml_fast_mixer_new();
 
     //adev_open_sys_resource_mgr(adev);
 

@@ -54,6 +54,7 @@
 #include "aml_mmap_audio.h"
 #include "aml_stream_manager.h"
 #include "aml_audio_device_manager.h"
+#include "audio_hw_ms12_expand_app.h"
 
 /*
  *@brief
@@ -973,7 +974,15 @@ int ms12_update_system_current_write_timestamp(const struct audio_stream_out *st
 
     pthread_mutex_lock (&adev->ms12.sys_timestamp_lock);
     //dolby_ms12_get_decoder_nframes_pcm_output(adev->ms12.dolby_ms12_ptr, AUDIO_SYSTEM_MIXER_NODE_SYSTEM, MAIN_INPUT_STREAM);
-    sys_total_cost = dolby_ms12_get_consumed_sys_audio();
+    struct timespec temp_timestamp;
+    void *expand_mixer = adev->ms12_expand_sys_mixer;
+    int mixer_port_id = adev->sys_audio_stream_mixer_port_id;
+
+    if (expand_mixer && mixer_port_id >= 0) {
+        ms12_expand_sys_mix_inport_get_position(expand_mixer, mixer_port_id, &sys_total_cost, &temp_timestamp);
+    } else {
+        sys_total_cost = dolby_ms12_get_consumed_sys_audio();
+    }
 
 #ifndef AUDIO_HAL_DISABLE_MS12
     if ((adev->sink_format == AUDIO_FORMAT_E_AC3) || (adev->sink_format == AUDIO_FORMAT_E_AC3_JOC)) {

@@ -40,6 +40,7 @@
 #include "dolby_lib_api.h"
 #include "audio_hw_ms12_common.h"
 #include "aml_fast_mixer.h"
+#include "audio_hw_ms12_expand_app.h"
 
 #define MMAP_SAMPLE_RATE_HZ             (48000)
 
@@ -82,21 +83,25 @@ enum aml_mmap_audio_status_t {
 
 typedef struct _aml_mmap_audio_client_st {
     int                             s32AllocId;
-    int                             s32PostMixPortId;
     uint8_t                         *pu8TempBuf;
     size_t                          uxTempBufLen;
     uint32_t                        u32BytesAvail;
     uint32_t                        u32FramesAvail;
     struct aml_stream_out           *stStream;
-    void                            *pPostMixer;
     struct audioCfg                 stCfg;
     enum aml_mmap_audio_status_t    status;
     bool                            bBufferReady;
     bool                            bCallbackEnable;
+    bool                            bLowLatency;
 
     bool                            bMute;
     bool                            bUseHwmixer;
     pthread_mutex_t                 statusMutex;
+
+    void                            *pPostMixer;
+    int                             s32PostMixPortId;
+    void                            *pEncodeMixer;
+    int                             s32EncodeMixPortId;
 } aml_mmap_audio_client_st;
 
 
@@ -126,8 +131,11 @@ static int mmap_audio_init_info_hw(struct audio_mmap_buffer_info *info,
                                    aml_mmap_audio_manager_st* pstMmapManager,
                                    aml_mmap_audio_param_st* pstParam,
                                    int client_id);
+static int mmap_audio_enable_post_mix(struct aml_stream_out *out, bool enable);
 
-static void *outMmapThread(void *pArg) {
+
+static void *outMmapThread(void *pArg)
+{
     aml_mmap_audio_manager_st   *pstManager = (aml_mmap_audio_manager_st *)pArg;
     struct aml_audio_device     *adev = (struct aml_audio_device *)adev_get_handle();
     struct audio_virtual_buf    *pstVirtualBuffer = NULL;
@@ -135,6 +143,7 @@ static void *outMmapThread(void *pArg) {
     size_t                      uxTempBufferLen = 0;
     size_t                      uxReqBufBytes = 0;
     int                         s32ProcessBytes = 0;
+    int                         s32ProcessFrames = 0;
     aml_mmap_thread_param_st    *pstThread = NULL;
     unsigned int                u32BurstSizeByte = 0;
     struct audioCfg             stNewCfg  = {0};
@@ -173,22 +182,26 @@ static void *outMmapThread(void *pArg) {
     while (false == pstThread->bExitThread) {
         if (!mmap_audio_writer_should_standby(pstManager)) {
             if (true == pstThread->bStopPlay) {
-                int64_t s64StartTimeUs = aml_gettime();
-                int delay_ms = 0;
-                int sleep_ms = 0;
 
-                if (pstThread->s64StopTimeUs > 0 && s64StartTimeUs > pstThread->s64StopTimeUs) {
-                    delay_ms = (s64StartTimeUs - pstThread->s64StopTimeUs) / 1000;
-                    if (delay_ms < 0) {
-                        delay_ms = 0;
+                // Only ms12 app buffer require an underrun signal.
+                if (!get_ms12_expand_sys_mixer_enable()) {
+                    int64_t s64StartTimeUs = aml_gettime();
+                    int delay_ms = 0;
+                    int sleep_ms = 0;
+
+                    if (pstThread->s64StopTimeUs > 0 && s64StartTimeUs > pstThread->s64StopTimeUs) {
+                        delay_ms = (s64StartTimeUs - pstThread->s64StopTimeUs) / 1000;
+                        if (delay_ms < 0) {
+                            delay_ms = 0;
+                        }
                     }
+                    if (delay_ms < 26) {
+                        sleep_ms = 26 - delay_ms;
+                        AM_LOGI("sleep %d ms to wait ms12 app buffer underrun", sleep_ms);
+                        aml_audio_sleep(delay_ms * 1000);
+                    }
+                    pstThread->s64StopTimeUs = 0;
                 }
-                if (delay_ms < 26) {
-                    sleep_ms = 26 - delay_ms;
-                    AM_LOGI("sleep %d ms to wait ms12 app buffer underrun", sleep_ms);
-                    aml_audio_sleep(delay_ms * 1000);
-                }
-                pstThread->s64StopTimeUs = 0;
 
                 if (pstVirtualBuffer) {
                     audio_virtual_buf_reset(pstVirtualBuffer);
@@ -203,36 +216,38 @@ static void *outMmapThread(void *pArg) {
             }
 
             // data process
-            mmap_audio_process_data(pstManager, pstManager->s32WriteSizeFrame);
+            s32ProcessFrames = mmap_audio_process_data(pstManager, pstManager->s32WriteSizeFrame);
 
-            if (mmap_audio_prepare_merge(pstManager, &stNewCfg) != 0) {
-                AM_LOGE("mmap_audio_prepare_merge fail");
-                continue;
-            }
-            bConfigUpdate = false;
-            if (memcmp(&stCurrCfg, &stNewCfg, sizeof(stNewCfg))) {
-                AM_LOGI("channelMask update 0x%x -> 0x%x", stCurrCfg.channelMask, stNewCfg.channelMask);
-                memcpy(&stCurrCfg, &stNewCfg, sizeof(stNewCfg));
-                bConfigUpdate = true;
-            }
+            if (s32ProcessFrames > 0) {
+                if (mmap_audio_prepare_merge(pstManager, &stNewCfg) != 0) {
+                    AM_LOGE("mmap_audio_prepare_merge fail");
+                    continue;
+                }
+                bConfigUpdate = false;
+                if (memcmp(&stCurrCfg, &stNewCfg, sizeof(stNewCfg))) {
+                    AM_LOGI("channelMask update 0x%x -> 0x%x", stCurrCfg.channelMask, stNewCfg.channelMask);
+                    memcpy(&stCurrCfg, &stNewCfg, sizeof(stNewCfg));
+                    bConfigUpdate = true;
+                }
 
-            uxReqBufBytes = pstManager->s32WriteSizeFrame * stNewCfg.frame_size;
-            ret = aml_audio_check_and_realloc((void **)&pu8TempBufferAddr, &uxTempBufferLen, uxReqBufBytes);
-            if ((ret != 0) || (pu8TempBufferAddr == NULL)) {
-                AM_LOGE("allocate aaudio_buf(%zu bytes) failed", uxReqBufBytes);
-                continue;
-            }
-            s32ProcessBytes = mmap_audio_merge_data(pstManager, &stCurrCfg, pu8TempBufferAddr, uxTempBufferLen);
+                uxReqBufBytes = pstManager->s32WriteSizeFrame * stNewCfg.frame_size;
+                ret = aml_audio_check_and_realloc((void **)&pu8TempBufferAddr, &uxTempBufferLen, uxReqBufBytes);
+                if ((ret != 0) || (pu8TempBufferAddr == NULL)) {
+                    AM_LOGE("allocate aaudio_buf(%zu bytes) failed", uxReqBufBytes);
+                    continue;
+                }
+                s32ProcessBytes = mmap_audio_merge_data(pstManager, &stCurrCfg, pu8TempBufferAddr, uxTempBufferLen);
 
-            // data writing, only support ms12
-            // for non-dolby, mmap audio is read by submix directly.
-            if (s32ProcessBytes > 0 && pstManager->bMs12) {
-                size_t used_bytes = 0;
-                dolby_ms12_multi_app_process(ms12, \
-                    pu8TempBufferAddr, s32ProcessBytes, &used_bytes, &stCurrCfg, bConfigUpdate);
+                // data writing, only support ms12
+                // for non-dolby, mmap audio is read by submix directly.
+                if (s32ProcessBytes > 0 && pstManager->bMs12) {
+                    size_t used_bytes = 0;
+                    dolby_ms12_multi_app_process(ms12, \
+                        pu8TempBufferAddr, s32ProcessBytes, &used_bytes, &stCurrCfg, bConfigUpdate);
 
-                if (used_bytes != s32ProcessBytes) {
-                    AM_LOGW("ms12 only consume %zu, input %d", used_bytes, s32ProcessBytes);
+                    if (used_bytes != s32ProcessBytes) {
+                        AM_LOGW("ms12 only consume %zu, input %d", used_bytes, s32ProcessBytes);
+                    }
                 }
             }
 
@@ -309,35 +324,26 @@ static int outMmapStart(const struct audio_stream_out *stream)
 
 static int outMmapStop(const struct audio_stream_out *stream)
 {
-    AM_LOGI("stream:%p", stream);
     struct aml_stream_out    *out = (struct aml_stream_out *) stream;
     aml_mmap_audio_param_st  *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
-    void *mmap_audio_manager = out->mmap_audio_manager;
-    int mmap_audio_client_id = out->mmap_audio_client_id;
+    aml_mmap_audio_manager_st *pstManager = out->mmap_audio_manager;
+    int client_id = out->mmap_audio_client_id;
 
-    if (mmap_audio_stop_client(mmap_audio_manager, mmap_audio_client_id) != 0) {
-        AM_LOGE("mmap_audio_stop_client failed(client_id %d)", mmap_audio_client_id);
+    AM_LOGI("stream:%p", stream);
+    if (mmap_audio_stop_client(pstManager, client_id) != 0) {
+        AM_LOGE("mmap_audio_stop_client failed(client_id %d)", client_id);
         return -ENOSYS;
     }
 
     /*
-     * sleep some time, to make sure the read thread read all the data
-     * currently, nts aaudio server buffer is about 16ms(minus 1ms for system jitter)
+     * when s64BufferEmptyNs > 0, means aaudio buffer still has valid data.
+     * sleep some time to consume data.
     */
-    if (pstParam->time_nanoseconds > 0) {
-        pstParam->s64BufferEmptyNs = pstParam->time_nanoseconds + 15 * 1000 * 1000;
+    if (pstParam->s64BufferEmptyNs > 0) {
         aml_audio_sleep(8 * 1000);
     } else {
         pstParam->s64BufferEmptyNs = 0;
     }
-    /*
-    if (mmap_audio_stop_client_complete(mmap_audio_manager, mmap_audio_client_id) != 0) {
-        AM_LOGE("mmap_audio_stop_client failed(client_id %d)", mmap_audio_client_id);
-        return -ENOSYS;
-    }
-    memset(pstParam->pu8MmapAddr, 0, pstParam->u32BufferSize);
-    pstParam->u32FramePosition = 0;
-    */
     AM_LOGI("--stream:%p", stream);
     return 0;
 }
@@ -621,6 +627,9 @@ static int outMmapGetPosition(const struct audio_stream_out *stream,
         int ret = 0;
         struct timespec timestamp = {0, 0};
         uint64_t frames = 0;
+        void *pMixer = NULL;
+        int mixPortId = 0;
+
         /* get client */
         aml_mmap_audio_manager_st   *pstMmapManager = out->mmap_audio_manager;
         aml_mmap_audio_client_st *pstMmapClient = NULL;
@@ -629,9 +638,11 @@ static int outMmapGetPosition(const struct audio_stream_out *stream,
             AM_LOGW("no mmap client");
             return -1;
         }
+        pMixer = pstMmapClient->pPostMixer;
+        mixPortId = pstMmapClient->s32PostMixPortId;
+
         /* get hw ptr from fastmixer */
-        ret = aml_fast_mixer_inport_get_position(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId,
-                                                 &frames, &timestamp);
+        ret = aml_fast_mixer_inport_get_position(pMixer, mixPortId, &frames, &timestamp);
         if (ret < 0) {
             AM_LOGE("aml_fast_mixer_inport_get_position err: %d", ret);
             return ret;
@@ -683,8 +694,6 @@ int outMmapInit(struct aml_stream_out *out)
 {
     AM_LOGI("stream:%p", out);
     int                         ret = 0;
-    int                         write_size_frame = 0;
-    int                         buffer_burst_num = 0;
     aml_mmap_audio_param_st     *pstParam = NULL;
     struct aml_audio_device     *adev = (struct aml_audio_device *)adev_get_handle();
     aml_mmap_audio_manager_st   *pstMmapManager = NULL;
@@ -703,8 +712,6 @@ int outMmapInit(struct aml_stream_out *out)
     out->stream.stop = outMmapStop;
     out->stream.create_mmap_buffer = outMmapCreateBuffer;
     out->stream.get_mmap_position = outMmapGetPosition;
-
-    mmap_audio_get_burst_info(pstMmapManager, &write_size_frame, &buffer_burst_num);
 
     if (out->pstMmapAudioParam) {
        AM_LOGW("already init, can't again init");
@@ -735,16 +742,17 @@ int outMmapDeInit(struct aml_stream_out *out)
     R_CHECK_POINTER_LEGAL(-1, pstMmapManager, "");
 
     mmap_audio_unregister_client(pstMmapManager, out->mmap_audio_client_id);
-    mmap_audio_enable_post_mix(pstMmapManager, out->mmap_audio_client_id, adev->hal_post_mixer, false);
     mmap_audio_free_buffer(pstMmapManager, pstParam);
 
     aml_audio_free(pstParam);
     out->pstMmapAudioParam = NULL;
+    out->mmap_audio_client_id = -1;
     return 0;
 }
 
 // set stream volume
-int outMmapSetVolume(struct aml_stream_out *out, float volume) {
+int outMmapSetVolume(struct aml_stream_out *out, float volume)
+{
     if (!out) {
         AM_LOGE("stream is NULL!");
         return -1;
@@ -759,12 +767,16 @@ int outMmapSetVolume(struct aml_stream_out *out, float volume) {
     R_CHECK_POINTER_LEGAL(-1, pstParam, "can not set volume because uninitialized");
     R_CHECK_POINTER_LEGAL(-1, pstMmapManager, "");
     int ret = -1;
+    void *pMixer = NULL;
+    int mixPortId = 0;
 
     pthread_mutex_lock(&pstMmapManager->mutex);
     pstMmapClient = pstMmapManager->pstClientList[out->mmap_audio_client_id];
 
     if (pstMmapClient && pstParam->fastMixType == AML_FAST_MIX_TYPE_HW_NOIRQ) {
-        aml_fast_mixer_inport_set_volume(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId, volume);
+        pMixer = pstMmapClient->pPostMixer;
+        mixPortId = pstMmapClient->s32PostMixPortId;
+        aml_fast_mixer_inport_set_volume(pMixer, mixPortId, volume);
     } else {
         // nothing to do when sw mix
         // mmap_audio_process_client_data will process volume with out->volume_l
@@ -935,8 +947,11 @@ int mmap_audio_register_client(void *pstManager, struct aml_stream_out *aml_out)
     pstMmapClient->status = MMAP_INIT;
     pstMmapClient->bBufferReady = false;
     pstMmapClient->bCallbackEnable = false;
+    pstMmapClient->bLowLatency = false;
     pstMmapClient->pPostMixer = NULL;
     pstMmapClient->s32PostMixPortId = -1;
+    pstMmapClient->pEncodeMixer = NULL;
+    pstMmapClient->s32EncodeMixPortId = -1;
     pstMmapClient->bUseHwmixer = false;
     pstMmapManager->pstClientList[index] = pstMmapClient;
     aml_out->mmap_audio_manager = pstMmapManager;
@@ -951,6 +966,8 @@ int mmap_audio_register_client(void *pstManager, struct aml_stream_out *aml_out)
 
 void mmap_audio_unregister_client(void *pstManager, int client_id)
 {
+    void *pMixer = NULL;
+    struct aml_stream_out *out = NULL;
     aml_mmap_audio_manager_st *pstMmapManager = pstManager;
     aml_mmap_audio_client_st *pstMmapClient = NULL;
     if (pstManager == NULL || client_id < 0 || client_id >= AML_MMAP_AUDIO_CLIENT_MAX_NUM) {
@@ -958,13 +975,15 @@ void mmap_audio_unregister_client(void *pstManager, int client_id)
         return;
     }
 
-    pthread_mutex_lock(&pstMmapManager->mutex);
     pstMmapClient = pstMmapManager->pstClientList[client_id];
     if (pstMmapClient == NULL) {
         AM_LOGE("client_id %d has been release !", client_id);
-        pthread_mutex_unlock(&pstMmapManager->mutex);
         return;
     }
+    out = pstMmapClient->stStream;
+    mmap_audio_enable_post_mix(out, false);
+
+    pthread_mutex_lock(&pstMmapManager->mutex);
     pstMmapManager->pstClientList[client_id] = NULL;
     pthread_mutex_unlock(&pstMmapManager->mutex);
 
@@ -984,6 +1003,8 @@ int mmap_audio_start_client(void *pstManager, int client_id)
     aml_mmap_audio_manager_st *pstMmapManager = pstManager;
     aml_mmap_audio_client_st *pstMmapClient = NULL;
     int retry_count = 8;
+    void *pMixer = NULL;
+    int mixPortId = 0;
 
     if (pstManager == NULL || client_id < 0 || client_id >= AML_MMAP_AUDIO_CLIENT_MAX_NUM) {
         AM_LOGE("invalid param : pstManager %p, client_id %d", pstManager, client_id);
@@ -1013,11 +1034,13 @@ int mmap_audio_start_client(void *pstManager, int client_id)
 
     if (pstMmapClient->s32PostMixPortId >= 0) {
         retry_count = 5;
-        aml_fast_mixer_inport_send_message(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId, AML_FAST_MIXER_MSG_RESUME);
+        pMixer = pstMmapClient->pPostMixer;
+        mixPortId = pstMmapClient->s32PostMixPortId;
+        aml_fast_mixer_inport_send_message(pMixer, mixPortId, AML_FAST_MIXER_MSG_RESUME);
 
         if (pstMmapClient->bCallbackEnable && pstMmapManager->bMs12) {
             // waiting alsa running stable
-            while (!aml_fast_mixer_output_is_stable(pstMmapClient->pPostMixer)) {
+            while (!aml_fast_mixer_output_is_stable(pMixer)) {
                 AM_LOGI("id %d, waiting alsa run stably", pstMmapClient->s32AllocId);
                 usleep(6 * 1000);
                 retry_count--;
@@ -1027,6 +1050,11 @@ int mmap_audio_start_client(void *pstManager, int client_id)
             }
         }
     }
+    if (pstMmapClient->s32EncodeMixPortId >= 0) {
+        pMixer = pstMmapClient->pEncodeMixer;
+        mixPortId = pstMmapClient->s32EncodeMixPortId;
+        ms12_expand_sys_mix_inport_send_msg(pMixer, mixPortId, AML_FAST_MIXER_MSG_RESUME);
+    }
 
     pthread_mutex_lock(&pstMmapClient->statusMutex);
     pstMmapClient->status = MMAP_START;
@@ -1034,10 +1062,67 @@ int mmap_audio_start_client(void *pstManager, int client_id)
     return 0;
 }
 
+static void mmap_audio_update_buffer_empty_ns(aml_mmap_audio_client_st *pstMmapClient, int remaining_frames)
+{
+    int sample_rate = 0;
+    int client_id = 0;
+    int64_t delay_time_ns = 0;
+    int64_t curr_time_ns = 0;
+    int64_t buffer_empty_ns = -1;
+    struct timespec timestamp;
+    struct aml_stream_out *out = NULL;
+    aml_mmap_audio_param_st *pstParam = NULL;
+
+    if (pstMmapClient == NULL || pstMmapClient->stStream == NULL) {
+        return;
+    }
+    out = pstMmapClient->stStream;
+    client_id = pstMmapClient->s32AllocId;
+    pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
+    sample_rate = out->hal_rate;
+
+    clock_gettime(CLOCK_MONOTONIC, &timestamp);
+    curr_time_ns = (long long)timestamp.tv_sec * NSEC_PER_SEC + (long long)timestamp.tv_nsec;
+
+    if (remaining_frames >= 0) {
+        if (remaining_frames > 1536) {
+            ALOGI("%s remaining_frames %d too large, truncate to 1536", __func__, remaining_frames);
+            remaining_frames = 1536;
+        }
+        if (sample_rate <= 0) {
+            ALOGW("%s : invalid sample_rate %d, use default 48000", __func__, sample_rate);
+            sample_rate = 48000;
+        }
+        delay_time_ns = remaining_frames * 1000LL * 1000000LL / sample_rate;
+        buffer_empty_ns = curr_time_ns + delay_time_ns + 2 * 1000000LL; // 2ms for schedule jitter
+    }
+
+    /*
+     * sleep some time, to make sure the read thread read all the data
+     * currently, nts aaudio server buffer is about 16ms(minus 1ms for system jitter)
+    */
+    if (pstParam->time_nanoseconds > 0) {
+        if (buffer_empty_ns > 0) {
+            pstParam->s64BufferEmptyNs = buffer_empty_ns;
+        } else {
+            pstParam->s64BufferEmptyNs = pstParam->time_nanoseconds + 15 * 1000 * 1000;
+        }
+        ALOGD("%s : client_id %d, delay time_us %"PRId64"", __func__, \
+            client_id, (pstParam->s64BufferEmptyNs - curr_time_ns) /  1000LL);
+    } else {
+        pstParam->s64BufferEmptyNs = 0;
+    }
+}
+
 int mmap_audio_stop_client(void *pstManager, int client_id)
 {
     aml_mmap_audio_manager_st *pstMmapManager = pstManager;
     aml_mmap_audio_client_st *pstMmapClient = NULL;
+    struct aml_stream_out *out = NULL;
+    aml_mmap_audio_param_st *pstParam = NULL;
+    void *pMixer = NULL;
+    int mixPortId = 0;
+    int avail_frames = -1;
 
     if (pstMmapManager == NULL || client_id < 0 || client_id >= AML_MMAP_AUDIO_CLIENT_MAX_NUM) {
         AM_LOGE("invalid param : pstManager %p, client_id %d", pstMmapManager, client_id);
@@ -1049,12 +1134,24 @@ int mmap_audio_stop_client(void *pstManager, int client_id)
         return -ENODATA;
     }
 
-    struct aml_stream_out *out = pstMmapClient->stStream;
-    aml_mmap_audio_param_st *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
+    out = pstMmapClient->stStream;
+    pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
     /* send message stop when AML_FAST_MIX_TYPE_HW_NOIRQ */
     if (pstParam->fastMixType == AML_FAST_MIX_TYPE_HW_NOIRQ && pstMmapClient->s32PostMixPortId >= 0) {
-        aml_fast_mixer_inport_send_message(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId, AML_FAST_MIXER_MSG_STOP);
+        pMixer = pstMmapClient->pPostMixer;
+        mixPortId = pstMmapClient->s32PostMixPortId;
+        aml_fast_mixer_inport_send_message(pMixer, mixPortId, AML_FAST_MIXER_MSG_STOP);
     }
+
+    if (pstMmapClient->s32EncodeMixPortId >= 0) {
+        pMixer = pstMmapClient->pEncodeMixer;
+        mixPortId = pstMmapClient->s32EncodeMixPortId;
+        avail_frames = ms12_expand_sys_mix_inport_avail_frames(pMixer, mixPortId);
+        ALOGI("%s : EncodeMixPort avail frames %d", __func__, avail_frames);
+    }
+
+    // update the s64BufferEmptyNs info
+    mmap_audio_update_buffer_empty_ns(pstMmapClient, avail_frames);
 
     pthread_mutex_lock(&pstMmapClient->statusMutex);
     if (pstMmapClient->status != MMAP_START_DONE) {
@@ -1067,33 +1164,6 @@ int mmap_audio_stop_client(void *pstManager, int client_id)
     AM_LOGI("stream %p, client id %d, stop",  pstMmapClient->stStream, client_id);
     return 0;
 }
-
-int mmap_audio_stop_client_complete(void *pstManager, int client_id)
-{
-    aml_mmap_audio_manager_st *pstMmapManager = pstManager;
-    aml_mmap_audio_client_st *pstMmapClient = NULL;
-
-    if (pstMmapManager == NULL || client_id < 0 || client_id >= AML_MMAP_AUDIO_CLIENT_MAX_NUM) {
-        AM_LOGE("invalid param : pstManager %p, client_id %d", pstMmapManager, client_id);
-        return -1;
-    }
-    pstMmapClient = pstMmapManager->pstClientList[client_id];
-    if (pstMmapClient == NULL) {
-        AM_LOGW("no mmap client");
-        return -ENODATA;
-    }
-    pthread_mutex_lock(&pstMmapClient->statusMutex);
-    if (pstMmapClient->status != MMAP_STOP) {
-        AM_LOGW("not in stop status mmap status is %d !",pstMmapClient->status);
-        pthread_mutex_unlock(&pstMmapClient->statusMutex);
-        return -ENODATA;
-    }
-    pstMmapClient->status = MMAP_STOP_DONE;
-    pthread_mutex_unlock(&pstMmapClient->statusMutex);
-    AM_LOGI("stream %p, client id %d, stop_done",  pstMmapClient->stStream, client_id);
-    return 0;
-}
-
 
 static bool inline mmap_audio_client_is_active(aml_mmap_audio_client_st *pstMmapClient)
 {
@@ -1148,6 +1218,8 @@ static int mmap_audio_init_info_hw(struct audio_mmap_buffer_info *info,
     aml_mmap_audio_manager_st *pstManager = pstMmapManager;
     aml_mmap_audio_client_st *pstMmapClient = NULL;
     struct pcm *temp_pcm = NULL;
+    void *pMixer = NULL;
+    int mixPortId = 0;
 
     if (pstManager == NULL || client_id < 0 || client_id >= AML_MMAP_AUDIO_CLIENT_MAX_NUM) {
         AM_LOGE("invalid param : pstManager %p, client_id %d", pstManager, client_id);
@@ -1159,8 +1231,11 @@ static int mmap_audio_init_info_hw(struct audio_mmap_buffer_info *info,
         AM_LOGW("no mmap client");
         return -ENODATA;
     }
+    pMixer = pstMmapClient->pPostMixer;
+    mixPortId = pstMmapClient->s32PostMixPortId;
+
     /* get basic info from fastmixer */
-    ret = aml_fast_mixer_inport_get_pcm_info(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId,
+    ret = aml_fast_mixer_inport_get_pcm_info(pMixer, mixPortId,
                                              temp_pcm, &pstParam->stHwMixerPcmCfg);
     if (ret < 0) {
         AM_LOGE("aml_fast_mixer_inport_get_pcm_info error = %d", ret);
@@ -1173,7 +1248,7 @@ static int mmap_audio_init_info_hw(struct audio_mmap_buffer_info *info,
     fast_pcm_data.pcm_areas = temp_pcm_areas;
 
     /* call hwmixer pcm mmap begin for get addr */
-    ret = aml_fast_mixer_inport_pcm_func(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId,
+    ret = aml_fast_mixer_inport_pcm_func(pMixer, mixPortId,
                                          AML_FAST_MIXER_PCM_MMAP_BEGIN, &fast_pcm_data);
     if (ret < 0) {
         AM_LOGE("AML_FAST_MIXER_PCM_MMAP_BEGIN error");
@@ -1182,14 +1257,12 @@ static int mmap_audio_init_info_hw(struct audio_mmap_buffer_info *info,
 
     /* update addr and fd */
     pstParam->pu8MmapAddr = (unsigned char *)fast_pcm_data.pcm_areas;
-    int pcm_fd = aml_fast_mixer_inport_pcm_func(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId,
+    int pcm_fd = aml_fast_mixer_inport_pcm_func(pMixer, mixPortId,
                                                 AML_FAST_MIXER_PCM_GET_POLL_FD, NULL);
 
     /* update buffer size */
-    int buf_frames = aml_fast_mixer_inport_pcm_func(pstMmapClient->pPostMixer,
-                                                             pstMmapClient->s32PostMixPortId,
-                                                             AML_FAST_MIXER_PCM_GET_BUFFER_SIZE,
-                                                             NULL);
+    int buf_frames = aml_fast_mixer_inport_pcm_func(pMixer, mixPortId,
+                                               AML_FAST_MIXER_PCM_GET_BUFFER_SIZE, NULL);
 
     if (buf_frames < 0) {
         AM_LOGE("%s get buffer frames failed, ret = %d", __func__, buf_frames);
@@ -1198,8 +1271,7 @@ static int mmap_audio_init_info_hw(struct audio_mmap_buffer_info *info,
         return -1;
     } else {
         fast_pcm_data.frames = (unsigned int)buf_frames;
-        pstParam->u32BufferSize = aml_fast_mixer_inport_pcm_func(pstMmapClient->pPostMixer,
-                                                                 pstMmapClient->s32PostMixPortId,
+        pstParam->u32BufferSize = aml_fast_mixer_inport_pcm_func(pMixer, mixPortId,
                                                                  AML_FAST_MIXER_PCM_FRAMES_TO_BYTES,
                                                                  &fast_pcm_data);
         if (pstParam->u32BufferSize == 0 && buf_frames > 0) {
@@ -1218,7 +1290,7 @@ static int mmap_audio_init_info_hw(struct audio_mmap_buffer_info *info,
     /* call hwmixer pcm mmap commit for sync ptr */
     memset(info->shared_memory_address, 0, buf_frames);
     fast_pcm_data.frames = info->burst_size_frames;
-    ret = aml_fast_mixer_inport_pcm_func(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId,
+    ret = aml_fast_mixer_inport_pcm_func(pMixer, mixPortId,
                                          AML_FAST_MIXER_PCM_MMAP_COMMIT, &fast_pcm_data);
     if (ret < 0) {
         AM_LOGE("AML_FAST_MIXER_PCM_MMAP_COMMIT error");
@@ -1249,7 +1321,7 @@ static bool mmap_audio_get_buffer_ready(void *pstManager, int client_id)
 
 static int mmap_audio_process_client_data(aml_mmap_audio_manager_st *pstMmapManager, aml_mmap_audio_client_st *pstMmapClient, int frames)
 {
-    if (pstMmapClient == NULL || frames <= 0) {
+    if (pstMmapManager == NULL || pstMmapClient == NULL || frames <= 0) {
         return -1;
     }
     int                      ret = 0;
@@ -1263,7 +1335,8 @@ static int mmap_audio_process_client_data(aml_mmap_audio_manager_st *pstMmapMana
     struct timespec          timestamp;
     char                     aaudio_name[64];
     int64_t                  last_time_ns = pstParam->time_nanoseconds;
-
+    void                     *pMixer = NULL;
+    int                      mixPortId = 0;
 
     if (!mmap_audio_client_is_active(pstMmapClient)) {
         pstMmapClient->u32BytesAvail = 0;
@@ -1354,6 +1427,34 @@ static int mmap_audio_process_client_data(aml_mmap_audio_manager_st *pstMmapMana
         }
     }
 
+    if (pstMmapClient->s32PostMixPortId >= 0 || pstMmapClient->s32EncodeMixPortId >= 0) {
+        int written_byte = 0;
+
+        if (pstMmapClient->s32EncodeMixPortId >= 0) {
+            pMixer = pstMmapClient->pEncodeMixer;
+            mixPortId = pstMmapClient->s32EncodeMixPortId;
+            written_byte = ms12_expand_sys_mix_inport_write(pMixer, mixPortId, pu8TempBufferAddr, u32BurstSizeByte);
+            ret_frames = 0;
+        }
+        if (pstMmapClient->s32PostMixPortId >= 0) {
+            if (!pstMmapClient->bCallbackEnable) {
+                pMixer = pstMmapClient->pPostMixer;
+                mixPortId = pstMmapClient->s32PostMixPortId;
+                written_byte = aml_fast_mixer_inport_write(pMixer, mixPortId, pu8TempBufferAddr, u32BurstSizeByte);
+                ret_frames = 0;
+            } else {
+                // callback will call this function, require a non-zero ret_frames
+                written_byte = u32BurstSizeByte;
+            }
+        }
+        if (written_byte != u32BurstSizeByte) {
+            AM_LOGW("written %zu, input %d, low latency %d", written_byte, u32BurstSizeByte, pstMmapClient->bLowLatency);
+        }
+
+        pstMmapClient->u32BytesAvail = 0;
+        pstMmapClient->u32FramesAvail = 0;
+    }
+
     // NTS AUDIO-AGGRPLAYDELAY
     // All ui audio data should be played and stop-start latency still be short.
     pthread_mutex_lock(&pstMmapClient->statusMutex);
@@ -1366,21 +1467,19 @@ static int mmap_audio_process_client_data(aml_mmap_audio_manager_st *pstMmapMana
             pstParam->s64BufferEmptyNs = 0;
 
             if (pstMmapClient->s32PostMixPortId >= 0) {
-                aml_fast_mixer_inport_send_message(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId, AML_FAST_MIXER_MSG_STOP);
+                pMixer = pstMmapClient->pPostMixer;
+                mixPortId = pstMmapClient->s32PostMixPortId;
+                aml_fast_mixer_inport_send_message(pMixer, mixPortId, AML_FAST_MIXER_MSG_STOP);
+            }
+            if (pstMmapClient->s32EncodeMixPortId >= 0) {
+                pMixer = pstMmapClient->pEncodeMixer;
+                mixPortId = pstMmapClient->s32EncodeMixPortId;
+                ms12_expand_sys_mix_inport_send_msg(pMixer, mixPortId, AML_FAST_MIXER_MSG_STOP);
             }
             AM_LOGI("stream %p, client id %d, stop_done", out, pstMmapClient->s32AllocId);
         }
     }
     pthread_mutex_unlock(&pstMmapClient->statusMutex);
-
-    if (pstMmapClient->s32PostMixPortId >= 0) {
-        if (!pstMmapClient->bCallbackEnable) {
-            aml_fast_mixer_inport_write(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId, pu8TempBufferAddr, u32BurstSizeByte);
-            ret_frames = 0;
-        }
-        pstMmapClient->u32BytesAvail = 0;
-        pstMmapClient->u32FramesAvail = 0;
-    }
 
     if (out->dev->debug_flag || get_debug_value(AML_DEBUG_AUDIOHAL_FAST_MIXER)) {
         int buffer_frames = pstParam->u32BufferSize/pstParam->u32FrameSize;
@@ -1404,6 +1503,7 @@ int mmap_audio_process_data(void *pstManager, int frames)
     }
 
     pstMmapManager->u32ProcessFrames = 0;
+    pthread_mutex_lock(&pstMmapManager->mutex);
     for (client_id = 0; client_id < AML_MMAP_AUDIO_CLIENT_MAX_NUM; client_id++) {
         pstMmapClient = pstMmapManager->pstClientList[client_id];
         if (pstMmapClient && pstMmapClient->stStream) {
@@ -1419,6 +1519,7 @@ int mmap_audio_process_data(void *pstManager, int frames)
             }
         }
     }
+    pthread_mutex_unlock(&pstMmapManager->mutex);
     return ret_frames;
 }
 
@@ -1430,6 +1531,7 @@ int mmap_audio_prepare_merge(void *pstManager, struct audioCfg *pstMergeCfg)
     struct audioCfg *pstClientCfg = NULL;
     uint32_t in_max_ch_count = 1;
     audio_channel_mask_t in_max_ch_mask = AUDIO_CHANNEL_OUT_MONO;
+    audio_format_t in_format = AUDIO_FORMAT_PCM_16_BIT;
     aml_mmap_audio_client_st *pstMmapClient = NULL;
     aml_pcm_mixing_st         *pstMultichMixer = NULL;
     aml_mmap_audio_manager_st *pstMmapManager = pstManager;
@@ -1438,6 +1540,7 @@ int mmap_audio_prepare_merge(void *pstManager, struct audioCfg *pstMergeCfg)
         return -1;
     }
 
+    pthread_mutex_lock(&pstMmapManager->mutex);
     for (client_id = 0; client_id < AML_MMAP_AUDIO_CLIENT_MAX_NUM; client_id++) {
         pstMmapClient = pstMmapManager->pstClientList[client_id];
         if (pstMmapClient == NULL || pstMmapClient->bCallbackEnable) {
@@ -1446,11 +1549,13 @@ int mmap_audio_prepare_merge(void *pstManager, struct audioCfg *pstMergeCfg)
         }
         pstClientCfg = &pstMmapClient->stCfg;
         sampleRate = pstClientCfg->sampleRate;
+        in_format = pstClientCfg->format;
         if (pstClientCfg->channelCnt > in_max_ch_count) {
             in_max_ch_count = pstClientCfg->channelCnt;
             in_max_ch_mask = pstClientCfg->channelMask;
         }
     }
+    pthread_mutex_unlock(&pstMmapManager->mutex);
 
     if (pstClientCfg == NULL) {
         AM_LOGW("can not find an active client");
@@ -1460,8 +1565,8 @@ int mmap_audio_prepare_merge(void *pstManager, struct audioCfg *pstMergeCfg)
     pstMergeCfg->sampleRate = 48000;
     pstMergeCfg->channelCnt = in_max_ch_count;
     pstMergeCfg->channelMask = in_max_ch_mask;
-    pstMergeCfg->format = pstClientCfg->format;
-    pstMergeCfg->frame_size = audio_bytes_per_frame(pstMergeCfg->channelCnt, pstMergeCfg->format);
+    pstMergeCfg->format = in_format;
+    pstMergeCfg->frame_size = audio_bytes_per_frame(in_max_ch_count, in_format);
     return 0;
 }
 
@@ -1536,8 +1641,15 @@ int mmap_audio_merge_data(void *pstManager, const struct audioCfg *pstMergeCfg, 
     void *data_ptr = NULL;
     uint32_t data_size = 0;
     uint32_t u32CopyBytes = 0;
+    aml_mmap_audio_manager_st *pstMmapManager = pstManager;
 
+    if (pstMmapManager == NULL) {
+        return 0;
+    }
+    pthread_mutex_lock(&pstMmapManager->mutex);
     data_size = _mmap_audio_merge_data(pstManager, pstMergeCfg, &data_ptr);
+    pthread_mutex_unlock(&pstMmapManager->mutex);
+
     if (data_size <= 0) {
         return 0;
     }
@@ -1556,8 +1668,15 @@ int mmap_audio_merge_data_to_rbuffer(void *pstManager, const struct audioCfg *ps
     void *data_ptr = NULL;
     uint32_t data_size = 0;
     uint32_t u32CopyBytes = 0;
+    aml_mmap_audio_manager_st *pstMmapManager = pstManager;
 
+    if (pstMmapManager == NULL) {
+        return 0;
+    }
+    pthread_mutex_lock(&pstMmapManager->mutex);
     data_size = _mmap_audio_merge_data(pstManager, pstMergeCfg, &data_ptr);
+    pthread_mutex_unlock(&pstMmapManager->mutex);
+
     if (data_size <= 0) {
         return 0;
     }
@@ -1568,6 +1687,7 @@ int mmap_audio_merge_data_to_rbuffer(void *pstManager, const struct audioCfg *ps
 
 bool mmap_audio_has_active_client(void *pstManager)
 {
+    bool active = false;
     int client_id = 0;
     aml_mmap_audio_client_st *pstMmapClient = NULL;
     aml_mmap_audio_manager_st *pstMmapManager = pstManager;
@@ -1580,13 +1700,13 @@ bool mmap_audio_has_active_client(void *pstManager)
         pstMmapClient = pstMmapManager->pstClientList[client_id];
         if (pstMmapClient && pstMmapClient->stStream) {
             if (mmap_audio_client_is_active(pstMmapClient)) {
-                pthread_mutex_unlock(&pstMmapManager->mutex);
-                return true;
+                active = true;
+                break;
             }
         }
     }
     pthread_mutex_unlock(&pstMmapManager->mutex);
-    return false;
+    return active;
 }
 
 bool mmap_audio_writer_should_standby(void *pstManager)
@@ -1616,47 +1736,11 @@ bool mmap_audio_writer_should_standby(void *pstManager)
     return standby;
 }
 
-int mmap_audio_max_client_num()
-{
-    return AML_MMAP_AUDIO_CLIENT_MAX_NUM;
-}
-
-
-int mmap_audio_read_client_data(void *pstManager, int client_id, uint8_t *pu8DataBuf, uint32_t u32BufBytes)
-{
-    int ret = 0;
-    uint32_t u32CopyBytes = 0;
-    aml_mmap_audio_client_st *pstMmapClient = NULL;
-    aml_mmap_audio_manager_st *pstMmapManager = pstManager;
-    uint32_t u32ProcessFrames = 0;
-
-    if (pstMmapManager == NULL) {
-        return -1;
-    }
-    if (client_id < 0 || client_id >= AML_MMAP_AUDIO_CLIENT_MAX_NUM) {
-        AM_LOGE("invalid client_id %d", client_id);
-        return -1;
-    }
-    pstMmapClient = pstMmapManager->pstClientList[client_id];
-    if (pstMmapClient == NULL || pstMmapClient->u32BytesAvail == 0) {
-        return 0;
-    }
-
-    u32CopyBytes = pstMmapClient->u32BytesAvail;
-    if (u32CopyBytes > u32BufBytes) {
-        AM_LOGW("buffer too small, truncate data bytes %d -> %d", u32CopyBytes, u32BufBytes);
-        u32CopyBytes = u32BufBytes;
-    }
-
-    memcpy(pu8DataBuf, pstMmapClient->pu8TempBuf, u32CopyBytes);
-    pstMmapClient->u32BytesAvail = 0;
-    pstMmapClient->u32FramesAvail = 0;
-    return u32CopyBytes;
-}
-
 void mmap_audio_set_netflix_stream_mute(void *pstManager, bool mute)
 {
     int client_id = 0;
+    int mixPortId = 0;
+    void *pMixer = NULL;
     aml_mmap_audio_client_st *pstMmapClient = NULL;
     aml_mmap_audio_manager_st *pstMmapManager = pstManager;
     if (pstMmapManager == NULL) {
@@ -1675,8 +1759,10 @@ void mmap_audio_set_netflix_stream_mute(void *pstManager, bool mute)
             || !pstMmapClient->bUseHwmixer) {
             continue;
         }
+        pMixer = pstMmapClient->pPostMixer;
+        mixPortId = pstMmapClient->s32PostMixPortId;
         // only hw mixer need to set mute event
-        aml_fast_mixer_inport_set_mute(pstMmapClient->pPostMixer, pstMmapClient->s32PostMixPortId, mute);
+        aml_fast_mixer_inport_set_mute(pMixer, mixPortId, mute);
     }
     pthread_mutex_unlock(&pstMmapManager->mutex);
 }
@@ -1723,97 +1809,257 @@ static int mmap_audio_read_callback(void *callback_data, bool drop_enable, void*
     return read_bytes;
 }
 
-
-int mmap_audio_enable_post_mix(void *pstManager, int client_id, void *post_mixer, bool enable)
+static int enable_post_mix(aml_mmap_audio_manager_st *pstMmapManager,
+            aml_mmap_audio_client_st *pstMmapClient, void *fast_mixer, bool enable)
 {
-    aml_mmap_audio_manager_st *pstMmapManager = pstManager;
+    struct aml_stream_out *out = pstMmapClient->stStream;
+    aml_mmap_audio_param_st *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
+    aml_fast_mixer_inport_param_st mixer_param;
+    int ret = 0;
+    int client_id = pstMmapClient->s32AllocId;
+    int mixPortId = pstMmapClient->s32PostMixPortId;
+    const bool low_latency = out->aaudio_low_latency;
+    const int DESC_MAX_LEN = FAST_MIXER_INPORT_DESC_MAX_LEN-1;
+
+    if (enable) {
+        if (mixPortId >= 0) {
+            AM_LOGD("client_id %d already enable (port id %d)", client_id, mixPortId);
+            return 0;
+        }
+        if (fast_mixer == NULL) {
+            AM_LOGE("fast_mixer is NULL, can not enable !");
+            return -1;
+        }
+        pstParam->fastMixType = AML_FAST_MIX_TYPE_SW;
+
+        // Currently, low latency stream all use callback
+        if (low_latency) {
+            pstMmapClient->bCallbackEnable = true;
+            AM_LOGI("stream %p, bCallbackEnable", out);
+        } else {
+            pstMmapClient->bCallbackEnable = false;
+        }
+
+        memset(&mixer_param, 0, sizeof(mixer_param));
+        memcpy(&mixer_param.config, &pstMmapClient->stCfg, sizeof(mixer_param.config));
+        /* try with hwmixer mmap noirq type from json config and format */
+        if (pstMmapManager->bEnableHwmixerFlow &&
+            out->aaudio_low_latency &&
+            out->hal_format == AUDIO_FORMAT_PCM_32_BIT) {
+            if (aml_hwmixer_is_avail()) {
+                pstParam->fastMixType = AML_FAST_MIX_TYPE_HW_NOIRQ;
+            }
+        }
+        /* init inport parameters */
+        mixer_param.mixer_type = pstParam->fastMixType;
+        mixer_param.disable_fading = true;
+        mixer_param.encoder_exclusive = false;
+        if (low_latency) {
+            snprintf(mixer_param.desc_info, DESC_MAX_LEN, "aaudio %p, llp %d", out, client_id);
+        } else {
+            snprintf(mixer_param.desc_info, DESC_MAX_LEN, "aaudio %p, normal %d", out, client_id);
+        }
+
+        if (pstMmapClient->bCallbackEnable) {
+            mixer_param.read_callback = mmap_audio_read_callback;
+            mixer_param.callback_data = pstMmapClient;
+            AM_LOGI("use fast mixer callback");
+        } else {
+            mixer_param.start_threshold_frame = MMAP_MS12_WRITE_SIZE_FRAME * 2;
+            mixer_param.buffer_frame_count = MMAP_POST_MIX_BUFFER_NUM * MMAP_WRITE_SIZE_FRAME;
+            mixer_param.estimate_buffer_level = true;
+            AM_LOGI("use fast mixer ringbuffer");
+        }
+        mixPortId = aml_fast_mixer_inport_add(fast_mixer, &mixer_param);
+
+        /* retry add inport with sw mixer type if hw mixer noirq fail */
+        if (mixPortId < 0 && pstParam->fastMixType == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+            pstParam->fastMixType = AML_FAST_MIX_TYPE_SW;
+            mixPortId = aml_fast_mixer_inport_add(fast_mixer, &mixer_param);
+        }
+
+        if (mixPortId < 0) {
+            ret = -1;
+            pstMmapClient->pPostMixer = NULL;
+            pstMmapClient->s32PostMixPortId = -1;
+            pstMmapClient->bLowLatency = false;
+            AM_LOGE("client_id %d enable fail(low_latency %d) !", client_id, low_latency);
+        } else {
+            ret = 0;
+            pstMmapClient->pPostMixer = fast_mixer;
+            pstMmapClient->s32PostMixPortId = mixPortId;
+            pstMmapClient->bLowLatency = low_latency;
+            AM_LOGI("client_id %d enable ok (port id %d, low_latency %d)", client_id, mixPortId, low_latency);
+        }
+
+        /* update flag whether use hwmixer or not */
+        if (pstParam->fastMixType == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+            pstMmapClient->bUseHwmixer = true;
+        } else {
+            pstMmapClient->bUseHwmixer = false;
+        }
+    } else {
+        if (mixPortId < 0 || pstMmapClient->pPostMixer == NULL) {
+            AM_LOGI("client_id %d does not enable, return", client_id);
+        } else {
+            AM_LOGI("client_id %d remove (port id %d)", client_id, mixPortId);
+            aml_fast_mixer_inport_remove(pstMmapClient->pPostMixer, mixPortId);
+            pstMmapClient->pPostMixer = NULL;
+            pstMmapClient->s32PostMixPortId = -1;
+        }
+    }
+    return ret;
+}
+
+static int enable_encode_mix(aml_mmap_audio_manager_st *pstMmapManager,
+            aml_mmap_audio_client_st *pstMmapClient, void *fast_mixer, bool enable)
+{
+    aml_fast_mixer_inport_param_st mixer_param;
+    struct aml_stream_out *out = pstMmapClient->stStream;
+    aml_mmap_audio_param_st *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
+    struct aml_audio_device *adev = out->dev;
+    int ret = 0;
+    int client_id = pstMmapClient->s32AllocId;
+    int mixPortId = pstMmapClient->s32EncodeMixPortId;
+
+    if (enable) {
+        if (mixPortId >= 0) {
+            AM_LOGD("client_id %d already enable (port id %d)", client_id, mixPortId);
+            return 0;
+        }
+        if (!get_ms12_expand_sys_mixer_enable()) {
+            AM_LOGI("ms12_expand_sys_mixer disable !");
+            AM_LOGD("dolby_lib_type %d, dev_ms12_version %d", adev->dolby_lib_type, adev->dev_ms12_version);
+            return -1;
+        }
+        if (fast_mixer == NULL) {
+            AM_LOGE("fast_mixer is NULL, can not enable !");
+            return -1;
+        }
+
+        memset(&mixer_param, 0, sizeof(mixer_param));
+        memcpy(&mixer_param.config, &pstMmapClient->stCfg, sizeof(mixer_param.config));
+
+        /* init inport parameters */
+        mixer_param.mixer_type = AML_FAST_MIX_TYPE_SW;
+        mixer_param.start_threshold_frame = MMAP_MS12_WRITE_SIZE_FRAME * 2;
+        mixer_param.buffer_frame_count = MMAP_POST_MIX_BUFFER_NUM * MMAP_WRITE_SIZE_FRAME;
+        mixer_param.estimate_buffer_level = true;
+        mixer_param.disable_fading = true;
+        mixer_param.encoder_exclusive = true;
+        snprintf(mixer_param.desc_info, FAST_MIXER_INPORT_DESC_MAX_LEN-1,\
+            "aaudio %p, normal %d", pstMmapClient->stStream, client_id);
+
+        mixPortId = ms12_expand_sys_mix_inport_add(fast_mixer, &mixer_param);
+        pstMmapClient->bUseHwmixer = false;
+        pstMmapClient->bCallbackEnable = false;
+        pstParam->fastMixType = AML_FAST_MIX_TYPE_SW;
+
+        if (mixPortId < 0) {
+            ret = -1;
+            pstMmapClient->pEncodeMixer = NULL;
+            pstMmapClient->s32EncodeMixPortId = -1;
+            AM_LOGE("client_id %d enable fail !", client_id);
+        } else {
+            ret = 0;
+            pstMmapClient->pEncodeMixer = fast_mixer;
+            pstMmapClient->s32EncodeMixPortId = mixPortId;
+            AM_LOGI("client_id %d enable ok (port id %d)", client_id, mixPortId);
+        }
+    }else {
+        if (mixPortId < 0 || pstMmapClient->pEncodeMixer == NULL) {
+            AM_LOGI("client_id %d does not enable, return", client_id);
+        } else {
+            AM_LOGI("client_id %d remove (port id %d)", client_id, mixPortId);
+            ms12_expand_sys_mix_inport_remove(pstMmapClient->pEncodeMixer, mixPortId);
+            pstMmapClient->pEncodeMixer = NULL;
+            pstMmapClient->s32EncodeMixPortId = -1;
+        }
+    }
+    return ret;
+}
+
+static int mmap_audio_enable_post_mix(struct aml_stream_out *out, bool enable)
+{
+    int ret = -1;
+    int client_id = 0;
+    void *post_mixer = NULL;
+    void *encode_mixer = NULL;
+    struct aml_audio_device *adev = NULL;
+    aml_mmap_audio_manager_st *pstMmapManager = NULL;
     aml_mmap_audio_client_st *pstMmapClient = NULL;
 
-    if (pstManager == NULL || client_id < 0 || client_id >= AML_MMAP_AUDIO_CLIENT_MAX_NUM) {
-        AM_LOGE("invalid param : pstManager %p, client_id %d", pstManager, client_id);
+    if (out == NULL || out->dev == NULL || out->mmap_audio_manager == NULL) {
+        AM_LOGE("invalid param : out %p, out->dev %p, mmap_audio_manager %p", \
+            out, out->dev, out->mmap_audio_manager);
         return -1;
     }
+    adev = out->dev;
+    client_id = out->mmap_audio_client_id;
+    pstMmapManager = out->mmap_audio_manager;
 
+    if (client_id < 0 || client_id >= AML_MMAP_AUDIO_CLIENT_MAX_NUM) {
+        AM_LOGE("invalid client_id %d", client_id);
+        return -1;
+    }
     pstMmapClient = pstMmapManager->pstClientList[client_id];
     if (pstMmapClient == NULL) {
         AM_LOGW("no mmap client");
         return -1;
     }
-
-    struct aml_stream_out *out = pstMmapClient->stStream;
-    aml_mmap_audio_param_st *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
-    /* init with sw mixer type */
-    pstParam->fastMixType = AML_FAST_MIX_TYPE_SW;
+    post_mixer = adev->hal_post_mixer;
+    encode_mixer = adev->ms12_expand_sys_mixer;
 
     if (enable) {
-        // Currently, low latency stream all use callback
-        if (out->aaudio_low_latency) {
-            pstMmapClient->bCallbackEnable = true;
-            AM_LOGI("stream %p, bCallbackEnable", out);
+        if (!out->aaudio_low_latency) {
+            // only ms12 expand sys mixer enable, normal aaudio use post/encoder mixer
+            if (!get_ms12_expand_sys_mixer_enable() || encode_mixer == NULL) {
+                AM_LOGI("ms12_expand_sys_mixer disable, can not support aaudio normal stream !");
+                AM_LOGD("dolby_lib_type %d, dev_ms12_version %d", adev->dolby_lib_type, adev->dev_ms12_version);
+                return -1;
+            }
         }
-        if (pstMmapClient->s32PostMixPortId < 0) {
-            aml_fast_mixer_inport_param_st mixer_param;
 
-            memset(&mixer_param, 0, sizeof(mixer_param));
-            memcpy(&mixer_param.config, &pstMmapClient->stCfg, sizeof(mixer_param.config));
-            /* try with hwmixer mmap noirq type from json config and format */
-            if (pstMmapManager->bEnableHwmixerFlow &&
-                out->aaudio_low_latency &&
-                out->hal_format == AUDIO_FORMAT_PCM_32_BIT) {
-                if (aml_hwmixer_is_avail()) {
-                    pstParam->fastMixType = AML_FAST_MIX_TYPE_HW_NOIRQ;
-                }
-            }
-            /* init inport parameters */
-            mixer_param.mixer_type = pstParam->fastMixType;
-
-            if (pstMmapClient->bCallbackEnable) {
-                mixer_param.read_callback = mmap_audio_read_callback;
-                mixer_param.callback_data = pstMmapClient;
-                AM_LOGI("use fast mixer callback");
-            } else {
-                mixer_param.start_threshold_frame = MMAP_POST_MIX_START_THRESHOLD_FRAMES;
-                mixer_param.buffer_frame_count = MMAP_POST_MIX_BUFFER_NUM * MMAP_WRITE_SIZE_FRAME;
-                mixer_param.estimate_buffer_level = true;
-                AM_LOGI("use fast mixer ringbuffer");
-            }
-            mixer_param.disable_fading = true;
-
-            pstMmapClient->pPostMixer = post_mixer;
-            pstMmapClient->s32PostMixPortId = aml_fast_mixer_inport_add(post_mixer, &mixer_param);
-
-            /* retry add inport with sw mixer type if hw mixer noirq fail */
-            if (pstMmapClient->s32PostMixPortId < 0 && pstParam->fastMixType == AML_FAST_MIX_TYPE_HW_NOIRQ) {
-                pstParam->fastMixType = AML_FAST_MIX_TYPE_SW;
-                pstMmapClient->s32PostMixPortId = aml_fast_mixer_inport_add(post_mixer, &mixer_param);
-            }
-
-            if (pstMmapClient->s32PostMixPortId < 0) {
-                AM_LOGE("client_id %d enable post mix fail !", client_id);
-                pstMmapClient->pPostMixer = NULL;
-            } else {
-                AM_LOGI("client_id %d enable post mix (port id %d)", client_id, pstMmapClient->s32PostMixPortId);
-            }
-            /* update flag whether use hwmixer or not */
-            if (pstParam->fastMixType == AML_FAST_MIX_TYPE_HW_NOIRQ) {
-                pstMmapClient->bUseHwmixer = true;
-            } else {
-                pstMmapClient->bUseHwmixer = false;
+        // update encoder mixer port status
+        if (out->aaudio_low_latency) {
+            if (pstMmapClient->s32EncodeMixPortId >= 0) {
+                AM_LOGD("remove an encode port");
+                enable_encode_mix(pstMmapManager, pstMmapClient, encode_mixer, false);
             }
         } else {
-            AM_LOGD("client_id %d already enable post mix (port id %d)", client_id, pstMmapClient->s32PostMixPortId);
+            if (pstMmapClient->s32EncodeMixPortId < 0) {
+                 enable_encode_mix(pstMmapManager, pstMmapClient, encode_mixer, true);
+            } else {
+                AM_LOGD("encode_mix already enable");
+            }
+        }
+
+        // update post/common mixer port status
+        if (pstMmapClient->s32PostMixPortId < 0) {
+            enable_post_mix(pstMmapManager, pstMmapClient, post_mixer, true);
+        } else {
+            if (out->aaudio_low_latency == pstMmapClient->bLowLatency) {
+                AM_LOGD("already enable");
+            } else {
+                AM_LOGD("low_latency update, remove an exist port and add new one");
+                enable_post_mix(pstMmapManager, pstMmapClient, post_mixer, false);
+                enable_post_mix(pstMmapManager, pstMmapClient, post_mixer, true);
+            }
         }
     } else {
-        if (pstMmapClient->s32PostMixPortId < 0) {
-            AM_LOGD("client_id %d does not enable post mix", client_id);
-        } else {
-            AM_LOGI("client_id %d remove post mix (port id %d)", client_id, pstMmapClient->s32PostMixPortId);
-            aml_fast_mixer_inport_remove(post_mixer, pstMmapClient->s32PostMixPortId);
-            pstMmapClient->s32PostMixPortId = -1;
-            pstMmapClient->pPostMixer = NULL;
+        if (pstMmapClient->s32PostMixPortId >= 0) {
+            ret = enable_post_mix(pstMmapManager, pstMmapClient, post_mixer, false);
+        }
+        if (pstMmapClient->s32EncodeMixPortId >= 0) {
+            ret = enable_encode_mix(pstMmapManager, pstMmapClient, encode_mixer, false);
         }
     }
-    return 0;
+    return ret;
+}
+
+int mmap_audio_update_stream_mixer_port(struct aml_stream_out *out)
+{
+    return mmap_audio_enable_post_mix(out, true);
 }
 
 void mmap_stream_wait_stop_complete(struct aml_stream_out *out)

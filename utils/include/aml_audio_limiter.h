@@ -17,6 +17,8 @@
 #ifndef _AML_AUDIO_LIMITER_H_
 #define _AML_AUDIO_LIMITER_H_
 
+#include <audio_data_process.h>
+
 /*
  * mixer will attenuate data first, then limiter boost back after process.
  * If source data precision is low, then the final data precision is awful.
@@ -49,6 +51,15 @@ int aml_audio_limiter_process(void *limiter,
     void *dst_buf, const audio_format_t dst_format,
     const void *src_buf, const audio_format_t src_format,
     const int channels, const int frame_num);
+
+/*
+ * limiter       : limiter handle
+ * p_src_buf     : limiter input data planar buffer
+ * p_dst_buf     : limiter output data planar buffer
+ * dst_format    : limiter output data format
+*/
+int aml_audio_limiter_planar_process(void *limiter,
+    aml_planar_buf_st *p_src_buf, aml_planar_buf_st *p_dst_buf, audio_format_t dst_format);
 
 int aml_audio_limiter_enable(void *limiter, bool enable);
 

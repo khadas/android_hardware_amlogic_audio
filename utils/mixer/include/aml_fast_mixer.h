@@ -27,6 +27,10 @@
 #include "aml_alsa_mixer.h"
 #include "aml_hwmixer_handle.h"
 
+
+#define FAST_MIXER_INPORT_DESC_MAX_LEN    36
+#define FAST_MIXER_NAME_MAX_LEN           16
+
 typedef enum AML_FAST_MIX_TYPE {
     AML_FAST_MIX_TYPE_SW = 0,
     AML_FAST_MIX_TYPE_HW,
@@ -39,6 +43,7 @@ typedef enum AML_FAST_MIXER_PCM {
     AML_FAST_MIXER_PCM_STEREO = 0,
     AML_FAST_MIXER_PCM_EFFECT,
     AML_FAST_MIXER_PCM_MULTI_CH,
+    AML_FAST_MIXER_PCM_ENCODE,
 
     AML_FAST_MIXER_PCM_MAX,
 } aml_fast_mixer_pcm_t;
@@ -56,6 +61,7 @@ typedef enum AML_FAST_MIXER_MSG {
     AML_FAST_MIXER_MSG_RESUME,
     AML_FAST_MIXER_MSG_FLUSH,
     AML_FAST_MIXER_MSG_STOP,
+    AML_FAST_MIXER_MSG_STANDBY,
 
     AML_FAST_MIXER_MSG_CNT_MAX,
 } aml_fast_mixer_msg_t;
@@ -66,10 +72,12 @@ typedef struct aml_fast_mixer_inport_param {
     aml_fast_mix_type_t mixer_type;
     bool estimate_buffer_level;
     bool disable_fading;
+    bool encoder_exclusive;
     int start_threshold_frame;
     int buffer_frame_count;
     int (*read_callback)(void *callback_data, bool drop_enable, void* buffer, int bytes);
     void *callback_data;
+    char desc_info[FAST_MIXER_INPORT_DESC_MAX_LEN];
 } aml_fast_mixer_inport_param_st;
 
 /* pcm func type for hwmixer */
@@ -97,13 +105,13 @@ typedef struct aml_fast_mixer_pcm_data {
 
 
 /* alloc new fast mixer */
-void* aml_fast_mixer_new();
+void* aml_fast_mixer_new(const char *name, bool data_is_planar);
 
 /* release fast mixer */
 void aml_fast_mixer_free(void *fast_mixer);
 
 /* add input port to mixer */
-int aml_fast_mixer_inport_add(void *fast_mixer, aml_fast_mixer_inport_param_st *param);
+int aml_fast_mixer_inport_add(void *fast_mixer, const aml_fast_mixer_inport_param_st *param);
 
 /* remove input port from mixer */
 int aml_fast_mixer_inport_remove(void *fast_mixer, int port_id);
@@ -126,14 +134,25 @@ int aml_fast_mixer_inport_pcm_func(void *fast_mixer, int port_id,
 /* get input port avail frames */
 int aml_fast_mixer_inport_avail_frames(void *fast_mixer, int port_id);
 
-/* input port data write */
-int aml_fast_mixer_inport_write(void *fast_mixer, int port_id, void *buffer, int bytes);
+/* get input port writable bytes */
+int aml_fast_mixer_inport_write_space(void *fast_mixer, int port_id);
 
-/* input port data flush */
+/* input port data write */
+int aml_fast_mixer_inport_write(void *fast_mixer, int port_id, const void *buffer, int bytes);
+
+/* input port data and state flush */
 int aml_fast_mixer_inport_flush(void *fast_mixer, int port_id);
 
-/* main stream mix with input ports */
-int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes, const struct audioCfg *mix_config, const aml_fast_mixer_pcm_t pcm_type);
+/* all input port data and state flush */
+int aml_fast_mixer_all_inports_flush(void *fast_mixer);
+
+/* main stream(interleaved pcm) mix with input ports */
+int aml_fast_mixer_mixing(void *fast_mixer, void *buffer, int bytes,
+            const struct audioCfg *mix_config, const aml_fast_mixer_pcm_t pcm_type);
+
+/* main stream(planar pcm) mix with input ports, design for ms12_expand_mixer_callback */
+int aml_fast_mixer_planar_mix(void *fast_mixer, void **ppdata, int frames, int ch_num,
+            int sample_rate, audio_format_t format, bool unlimited_float, const aml_fast_mixer_pcm_t pcm_type);
 
 /* fast mixer config */
 int aml_fast_mixer_config(void *fast_mixer, aml_fast_mixer_cfg_type_t cfg_type, void* value);
@@ -151,10 +170,16 @@ int aml_fast_mixer_inports_read(void *fast_mixer, int request_frame);
 /* input port data invalid after data used */
 int aml_fast_mixer_inports_invalid(void *fast_mixer);
 
+/* check if there is an active input port ? */
+bool aml_fast_mixer_inports_active(void *fast_mixer);
+
 /* get input port data used status */
 bool aml_fast_mixer_get_data_used(const void *fast_mixer);
 
 /* set input port data used status */
 void aml_fast_mixer_set_data_used(void *fast_mixer, bool used);
+
+/* enable or disable limiter functionality */
+void aml_fast_mixer_enable_limiter(void *fast_mixer, bool enable);
 
 #endif /* __AML_FAST_MIXER_H__ */

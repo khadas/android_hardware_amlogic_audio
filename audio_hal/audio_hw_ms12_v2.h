@@ -523,5 +523,6 @@ void ms12_close_all_spdifout(struct dolby_ms12_desc *ms12);
 void set_ms12_decoder_sleep_time(struct audio_stream_out *stream, int time_us);
 int ms12_tempo_callback(void *priv_data, void *info);
 
+int ms12_acmod_convert_to_channel_mask(int acmod, int lfeon);
 
 #endif //end of _AUDIO_HW_MS12_H_

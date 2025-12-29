@@ -92,7 +92,7 @@ static size_t pcm_write_insert_zero(struct pcm *pcm, size_t bytes) {
             if (strstr(err_str, "pipe") > 0)
                 pcm_ioctl(pcm, SNDRV_PCM_IOCTL_PREPARE);
         }
-        free(zero);
+        aml_audio_free(zero);
     }
     return 0;
 }

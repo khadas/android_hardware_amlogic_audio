@@ -415,6 +415,8 @@ Return: 0 for success, otherwise fail
 int ring_buffer_reset_size(struct ring_buffer *rbuffer, int buffer_size)
 {
     unsigned char * new_start_addr = NULL;
+    R_CHECK_POINTER_LEGAL(-1, rbuffer, "rbuffer")
+    R_CHECK_INTEGER_POSITIVE(-1, buffer_size, "Invalid buffer_size")
 
     pthread_mutex_lock(&rbuffer->lock);
 

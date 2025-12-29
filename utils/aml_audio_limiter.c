@@ -74,10 +74,16 @@ typedef struct aml_audio_limiter {
     // input data --> delay_buf -> output
     //float          pre_gain;
     float          post_gain;
+
+    // the following member is the interleaved buffer info, is default buffer type.
     void          *delay_buf_ptr;
     size_t         delay_buf_size;
     void          *temp_buf_ptr;
     size_t         temp_buf_size;
+
+    // planar buffer(a new buffer type), it is parallel with interleaved buffer
+    aml_planar_buf_st delay_planar_buf;
+    aml_planar_buf_st temp_planar_buf;
 
     // when process_frames is small,
     // use these member to improve waveform
@@ -156,6 +162,9 @@ void aml_audio_limiter_free(void *limiter)
         lim->temp_buf_ptr = NULL;
         lim->temp_buf_size = 0;
     }
+    aml_planar_free_buf(&lim->delay_planar_buf);
+    aml_planar_free_buf(&lim->temp_planar_buf);
+
     for (i = 0; i < LimEase_Max; i++) {
         p_curve = &lim->curves[i];
         if (p_curve->data_buf_ptr) {
@@ -234,6 +243,38 @@ static float limiter_find_sample_max_float(const float *buffer, const int count)
     return sample_max;
 }
 
+static float limiter_planar_find_sample_max_float(
+        const aml_planar_buf_st *p_planar_buf, int frame_offset, int proc_frames)
+{
+    int i = 0;
+    int j = 0;
+    float sample_max = 0.0f;
+    float sample_abs = 0.0f;
+    const float *pch = NULL;
+    const float **ppdata = (const float **)p_planar_buf->ch_data;
+    int ch_num = p_planar_buf->ch_num;
+    int buf_frames = p_planar_buf->per_ch_frames;
+
+    if (frame_offset + proc_frames > buf_frames) {
+        AM_LOGW("offset %d + proc %d > buf_frames %d", frame_offset, proc_frames, buf_frames);
+        proc_frames = buf_frames - frame_offset;
+        if (proc_frames < 0) {
+            proc_frames = 0;
+        }
+    }
+
+    for (i = 0; i < ch_num; i++) {
+        pch = ppdata[i] + frame_offset;
+        for (j = 0; j < proc_frames; j++) {
+            sample_abs = (pch[j] < 0 ? -(pch[j]) : pch[j]);
+            if (sample_max < sample_abs) {
+                sample_max = sample_abs;
+            }
+        }
+    }
+    return sample_max;
+}
+
 static int32_t limiter_find_sample_max_int32(const int32_t *buffer, const int count)
 {
     int i = 0;
@@ -249,13 +290,72 @@ static int32_t limiter_find_sample_max_int32(const int32_t *buffer, const int co
     return sample_max;
 }
 
-
-static void limiter_calculate_gain(void *limiter, const void *buffer, const int sample_count)
+static int32_t limiter_planar_find_sample_max_int32(
+        const aml_planar_buf_st *p_planar_buf, int frame_offset, int proc_frames)
 {
-    int i;
+    int i = 0;
+    int j = 0;
+    int32_t sample_max = 0.0f;
+    int32_t sample_abs = 0.0f;
+    const int32_t *pch = NULL;
+    const int32_t **ppdata = (const int32_t **)p_planar_buf->ch_data;
+    int ch_num = p_planar_buf->ch_num;
+    int buf_frames = p_planar_buf->per_ch_frames;
+
+    if (frame_offset + proc_frames > buf_frames) {
+        AM_LOGW("offset %d + proc %d > buf_frames %d", frame_offset, proc_frames, buf_frames);
+        proc_frames = buf_frames - frame_offset;
+        if (proc_frames < 0) {
+            proc_frames = 0;
+        }
+    }
+
+    for (i = 0; i < ch_num; i++) {
+        pch = ppdata[i] + frame_offset;
+        for (j = 0; j < proc_frames; j++) {
+            sample_abs = (pch[j] < 0 ? -(pch[j]) : pch[j]);
+            if (sample_max < sample_abs) {
+                sample_max = sample_abs;
+            }
+        }
+    }
+    return sample_max;
+}
+
+static limiter_value limiter_get_block_max_value(void *limiter,
+            const void *buffer, const int sample_count)
+{
+    aml_audio_limiter_st *lim = (aml_audio_limiter_st *)limiter;
+    limiter_value max_value;
+
+    memset(&max_value, 0, sizeof(max_value));
+    if (lim->format == AUDIO_FORMAT_PCM_FLOAT) {
+        max_value.f = limiter_find_sample_max_float(buffer, sample_count);
+    } else {
+        max_value.i = limiter_find_sample_max_int32(buffer, sample_count);
+    }
+    return max_value;
+}
+
+static limiter_value limiter_planar_get_block_max_value(void *limiter,
+            const aml_planar_buf_st *p_planar_buf, int frame_offset, int proc_frames)
+{
+    aml_audio_limiter_st *lim = (aml_audio_limiter_st *)limiter;
+    limiter_value max_value;
+
+    memset(&max_value, 0, sizeof(max_value));
+    if (lim->format == AUDIO_FORMAT_PCM_FLOAT) {
+        max_value.f = limiter_planar_find_sample_max_float(p_planar_buf, frame_offset, proc_frames);
+    } else {
+        max_value.i = limiter_planar_find_sample_max_int32(p_planar_buf, frame_offset, proc_frames);
+    }
+    return max_value;
+}
+
+
+static void limiter_calculate_gain(void *limiter, limiter_value block_max_value)
+{
     float gain_new = 1.0f;
-    float *float_buf = (float *)buffer;
-    int   *int32_buf = (int *)buffer;
     const float PRECISION = 1e-04;
     aml_audio_limiter_st *lim = (aml_audio_limiter_st *)limiter;
     int debug_value = get_debug_value(AML_DEBUG_AUDIOHAL_LIMITER);
@@ -271,7 +371,7 @@ static void limiter_calculate_gain(void *limiter, const void *buffer, const int 
 
     // find out the max sample value
     if (lim->format == AUDIO_FORMAT_PCM_FLOAT) {
-        f_current_max = limiter_find_sample_max_float(buffer, sample_count);
+        f_current_max = block_max_value.f;
         f_sample_max = f_current_max;
         if (f_sample_max < lim->last_sample_max.f) {
             f_sample_max = lim->last_sample_max.f;
@@ -281,7 +381,7 @@ static void limiter_calculate_gain(void *limiter, const void *buffer, const int 
             ALOGI("%s f_current_max %f, f_sample_max %f", __func__, f_current_max, f_sample_max);
         }
     } else {
-        i_current_max = limiter_find_sample_max_int32(buffer, sample_count);
+        i_current_max = block_max_value.i;
         i_sample_max = i_current_max;
         if (i_sample_max < lim->last_sample_max.i) {
             i_sample_max = lim->last_sample_max.i;
@@ -560,7 +660,8 @@ static inline float * get_curver_data(aml_audio_limiter_st *lim, limiter_ease_ty
 }
 
 
-static void limiter_apply_gain_fade(aml_audio_limiter_st *lim, float last_gain, float curr_gain, void *buf, int frame_num, int channels, int format)
+static void limiter_apply_gain_fade(aml_audio_limiter_st *lim,
+            float last_gain, float curr_gain, void *buf, int frame_num, int channels, int format)
 {
     int32_t *input32 = (int32_t *)buf;
     float *input_float = (float *)buf;
@@ -584,6 +685,10 @@ static void limiter_apply_gain_fade(aml_audio_limiter_st *lim, float last_gain, 
     if (!is_float_equal(last_gain, curr_gain)) {
         gain_step = (curr_gain - last_gain)/frame_num;
         diff_gain = curr_gain - last_gain;
+    } else {
+        if (is_float_equal(curr_gain, 1.0f)) {
+            goto exit;
+        }
     }
 
     if (format == AUDIO_FORMAT_PCM_32_BIT) {
@@ -604,7 +709,7 @@ static void limiter_apply_gain_fade(aml_audio_limiter_st *lim, float last_gain, 
         }
     }
 
-
+exit:
     if (debug_value) {
         char info_buf[32];
 
@@ -621,6 +726,77 @@ static void limiter_apply_gain_fade(aml_audio_limiter_st *lim, float last_gain, 
 
     return;
 }
+
+static void limiter_planar_apply_gain_fade(aml_audio_limiter_st *lim,
+            float last_gain, float curr_gain, aml_planar_buf_st *p_planar_buf, int frame_num)
+{
+    unsigned int i = 0, j= 0;
+    float gain_step = 0.0f;
+    float next_gain = 1.0f;
+    float diff_gain = 0.0f;
+    float *p_fade_curve = NULL;
+    int debug_value = get_debug_value(AML_DEBUG_AUDIOHAL_LIMITER);
+
+    if (p_planar_buf == NULL || frame_num <= 0) {
+        return;
+    }
+    p_fade_curve = get_curver_data(lim, LimEase_InOutQuad, frame_num);
+    if (p_fade_curve == NULL) {
+        ALOGE("%s p_fade_curve is NULL", __func__);
+        return;
+    }
+
+    if (!is_float_equal(last_gain, curr_gain)) {
+        gain_step = (curr_gain - last_gain)/frame_num;
+        diff_gain = curr_gain - last_gain;
+    } else {
+        // if gain value is 1.0f, not need to process and exit
+        if (is_float_equal(curr_gain, 1.0f)) {
+            goto exit;
+        }
+    }
+
+    if (frame_num > p_planar_buf->per_ch_frames) {
+        ALOGW("%s : frame_num(%d)  truncate to %d", __func__, frame_num, p_planar_buf->per_ch_frames);
+        frame_num = p_planar_buf->per_ch_frames;
+    }
+
+    for (i = 0; i < p_planar_buf->ch_num; i++) {
+        if (p_planar_buf->format == AUDIO_FORMAT_PCM_32_BIT) {
+            int32_t *p_ch_int32 = p_planar_buf->ch_data[i];
+            for (j = 0; j < frame_num; j++) {
+                //next_gain = last_gain + i * gain_step;
+                next_gain = last_gain + diff_gain * p_fade_curve[j];
+                p_ch_int32[j] = clamp32((int64_t)(next_gain * p_ch_int32[j]));
+            }
+        } else if (p_planar_buf->format == AUDIO_FORMAT_PCM_FLOAT) {
+            float *p_ch_float = p_planar_buf->ch_data[i];
+            for (j = 0; j < frame_num; j++) {
+                //next_gain = last_gain + i * gain_step;
+                next_gain = last_gain + diff_gain * p_fade_curve[i];
+                p_ch_float[j] = clamp_float((next_gain * p_ch_float[j]));
+            }
+        }
+    }
+
+exit:
+    if (debug_value) {
+        char info_buf[32];
+
+        memset(info_buf, 0, sizeof(info_buf));
+        if (p_planar_buf->format == AUDIO_FORMAT_PCM_32_BIT) {
+            int sample_max = limiter_planar_find_sample_max_int32(p_planar_buf, 0, frame_num);
+            snprintf(info_buf, sizeof(info_buf)-1, "%d, %.03f", sample_max, ((float)sample_max)/INT32_MAX);
+        } else if (p_planar_buf->format == AUDIO_FORMAT_PCM_FLOAT) {
+            float sample_max = limiter_planar_find_sample_max_float(p_planar_buf, 0, frame_num);
+            snprintf(info_buf, sizeof(info_buf)-1, "%.03f", sample_max);
+        }
+        ALOGI("%s %p final sample_max %s", __func__, lim, info_buf);
+    }
+
+    return;
+}
+
 
 int aml_audio_limiter_process(void *limiter,
     void *dst_buf, const audio_format_t dst_format,
@@ -642,6 +818,7 @@ int aml_audio_limiter_process(void *limiter,
     float curr_gain = 1.0f;
     float last_boost = 1.0f;
     float curr_boost = 1.0f;
+    limiter_value block_max_value;
 
     if (limiter == NULL || dst_buf == NULL || src_buf == NULL || channels <= 0 || frame_num <= 0) {
         ALOGE("%s invalid param (limiter %p, buffer (%p, %p), channels %d, frame_num %d)", __func__,
@@ -652,6 +829,7 @@ int aml_audio_limiter_process(void *limiter,
         ALOGV("%s : limiter is not enable !", __func__);
         return -1;
     }
+    memset(&block_max_value, 0, sizeof(block_max_value));
 
     if (lim->format != src_format) {
         ALOGE("%s limiter format(%d) does NOT match src format(%d)", __func__, lim->format, src_format);
@@ -678,7 +856,8 @@ int aml_audio_limiter_process(void *limiter,
 
     for (handle_samples = 0; handle_samples < frame_num * channels; handle_samples += block_samples) {
         // calculate gain
-        limiter_calculate_gain(lim, src_buf, block_samples);
+        block_max_value = limiter_get_block_max_value(lim, src_buf, block_samples);
+        limiter_calculate_gain(lim, block_max_value);
         limiter_get_gain(lim, &last_gain, &curr_gain);
         if (debug_value) {
             ALOGI("%s limiter %p, last_gain %f, curr_gain %f", __func__, lim, last_gain, curr_gain);
@@ -710,6 +889,100 @@ int aml_audio_limiter_process(void *limiter,
 
     return 0;
 }
+
+
+int aml_audio_limiter_planar_process(void *limiter,
+            aml_planar_buf_st *p_src_buf, aml_planar_buf_st *p_dst_buf, audio_format_t dst_format)
+{
+    int i = 0;
+    int ret = 0;
+    int block_frames = 0;
+    int handle_frames = 0;
+    aml_audio_limiter_st *lim = (aml_audio_limiter_st *)limiter;
+    int ch_num = 0;
+    int frame_num = 0;
+    audio_format_t src_format;
+    const void *p_src_ch = NULL;
+    void *p_dst_ch = NULL;
+    int debug_value = get_debug_value(AML_DEBUG_AUDIOHAL_LIMITER);
+
+    float last_gain = 1.0f;
+    float curr_gain = 1.0f;
+    float last_boost = 1.0f;
+    float curr_boost = 1.0f;
+    limiter_value block_max_value;
+
+    if (limiter == NULL || p_src_buf == NULL || p_dst_buf == NULL
+        || p_src_buf->ch_num <= 0 || p_src_buf->per_ch_frames <= 0) {
+        AM_LOGE("invalid param, limiter %p, buffer (src %p, dst %p), channels %d, frame_num %d)",
+            limiter, p_src_buf, p_dst_buf, p_src_buf->ch_num, p_src_buf->per_ch_frames);
+        return -1;
+    }
+    if (!lim->enable) {
+        ALOGV("%s : limiter is not enable !", __func__);
+        return -1;
+    }
+    memset(&block_max_value, 0, sizeof(block_max_value));
+
+    ch_num = p_src_buf->ch_num;
+    src_format = p_src_buf->format;
+    frame_num = p_src_buf->per_ch_frames;
+
+    if (lim->format != src_format) {
+        ALOGE("%s limiter format(%d) does NOT match src format(%d)", __func__, lim->format, src_format);
+        return -1;
+    }
+    if ((frame_num % lim->process_frames) != 0) {
+        ALOGE("%s not support frame_num %d (limiter process_frames %d)", __func__, frame_num, lim->process_frames);
+        return -1;
+    }
+
+    block_frames = lim->process_frames;
+    ret = aml_planar_check_and_realloc_buf(&lim->delay_planar_buf, block_frames, ch_num, src_format);
+    if (ret != 0) {
+        AM_LOGE("allocate delay_planar_buf(%d frames) failed", block_frames);
+        return -1;
+    }
+    ret = aml_planar_check_and_realloc_buf(&lim->temp_planar_buf, block_frames, ch_num, src_format);
+    if (ret != 0) {
+        AM_LOGE("allocate temp_planar_buf(%d frames) failed", block_frames);
+        return -1;
+    }
+
+    for (handle_frames = 0; handle_frames < frame_num; handle_frames += block_frames) {
+        // calculate gain
+        block_max_value = limiter_planar_get_block_max_value(lim, p_src_buf, handle_frames, block_frames);
+        limiter_calculate_gain(lim, block_max_value);
+        limiter_get_gain(lim, &last_gain, &curr_gain);
+        if (debug_value) {
+            ALOGI("%s limiter %p, last_gain %f, curr_gain %f", __func__, lim, last_gain, curr_gain);
+        }
+
+        // apply boost gain to delay buffer
+        last_boost = last_gain * lim->post_gain;
+        curr_boost = curr_gain * lim->post_gain;
+        limiter_planar_apply_gain_fade(lim, last_boost, curr_boost, &lim->delay_planar_buf, block_frames);
+
+        if (p_src_buf == p_dst_buf) {
+            // temporary save source buffer data, one block frames
+            aml_planar_memcpy_buf(&lim->temp_planar_buf, 0, src_format, p_src_buf, handle_frames, block_frames);
+        }
+
+        // output the delay buffer data
+        aml_planar_memcpy_buf(p_dst_buf, handle_frames, dst_format, &lim->delay_planar_buf, 0, block_frames);
+
+        // move the source buffer data into the delay buffer
+        if (p_src_buf == p_dst_buf) {
+            p_src_buf->per_ch_frames = frame_num;
+            aml_planar_memcpy_buf(&lim->delay_planar_buf, 0, src_format, &lim->temp_planar_buf, 0, block_frames);
+        } else {
+            aml_planar_memcpy_buf(&lim->delay_planar_buf, 0, src_format, p_src_buf, handle_frames, block_frames);
+        }
+    }
+
+    return 0;
+}
+
 
 int aml_audio_limiter_enable(void *limiter, bool enable)
 {
@@ -768,6 +1041,9 @@ int aml_audio_limiter_flush(void *limiter)
     if (lim->temp_buf_ptr) {
         memset(lim->temp_buf_ptr, 0, lim->temp_buf_size);
     }
+    aml_planar_clear_buf(&lim->delay_planar_buf);
+    aml_planar_clear_buf(&lim->temp_planar_buf);
+
     limiter_reset(lim);
 
     ALOGI("%s ok", __func__);

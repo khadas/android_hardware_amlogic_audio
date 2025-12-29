@@ -133,7 +133,9 @@ include $(BUILD_PREBUILT)
         ../input/atv_tuner_hal_audio_wrapper.c \
         aml_avsync_sampler.c \
         device_proxy/alsa_proxy_manager.c \
-        device_proxy/channel_layout.c
+        device_proxy/channel_layout.c \
+        audio_hw_ms12_expand.c \
+        audio_hw_ms12_expand_app.c
 
     LOCAL_C_INCLUDES += \
         system/media/audio_utils/include \
