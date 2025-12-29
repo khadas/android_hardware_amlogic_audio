@@ -362,7 +362,8 @@ static void update_DTS_decoding_cap_for_dts_and_dtshd_sad(char *target_EDID_arra
         if (AudioFormatCodes == AML_HDMI_FORMAT_DTSHD) {
             dtshd_sad[0] = EDID_cur_array[SAD_SIZE * n];
             dtshd_sad[1] = EDID_cur_array[SAD_SIZE * n + 1];
-            dtshd_sad[2] = EDID_cur_array[SAD_SIZE * n + 2];
+            /* it may have 2 short audio descriptors for DTSHD */
+            dtshd_sad[2] |= EDID_cur_array[SAD_SIZE * n + 2];
             continue;
         }
         if (dts_sad[0] && dtshd_sad[0])
