@@ -125,6 +125,19 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
             dtv_audio_info->media_sync_id = val;
             AM_LOGI("demux_info->media_sync_id  %d", dtv_audio_info->media_sync_id);
             break;
+        case AUDIO_DTV_PATCH_CMD_SET_SPEAKER_AD_ON:
+            AM_LOGI("speaker_on %d ", val);
+            context->ext_product_dtv_ad_param.speaker_ad_on = val;
+            context->ext_product_dtv_ad_param.function_enable = true;
+            break;
+        case AUDIO_DTV_PATCH_CMD_SET_HEADPHONE_AD_ON:
+            AM_LOGI("headphone_on %d ", val);
+            context->ext_product_dtv_ad_param.headphone_ad_on = val;
+            break;
+        case AUDIO_DTV_PATCH_CMD_SET_FADE_PAN_ON:
+            AM_LOGI("fade_and_pan on %d ", val);
+            context->ext_product_dtv_ad_param.fade_and_pan_on = val;
+            break;
         case AUDIO_DTV_PATCH_CMD_SET_OUTPUT_MODE:
             AM_LOGI("DTV sound mode %d ", val);
             //FIXME. In the SWPL-173108, when play the special stream, Left and right channel are mixed together
@@ -198,6 +211,7 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
                 val = 100;
             }
             dtv_audio_info->advol_level = val;
+            context->ext_product_dtv_ad_param.ext_product_ad_volume = val;
             AM_LOGI("advol_level set to %d\n", dtv_audio_info->advol_level);
             break;
         case AUDIO_DTV_PATCH_CMD_SET_AD_MIX_LEVEL:
@@ -207,7 +221,9 @@ static int dtv_patch_handle_event(struct audio_hw_device *dev, int cmd, int val)
                 val = 100;
             }
             dtv_audio_info->mixing_level = (val * 64 - 32 * 100) / 100; //[0,100] mapping to [-32,32]
+            context->ext_product_dtv_ad_param.ext_product_ad_mixing_level = val;
             AM_LOGI("mixing_level set to %d\n", dtv_audio_info->mixing_level);
+
             /*for ac4 stream has no ad fmt, so use main_fmt instead*/
             audio_format_t source_format = aml_fmt_convert_to_android_fmt(dtv_audio_info->main_fmt);
             if (!is_dolby_ms12_support_compression_format(source_format)) {
@@ -776,6 +792,37 @@ static int dtv_uio_read(unsigned char *buffer, int buffer_size, int *exit) {
     } else {
          ALOGV("dtv_uio_read len %d buffer_size %d",rlen, buffer_size);
          return -1;
+    }
+}
+
+static bool get_dtv_output_devices_ad_on(struct aml_audio_device *adev) {
+
+    aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(adev);
+    if ((aml_audio_device_get_single_device(adev->cur_out_devices) == OUTPORT_SPEAKER && dtv_audio_context->ext_product_dtv_ad_param.speaker_ad_on == 1) ||
+        (aml_audio_device_get_single_device(adev->cur_out_devices) == OUTPORT_HEADPHONE && dtv_audio_context->ext_product_dtv_ad_param.headphone_ad_on == 1)) {
+        return true;
+    } else {
+        return false;
+    }
+}
+
+static void set_dtv_output_devices_ad_param(struct aml_audio_device *aml_dev,aml_dtv_audiopara_t *dtv_audio_info) {
+    aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);
+    if (get_dtv_output_devices_ad_on(aml_dev)) {
+        if (dtv_audio_info->dual_decoder_support) {
+            dtv_audio_info->advol_level = dtv_audio_context->ext_product_dtv_ad_param.ext_product_ad_volume;
+            dtv_audio_info->mixing_level = dtv_audio_context->ext_product_dtv_ad_param.ext_product_ad_mixing_level;
+            if (dtv_audio_context->ext_product_dtv_ad_param.fade_and_pan_on == 0) {
+                dtv_audio_info->ad_fade = 0;
+                dtv_audio_info->ad_pan = 0;
+            }
+        } else {
+            dtv_audio_info->advol_level = 0;
+            dtv_audio_info->mixing_level = -32;
+        }
+    } else {
+        dtv_audio_info->advol_level = 0;
+        dtv_audio_info->mixing_level = -32;
     }
 }
 
@@ -1418,6 +1465,7 @@ void *audio_dtv_patch_output_threadloop(void *data)
     struct aml_audio_device *aml_dev =  (struct aml_audio_device *)aml_adev_get_handle();
     aml_dtv_audiopara_t *dtv_audio_info = &instance->dtv_audio_info;
     package_list *list = instance->dtv_package_list;
+    aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);
     struct audio_stream_out *stream_out = NULL;
     struct aml_stream_out *aml_out = NULL;
     struct audio_config stream_config = AUDIO_CONFIG_INITIALIZER;
@@ -1518,6 +1566,10 @@ void *audio_dtv_patch_output_threadloop(void *data)
             }
         }
 
+        //FIXME:This function is only implemented to work with Google's special UI and will not affect normal operation.
+        if (dtv_audio_context->ext_product_dtv_ad_param.function_enable) {
+            set_dtv_output_devices_ad_param(aml_dev,dtv_audio_info);
+        }
         dtv_audio_package_write(p_package, &instance->dtv_stream_out);
         update_dtv_audio_decoder_runtime_params(aml_out, dtv_audio_info);
         update_dtv_audio_instance_format_info(instance);
@@ -2518,6 +2570,7 @@ int out_pause_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     aml_out->stream_status = STREAM_PAUSED;
     return ret;
 }
+
 int out_resume_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
 {
     int ret = 0,cmd = 0;
@@ -2681,6 +2734,7 @@ int out_set_audio_description_mix_level(struct audio_stream_out *stream, const f
 
     ALOGD("%s[%d] stream %p leveldB %f", __func__, __LINE__, stream, leveldB);
     dtv_audio_info->mixing_level = leveldB;
+    dtv_audio_context->ext_product_dtv_ad_param.ext_product_ad_mixing_level = leveldB;
 
     return ret;
 }
@@ -3205,6 +3259,25 @@ int set_dtv_parameters(struct audio_hw_device *dev, struct str_parms *parms)
         strncpy(adev->country_name, value, sizeof(adev->country_name));
         adev->country_name[3] = '\0';
         ALOGI("Amlogic_HAL - %s: from value %s country_name=%c%c%c", __func__, value, adev->country_name[0], adev->country_name[1], adev->country_name[2]);
+        goto exit;
+    }
+
+    ret = str_parms_get_int(parms, "hal_param_dtv_speaker_ad_on", &val);
+    if (ret >= 0) {
+        dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_SPEAKER_AD_ON, val);
+        goto exit;
+    }
+
+
+    ret = str_parms_get_int(parms, "hal_param_dtv_headphone_ad_on", &val);
+    if (ret >= 0) {
+        dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_HEADPHONE_AD_ON, val);
+        goto exit;
+    }
+
+    ret = str_parms_get_int(parms, "hal_param_dtv_fade_and_pan_on", &val);
+    if (ret >= 0) {
+        dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_SET_FADE_PAN_ON, val);
         goto exit;
     }
 

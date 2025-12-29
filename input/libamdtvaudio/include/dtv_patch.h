@@ -143,6 +143,17 @@ typedef struct aml_dtv_vol {
 } aml_dtv_vol_t;
 #define  DTV_VOL_INDEX_MAX 5
 
+//aml_dtv_ad_param: this data structure is exclusively designed to store global variables associated
+//with the DTV advertising functionality of ex_product's proprietary UI.
+struct ext_product_dtv_ad_param {
+    int speaker_ad_on;
+    int headphone_ad_on;
+    int ext_product_ad_volume;
+    int ext_product_ad_mixing_level;
+    int fade_and_pan_on;
+    bool function_enable;
+};
+
 typedef struct aml_dtv_audio_context {
     int dtv_demux_id;
     aml_dtv_audio_instance_t instances[DVB_DEMUX_SUPPORT_MAX_NUM];
@@ -151,10 +162,12 @@ typedef struct aml_dtv_audio_context {
     pthread_cond_t dtv_cmd_process_cond;
     pthread_cond_t dtv_cmd_processed_cond;
     pthread_mutex_t dtv_cmd_process_mutex;
+    struct ext_product_dtv_ad_param ext_product_dtv_ad_param;
     struct cmd_node dtv_cmd_list;
     int cmd_process_thread_exit;
     int dtv_tuner_type;
 } aml_dtv_audio_context_t;
+
 
 int create_dtv_patch(struct aml_audio_patch **audio_patch, audio_devices_t input, audio_devices_t output __unused);
 int release_dtv_patch(struct aml_audio_patch *audio_patch);
@@ -194,5 +207,4 @@ int dtv_patch_set_source_gain_by_address(float gain, const char *address);
 int dtv_patch_set_volume_for_stream(struct aml_audio_patch *patch, float gain);
 int dtv_patch_get_stream_channels(struct aml_audio_device *aml_dev, int *dtv_NchOriginal, int *dtv_lfepresent);
 int aml_audio_get_dtv_tuner_type(struct aml_audio_device *adev);
-
 #endif /* _DTV_PATCH_H_ */

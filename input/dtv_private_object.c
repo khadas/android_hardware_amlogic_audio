@@ -201,6 +201,12 @@ int init_dtv_object(struct aml_audio_device *adev __unused)
             dtv_audio_context->instances[index].dtv_audio_info.source_gain = 0.0f;
             dtv_audio_context->instances[index].dtv_audio_info.tv_mute = 0;
             dtv_audio_context->instances[index].cbs_stream_out = NULL;
+            dtv_audio_context->ext_product_dtv_ad_param.ext_product_ad_volume = 0;
+            dtv_audio_context->ext_product_dtv_ad_param.ext_product_ad_mixing_level = -32;
+            dtv_audio_context->ext_product_dtv_ad_param.speaker_ad_on = 0;
+            dtv_audio_context->ext_product_dtv_ad_param.headphone_ad_on = 0;
+            dtv_audio_context->ext_product_dtv_ad_param.fade_and_pan_on = 0;
+            dtv_audio_context->ext_product_dtv_ad_param.function_enable = false;
         }
         struct aml_dtv_vol *dtv_audio_vol = dtv_audio_context->vol_context;
         dtv_audio_vol[0].address_id = SOURCE_DTV;
