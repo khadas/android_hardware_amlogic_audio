@@ -25,3 +25,20 @@ cc_binary {
     srcs: ["aparam.cpp"],
 
 }
+
+cc_binary {
+
+    name: "param_get",
+
+    system_ext_specific: true,
+    shared_libs: [
+        "libutils",
+        "libaudioclient",
+        "libmediaplayerservice",
+        "libcutils",
+        "libmedia_helper",
+    ],
+
+    srcs: ["aparam_get.cpp"],
+
+}

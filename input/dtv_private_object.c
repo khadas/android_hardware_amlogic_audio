@@ -287,43 +287,28 @@ void aml_dtvsync_ms12_get_policy_wrapper(void *stream)
 {
    get_dtv_audio_op()->aml_dtvsync_ms12_get_policy(stream);
 }
-int get_dtv_sound_channel_mode_wrapper(void *stream)
-{
-    return get_dtv_audio_op()->get_dtv_sound_channel_mode(stream);
-}
+
 int set_dtv_parameters_wrapper(void *dev,void *parms)
 {
     return get_dtv_audio_op()->set_dtv_parameters(dev,parms);
 }
-int get_dtv_parameters_wrapper(void *dev, const char *keys) {
+char *get_dtv_parameters_wrapper(void *dev, const char *keys) {
     return get_dtv_audio_op()->get_dtv_parameters(dev, keys);
 }
-int dtv_patch_get_latency_wrapper(void *dev) {
-    return get_dtv_audio_op()->dtv_patch_get_latency(dev);
-}
-int dtv_patch_get_es_pts_dts_flag_wrapper(void *dev)
-{
-   return get_dtv_audio_op()->dtv_patch_get_es_pts_dts_flag(dev);
-}
-int dtv_patch_get_cmd_close_status_wrapper(void *dev)
-{
-    return get_dtv_audio_op()->dtv_patch_get_cmd_close_status(dev);
-}
-int dtv_patch_get_decoder_fmt_wrapper(void *dev)
-{
-    return get_dtv_audio_op()->dtv_patch_get_decoder_fmt(dev);
-}
-int dtv_patch_get_audio_cache_wrapper(void *dev)
-{
-    return get_dtv_audio_op()->dtv_patch_get_audio_cache(dev);
-}
-int dtv_patch_get_ac4_acivie_res_id_wrapper(void *dev)
-{
-    return get_dtv_audio_op()->dtv_patch_get_ac4_acivie_res_id(dev);
-}
-int dtv_patch_get_stream_channels_wrapper(void *dev, int *dtv_NchOriginal, int *dtv_lfepresent)
-{
-    return get_dtv_audio_op()->dtv_patch_get_stream_channels(dev, dtv_NchOriginal, dtv_lfepresent);
+int get_dtv_sound_channel_mode_wrapper(void *stream) {
+
+    struct aml_stream_out *out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = out->dev;
+    struct str_parms *parms;
+    int sound_mode = 0;
+    parms = str_parms_create_str(get_dtv_parameters_wrapper(adev, "hal_param_dtv_audio_output_mode"));
+    int ret = str_parms_get_int(parms, "hal_param_dtv_audio_output_mode", &sound_mode);
+    if (ret < 0)
+       ALOGE("str_parms_get_int is error ");
+    str_parms_destroy (parms);
+
+    ALOGV("sound_mode %d", sound_mode);
+    return sound_mode;
 }
 
 int create_dtv_cmd_process_thread_wrapper(void *context)

@@ -69,26 +69,14 @@ unsigned int dtv_audio_sync_non_ms12_process_wrapper(void *stream, void *abuffer
 int aml_dtvsync_ms12_process_resample_wrapper(void *stream, void *p_policy);
 
 void aml_dtvsync_ms12_get_policy_wrapper(void *stream);
-
 int get_dtv_sound_channel_mode_wrapper(void *stream);
 
 int set_dtv_parameters_wrapper(void *dev,void *parms);
 
-int get_dtv_parameters_wrapper(void *dev, const char *keys);
-int dtv_patch_get_latency_wrapper(void *dev);
-int dtv_patch_get_es_pts_dts_flag_wrapper(void *dev);
-
-int dtv_patch_get_cmd_close_status_wrapper(void *dev);
-int dtv_patch_get_decoder_fmt_wrapper(void *dev);
-
-int dtv_patch_get_ac4_acivie_res_id_wrapper(void *dev);
-
-int dtv_patch_get_stream_channels_wrapper(void *dev, int *dtv_NchOriginal, int *dtv_lfepresent);
+char *get_dtv_parameters_wrapper(void *dev, const char *keys);
 int dtv_patch_set_source_gain_by_address_wrapper(float gain, const char *address);
 
 int create_dtv_cmd_process_thread_wrapper(void *context);
-int dtv_patch_get_audio_cache_wrapper(void *dev);
-
 int release_dtv_cmd_process_thread_wrapper(void *context);
 int release_dtv_patch_wrapper(void *audio_patch);
 int create_dtv_patch_wrapper(void **audio_patch, int input, int output);

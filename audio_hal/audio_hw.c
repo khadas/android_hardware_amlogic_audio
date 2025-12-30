@@ -5274,21 +5274,6 @@ static char *adev_get_parameters(const struct audio_hw_device *dev,
         ALOGI("ms12_enable :%d", ms12_enable);
         sprintf(temp_buf, "dolby_ms12_enable=%d", ms12_enable);
         return  strdup(temp_buf);
-    } else if (strstr (keys, "stream_dra_channel") ) {
-#ifdef ENABLE_DVB_PATCH
-        int dtv_NchOriginal = 0,dtv_lfepresent = 0;
-        if (dtv_patch_get_stream_channels_wrapper(adev, &dtv_NchOriginal, &dtv_lfepresent) == 0) {
-            if (dtv_NchOriginal > 8 || dtv_NchOriginal < 1) {
-                sprintf (temp_buf, "0.0");
-            } else {
-                sprintf(temp_buf, "channel_num=%d.%d", dtv_NchOriginal, dtv_lfepresent);
-                ALOGD ("temp_buf=%s\n", temp_buf);
-            }
-        } else {
-            sprintf (temp_buf, "0.0");
-        }
-#endif
-       return strdup(temp_buf);
     } else if (strstr(keys, "HDMI Switch")) {
         sprintf(temp_buf, "HDMI Switch=%d",
             (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI) || is_HDMI_connected(adev)));
@@ -5305,25 +5290,9 @@ static char *adev_get_parameters(const struct audio_hw_device *dev,
     } else if (strstr(keys, "audioindicator")) {
         get_audio_indicator(adev, temp_buf);
         return strdup(temp_buf);
-    } else if (strstr (keys, "hal_param_dtv_latencyms") ) {
-#ifdef ENABLE_DVB_PATCH
-        int latencyms = dtv_patch_get_latency_wrapper(adev);
-        sprintf(temp_buf, "hal_param_dtv_latencyms=%d", latencyms);
-#endif
-        ALOGV("temp_buf %s", temp_buf);
-        return strdup(temp_buf);
-    } else if (strstr (keys, "hal_param_audio_output_mode") ) {
-#ifdef ENABLE_DVB_PATCH
-        struct aml_stream_out *dtv_stream = aml_get_dtv_stream(adev);
-        int audio_output_mode = AM_AOUT_OUTPUT_STEREO;
-        if (dtv_stream) {
-            audio_output_mode = get_dtv_sound_channel_mode_wrapper((void *)dtv_stream);
-        } else {
-            audio_output_mode =  adev->sound_track_mode;
-        }
-        sprintf(temp_buf, "hal_param_audio_output_mode=%d", audio_output_mode);
-#endif
-
+    } else if (strstr (keys, "sound_track") ) {
+        int audio_output_mode =  adev->sound_track_mode;
+        sprintf(temp_buf, "sound_track=%d", audio_output_mode);
         ALOGD("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (strstr (keys, "hal_param_audio_is_tv") ) {
@@ -5355,27 +5324,6 @@ static char *adev_get_parameters(const struct audio_hw_device *dev,
         sprintf(temp_buf, "ms12_dev_version=%d", adev->dev_ms12_version);
         ALOGD("temp_buf %s", temp_buf);
         return strdup(temp_buf);
-    } else if (strstr (keys, "ac4_active_pres_id")) {
-       int active_id_offset = -1;
-#ifndef AUDIO_HAL_DISABLE_MS12
-        if (eDolbyMS12Lib == adev->dolby_lib_type) {
-#ifdef ENABLE_DVB_PATCH
-            //should use the dolby_ms12_get_ac4_active_presentation() before or after get_dolby_ms12_cleanup()
-            pthread_mutex_lock(&adev->ms12.lock);
-            active_id_offset = dtv_patch_get_ac4_acivie_res_id_wrapper(adev);
-            pthread_mutex_unlock(&adev->ms12.lock);
-#endif
-        }
-#endif
-        sprintf(temp_buf, "ac4_active_pres_id=%d", active_id_offset);
-        return strdup(temp_buf);
-    } else if (strstr (keys, "hal_param_dtv_es_pts_dts_flag") ) {
-#ifdef ENABLE_DVB_PATCH
-        int latencyms = dtv_patch_get_es_pts_dts_flag_wrapper(adev);
-        sprintf(temp_buf, "hal_param_dtv_es_pts_dts_flag=%d", latencyms);
-#endif
-        ALOGV("temp_buf %s", temp_buf);
-        return strdup(temp_buf);
     } else if (strstr (keys, "hal_param_get_sink_format")) {
         sprintf(temp_buf, "hal_param_get_sink_format=%#x", adev->sink_format);
         ALOGI("temp_buf %s sink_format=%#x", temp_buf, adev->sink_format);
@@ -5403,27 +5351,6 @@ static char *adev_get_parameters(const struct audio_hw_device *dev,
         sprintf(temp_buf, "isAc4PresentationSelectionByIndexSupported=%d", 0);
 #endif
         ALOGI("temp_buf %s", temp_buf);
-        return strdup(temp_buf);
-    } else if (strstr (keys, "hal_param_dtv_cmd_close")) {
-#ifdef ENABLE_DVB_PATCH
-        int cmd_close_status = dtv_patch_get_cmd_close_status_wrapper(adev);
-        sprintf(temp_buf, "hal_param_dtv_cmd_close=%d", cmd_close_status);
-#endif
-        ALOGV("temp_buf %s", temp_buf);
-        return strdup(temp_buf);
-    } else if (strstr (keys, "hal_param_dtv_decoder_fmt")) {
-#ifdef ENABLE_DVB_PATCH
-        int decoder_fmt = dtv_patch_get_decoder_fmt_wrapper(adev);
-        sprintf(temp_buf, "hal_param_dtv_decoder_fmt=%d", decoder_fmt);
-#endif
-        ALOGV("temp_buf %s", temp_buf);
-        return strdup(temp_buf);
-    } else if (strstr (keys, "hal_param_dtv_audio_cache")) {
-#ifdef ENABLE_DVB_PATCH
-        int audio_cache = dtv_patch_get_audio_cache_wrapper(adev);
-        sprintf(temp_buf, "hal_param_dtv_audio_cache=%d", audio_cache);
-#endif
-        ALOGV("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (strstr(keys, "cmd_aed_lr_ch_volume_mute")) {
         int mute_val = (aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_AED_LCH_VOLUME) == 0) ? 1 : 0;
@@ -5476,6 +5403,13 @@ static char *adev_get_parameters(const struct audio_hw_device *dev,
             return strdup(temp_buf);
     }
 
+#ifdef ENABLE_DVB_PATCH
+     if (strstr (keys, "hal_param_dtv")) {
+         ALOGI("get_dtv_parameters_wrapper");
+         return get_dtv_parameters_wrapper(adev, keys);
+     }
+#endif
+
 #ifdef AUDIOHAL_ENABLE_AIDL
     if (strstr (keys, "additional_output_device_delay")) {
         ALOGI("additional_output_device_delay not support return 0");
@@ -5484,6 +5418,7 @@ static char *adev_get_parameters(const struct audio_hw_device *dev,
     AM_LOGD("keys:%s not find return keys:%s for aidl vts",keys,keys);
     return  strdup(keys);
 #endif
+
 
     return strdup("");
 }

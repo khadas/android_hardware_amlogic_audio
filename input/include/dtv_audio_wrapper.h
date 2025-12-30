@@ -31,17 +31,9 @@ typedef struct dtv_audio_operations {
     unsigned int (*dtv_audio_sync_non_ms12_process)(void *stream, void *abuffer);
     int (*aml_dtvsync_ms12_process_resample)(void *stream, void *p_policy);
     void (*aml_dtvsync_ms12_get_policy)(void *stream);
-    int (*get_dtv_sound_channel_mode)(void *stream);
 
     int (*set_dtv_parameters)(void *dev,void *parms);
-    int (*get_dtv_parameters)(void *dev, const char *keys);
-    int (*dtv_patch_get_latency)(void *aml_dev);
-    int (*dtv_patch_get_es_pts_dts_flag)(void *aml_dev);
-    int (*dtv_patch_get_cmd_close_status)(void *aml_dev);
-    int (*dtv_patch_get_decoder_fmt)(void *aml_dev);
-    int (*dtv_patch_get_audio_cache)(void *aml_dev);
-    int (*dtv_patch_get_ac4_acivie_res_id)(void *aml_dev);
-    int (*dtv_patch_get_stream_channels)(void *aml_dev, int *dtv_NchOriginal, int *dtv_lfepresent);
+    char *(*get_dtv_parameters)(void *dev, const char *keys);
     int (*dtv_patch_set_source_gain_by_address)(float gain, const char *address);
 
     int (*create_dtv_cmd_process_thread)(void *context);

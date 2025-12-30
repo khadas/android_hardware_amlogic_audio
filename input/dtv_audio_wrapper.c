@@ -41,15 +41,8 @@ int unload_dtv_audio_lib(struct dtv_audio_operations *dtv_audio_op)
         dtv_audio_op->dtv_audio_sync_non_ms12_process = NULL;
         dtv_audio_op->aml_dtvsync_ms12_process_resample = NULL;
         dtv_audio_op->aml_dtvsync_ms12_get_policy = NULL;
-        dtv_audio_op->get_dtv_sound_channel_mode = NULL;
         dtv_audio_op->set_dtv_parameters = NULL;
         dtv_audio_op->get_dtv_parameters = NULL;
-        dtv_audio_op->dtv_patch_get_latency = NULL;
-        dtv_audio_op->dtv_patch_get_es_pts_dts_flag = NULL;
-        dtv_audio_op->dtv_patch_get_cmd_close_status = NULL;
-        dtv_audio_op->dtv_patch_get_decoder_fmt = NULL;
-        dtv_audio_op->dtv_patch_get_ac4_acivie_res_id = NULL;
-        dtv_audio_op->dtv_patch_get_stream_channels = NULL;
         dtv_audio_op->dtv_patch_set_source_gain_by_address = NULL;
         dtv_audio_op->create_dtv_cmd_process_thread = NULL;
         dtv_audio_op->release_dtv_cmd_process_thread = NULL;
@@ -106,6 +99,15 @@ int load_dtv_audio_lib(struct dtv_audio_operations *dtv_audio_op)
         ALOGV("<%s::%d>--[ set_dtv_parameters:]", __FUNCTION__, __LINE__);
     }
 
+    dtv_audio_op->get_dtv_parameters = (char * (*)(void *dev, const char *parms)) dlsym(dtv_audio_op->phandle, "get_dtv_parameters");
+    if (dtv_audio_op->get_dtv_parameters== NULL) {
+        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
+        return -1;
+    } else {
+        ALOGI("dtv_audio_op %p dtv_audio_op->phandle %p dtv_audio_op->get_dtv_parameters %p", dtv_audio_op, dtv_audio_op->phandle, dtv_audio_op->get_dtv_parameters);
+        ALOGV("<%s::%d>--[ get_dtv_parameters:]", __FUNCTION__, __LINE__);
+    }
+
     dtv_audio_op->aml_dtvsync_ms12_process_resample = (int (*)(void *stream, void *p_policy)) dlsym(dtv_audio_op->phandle, "aml_dtvsync_ms12_process_resample");
     if (dtv_audio_op->aml_dtvsync_ms12_process_resample== NULL) {
         ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
@@ -146,71 +148,6 @@ int load_dtv_audio_lib(struct dtv_audio_operations *dtv_audio_op)
         ALOGV("<%s::%d>--[ dtv_audio_sync_nonms12_pts_update:]", __FUNCTION__, __LINE__);
     }
 
-    dtv_audio_op->get_dtv_sound_channel_mode = (int (*)(void *stream)) dlsym(dtv_audio_op->phandle, "get_dtv_sound_channel_mode");
-    if (dtv_audio_op->get_dtv_sound_channel_mode== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ get_dtv_sound_channel_mode:]", __FUNCTION__, __LINE__);
-    }
-
-
-    dtv_audio_op->dtv_patch_get_latency = (int (*)(void *aml_dev)) dlsym(dtv_audio_op->phandle, "dtv_patch_get_latency");
-    if (dtv_audio_op->dtv_patch_get_latency== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ dtv_patch_get_latency:]", __FUNCTION__, __LINE__);
-    }
-
-    dtv_audio_op->dtv_patch_get_es_pts_dts_flag = (int (*)(void *aml_dev)) dlsym(dtv_audio_op->phandle, "dtv_patch_get_es_pts_dts_flag");
-    if (dtv_audio_op->dtv_patch_get_es_pts_dts_flag== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ dtv_patch_get_es_pts_dts_flag:]", __FUNCTION__, __LINE__);
-    }
-
-    dtv_audio_op->dtv_patch_get_cmd_close_status = (int (*)(void *aml_dev)) dlsym(dtv_audio_op->phandle, "dtv_patch_get_cmd_close_status");
-    if (dtv_audio_op->dtv_patch_get_cmd_close_status== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ dtv_patch_get_cmd_close_status:]", __FUNCTION__, __LINE__);
-    }
-
-    dtv_audio_op->dtv_patch_get_decoder_fmt = (int (*)(void *aml_dev)) dlsym(dtv_audio_op->phandle, "dtv_patch_get_decoder_fmt");
-    if (dtv_audio_op->dtv_patch_get_decoder_fmt== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ dtv_patch_get_decoder_fmt:]", __FUNCTION__, __LINE__);
-    }
-
-    dtv_audio_op->dtv_patch_get_audio_cache = (int (*)(void *aml_dev)) dlsym(dtv_audio_op->phandle, "dtv_patch_get_audio_cache");
-    if (dtv_audio_op->dtv_patch_get_audio_cache== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ dtv_patch_get_decoder_fmt:]", __FUNCTION__, __LINE__);
-    }
-
-    dtv_audio_op->dtv_patch_get_ac4_acivie_res_id = (int (*)(void *aml_dev)) dlsym(dtv_audio_op->phandle, "dtv_patch_get_ac4_acivie_res_id");
-    if (dtv_audio_op->dtv_patch_get_ac4_acivie_res_id== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ dtv_patch_get_ac4_acivie_res_id:]", __FUNCTION__, __LINE__);
-    }
-
-    dtv_audio_op->dtv_patch_get_stream_channels = (int (*)(void *aml_dev, int *dtv_NchOriginal, int *dtv_lfepresent)) dlsym(dtv_audio_op->phandle, "dtv_patch_get_stream_channels");
-    if (dtv_audio_op->dtv_patch_get_stream_channels== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ dtv_patch_get_stream_channels:]", __FUNCTION__, __LINE__);
-    }
-
     dtv_audio_op->create_dtv_cmd_process_thread = (int (*)(void *context)) dlsym(dtv_audio_op->phandle, "create_dtv_cmd_process_thread");
     if (dtv_audio_op->create_dtv_cmd_process_thread== NULL) {
         ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
@@ -244,8 +181,8 @@ int load_dtv_audio_lib(struct dtv_audio_operations *dtv_audio_op)
         ALOGV("<%s::%d>--[ release_dtv_patch:]", __FUNCTION__, __LINE__);
     }
 
-	dtv_audio_op->dtv_patch_set_source_gain_by_address = (int (*)(float gain, const char *address)) dlsym(dtv_audio_op->phandle, "dtv_patch_set_source_gain_by_address");
-	if (dtv_audio_op->dtv_patch_set_source_gain_by_address== NULL) {
+    dtv_audio_op->dtv_patch_set_source_gain_by_address = (int (*)(float gain, const char *address)) dlsym(dtv_audio_op->phandle, "dtv_patch_set_source_gain_by_address");
+    if (dtv_audio_op->dtv_patch_set_source_gain_by_address== NULL) {
         ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
         return -1;
     } else {
