@@ -726,8 +726,7 @@ void *audio_patch_input_threadloop(void *data)
     /* If quit input thread, there is no need to wait data for output thread. */
     pthread_cond_signal(&patch->cond);
 
-    if (aml_dev->dolby_lib_type == eDolbyMS12Lib &&
-        aml_dev->native_postprocess.effect_ctrl.is_low_latency_mode) {
+    if (aml_dev->dolby_lib_type == eDolbyMS12Lib) {
         hdmiin_gamemode_audio_stream_deinit(aml_dev, patch);
         aml_dev->native_postprocess.effect_ctrl.is_low_latency_mode = false;
     }
