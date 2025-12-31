@@ -2194,11 +2194,6 @@ char *out_get_parameters_wrapper_about_sup_sampling_rates__channels__formats(con
     struct str_parms *parms;
     audio_format_t format;
     int ret = 0, val_int = 0;
-    bool dd_only_support = false;
-    bool conv_support = false;
-    if ((eDolbyMS12Lib == adev->dolby_lib_type) || adev->dolby_decode_enable) {
-        conv_support = true;
-    }
 
     parms = str_parms_create_str (keys);
     ret = str_parms_get_int(parms, AUDIO_PARAMETER_STREAM_FORMAT, &val_int);
@@ -2242,37 +2237,6 @@ char *out_get_parameters_wrapper_about_sup_sampling_rates__channels__formats(con
                     /*for truehd passthrough case, we need check whether this device support or not*/
                     struct aml_arc_hdmi_desc * hdmi_descs = get_arc_hdmi_cap(adev);
                     cap = (char *)get_hdmi_sink_cap_new(keys,format, hdmi_descs, adev->aml_truehd_passthrough_support);
-
-                    /* below patch is for dd only sink device.
-                     * When connect dd only device, if we support ms12 or ddp convert,
-                     * we should also reply we support ddp
-                     */
-                    dd_only_support  = hdmi_descs->dd_fmt.is_support && !hdmi_descs->ddp_fmt.is_support;
-                    if (strstr(keys, AUDIO_PARAMETER_STREAM_SUP_FORMATS) && cap) {
-                        if (dd_only_support && conv_support) {
-                            strcat(cap, "|AUDIO_FORMAT_E_AC3");
-                        }
-                    } else if (strstr(keys, AUDIO_PARAMETER_STREAM_SUP_CHANNELS) && cap) {
-                        if (format == AUDIO_FORMAT_E_AC3) {
-                            if (dd_only_support && conv_support) {
-                                int dd_max_channels = hdmi_descs->dd_fmt.max_channels;
-                                if (dd_max_channels == 8) {
-                                    sprintf(cap, "sup_channels=%s", SUPPORT_MAX_CHANNEL_8CH);
-                                } else if (dd_max_channels == 6){
-                                    sprintf(cap, "sup_channels=%s", SUPPORT_MAX_CHANNEL_6CH);
-                                } else {
-                                    sprintf(cap, "sup_channels=%s", SUPPORT_MAX_CHANNEL_2CH);
-                                }
-                            }
-                        }
-                    } else if (strstr(keys, AUDIO_PARAMETER_STREAM_SUP_SAMPLING_RATES) && cap) {
-                        if (format == AUDIO_FORMAT_E_AC3) {
-                            if (dd_only_support && conv_support) {
-                                sprintf(cap, "sup_sampling_rates=%s", "32000|44100|48000");
-                            }
-                        }
-
-                    }
                 }
             }
         }
