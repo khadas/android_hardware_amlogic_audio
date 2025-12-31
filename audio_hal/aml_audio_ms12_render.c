@@ -184,6 +184,10 @@ static int aml_audio_ms12_process(struct audio_stream_out *stream, const void *w
     int return_bytes = write_bytes;
     bool need_separate_frame  = false;
     int ret = 0;
+    bool is_heaac_format = ((aml_out->hal_internal_format == AUDIO_FORMAT_AAC) || \
+                            (aml_out->hal_internal_format == AUDIO_FORMAT_AAC_LATM) || \
+                            (aml_out->hal_internal_format == AUDIO_FORMAT_HE_AAC_V1) || \
+                            (aml_out->hal_internal_format == AUDIO_FORMAT_HE_AAC_V2));
 
     /*
      * case 1 for local ddp 44.1khz, now the input size is too big,
@@ -200,7 +204,9 @@ static int aml_audio_ms12_process(struct audio_stream_out *stream, const void *w
     if (!adev->continuous_audio_mode && !is_tv_stream_out(aml_out) && !audio_is_linear_pcm(aml_out->hal_format)) {
         need_separate_frame = true;
     } else if (is_dtv_stream_out(stream) &&
-            (AML_DIGITAL_AUDIO_MODE_BYPASS == adev->digital_audio_mode)) {
+            (AML_DIGITAL_AUDIO_MODE_BYPASS == adev->digital_audio_mode) &&
+            (!is_heaac_format)) {
+        /*heaac can't be bypass, so we don't need to separate the frame*/
         need_separate_frame = true;
     }
     if (need_separate_frame) {
