@@ -244,13 +244,6 @@ int delete_mixer_input_port(struct amlAudioMixer *audio_mixer, uint8_t port_inde
 
     AM_LOGI("input port ID:%d, type:%s, cur mask:%#x", port_index,
         mixerInputType2Str(in_port->enInPortType), audio_mixer->inportsMasks);
-    pthread_mutex_lock(&in_port->pause_mutex);
-    if (in_port->need_pause_signal && in_port->enInPortType == AML_MIXER_INPUT_PORT_PCM_DIRECT) {
-        AM_LOGI("pcm direct input port is delete, need to signal.");
-        in_port->need_pause_signal = false;
-        pthread_cond_signal(&in_port->pause_cond);
-    }
-    pthread_mutex_unlock(&in_port->pause_mutex);
     pthread_mutex_lock(&audio_mixer->lock);
     pthread_mutex_lock(&audio_mixer->inport_lock);
     free_input_port(in_port);
@@ -299,22 +292,9 @@ int init_mixer_multi_aaudio_input_port(struct amlAudioMixer *audio_mixer,
 
 int send_mixer_inport_message(struct amlAudioMixer *audio_mixer, uint8_t port_index, PORT_MSG msg)
 {
-    int ret = 0;
     input_port *in_port = audio_mixer->in_ports[port_index];
     R_CHECK_POINTER_LEGAL(-EINVAL, in_port, "port_index:%d", port_index);
-    ret = send_inport_message(in_port, msg);
-    pthread_mutex_lock(&in_port->pause_mutex);
-    if (msg == MSG_PAUSE && in_port->enInPortType == AML_MIXER_INPUT_PORT_PCM_DIRECT) {
-        if (ret == 0) {
-            AM_LOGI("send inport message of pause, need waiting data not enough......");
-            in_port->need_pause_signal = true;
-            pthread_cond_wait(&in_port->pause_cond, &in_port->pause_mutex);
-            AM_LOGI("send inport message of pause, and the inport data has not enough.");
-        }
-    }
-    pthread_mutex_unlock(&in_port->pause_mutex);
-
-    return ret;
+    return send_inport_message(in_port, msg);
 }
 
 int send_mixer_outport_message(struct amlAudioMixer *audio_mixer, uint8_t port_index,
@@ -1132,13 +1112,6 @@ static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
                 set_inport_state(in_port, ACTIVE);
             } else if (state == STOPPED || state == PAUSED || state == FLUSHED) {
                 AM_LOGV("input port:%s stopped, paused or flushed", mixerInputType2Str(type));
-                pthread_mutex_lock(&in_port->pause_mutex);
-                if (in_port->need_pause_signal && state == PAUSED) {
-                    AM_LOGI("pcm direct input port is paused, need to signal.");
-                    in_port->need_pause_signal = false;
-                    pthread_cond_signal(&in_port->pause_cond);
-                }
-                pthread_mutex_unlock(&in_port->pause_mutex);
                 continue;
             } else if (state == FLUSHING) {
                 mixer_flush_inport(audio_mixer, in_port->ID);
@@ -1228,14 +1201,6 @@ static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
             if (adev->debug_flag && type != AML_MIXER_INPUT_PORT_MULTI_AAUDIO) {
                 AM_LOGD("port:%d ring buffer data is not enough", in_port->ID);
             }
-            pthread_mutex_lock(&in_port->pause_mutex);
-            if (in_port->need_pause_signal && in_port->enInPortType == AML_MIXER_INPUT_PORT_PCM_DIRECT
-                && ((get_inport_state(in_port) == PAUSED) || (get_inport_state(in_port) == PAUSING))) {
-                AM_LOGI("pcm direct input port is pausing, need to signal.");
-                in_port->need_pause_signal = false;
-                pthread_cond_signal(&in_port->pause_cond);
-            }
-            pthread_mutex_unlock(&in_port->pause_mutex);
         }
     }
     audio_mixer->inports_read_time_us = aml_audio_get_systime();
