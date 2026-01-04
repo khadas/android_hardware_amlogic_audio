@@ -1668,6 +1668,12 @@ int aml_audio_earc_get_latency(struct aml_audio_device *adev)
 #define AML_DETECT_VALUE 1500
 void tv_do_ease(struct aml_stream_out *out, void *write_buf, size_t write_bytes)
 {
+
+    if (!out) {
+        ALOGI("stream is NULL");
+        return;
+    }
+
     struct aml_audio_device *aml_dev = out->dev;
     bool is_ms12_case = (eDolbyMS12Lib == aml_dev->dolby_lib_type);
     int do_ease_type = aml_get_ease_type();
@@ -1848,6 +1854,11 @@ static void aml_audio_ease_sleep(int ease_mode, int duration_ms)
 void aml_audio_set_ease(struct aml_stream_out *out, int ease_mode, bool is_async)
 {
     int duration_ms = 0;
+
+    if (!out) {
+        ALOGI("stream is NULL");
+        return;
+    }
 
     duration_ms = aml_audio_ease_get_duration(out, ease_mode);
     if (is_async) {
