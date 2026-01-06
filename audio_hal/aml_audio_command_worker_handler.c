@@ -28,6 +28,7 @@
 #include "audio_hw_utils.h"
 #include "aml_audio_command_worker.h"
 #include "aml_stream_manager.h"
+#include "audio_eq_drc_compensation.h"
 
 static int get_audio_command_delay(void)
 {
@@ -73,8 +74,6 @@ int aml_audio_command_mute_delay_unmute(void *pCmdCtrl, audio_devices_t handleDe
     pCmdData->cmdDevice = handleDevice;
     return aml_audio_handle_command(pCmdCtrl, AML_CMD_TYPE_MUTE_DELAY_UNMUTE, (void *)pCmdData);
 }
-
-
 
 int aml_command_process_mute(void *aDev, int cmdDevice, bool isMute)
 {
@@ -125,4 +124,18 @@ exit:
     return 0;
 }
 
+int aml_audio_command_eq_band_param(void *pCmdCtrl, void *pPeqObj, int delayTime)
+{
+    struct aml_cmd_eq_band_param *pCmdData = aml_audio_calloc(1, sizeof(struct aml_cmd_eq_band_param));
+    pCmdData->delayTime = delayTime;
+    pCmdData->eqData = pPeqObj;
+    return aml_audio_handle_command(pCmdCtrl, AML_CMD_TYPE_EQ_BAND_PARAM, (void *)pCmdData);
+}
 
+int aml_command_process_eq_param(aml_cmd_eq_band_param_t *pCmdData, bool is_eq_enable)
+{
+    eq_drc_set_eq_param((void *)pCmdData->eqData, is_eq_enable);
+    if (is_eq_enable && pCmdData)
+        aml_audio_free(pCmdData);
+    return 0;
+}

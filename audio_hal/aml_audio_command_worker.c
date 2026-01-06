@@ -36,6 +36,7 @@
 typedef struct aml_cmdtimer_info{
     int cmdTimerId;
     int cmdDevice;
+    int cmdEqSet;
     bool isUnmute;
     void *pPrivObj;
 } aml_cmdtimer_info_t;
@@ -77,6 +78,7 @@ static const char* cmdType2Str(aml_cmd_type_t type)
     ENUM_TYPE_TO_STR(AML_CMD_TYPE_FADE_OUT_IN)
     ENUM_TYPE_TO_STR(AML_CMD_TYPE_FADE_OUT_DONE)
     ENUM_TYPE_TO_STR(AML_CMD_TYPE_FADE_IN_DONE)
+    ENUM_TYPE_TO_STR(AML_CMD_TYPE_EQ_BAND_PARAM)
     ENUM_TYPE_TO_STR(AML_CMD_TYPE_MAX)
     ENUM_TYPE_TO_STR_END
 }
@@ -371,6 +373,114 @@ static aml_cmdtimer_info_t *get_timer_info(aml_audio_command_worker_t *pAudioCmd
     return pCmdTimerInfo;
 }
 
+/*****************************************************************************
+*   Function Name:  aml_audio_command_eq_band_param_timer_callback
+*   Description:    async func for command process,continue to handle next work.
+*   Parameters:     union sigval sigv.
+*   Return value:   void
+******************************************************************************/
+static void aml_audio_command_eq_band_param_timer_callback(union sigval sigv)
+{
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    aml_audio_command_worker_t *pAudioCmdWorker = (aml_audio_command_worker_t *)adev->aml_command_worker;
+    unsigned int timerId = sigv.sival_int;
+    aml_cmdtimer_info_t *pCmdTimerInfo = get_timer_info_from_timer_id(pAudioCmdWorker, timerId);
+    int cmdDevice = get_cmd_device_from_timer_id(pAudioCmdWorker, timerId);
+    void *pPrivObj = pCmdTimerInfo->pPrivObj;
+
+    pthread_mutex_lock(&pAudioCmdWorker->cmdMutexLock);
+   /* once timeout, set eq enable */
+    aml_command_process_eq_param(pPrivObj, true);
+    if (pAudioCmdWorker->debugFlag > 1)
+        AM_LOGI(" sigv.sival_int:%d cmdDevice:0x%x,   execute cmd, callback time-out period:%d ms", sigv.sival_int, cmdDevice, (int)((aml_audio_get_systime() - pAudioCmdWorker->handleDelayCmdSysTime)/1000LL));
+    pthread_mutex_unlock(&pAudioCmdWorker->cmdMutexLock);
+
+    pCmdTimerInfo->cmdDevice = -1;
+    pCmdTimerInfo->cmdTimerId = -1;
+    aml_audio_timer_delete(timerId);
+    return ;
+}
+
+static aml_cmdtimer_info_t *eq_band_param_get_timer_info(aml_audio_command_worker_t *pAudioCmdWorker , int cmdEqSet)
+{
+    enum {
+        AML_AUDIO_CMD_TIMER_NONE = 0,
+        AML_AUDIO_CMD_TIMER_NOT_CREATE,
+        AML_AUDIO_CMD_TIMER_CREATED,
+        AML_AUDIO_CMD_TIMER_MAX
+    };
+
+    int index = 0;
+    int cmdTimerState = AML_AUDIO_CMD_TIMER_NONE;
+    aml_cmdtimer_info_t *pCmdTimerInfo = pAudioCmdWorker->cmdTimerInfo;
+
+    for (index = 0; index < CMD_TIMER_INFO_NUM; ++index) {
+        if (pCmdTimerInfo[index].cmdTimerId != -1 && pCmdTimerInfo[index].cmdEqSet != -1) {
+            //timer of cmdDevice has been created.
+            cmdTimerState = AML_AUDIO_CMD_TIMER_CREATED;
+            break;
+        }
+    }
+    if (cmdTimerState == AML_AUDIO_CMD_TIMER_CREATED) {
+        AM_LOGV(" timer found, index:%d", index);
+        pCmdTimerInfo = &(pAudioCmdWorker->cmdTimerInfo[index]);
+        goto timer_found_exit;
+    }
+
+    for (index = 0; index < CMD_TIMER_INFO_NUM; ++index) {
+        if (pCmdTimerInfo[index].cmdTimerId == -1 || pCmdTimerInfo[index].cmdEqSet == -1) {
+            //found the fist unused position in cmdTimerInfo table.
+            break;
+        }
+    }
+
+    if (index >= CMD_TIMER_INFO_NUM) {
+        pCmdTimerInfo = NULL;
+        AM_LOGW(" index:%d timer had been used completely, return null", index);
+        return NULL;
+    }
+
+    pCmdTimerInfo = &(pAudioCmdWorker->cmdTimerInfo[index]);
+    pCmdTimerInfo->cmdEqSet = cmdEqSet;
+    pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_eq_band_param_timer_callback);
+    AM_LOGI("timer create done, index:%d  cmdTimerId:%d", index, pCmdTimerInfo->cmdTimerId);
+timer_found_exit:
+    return pCmdTimerInfo;
+
+}
+
+static int aml_command_process_eq_band_param(aml_audio_command_worker_t *pAudioCmdWorker, struct aml_cmd_info *pCmdInfo)
+{
+    unsigned int remaining_time = 0;
+    int ret;
+    aml_cmd_eq_band_param_t *pCmdData = (aml_cmd_eq_band_param_t *)pCmdInfo->pPrivData;
+    R_CHECK_POINTER_LEGAL(-EINVAL, pCmdData, "");
+    /* ? always get timer? */
+    aml_cmdtimer_info_t *pCmdTimerInfo = eq_band_param_get_timer_info(pAudioCmdWorker, 0x1);
+    R_CHECK_POINTER_LEGAL(-EINVAL, pCmdTimerInfo, "");
+    /* save  aml_cmd_eq_band_param_t info*/
+    pCmdTimerInfo->pPrivObj = pCmdData;
+    /* always set eq band param firstly */
+    aml_command_process_eq_param(pCmdData, false);
+
+    remaining_time = audio_timer_remaining_time(pCmdTimerInfo->cmdTimerId);
+    AM_LOGI("remaining_time:%u  delay time:%u", remaining_time, (unsigned int)pCmdData->delayTime);
+    if (remaining_time > 0) {
+        if (remaining_time < pCmdData->delayTime) {
+            //last mute delay not finished but remaining time is less than this mute delay,
+            //so restart this timer and use this mute delay as cmdTimer time-out period.
+            //once the next param set
+            audio_timer_stop(pCmdTimerInfo->cmdTimerId);
+            audio_one_shot_timer_start(pCmdTimerInfo->cmdTimerId, (unsigned int)pCmdData->delayTime);
+        }
+    } else {
+        /* always start a timer for band 0 with first time*/
+        audio_one_shot_timer_start(pCmdTimerInfo->cmdTimerId, (unsigned int)pCmdData->delayTime);
+        pAudioCmdWorker->handleDelayCmdSysTime = aml_audio_get_systime();
+    }
+
+    return 0;
+}
 
 static int aml_command_process_delay_easein(aml_audio_command_worker_t *pAudioCmdWorker, struct aml_cmd_info *pCmdInfo)
 {
@@ -459,6 +569,9 @@ static int aml_audio_command_process(aml_audio_command_worker_t *pAudioCmdWorker
             }
             break;
         }
+        case AML_CMD_TYPE_EQ_BAND_PARAM:
+            aml_command_process_eq_band_param(pAudioCmdWorker, pCmdInfo);
+            break;
         default:
             break;
         };

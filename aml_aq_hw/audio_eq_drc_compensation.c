@@ -163,6 +163,31 @@ static int drc_status_set(struct audio_eq_drc_info_s *p_attr, int card)
     return ret;
 }
 
+int eq_drc_set_eq_param(void *eqData, bool is_eq_enable)
+{
+     int ret = 0;
+     int card = 0;
+     struct audio_PEQ_param_s *eq_data = (struct audio_PEQ_param_s *)eqData;
+
+     card = alsa_device_get_card_index();
+     if (is_eq_enable) {
+        //do eq enable action
+        ret = eq_drc_ctl_value_set(card, is_eq_enable, "AED EQ enable");
+        if (ret < 0) {
+            ALOGI("%s:parm set fail", __func__);
+        }
+     } else {
+        setpar_eq(eq_data->G,
+                     eq_data->Q,
+                     eq_data->fc,
+                     eq_data->type,
+                     eq_data->band_id);
+        aml_audio_free(eq_data);
+    }
+
+    return 0;
+}
+
 static int reg_setting_status_set(struct audio_eq_drc_info_s *p_attr, int card)
 {
     int ret;
@@ -919,11 +944,18 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
                 float G = 0, Q = 0;
                 sscanf(parm, "%d -t %d -f %d -G %f -Q %f", &band, &type, &fc, &G, &Q);
                 if (band > 0 && band <= 19) {
-                    setpar_eq(G, Q, fc, type, band);
                     adev->eq_data.user_setting.peqs[band].type = type;
                     adev->eq_data.user_setting.peqs[band].fc = fc;
                     adev->eq_data.user_setting.peqs[band].G = G;
                     adev->eq_data.user_setting.peqs[band].Q = Q;
+                    adev->eq_data.user_setting.peqs[band].band_id = band;
+                    struct audio_PEQ_param_s *peq_data = aml_audio_calloc(1, sizeof(struct audio_PEQ_param_s));
+                    if (peq_data != NULL) {
+                        memcpy(peq_data, (void *)&(adev->eq_data.user_setting.peqs[band]), sizeof(struct audio_PEQ_param_s));
+                        aml_audio_command_eq_band_param(adev->aml_command_worker, peq_data, 50/*delay time*/);
+                    } else {
+                        AM_LOGE(" peq_data is %p, aml_audio_calloc failed", peq_data);
+                    }
                 }
                 ALOGI("%s() PEQ: Band:%d, Type:%d, Fc:%dHz, G:%f, Q:%f", __func__, band, type, fc, G, Q);
                 goto exit;

@@ -20,7 +20,6 @@
 #include <tinyalsa/asoundlib.h>
 #include <system/audio.h>
 #include <stdbool.h>
-
 #include "audio_hw.h"
 
 #define CMD_TIMER_INFO_NUM (8)
@@ -35,6 +34,7 @@ typedef enum aml_cmd_type {
     AML_CMD_TYPE_FADE_OUT_IN,
     AML_CMD_TYPE_FADE_OUT_DONE,
     AML_CMD_TYPE_FADE_IN_DONE,
+    AML_CMD_TYPE_EQ_BAND_PARAM,
     AML_CMD_TYPE_MAX,
 } aml_cmd_type_t;
 
@@ -55,6 +55,11 @@ typedef struct aml_cmd_fade_data {
     void *callback_user_data;    // User data for callback
 } aml_cmd_fade_data_t;
 
+typedef struct aml_cmd_eq_band_param{
+    void *eqData;
+    unsigned int delayTime;
+} aml_cmd_eq_band_param_t;
+
 int aml_get_device_unmute_status(void *pCmdCtrl, int msgDevice);
 int aml_audio_command_delay_mute(void *pCmdCtrl, audio_devices_t handleDevice, int delayTime);
 int aml_audio_command_delay_unmute(void *pCmdCtrl, audio_devices_t handleDevice, int delayTime);
@@ -66,8 +71,8 @@ int aml_audio_handle_command(void *pCmdCtrl, aml_cmd_type_t cmdType, void *pCmdD
 int aml_audio_command_delay_easein(void *pCmdCtrl, void *pPrivObj, int delayTime);
 int aml_audio_command_easeout_and_delay_easein(void *pCmdCtrl, void *pPrivObj, int delayTime);
 int aml_command_process_easein(void *pPrivObj);
-
-
+int aml_audio_command_eq_band_param(void *pCmdCtrl, void *pPeqObj, int delayTime);
+int aml_command_process_eq_param(aml_cmd_eq_band_param_t *pCmdData, bool is_eq_enable);
 int aml_audio_cmd_worker_thread_destroy(struct aml_audio_device *adev);
 int aml_audio_cmd_worker_thread_create(struct aml_audio_device *adev);
 

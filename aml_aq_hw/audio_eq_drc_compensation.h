@@ -37,6 +37,7 @@ int aml_set_aed_master_volume(struct audio_hw_device *dev, int master_vol);
 int aml_get_aed_default_lrch_volume(struct audio_hw_device *dev, int *lch_volume, int *rch_volume);
 int aml_get_aed_lrch_volume(struct audio_hw_device *dev, int *lch_volume, int *rch_volume);
 int aml_set_aed_lrch_volume(struct audio_hw_device *dev, int lch_volume, int rch_volume);
+int eq_drc_set_eq_param(void *eqData, bool is_eq_enable);
 
 #ifdef __cplusplus
 }
