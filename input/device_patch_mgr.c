@@ -453,10 +453,12 @@ static int create_patch_internal(struct patch_manager *patch_mgr,
     switch (type)
     {
     case PATCH_TYPE_TV:
+        set_tv_patch_source_mgr(patch_mgr, patch_src);
         ret = create_tv_patch((struct aml_audio_patch **)&patch_set_new->aml_audio_patch, src_device, sink_device);
         if (ret == 0) {
             set_patch_running_mgr(patch_mgr, true);
-            set_tv_patch_source_mgr(patch_mgr, patch_src);
+        } else {
+            set_tv_patch_source_mgr(patch_mgr, SRC_INVAL);
         }
         break;
 #ifdef ENABLE_DVB_PATCH

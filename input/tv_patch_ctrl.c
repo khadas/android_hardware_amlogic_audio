@@ -210,8 +210,7 @@ void *input_stream_do_resample(struct audio_stream_in *stream, void *buffer, int
 
 bool is_game_mode(struct aml_audio_device *aml_dev, struct aml_audio_patch *patch)
 {
-    if (!is_same_patch_src(aml_dev, SRC_HDMIIN) ||
-        !patch ||
+    if (!patch ||
         (patch && (patch->input_src != AUDIO_DEVICE_IN_HDMI ||
         patch->IEC61937_format == true)) ||
         (!(aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) &&
