@@ -808,17 +808,24 @@ static bool get_dtv_output_devices_ad_on(struct aml_audio_device *adev) {
 
 static void set_dtv_output_devices_ad_param(struct aml_audio_device *aml_dev,aml_dtv_audiopara_t *dtv_audio_info) {
     aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);
+    //For Google TV, the master switch of AD needs to be adapted to the speaker_on and headphone_on switches on the UI page.
     if (get_dtv_output_devices_ad_on(aml_dev)) {
+        //At present, the AD function is divided into AC4-format subtitles and dual-PID AD streams.
+        //In the case of AC4 format, only the mixinglevel will be set and dual_decoder_support will be configured as 0.
+        //For non-AC4 formats, dual_decoder_support needs to be set to 1, with correct values assigned to both mixing_level and ad_volume.
         if (dtv_audio_info->dual_decoder_support) {
             dtv_audio_info->advol_level = dtv_audio_context->ext_product_dtv_ad_param.ext_product_ad_volume;
             dtv_audio_info->mixing_level = dtv_audio_context->ext_product_dtv_ad_param.ext_product_ad_mixing_level;
+            //For streams containing fade and pan information, it is necessary to determine whether the fade_pan switch on the UI page is enabled.
             if (dtv_audio_context->ext_product_dtv_ad_param.fade_and_pan_on == 0) {
                 dtv_audio_info->ad_fade = 0;
                 dtv_audio_info->ad_pan = 0;
             }
         } else {
-            dtv_audio_info->advol_level = 0;
-            dtv_audio_info->mixing_level = -32;
+            if (dtv_audio_info->main_fmt != ACODEC_FMT_AC4) {
+                dtv_audio_info->advol_level = 0;
+                dtv_audio_info->mixing_level = -32;
+            }
         }
     } else {
         dtv_audio_info->advol_level = 0;
@@ -1566,8 +1573,8 @@ void *audio_dtv_patch_output_threadloop(void *data)
             }
         }
 
-        //FIXME:This function is only implemented to work with Google's special UI and will not affect normal operation.
-        if (dtv_audio_context->ext_product_dtv_ad_param.function_enable) {
+        //FIXME:This function is only implemented to work with Google TV's special UI and will not affect normal operation.
+        if (dtv_audio_context->ext_product_dtv_ad_param.function_enable && is_TV(aml_dev)) {
             set_dtv_output_devices_ad_param(aml_dev,dtv_audio_info);
         }
         dtv_audio_package_write(p_package, &instance->dtv_stream_out);
