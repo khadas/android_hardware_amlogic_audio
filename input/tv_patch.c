@@ -390,10 +390,12 @@ int teardown_input_format_change(struct aml_audio_patch *patch, struct audio_str
 
         if (get_dev_pic_mode(aml_dev) == PQ_GAME && (!audio_is_linear_pcm(patch->aformat) ||
              old_aml_in->tv_param.change_to_HBR_stream)) {
-            pthread_mutex_lock(&patch->game_mode_param.game_mode_mutex);
+            struct low_latency_param *game_mode_param = get_game_mode_param(aml_dev);
+
+            pthread_mutex_lock(&game_mode_param->game_mode_mutex);
             patch->game_mode_param.none_pcm_stream = true;
             update_game_mode_stream_info(aml_dev, patch);
-            pthread_mutex_unlock(&patch->game_mode_param.game_mode_mutex);
+            pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
         }
 
     }
@@ -422,6 +424,7 @@ void *audio_patch_input_threadloop(void *data)
     ring_buffer_t *ringbuffer = & (patch->aml_ringbuffer);
     struct audio_stream_in *stream_in = NULL;
     struct patch_manager *patch_manager = get_patch_manager(aml_dev);
+    struct low_latency_param *game_mode_param = get_game_mode_param(aml_dev);
     struct aml_stream_in *in;
     struct audio_config stream_config;
     struct timespec ts;
@@ -559,19 +562,19 @@ void *audio_patch_input_threadloop(void *data)
         /* SW resampler may change the buffer pointer */
         buffer = patch->in_buf;
 
-        pthread_mutex_lock(&patch->game_mode_param.game_mode_mutex);
+        pthread_mutex_lock(&game_mode_param->game_mode_mutex);
         if (in->standby) {
             ret = start_input_stream(in);
             if (ret >= 0) {
                 in->standby = 0;
             } else {
                 AM_LOGE(" start_input_stream failed, and continue next !");
-                pthread_mutex_unlock(&patch->game_mode_param.game_mode_mutex);
+                pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
                 usleep(1000);
                 continue;
             }
         }
-        pthread_mutex_unlock(&patch->game_mode_param.game_mode_mutex);
+        pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
 
         bytes_avail = read_bytes;
         /* if audio is unstable, don't read data from hardware */
@@ -1084,6 +1087,7 @@ int create_tv_patch(struct aml_audio_patch **patch,
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
     audio_format_t primaryOutFormat = get_primary_out_format(aml_dev);
     struct tv_private_object *tv_obj = get_tv_object(aml_dev);
+    struct low_latency_param *game_mode_param = get_game_mode_param(aml_dev);
 
     ALOGD("%s: enter primaryOutFormat:0x%x", __func__, primaryOutFormat);
 
@@ -1105,7 +1109,7 @@ int create_tv_patch(struct aml_audio_patch **patch,
     pthread_mutex_init(&tv_patch->mutex, NULL);
     pthread_mutex_init(&tv_patch->patch_lock, NULL);
     pthread_cond_init(&tv_patch->cond, NULL);
-    pthread_mutex_init(&tv_patch->game_mode_param.game_mode_mutex, NULL);
+    pthread_mutex_init(&game_mode_param->game_mode_mutex, NULL);
 
     tv_patch->in_sample_rate = 48000;
     tv_patch->in_chanmask = AUDIO_CHANNEL_IN_STEREO;
@@ -1193,6 +1197,7 @@ int release_tv_patch(struct aml_audio_patch *patch)
 
     ALOGD("%s: enter", __func__);
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
+    struct low_latency_param *game_mode_param = get_game_mode_param(aml_dev);
     if (!patch) {
         ALOGD("%s(), no patch to release", __func__);
         goto exit;
@@ -1209,7 +1214,7 @@ int release_tv_patch(struct aml_audio_patch *patch)
     if (IS_DIGITAL_IN_HW(patch->input_src))
         exit_pthread_for_audio_type_parse(patch->audio_parse_threadID,&patch->audio_parse_para);
     pthread_mutex_destroy(&patch->patch_lock);
-    pthread_mutex_destroy(&patch->game_mode_param.game_mode_mutex);
+    pthread_mutex_destroy(&game_mode_param->game_mode_mutex);
     ring_buffer_release(&patch->aml_ringbuffer);
     release_tvin_buffer(patch);
     aml_audio_free(patch);
