@@ -5754,6 +5754,100 @@ void dolby_ms12_release_dec_handle(struct audio_stream_out *stream) {
     }
 }
 
+static void update_codec_initial_params(struct audio_stream_out *stream)
+{
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
+    struct aml_audio_patch *patch = get_dev_patch(adev);
+    audio_format_t hal_internal_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
+
+    int associate_audio_mixing_enable = 0;
+    int media_presentation_id = -1;
+    int mixing_level = 0;
+    int ad_vol = 100;
+    int ac4_pat = adev->ms12.pat;
+    char first_preferred_lang[4] = {0};
+    char second_preferred_lang2[4] = {0};
+    int ac4_preferred_associated_type = 1;//default
+    int ac4_short_prog_id = -1;//default -1;
+
+    if ((adev->ms12.at) >= 1 && (adev->ms12.at <= 3)) {
+        ac4_preferred_associated_type = adev->ms12.at;
+    }
+
+#ifdef ENABLE_DVB_PATCH
+    aml_dtv_audiopara_t * dtv_audio_info = NULL;
+    aml_audio_buffer_info_t *pBuffer = (aml_audio_buffer_info_t *)aml_out->audio_buffer;
+    aml_audio_buffer_t *audioBuffer = pBuffer->inBuffer;
+    if (audioBuffer) {
+        dtv_audio_info = (aml_dtv_audiopara_t *)audioBuffer->privObject;
+    }
+
+    if (hal_internal_format == AUDIO_FORMAT_AC3 ||
+        hal_internal_format == AUDIO_FORMAT_E_AC3 ||
+        hal_internal_format == AUDIO_FORMAT_AC4 ||
+        hal_internal_format == AUDIO_FORMAT_AAC ||
+        hal_internal_format == AUDIO_FORMAT_AAC_LATM) {
+
+        if (dtv_audio_info) {
+            aml_dec_config_t *dec_config  = &aml_out->dec_config;
+            /*dec_config need default values for dolby decoder to do runtime setting*/
+            associate_audio_mixing_enable = dec_config->ad_mixing_enable = dtv_audio_info->associate_audio_mixing_enable;
+            mixing_level = dec_config->mixer_level = dtv_audio_info->mixing_level;
+            ad_vol = dec_config->advol_level = dtv_audio_info->advol_level;
+            media_presentation_id = dtv_audio_info->media_presentation_id;
+            ms12->dtv_decoder_offset_base = aml_out->hwsync->payload_offset;
+            /*for ac4, there is only one input case*/
+            if (hal_internal_format == AUDIO_FORMAT_AC4) {
+                strncpy(first_preferred_lang, adev->ms12.lang, sizeof(first_preferred_lang));
+                strncpy(second_preferred_lang2, adev->ms12.lang2, sizeof(second_preferred_lang2));
+            }
+       } else {
+            associate_audio_mixing_enable = 0;
+            if (hal_internal_format == AUDIO_FORMAT_AC4) {
+                media_presentation_id = aml_out->ac4_pres_group_idx;
+                associate_audio_mixing_enable = 1;//use the default AD(ON)
+                strncpy(first_preferred_lang, adev->first_preferred_lang, sizeof(first_preferred_lang));
+                strncpy(second_preferred_lang2, adev->second_preferred_lang2, sizeof(second_preferred_lang2));
+                ac4_pat = 0;
+            }
+       }
+    } else {
+        associate_audio_mixing_enable = 0;
+    }
+
+    ALOGI("+%s() mixing_level %d ad_vol %d\n", __FUNCTION__, mixing_level, ad_vol);
+#else
+    if (hal_internal_format == AUDIO_FORMAT_AC4) {
+        media_presentation_id = aml_out->ac4_pres_group_idx;
+    }
+#endif
+
+    if (hal_internal_format == AUDIO_FORMAT_AC4) {
+        AM_LOGI("%s() ac4_de=%d lang=%s lang2=%s at=%d pat=%d\n",__func__, adev->ms12.ac4_de,  first_preferred_lang, second_preferred_lang2, ac4_preferred_associated_type, ac4_pat);
+        AM_LOGI("%s() media_presentation_id=%d\n",__func__, media_presentation_id);
+        set_ms12_ac4_dialogue_enhancement(stream, adev->ms12.ac4_de);
+        set_ms12_ac4_1st_preferred_language_code(stream, first_preferred_lang);
+        set_ms12_ac4_2nd_preferred_language_code(stream, second_preferred_lang2);
+        set_ms12_ac4_preferred_associated_type(stream, ac4_preferred_associated_type);
+        set_ms12_ac4_prefer_presentation_selection_by_associated_type_over_language(stream, ac4_pat);
+        set_ms12_ac4_presentation_group_index(stream, media_presentation_id);
+        set_ms12_ac4_short_prog_identifier(stream, ac4_short_prog_id);
+    }
+
+    set_start_threshold_for_ms12(aml_out);
+
+    set_ms12_content_volume_leveler(stream, adev->ms12.dap_leveler);
+    set_ms12_content_dialogue_enhancer(stream, adev->ms12.dap_dialogue_enhancer);
+    set_ms12_ad_mixing_enable(stream, associate_audio_mixing_enable);
+    set_ms12_ad_mixing_level(stream, mixing_level);
+    set_ms12_ad_vol(&aml_out->stream, ad_vol);
+
+    return ;
+}
+
 int dolby_ms12_main_open(struct audio_stream_out *stream) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
@@ -6209,6 +6303,9 @@ int dolby_ms12_main_flush(struct audio_stream_out *stream) {
     aml_out->main_input_ns = 0;
 
     aml_ms12_decoder_flush(ms12, ms12_dec);
+
+    // Send all initialization parameters to codec for the second time
+    update_codec_initial_params(stream);
 
     if (ms12_dec->spdif_dec_handle) {
         aml_spdif_decoder_reset(ms12_dec->spdif_dec_handle);
