@@ -854,6 +854,8 @@ void read_hdmi_arc_info(struct audio_hw_device *dev,
     uint8_t descriptor[AUDIO_PORT_MAX_EXTRA_AUDIO_DESCRIPTORS * EXTRA_AUDIO_DESCRIPTOR_SIZE] = {0};
     uint8_t edid_buf[AUDIO_PORT_MAX_EXTRA_AUDIO_DESCRIPTORS * EXTRA_AUDIO_DESCRIPTOR_SIZE + 2] = {0};
     uint8_t length = 0;
+    struct aml_audio_device *adev = (struct aml_audio_device *)dev;
+    struct aml_arc_hdmi_desc *hdmi_desc = get_arc_hdmi_cap(adev);
 
     int edid_dbg = get_debug_value(AML_DEBUG_AUDIOHAL_EDID);
 
@@ -864,8 +866,23 @@ void read_hdmi_arc_info(struct audio_hw_device *dev,
                     i,audio_descriptors[i].descriptor, audio_descriptors[i].descriptor_length);
             }
             /* it isn't Short Audio Descriptors */
-            if (audio_descriptors[i].descriptor_length != 3)
+            if (audio_descriptors[i].descriptor_length != 3) {
+                /* Dolby Audio and Dolby Atmos
+                 * over HDMI Specification,
+                 * the Dolby VSADB for sink devices.
+                 * The audio_hw_profile.c file
+                 * has the detail description.
+                 */
+                if (audio_descriptors[i].descriptor_length == 7 &&
+                    (audio_descriptors[i].descriptor[0] & 0xe0) >> 5 == 0x7 &&
+                    audio_descriptors[i].descriptor[1] == 0x11 &&
+                    audio_descriptors[i].descriptor[2] == 0x46 &&
+                    audio_descriptors[i].descriptor[3] == 0xD0 &&
+                    audio_descriptors[i].descriptor[4] == 0x00 &&
+                    audio_descriptors[i].descriptor[6] == 0x01)
+                        hdmi_desc->mat_fmt.MAT_PCM_48kHz_only = true;
                 continue;
+            }
             /* skip 3 bytes which is for pcm format */
             if (((audio_descriptors[i].descriptor[0] >> 3) & 0xf) == 0x1)
                 continue;
