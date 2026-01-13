@@ -62,6 +62,7 @@
 #define MAX_EDID_LICENSE_TYPE 8
 #define EDID_TABLE_SIZE1 3
 #define EDID_TABLE_SIZE2 2
+#define THE_THIRD_BYTE_OF_MAT 8
 
 char sad_str_default[5][5] = {
      {2, 0, 0, 0, 0},
@@ -1033,6 +1034,13 @@ void update_edid_information(struct aml_audio_device *adev)
              edid_array_ptr[j] = &edid_info_default[j][0];
              size_array[j] = edid_info_size_of_license[j];
         }
+    }
+
+    /* According to the specification, the third byte of MAT type should be value "0x07"*/
+    /* if the version number of IDK is 2.8 for ms12 library. */
+    if (adev->dev_ms12_version == eDolbyMS12_V282) {
+        char *edid_ptr = edid_array_ptr[EDID_MS12_CONFIG_Z];
+        edid_ptr[THE_THIRD_BYTE_OF_MAT] = 0x07;
     }
 
     memcpy(&sad[TLV_HEADER_SIZE + i], edid_array_ptr[EDID_PCM], size_array[EDID_PCM]);
