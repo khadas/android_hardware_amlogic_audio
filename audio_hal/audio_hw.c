@@ -1864,11 +1864,22 @@ static void out_update_source_metadata_v7 (struct audio_stream_out *stream,
 
             // for platform who do not apply low latency patch(offload game usage when open aaudio output stream)
             // NTS override parameter : queryparam.toneDurationGraceMs=3000
-            if (adev && !out->aaudio_low_latency && out->is_netflix_src_stream && out->track_base_usage == AUDIO_USAGE_GAME) {
-                aml_enter_aaudio_low_latency(adev);
-                out->aaudio_low_latency = true;
-                get_sink_format((struct audio_stream_out *)out);
-                adev->aaudio_low_latency_updated = true;
+            if (adev && out->is_netflix_src_stream && (out->flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ)) {
+                if (out->track_base_usage == AUDIO_USAGE_GAME) {
+                    if (!out->aaudio_low_latency) {
+                        aml_enter_aaudio_low_latency(adev);
+                        out->aaudio_low_latency = true;
+                        get_sink_format((struct audio_stream_out *)out);
+                        adev->aaudio_low_latency_updated = true;
+                    }
+                } else {
+                    if (out->aaudio_low_latency) {
+                        aml_leave_aaudio_low_latency(adev);
+                        out->aaudio_low_latency = false;
+                        get_sink_format((struct audio_stream_out *)out);
+                        adev->aaudio_low_latency_updated = true;
+                    }
+                }
             }
         } else {
             //when source metadata track does not exist, we set is_preempt_system_audio_usage_media_stream as false
@@ -3595,8 +3606,6 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     }*/
 
     if (flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ) {
-        const char *llp_prop = "vendor.media.llp";
-        bool request_llp_mode = false;
         ALOGI("when open aaudio stream, send RUNNING msg to submix & ms12");
         aml_audiohal_sch_state_2_ms12(ms12, MS12_SCHEDULER_RUNNING);
         if (adev->useAudioMixer) {
@@ -3607,10 +3616,9 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
             ret = -1;
             goto err;
         }
-        request_llp_mode = getprop_bool(llp_prop);
-        AM_LOGI("%s %d", llp_prop, request_llp_mode);
+        AM_LOGI("offload_info.usage %d(GAME %d)", config->offload_info.usage, AUDIO_USAGE_GAME);
 
-        if (config->offload_info.usage == AUDIO_USAGE_GAME || request_llp_mode) {
+        if (config->offload_info.usage == AUDIO_USAGE_GAME) {
             aml_enter_aaudio_low_latency(adev);
             out->aaudio_low_latency = true;
             get_sink_format((struct audio_stream_out *)out);

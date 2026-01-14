@@ -3506,6 +3506,7 @@ void aml_enter_aaudio_low_latency(struct aml_audio_device *adev)
 {
     adev->aaudio_low_latency_count++;
     adev->aaudio_low_latency = true;
+    ALOGI("%s : aaudio_low_latency_count %d", __func__, adev->aaudio_low_latency_count);
 }
 
 void aml_leave_aaudio_low_latency(struct aml_audio_device *adev)
@@ -3515,6 +3516,7 @@ void aml_leave_aaudio_low_latency(struct aml_audio_device *adev)
         adev->aaudio_low_latency = false;
         adev->aaudio_low_latency_count = 0;
     }
+    ALOGI("%s : aaudio_low_latency_count %d", __func__, adev->aaudio_low_latency_count);
 }
 
 bool is_aaudio_low_latency_mode()
