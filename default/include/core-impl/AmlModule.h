@@ -47,6 +47,7 @@ class AmlModule final : public Module  {
 
     static std::shared_ptr<Module> createInstance(Type type,
                                                   std::unique_ptr<Configuration>&& config);
+    static const SupportedPlaybackRateFactors kSupportedPlaybackRateFactors;
   protected:
     ndk::ScopedAStatus getTelephony(std::shared_ptr<ITelephony>* _aidl_return) override;
     ndk::ScopedAStatus getBluetooth(std::shared_ptr<IBluetooth>* _aidl_return) override;
@@ -76,6 +77,8 @@ class AmlModule final : public Module  {
                     in_args,
             ::aidl::android::hardware::audio::core::IModule::OpenInputStreamReturn* _aidl_return)
             override;
+    ndk::ScopedAStatus getSupportedPlaybackRateFactors(
+            SupportedPlaybackRateFactors* _aidl_return) override;
     ndk::ScopedAStatus setMasterVolume(float in_volume) override;
     ndk::ScopedAStatus getMasterVolume(float* _aidl_return) override;
     ndk::ScopedAStatus setMasterMute(bool in_mute) override;

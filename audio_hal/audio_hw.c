@@ -285,12 +285,22 @@ int out_set_playback_rate_parameters(struct audio_stream_out *stream,
     AM_LOGI("out set stream playback rate change %f => %f, mPitch = %f, mStretchMode = %d, mFallbackMode = %d",
         speed_info->speed, playbackRate->mSpeed, playbackRate->mPitch, playbackRate->mStretchMode, playbackRate->mFallbackMode);
 
+    bool speedValid = (playbackRate->mSpeed <= AML_AUDIO_TIMESTRETCH_SPEED_MAX && playbackRate->mSpeed >= AML_AUDIO_TIMESTRETCH_SPEED_MIN);
+    bool pitchValid = (playbackRate->mPitch <= AML_AUDIO_TIMESTRETCH_PITCH_MAX && playbackRate->mPitch >= AML_AUDIO_TIMESTRETCH_PITCH_MIN);
     //Customers have 4X speed requirements, so the speed range is limited to [0.01~4]
-    if (playbackRate->mSpeed > AML_AUDIO_TIMESTRETCH_SPEED_MAX || playbackRate->mSpeed < AML_AUDIO_TIMESTRETCH_SPEED_MIN) {
-        AM_LOGE("Speed parameters is not supported !! playbackRate->mSpeed %f", playbackRate->mSpeed);
-        pthread_mutex_unlock (&out->lock);
-        pthread_mutex_unlock (&adev->lock);
-        return -ENOSYS;
+    if (!speedValid || !pitchValid) {
+        if (playbackRate->mFallbackMode == AUDIO_TIMESTRETCH_FALLBACK_MUTE) {
+            pthread_mutex_unlock (&out->lock);
+            pthread_mutex_unlock (&adev->lock);
+            AM_LOGD("Speed parameters is not supported speedValid %d or pitchValid %d mute stream",speedValid,pitchValid);
+            // to do: mute stream
+            return 0;
+        } else {
+            pthread_mutex_unlock (&out->lock);
+            pthread_mutex_unlock (&adev->lock);
+            AM_LOGE("Speed parameters is not supported speedValid %d or pitchValid %d return -EINVAL",speedValid,pitchValid);
+            return -EINVAL;
+        }
     }
 
     out->output_speed = playbackRate->mSpeed;

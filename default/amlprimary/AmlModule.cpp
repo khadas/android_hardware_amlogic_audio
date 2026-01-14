@@ -630,6 +630,22 @@ ndk::ScopedAStatus AmlModule::generateHwAvSyncId(int32_t* _aidl_return) {
     return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
 }
 
+// must sync AML_AUDIO_TIMESTRETCH_SPEED_MIN and AML_AUDIO_TIMESTRETCH_SPEED_MAX from aml_audio_speed_manager.h
+const AmlModule::SupportedPlaybackRateFactors AmlModule::kSupportedPlaybackRateFactors = {
+        .minSpeed = 0.01f,
+        .maxSpeed = 4.0f,
+        .minPitch = 1.0f,
+        .maxPitch = 1.0f,
+};
+
+ndk::ScopedAStatus AmlModule::getSupportedPlaybackRateFactors(
+        SupportedPlaybackRateFactors* _aidl_return) {
+    *_aidl_return = kSupportedPlaybackRateFactors;
+    LOG(DEBUG) << __func__ << ": _aidl_return: Speed:" << _aidl_return->minSpeed << " - " << _aidl_return->maxSpeed
+                           << ", Pitch:" << _aidl_return->minPitch << " - " << _aidl_return->maxPitch;
+    return ndk::ScopedAStatus::ok();
+}
+
 ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, AudioPatch* _aidl_return) {
     bool isUpdatePatch = false;
     auto& patches = getConfig().patches;

@@ -819,6 +819,12 @@ ndk::ScopedAStatus AmlStreamOut::getPlaybackRateParameters(AudioPlaybackRate* _a
 
 ndk::ScopedAStatus AmlStreamOut::setPlaybackRateParameters(const AudioPlaybackRate& in_playbackRate) {
     LOG(DEBUG) << __func__ << ": " << in_playbackRate.toString();
+    bool fallbackModeValid = (in_playbackRate.fallbackMode != AudioPlaybackRate::TimestretchFallbackMode::SYS_RESERVED_CUT_REPEAT) &&
+                                 (in_playbackRate.fallbackMode != AudioPlaybackRate::TimestretchFallbackMode::SYS_RESERVED_DEFAULT);
+    if (!fallbackModeValid) {
+        LOG(ERROR) << __func__ << ": Invalid fallbackMode: " << in_playbackRate.toString();
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
     audio_playback_rate_t rate = aidl2legacy_AudioPlaybackRate_audio_playback_rate_t(in_playbackRate).value();
     if (mHWStreamOut->set_playback_rate_parameters != nullptr) {
         ::android::status_t halstatus = mHWStreamOut->set_playback_rate_parameters(mHWStreamOut, &rate);
