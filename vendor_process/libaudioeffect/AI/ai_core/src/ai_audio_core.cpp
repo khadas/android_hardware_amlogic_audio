@@ -343,7 +343,7 @@ int32_t AmlAiManager::setParam(AmlAiAudioTypes type, AmlAiCmds key, AmlAiValues 
 
 AmlAiValues AmlAiManager::getParam(AmlAiAudioTypes type, AmlAiCmds key) {
     std::unique_lock<std::mutex> __lock(mMutex);
-    AmlAiValues ret;
+    AmlAiValues ret{};
     if (mAiModules[type].isCreate == true) {
         ret = mAiModules[type].pModuleHandler->getParam(key);
         ALOGD("%s ai_module:%s key:%s ret:[%d %f]", __func__, ai_module_name_list[type].c_str(),

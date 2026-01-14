@@ -946,7 +946,10 @@ void set_ms12_decoder_parameters(struct aml_audio_device *adev, char * parm)
             }
         } else if (strstr(string_tok, "lang2")) {
             strncpy(ms12_desc->lang2, string_tok+6, 3);
-            strncpy(adev->second_preferred_lang2, ms12_desc->lang, sizeof(adev->second_preferred_lang2));
+            ms12_desc->lang2[sizeof(ms12_desc->lang2)-1] = '\0';
+            strncpy(adev->second_preferred_lang2, ms12_desc->lang2, sizeof(adev->second_preferred_lang2));
+            adev->second_preferred_lang2[sizeof(adev->second_preferred_lang2)-1] = '\0';
+
             AM_LOGI("2nd lang=%s", ms12_desc->lang2);
             for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
                 stream = adev->active_outputs[i];
@@ -956,7 +959,10 @@ void set_ms12_decoder_parameters(struct aml_audio_device *adev, char * parm)
             }
         } else if (strstr(string_tok, "lang")) {
             strncpy(ms12_desc->lang, string_tok+5, 3);
+            ms12_desc->lang[sizeof(ms12_desc->lang)-1] = '\0';
             strncpy(adev->first_preferred_lang, ms12_desc->lang, sizeof(adev->first_preferred_lang));
+            adev->first_preferred_lang[sizeof(adev->first_preferred_lang)-1] = '\0';
+
             AM_LOGI("1st lang=%s", ms12_desc->lang);
             for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
                 stream = adev->active_outputs[i];
