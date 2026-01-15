@@ -621,6 +621,10 @@ int get_codec_type(int format)
     case AUDIO_FORMAT_PCM_32_BIT:
         return TYPE_PCM;
     case AUDIO_FORMAT_MPEGH:
+    case AUDIO_FORMAT_MPEGH_BL_L3:
+    case AUDIO_FORMAT_MPEGH_BL_L4:
+    case AUDIO_FORMAT_MPEGH_LC_L3:
+    case AUDIO_FORMAT_MPEGH_LC_L4:
         return TYPE_MPEGH;
     default:
         return TYPE_PCM;
@@ -1465,7 +1469,7 @@ int aml_audio_get_hdmi_latency_offset(audio_format_t source_format,
             that outputs MPEG-H bitstream, needs to introduce a 250 ms video delay to compensate for the audio delay introduced
             by the sink.*/
             if (is_mpegh_format(sink_format)) {
-                latency_ms = -110;
+                latency_ms = -210;
             }
         }
     }
