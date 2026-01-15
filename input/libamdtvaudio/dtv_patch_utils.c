@@ -580,8 +580,12 @@ AM_AOUT_OutputMode_t convert2_aml_dual_mono_mode(audio_dual_mono_mode_t mode)
     case AUDIO_DUAL_MONO_MODE_RR:
         aml_mode = AM_AOUT_OUTPUT_DUAL_RIGHT;
         break;
+    /*
+     *AUDIO_DUAL_MONO_MODE_LR:The left channel outputs left-channel audio, and the right channel outputs right-channel audio (standard stereo logic)
+     *AUDIO_DUAL_MONO_MODE_OFF:Restore the original format of the audio stream (for normal stereo output)
+    */
     case AUDIO_DUAL_MONO_MODE_LR:
-        aml_mode = AM_AOUT_OUTPUT_LRMIX;
+        aml_mode = AM_AOUT_OUTPUT_STEREO;
         break;
     case AUDIO_DUAL_MONO_MODE_OFF:
         aml_mode = AM_AOUT_OUTPUT_STEREO;
