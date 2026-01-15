@@ -25,8 +25,11 @@
 #include <cutils/properties.h>
 #include "dtv_audio_wrapper.h"
 
-#define MAD_LIB_PATH "/vendor/lib/libamdtvaudio.so"
-#define MAD_LIB_64BIT_PATH "/vendor/lib64/libamdtvaudio.so"
+#if defined(__LP64__)
+#define DTV_LIB_PATH "/vendor/lib64/libamdtvaudio.so"
+#else
+#define DTV_LIB_PATH "/vendor/lib/libamdtvaudio.so"
+#endif
 
 int unload_dtv_audio_lib(struct dtv_audio_operations *dtv_audio_op)
 {
@@ -35,12 +38,6 @@ int unload_dtv_audio_lib(struct dtv_audio_operations *dtv_audio_op)
     if (dtv_audio_op != NULL ) {
         dtv_audio_op->enable_dtv_patch_for_tuner_framework = NULL;
         dtv_audio_op->disable_dtv_patch_for_tuner_framework = NULL;
-        dtv_audio_op->dtv_audio_sync_prepare = NULL;
-        dtv_audio_op->dtv_audio_sync_ms12_raw_check_in = NULL;
-        dtv_audio_op->dtv_audio_sync_nonms12_pts_update = NULL;
-        dtv_audio_op->dtv_audio_sync_non_ms12_process = NULL;
-        dtv_audio_op->aml_dtvsync_ms12_process_resample = NULL;
-        dtv_audio_op->aml_dtvsync_ms12_get_policy = NULL;
         dtv_audio_op->set_dtv_parameters = NULL;
         dtv_audio_op->get_dtv_parameters = NULL;
         dtv_audio_op->dtv_patch_set_source_gain_by_address = NULL;
@@ -48,11 +45,10 @@ int unload_dtv_audio_lib(struct dtv_audio_operations *dtv_audio_op)
         dtv_audio_op->release_dtv_cmd_process_thread = NULL;
         dtv_audio_op->release_dtv_patch = NULL;
         dtv_audio_op->create_dtv_patch = NULL;
-    }
-
-    if (dtv_audio_op->phandle) {
-        dlclose(dtv_audio_op->phandle);
-        dtv_audio_op->phandle = NULL;
+        if (dtv_audio_op->phandle) {
+            dlclose(dtv_audio_op->phandle);
+            dtv_audio_op->phandle = NULL;
+        }
     }
 
     return 0;
@@ -60,12 +56,7 @@ int unload_dtv_audio_lib(struct dtv_audio_operations *dtv_audio_op)
 
 int load_dtv_audio_lib(struct dtv_audio_operations *dtv_audio_op)
 {
-    dtv_audio_op->phandle = dlopen(MAD_LIB_PATH, RTLD_NOW);
-    if (!dtv_audio_op->phandle)  {
-         ALOGE("%s, failed to open (libamdtvaudio.so), %s\n", __FUNCTION__, dlerror());
-         dtv_audio_op->phandle = dlopen(MAD_LIB_64BIT_PATH, RTLD_NOW);
-    }
-
+    dtv_audio_op->phandle = dlopen(DTV_LIB_PATH, RTLD_NOW);
     if (!dtv_audio_op->phandle) {
         ALOGE("%s, failed to open (libamdtvaudio.so), %s\n", __FUNCTION__, dlerror());
         return -1;
@@ -106,46 +97,6 @@ int load_dtv_audio_lib(struct dtv_audio_operations *dtv_audio_op)
     } else {
         ALOGI("dtv_audio_op %p dtv_audio_op->phandle %p dtv_audio_op->get_dtv_parameters %p", dtv_audio_op, dtv_audio_op->phandle, dtv_audio_op->get_dtv_parameters);
         ALOGV("<%s::%d>--[ get_dtv_parameters:]", __FUNCTION__, __LINE__);
-    }
-
-    dtv_audio_op->aml_dtvsync_ms12_process_resample = (int (*)(void *stream, void *p_policy)) dlsym(dtv_audio_op->phandle, "aml_dtvsync_ms12_process_resample");
-    if (dtv_audio_op->aml_dtvsync_ms12_process_resample== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ aml_dtvsync_ms12_process_resample:]", __FUNCTION__, __LINE__);
-    }
-
-    dtv_audio_op->aml_dtvsync_ms12_get_policy = (void (*)(void *stream)) dlsym(dtv_audio_op->phandle, "aml_dtvsync_ms12_get_policy");
-    if (dtv_audio_op->aml_dtvsync_ms12_get_policy== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ aml_dtvsync_ms12_get_policy:]", __FUNCTION__, __LINE__);
-    }
-
-    dtv_audio_op->dtv_audio_sync_ms12_raw_check_in = (void (*)(void *stream, void *abuffer)) dlsym(dtv_audio_op->phandle, "dtv_audio_sync_ms12_raw_check_in");
-    if (dtv_audio_op->dtv_audio_sync_ms12_raw_check_in== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ dtv_audio_sync_ms12_raw_check_in:]", __FUNCTION__, __LINE__);
-    }
-
-    dtv_audio_op->dtv_audio_sync_non_ms12_process = (unsigned int (*)(void *stream, void *abuffer)) dlsym(dtv_audio_op->phandle, "dtv_audio_sync_non_ms12_process");
-    if (dtv_audio_op->dtv_audio_sync_non_ms12_process== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ dtv_audio_sync_non_ms12_process:]", __FUNCTION__, __LINE__);
-    }
-
-    dtv_audio_op->dtv_audio_sync_nonms12_pts_update = (void (*)(void *stream, void *dec_pcm_data, int frame_size)) dlsym(dtv_audio_op->phandle, "dtv_audio_sync_nonms12_pts_update");
-    if (dtv_audio_op->dtv_audio_sync_nonms12_pts_update== NULL) {
-        ALOGE("%s,can't find decoder lib,%s\n", __FUNCTION__, dlerror());
-        return -1;
-    } else {
-        ALOGV("<%s::%d>--[ dtv_audio_sync_nonms12_pts_update:]", __FUNCTION__, __LINE__);
     }
 
     dtv_audio_op->create_dtv_cmd_process_thread = (int (*)(void *context)) dlsym(dtv_audio_op->phandle, "create_dtv_cmd_process_thread");

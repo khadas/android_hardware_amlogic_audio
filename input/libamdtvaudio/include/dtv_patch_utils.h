@@ -16,12 +16,8 @@
 
 #ifndef _DTV_PATCH_UTILS_H_
 #define _DTV_PATCH_UTILS_H_
+#include "audio_hw_utils.h"
 
-#include "aml_dec_api.h"
-#include "dtv_patch_dtvsync.h"
-#include "../../include/device_patch.h"
-
-#define AUDIO_PTS_DISCONTINUE_THRESHOLD (90000 * 5)
 #define AC3_IEC61937_FRAME_SIZE 6144
 #define EAC3_IEC61937_FRAME_SIZE 24576
 #define DOLBY_FRAME_PTS_DURATION (32 * 90)
@@ -237,9 +233,7 @@ int dtv_audio_cmd_is_empty(struct cmd_node *dtv_cmd_list);
 
 AD_PACK_STATUS_T check_ad_package_status(int64_t main_pts, int64_t ad_pts, aml_dtv_audiopara_t *dtv_audiopara);
 void dtv_convert_language_to_string(int language_int, char * language_string);
-void dtv_audio_copy_raw_mute_frame(void *buffer, int raw_format);
 
-const char* mediasyncAudiopolicyType2Str(audio_policy type);
 const char* dtvAudioPatchCmd2Str(AUDIO_DTV_PATCH_CMD_TYPE type);
 audio_format_t aml_fmt_convert_to_android_fmt(int aml_fmt);
 bool non_dolby_format(int audio_format);

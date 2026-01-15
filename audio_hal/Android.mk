@@ -166,6 +166,7 @@ include $(BUILD_PREBUILT)
         external/tinyalsa_new/include \
         $(LOCAL_PATH)/../utils/channel_map/include \
         hardware/amlogic/audio/vendor_process/libaudioeffect/Utility \
+        $(LOCAL_PATH)/../hwsync/include
 
     LOCAL_SRC_FILES += \
         ../vendor_process/libaudioeffect/AI/ai_core/src/ai_audio_core.cpp \
@@ -226,9 +227,10 @@ include $(BUILD_PREBUILT)
         libamleffectiniutils \
 
     LOCAL_SRC_FILES += \
-        audio_tsync_wrap.c \
-        audio_hwsync_wrap.c \
-        audio_mediasync_wrap.c \
+        ../hwsync/audio_hwsync_wrap.c \
+        ../hwsync/audio_mediasync_wrap.c \
+        ../hwsync/audio_mediasync_manager.c \
+        ../hwsync/audio_hwsync_utils.c
 
     ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
         LOCAL_CFLAGS += -DENABLE_DVB_PATCH

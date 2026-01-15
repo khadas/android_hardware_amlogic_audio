@@ -62,11 +62,8 @@
 #include "audio_ms12_continuous_standby.h"
 #include "audio_hwsync_wrap.h"
 #include "aml_fast_mixer.h"
-
-#ifdef ENABLE_DVB_PATCH
-#include "dtv_patch_dtvsync.h"
-#include "dtv_patch.h"
-#endif
+#include "audio_hwsync_utils.h"
+#include "aml_math_utils.h"
 
 #include "aml_audio_profile.h"
 #include "aml_audio_scaletempo.h"
@@ -316,7 +313,6 @@ static const unsigned int ms12_muted_ddp_raw[] = {
 };
 
 static int nbytes_of_dolby_ms12_downmix_output_pcm_frame();
-void ms12_do_dtv_sync(struct audio_stream_out *stream);
 static void *dolby_ms12_threadloop(void *data);
 static int correct_the_duration_by_align_the_mat_frame_header(char *data, size_t len);
 static void update_ms12_focus_info(struct audio_stream_out *stream);
@@ -2032,13 +2028,10 @@ int dolby_ms12_main_process(
             }
         }
 #ifdef ENABLE_DVB_PATCH
-        aml_audio_buffer_info_t *pBuffer = (aml_audio_buffer_info_t *)aml_out->audio_buffer;
-        aml_audio_buffer_t *audioBuffer = pBuffer->inBuffer;
-        aml_dtv_audiopara_t *dtv_audio_info = audioBuffer->privObject;
-        if (is_dtv_stream_out(stream) && dtv_audio_info) {
-            associate_frame_buffer = dtv_audio_info->ad_data;
-            associate_frame_size = dtv_audio_info->ad_size;
-            associate_audio_mixing_enable = dtv_audio_info->associate_audio_mixing_enable;
+        if (is_dtv_stream_out(stream)) {
+            associate_frame_buffer = aml_out->dec_config.ad_data;
+            associate_frame_size = aml_out->dec_config.ad_size;
+            associate_audio_mixing_enable = aml_out->dec_config.ad_mixing_enable;
         }
 #endif
         /* Passthrough Mode, only get the MAIN data */
@@ -3243,45 +3236,10 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
         pthread_mutex_unlock(&adev->bitstream_lock);
 #ifdef ENABLE_DVB_PATCH
         if (is_dtv_stream_out(stream) && aml_out->dtvsync_enable) {
-            aml_dtvsync_t *aml_dtvsync =(aml_dtvsync_t *)aml_out->hwsync->mediasync;
-            int alsa_bitstream_delay_ms = out_get_ms12_bitstream_latency_ms(stream);
-            int64_t alsa_latency = (alsa_bitstream_delay_ms >= 0) ? (alsa_bitstream_delay_ms * MILLISECOND_2_PTS) : 0;
-            int64_t ms12_bypass_tuning_pts = dtv_get_ms12_bypass_latency_offset(is_show_tuning_info)/*ms*/ * MILLISECOND_2_PTS;
-            if (aml_dtvsync && audioBuffer && ( audioBuffer->apts != DTVSYNC_INVALID_PTS)) {
-                /* Fixme: if there are multi frames in the dolby raw data, how to update the pts? */
-                if ((aml_dtvsync->out_end_apts >  audioBuffer->apts)
-                    && (DIFF_ABS(aml_dtvsync->last_package_pts, aml_dtvsync->out_end_apts) <= AUDIO_PTS_DISCONTINUE_THRESHOLD))
-                    aml_dtvsync->out_start_apts = aml_dtvsync->out_end_apts;
-                else
-                    aml_dtvsync->out_start_apts = audioBuffer->apts;
-                if (aml_dtvsync->out_start_apts == DTVSYNC_INIT_PTS) {
-                    /*invalid pts */
-                    aml_dtvsync->cur_outapts = DTVSYNC_INIT_PTS;
-                }
-                else {
-                    aml_dtvsync->cur_outapts = aml_dtvsync->out_start_apts - alsa_latency + ms12_bypass_tuning_pts;
-                }
-                if (adev->debug_flag > 1) {
-                    ALOGI("%s last_package_pts  %" PRIx64 " out_end_apts %" PRIx64 " diff is %" PRIx64 " (max:5*90000)",
-                        __func__, aml_dtvsync->last_package_pts, aml_dtvsync->out_end_apts, DIFF_ABS(aml_dtvsync->last_package_pts, aml_dtvsync->out_end_apts));
-                    ALOGI("%s package pts(ms) %" PRIu64 " start_pts(ms) %" PRIu64 " cur_outapts(ms) %" PRIu64 ", alsa_latency(ms) %" PRId64 "\n",
-                        __func__, audioBuffer->apts / 90, aml_dtvsync->out_start_apts / 90, aml_dtvsync->cur_outapts / 90, alsa_latency / 90);
-                    ALOGI("%s package pts %" PRIx64 " start_pts %" PRIx64 " cur_outapts %" PRIx64 ", alsa_latency %" PRIx64 "\n",
-                        __func__, audioBuffer->apts, aml_dtvsync->out_start_apts, aml_dtvsync->cur_outapts, alsa_latency);
-                }
+            audio_hwsync_t *aml_dtvsync = aml_out->hwsync;
+            if (aml_dtvsync->apolicy.audiopolicy == HWSYNC_AUDIO_DROP_PCM) {
+                return 0;
             }
-        }
-
-        if (is_dtv_stream_out(stream) && aml_out->dtvsync_enable) {
-            aml_dtvsync_t *aml_dtvsync = (aml_dtvsync_t *)aml_out->hwsync->mediasync;
-            struct dtvsync_audio_policy *async_policy = NULL;
-             if (aml_dtvsync != NULL) {
-                 ms12_do_dtv_sync(stream);
-                 async_policy = &(aml_dtvsync->apolicy);
-                 if (async_policy->audiopolicy == DTVSYNC_AUDIO_DROP_PCM) {
-                    return 0;
-                 }
-             }
         }
 #endif
         /*
@@ -3298,37 +3256,6 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
             aml_audio_spdifout_close(bitstream_out->spdifout_handle);
             bitstream_out->spdifout_handle = NULL;
         }
-#ifdef ENABLE_DVB_PATCH
-        if (is_dtv_stream_out(stream) && aml_out->dtvsync_enable) {
-            bool alsa_status = true;
-            aml_dtvsync_t *aml_dtvsync = (aml_dtvsync_t *)aml_out->hwsync->mediasync;
-            int spdifout_duration = get_aml_audio_spdifout_duration(bitstream_out->spdifout_handle);
-            if (adev->debug_flag > 1) {
-                ALOGI("%s line %d format 0x%x spdif out duration %d", __func__, __LINE__, bitstream_out->audio_format, spdifout_duration);
-            }
-            if (spdifout_duration > 0) {
-                int cur_bitstream_pts = spdifout_duration * MILLISECOND_2_PTS;
-                aml_dtvsync->out_end_apts = aml_dtvsync->out_start_apts + cur_bitstream_pts;
-            }
-            /*need reset mediasync after hdmi hot plug*/
-            if (bitstream_out->is_restart) {
-                 ALOGI("%s spdif_handle_reset  mediasync", __func__);
-                 pthread_mutex_lock(&aml_dtvsync->ms_lock);
-                 ret = mediasync_wrap_reset(aml_dtvsync->mediasync);
-                 pthread_mutex_unlock(&aml_dtvsync->ms_lock);
-                 bitstream_out->is_restart = false;
-            }
-            alsa_status = aml_audio_spdifout_get_status(bitstream_out->spdifout_handle);
-            if (alsa_status != aml_out->alsa_running_status) {
-                ALOGI("%s alsa_running_status[%p] change from %d to %d", __func__, aml_out, aml_out->alsa_running_status, alsa_status);
-                aml_out->alsa_running_status = alsa_status;
-                 pthread_mutex_lock(&aml_dtvsync->ms_lock);
-                 ret = mediasync_wrap_setParameter(aml_dtvsync->mediasync, MEDIASYNC_KEY_ALSAREADY, &aml_out->alsa_running_status);
-                 pthread_mutex_unlock(&aml_dtvsync->ms_lock);
-            }
-        }
-#endif
-
         pthread_mutex_unlock(&adev->bitstream_lock);
     }
 
@@ -4998,7 +4925,7 @@ Aml_MS12_SyncPolicy_t ms12_sync_callback(void *priv_data, unsigned long long u64
 
 
     if (!skip_update_pts) {
-        aml_audio_hwsync_audio_process(aml_out->hwsync, new_apts, &adjust_ms, aml_out);
+        audio_hwsync_audio_process(aml_out->hwsync, new_apts, &adjust_ms, aml_out);
     }
 
     /*pts is bigger than pts, we need wait some time*/
@@ -5038,8 +4965,8 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     struct dolby_ms12_dec_desc *ms12_dec = aml_out->ms12_dec_handle;
-    aml_dtvsync_t *aml_dtvsync = NULL;
-    struct dtvsync_audio_policy *async_policy = NULL;
+    audio_hwsync_t *aml_dtvsync = NULL;
+    struct hwsync_audio_policy *async_policy = NULL;
     uint64_t apts = 0;
     uint64_t new_apts = 0;
     uint64_t consume_payload = 0;
@@ -5057,7 +4984,6 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
     aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, MS12_CODEC_PARAMETER_MAIN_PCMOUT_FRAME, &decoded_frame, sizeof(uint64_t));
     int debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_HW_SYNC);
     unsigned int ms12_delay_frame = stDelay.u32DelayFrame * speed_info->speed;
-
     bool is_show_tuning_info = aml_out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
     /* In the jira SWPL-199641, position and timestamp is used to be as the flag of unmute in the ATF audio only case,
      * therefore, update_ms12_position will update the true timestamp and position to audio track in the dual path logic.
@@ -5069,12 +4995,7 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
             return audio_sync_policy;
         }
 
-        /*when it is bypass mode, only need to update the sync policy and not update cur_outapts pts*/
-        if (ms12_dec->is_bypass_ms12) {
-            skip_update_pts = true;
-        }
-
-        aml_dtvsync = (aml_dtvsync_t *)aml_out->hwsync->mediasync;
+        aml_dtvsync = aml_out->hwsync;
         consume_payload = dolby_ms12_get_main_bytes_consumed(stream_out);
 
         /*aac stream may be reset during the playing, we need calculate consume basing on the offset*/
@@ -5096,7 +5017,7 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
             ALOGI("%s in policy =%d tag frame =%d cur_frame=%d", __func__, syncpolicy_status.eSyncPolicy, syncpolicy_status.s32TagFrame, syncpolicy_status.s32CurFrame);
         }
 
-        if (syncpolicy_status.eSyncPolicy == DTVSYNC_AUDIO_NORMAL_OUTPUT && decoded_frame - aml_out->last_dec_out_pcm_frame < 1536) {
+        if (syncpolicy_status.eSyncPolicy == HWSYNC_AUDIO_NORMAL_OUTPUT && decoded_frame - aml_out->last_dec_out_pcm_frame < 1536) {
             return audio_sync_policy;
         }
 
@@ -5127,7 +5048,7 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
                     AM_LOGI("[AUT_PRINT] pts lookup fail.");
                 }
 
-                if (aml_dtvsync->cur_outapts && aml_dtvsync->cur_outapts != DTVSYNC_INIT_PTS) {
+                if (aml_dtvsync->cur_outapts && aml_dtvsync->cur_outapts != HWSYNC_INIT_PTS) {
                     if (u64DecOutFrame >= aml_out->last_dec_out_frame)
                         new_apts = aml_dtvsync->cur_outapts + (u64DecOutFrame - aml_out->last_dec_out_frame) * 90 / 48;
                     else
@@ -5155,8 +5076,8 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
                 if (!skip_update_pts)
                     aml_dtvsync->cur_outapts = new_apts;
 
-                if ((syncpolicy_status.eSyncPolicy == DTVSYNC_AUDIO_DROP_PCM) ||
-                    (syncpolicy_status.eSyncPolicy == DTVSYNC_AUDIO_INSERT)) {
+                if ((syncpolicy_status.eSyncPolicy == HWSYNC_AUDIO_DROP_PCM) ||
+                    (syncpolicy_status.eSyncPolicy == HWSYNC_AUDIO_INSERT)) {
                     /*we still need to do drop or insert*/
                     if (syncpolicy_status.s32TagFrame > syncpolicy_status.s32CurFrame) {
                         aml_out->last_dec_out_frame = u64DecOutFrame;
@@ -5169,7 +5090,12 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
 
                 if (!skip_update_pts)
                     aml_dtvsync->cur_outapts = new_apts + ms12_tuning_delay_pts + force_setting_delay_pts;
-                ms12_do_dtv_sync(stream_out);
+                if (aml_dtvsync->cur_outapts) {
+                     audio_hwsync_ms12_get_policy(stream_out);
+                } else {
+                    ALOGI("Invalid cur_outapts: %" PRId64 "", aml_dtvsync->cur_outapts);
+                    aml_dtvsync->apolicy.audiopolicy= HWSYNC_AUDIO_NORMAL_OUTPUT;
+                }
                 if (!skip_update_pts)
                     aml_dtvsync->cur_outapts = new_apts;
 
@@ -5177,29 +5103,29 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
                     AM_LOGI("[AUT_PRINT] output_pts:0x%" PRIx64 ".", aml_dtvsync->cur_outapts);
                 }
 
-                if (async_policy->audiopolicy != DTVSYNC_AUDIO_NORMAL_OUTPUT)
+                if (async_policy->audiopolicy != HWSYNC_AUDIO_NORMAL_OUTPUT)
                     ALOGI("cur policy:%d, prm1:%d, prm2:%d\n", async_policy->audiopolicy,
                         async_policy->param1, async_policy->param2);
 
-                if (async_policy->audiopolicy == DTVSYNC_AUDIO_DROP_PCM) {
+                if (async_policy->audiopolicy == HWSYNC_AUDIO_DROP_PCM) {
                     audio_sync_policy.eSyncPolicy = MS12_SYNC_AUDIO_DROP_PCM;
                     int drop_frames = async_policy->param1 / 1000 * 48;
                     audio_sync_policy.s32TagFrame = drop_frames;
                     audio_sync_policy.s32CurFrame = 0;
                     ALOGI("%s drop frames =%d tag frame =%d cur_frame=%d", __func__, drop_frames, audio_sync_policy.s32TagFrame, audio_sync_policy.s32CurFrame);
-                } else if (async_policy->audiopolicy == DTVSYNC_AUDIO_INSERT) {
+                } else if (async_policy->audiopolicy == HWSYNC_AUDIO_INSERT) {
                     int insert_frames = async_policy->param1 / 1000 * 48;
                     audio_sync_policy.eSyncPolicy = MS12_SYNC_AUDIO_INSERT;
                     audio_sync_policy.s32TagFrame = insert_frames;
                     audio_sync_policy.s32CurFrame = 0;
                     ALOGI("%s insert %d ms frame =%d tag frame =%d cur_frame=%d ", __func__, async_policy->param1/1000, insert_frames, audio_sync_policy.s32TagFrame, audio_sync_policy.s32CurFrame);
-                } else if (async_policy->audiopolicy == DTVSYNC_AUDIO_ADJUST_CLOCK) {
+                } else if (async_policy->audiopolicy == HWSYNC_AUDIO_ADJUST_CLOCK) {
                     //aml_dtvsync_ms12_adjust_clock(stream_out, async_policy->param1);
-                } else if (async_policy->audiopolicy == DTVSYNC_AUDIO_RESAMPLE) {
-                    aml_dtvsync_ms12_process_resample_wrapper(stream_out, async_policy);
-                } else if (async_policy->audiopolicy == DTVSYNC_AUDIO_MUTE) {
+                } else if (async_policy->audiopolicy == HWSYNC_AUDIO_RESAMPLE) {
+                    audio_hwsync_process_resample(stream_out);
+                } else if (async_policy->audiopolicy == HWSYNC_AUDIO_MUTE) {
                     //enable_dtv_underrun_mute(adev, true);
-                } else if (async_policy->audiopolicy == DTVSYNC_AUDIO_NORMAL_OUTPUT) {
+                } else if (async_policy->audiopolicy == HWSYNC_AUDIO_NORMAL_OUTPUT) {
                     //
                 }
             }
@@ -5209,7 +5135,7 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
     aml_out->last_dec_out_frame = u64DecOutFrame;
     aml_out->last_dec_out_pcm_frame = decoded_frame;
 
-    if ((audio_sync_policy.eSyncPolicy == DTVSYNC_AUDIO_DROP_PCM || audio_sync_policy.eSyncPolicy == DTVSYNC_AUDIO_INSERT)
+    if ((audio_sync_policy.eSyncPolicy == HWSYNC_AUDIO_DROP_PCM || audio_sync_policy.eSyncPolicy == HWSYNC_AUDIO_INSERT)
         && (audio_sync_policy.s32TagFrame < 0 || audio_sync_policy.s32CurFrame < 0 || audio_sync_policy.s32CurFrame > audio_sync_policy.s32TagFrame)) {
         ALOGE("%s, get error policy, policy=%d, tag frame =%d, cur_frame=%d, reset sync policy.", __func__, audio_sync_policy.eSyncPolicy, audio_sync_policy.s32TagFrame, audio_sync_policy.s32CurFrame);
         audio_sync_policy.eSyncPolicy = MS12_SYNC_AUDIO_NORMAL_OUTPUT;
@@ -5219,23 +5145,6 @@ Aml_MS12_SyncPolicy_t ms12_dtv_sync_callback(void *priv_data, unsigned long long
     return audio_sync_policy;
 }
 
-void ms12_do_dtv_sync(struct audio_stream_out *stream)
-{
-    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
-    struct aml_audio_device *adev = aml_out->dev;
-    aml_dtvsync_t *aml_dtvsync = NULL;
-
-    if (aml_out->dtvsync_enable) {
-        aml_dtvsync = (aml_dtvsync_t *)aml_out->hwsync->mediasync;
-        if (aml_dtvsync->cur_outapts > DTVSYNC_APTS_THRESHOLD) {
-            aml_dtvsync_ms12_get_policy_wrapper(stream);
-        } else {
-            ALOGI("Invalid cur_outapts: %" PRId64 "", aml_dtvsync->cur_outapts);
-            aml_dtvsync->apolicy.audiopolicy= DTVSYNC_AUDIO_NORMAL_OUTPUT;
-        }
-   }
-
-}
 #endif
 
 Aml_MS12_SyncPolicy_t ms12_hdmi_sync_callback(void *priv_data, unsigned long long u64DecOutFrame __unused, Aml_MS12_Delay_t stDelay __unused, Aml_MS12_SyncPolicy_t syncpolicy_status) {
@@ -6161,27 +6070,22 @@ static void update_codec_initial_params(struct audio_stream_out *stream)
     }
 
 #ifdef ENABLE_DVB_PATCH
-    aml_dtv_audiopara_t * dtv_audio_info = NULL;
-    aml_audio_buffer_info_t *pBuffer = (aml_audio_buffer_info_t *)aml_out->audio_buffer;
-    aml_audio_buffer_t *audioBuffer = pBuffer->inBuffer;
-    if (audioBuffer) {
-        dtv_audio_info = (aml_dtv_audiopara_t *)audioBuffer->privObject;
-    }
-
     if (hal_internal_format == AUDIO_FORMAT_AC3 ||
         hal_internal_format == AUDIO_FORMAT_E_AC3 ||
         hal_internal_format == AUDIO_FORMAT_AC4 ||
         hal_internal_format == AUDIO_FORMAT_AAC ||
         hal_internal_format == AUDIO_FORMAT_AAC_LATM) {
 
-        if (dtv_audio_info) {
+        if (is_dtv_stream_out(stream)) {
             aml_dec_config_t *dec_config  = &aml_out->dec_config;
             /*dec_config need default values for dolby decoder to do runtime setting*/
-            associate_audio_mixing_enable = dec_config->ad_mixing_enable = dtv_audio_info->associate_audio_mixing_enable;
-            mixing_level = dec_config->mixer_level = dtv_audio_info->mixing_level;
-            ad_vol = dec_config->advol_level = dtv_audio_info->advol_level;
-            media_presentation_id = dtv_audio_info->media_presentation_id;
-            ms12->dtv_decoder_offset_base = aml_out->hwsync->payload_offset;
+            associate_audio_mixing_enable = dec_config->ad_mixing_enable;
+            mixing_level = dec_config->mixer_level;
+            ad_vol = dec_config->advol_level;
+            media_presentation_id = aml_out->ac4_pres_group_idx;
+            if (aml_out->hwsync) {
+                ms12->dtv_decoder_offset_base = aml_out->hwsync->payload_offset;
+            }
             /*for ac4, there is only one input case*/
             if (hal_internal_format == AUDIO_FORMAT_AC4) {
                 strncpy(first_preferred_lang, adev->ms12.lang, sizeof(first_preferred_lang));
@@ -6295,16 +6199,6 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     ms12_dec->is_tempo_cbk_register = false;
     ALOGI("%s ms12_dec->tempo_speed = %f", __FUNCTION__, ms12_dec->tempo_speed);
 
-#ifdef ENABLE_DVB_PATCH
-    aml_dtv_audiopara_t * dtv_audio_info = NULL;
-    aml_audio_buffer_info_t *pBuffer = (aml_audio_buffer_info_t *)aml_out->audio_buffer;
-    aml_audio_buffer_t *audioBuffer = pBuffer->inBuffer;
-    if (audioBuffer) {
-        dtv_audio_info = (aml_dtv_audiopara_t *)audioBuffer->privObject;
-    }
-    bool dtv_stream_flag = is_dtv_stream_out(stream);
-#endif
-
     audio_format_t hal_internal_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
 
     /*
@@ -6365,14 +6259,14 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         hal_internal_format == AUDIO_FORMAT_AAC ||
         hal_internal_format == AUDIO_FORMAT_AAC_LATM) {
 
-        if (dtv_audio_info) {
+        if (is_dtv_stream_out(stream)) {
             aml_dec_config_t *dec_config  = &aml_out->dec_config;
             codec_info.s32AdInput = 1;
             /*dec_config need default values for dolby decoder to do runtime setting*/
-            associate_audio_mixing_enable = dec_config->ad_mixing_enable = dtv_audio_info->associate_audio_mixing_enable;
-            mixing_level = dec_config->mixer_level = dtv_audio_info->mixing_level;
-            ad_vol = dec_config->advol_level = dtv_audio_info->advol_level;
-            media_presentation_id = dtv_audio_info->media_presentation_id;
+            associate_audio_mixing_enable = dec_config->ad_mixing_enable ;
+            mixing_level = dec_config->mixer_level ;
+            ad_vol = dec_config->advol_level;
+            media_presentation_id = aml_out->ac4_pres_group_idx;
             ms12->dtv_decoder_offset_base = aml_out->hwsync->payload_offset;
             /*for ac4, there is only one input case*/
             if (hal_internal_format == AUDIO_FORMAT_AC4) {
@@ -6485,7 +6379,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     }
     set_ms12_is_dtg_case(ms12, is_aac ? adev->is_dtg_case : 0);
 
-    if (dtv_stream_flag) {
+    if (is_dtv_stream_out(stream)) {
         aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_SYNC, ms12_dtv_sync_callback, (void *)stream);
         aml_out->b_install_sync_callback = true;
         ALOGI("%s set dtv sync callback %p", __func__, stream);
@@ -6512,7 +6406,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     }
 
 #ifdef ENABLE_DVB_PATCH
-    if (dtv_stream_flag) {
+    if (is_dtv_stream_out(stream)) {
         set_dolby_ms12_main_speed(stream, 1.0f);
         aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_TEMPO, ms12_tempo_callback, (void *)stream);
         if (aml_out->output_speed != 1.0) {
@@ -6714,12 +6608,11 @@ int dolby_ms12_main_pause(struct audio_stream_out *stream)
     }
     ALOGI("%s stream %p, callback_pending %d", __func__, aml_out, aml_out->is_callback_pending);
 
-    if (aml_out->hw_sync_mode && aml_out->tsync_status != TSYNC_STATUS_PAUSED && aml_out->hwsync) {
+    if (aml_out->hw_sync_mode  && aml_out->hwsync && aml_out->hwsync->sync_status != SYNC_STATUS_PAUSED) {
         ALOGI("%s end of frame =%d", __func__, aml_out->hwsync->end_of_hwsync_frame);
         /*if we are end of frame now, we don't need to pause pcr*/
         if (!aml_out->hwsync->end_of_hwsync_frame) {
             aml_hwsync_wrap_set_pause(aml_out->hwsync);
-            aml_out->tsync_status = TSYNC_STATUS_PAUSED;
         }
 
         aml_out->hwsync->first_apts_flag = false;
@@ -6762,8 +6655,7 @@ int dolby_ms12_main_resume(struct audio_stream_out *stream)
     if (aml_out->hw_sync_mode
         && (ms12_dec->resume_state == MS12_RESUME_FROM_RESUME)) {
         aml_hwsync_wrap_set_resume(aml_out->hwsync);
-        aml_out->tsync_status = TSYNC_STATUS_RUNNING;
-        ALOGV("%s(), tsync resume finished", __func__);
+        ALOGV("%s(), sync resume finished", __func__);
     }
     dolby_ms12_set_pause_flag(false);
     ms12_runtime_update_ret = aml_ms12_decoder_resume(ms12, aml_out->ms12_dec_handle);
@@ -8120,12 +8012,8 @@ static int ms12_decoder_sound_mode_process(struct aml_stream_out *aml_out, Aml_M
     AM_AOUT_OutputMode_t cur_sound_track_mode = adev->sound_track_mode;
 
 #ifdef ENABLE_DVB_PATCH
-    bool is_dtv_patch = is_dtv_stream_out(&aml_out->stream);
-    if (is_dtv_patch) {
-        aml_audio_buffer_info_t *pBuffer = (aml_audio_buffer_info_t *)aml_out->audio_buffer;
-        aml_audio_buffer_t *audioBuffer = pBuffer->inBuffer;
-        aml_dtv_audiopara_t *dtv_audio_info = audioBuffer->privObject;
-        cur_sound_track_mode = dtv_audio_info->output_mode;
+    if (is_dtv_stream_out(&aml_out->stream)) {
+        cur_sound_track_mode = aml_out->output_mode;
     }
 #endif
 

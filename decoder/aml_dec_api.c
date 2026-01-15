@@ -234,7 +234,6 @@ int aml_decoder_init(aml_dec_t **ppaml_dec, audio_format_t format, aml_dec_confi
     aml_dec_handle->frame_cnt = 0;
     aml_dec_handle->format = format;
     aml_dec_handle->fragment_left_size = 0;
-    aml_dec_handle->in_frame_pts = 0;
     dec_config->ad_fade = 0;
     dec_config->ad_pan = 0;
     aml_dec_handle->dts_decode_enable = dec_config->dts_decode_enable;

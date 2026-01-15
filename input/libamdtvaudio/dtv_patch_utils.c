@@ -427,32 +427,6 @@ void dtv_convert_language_to_string(int language_int, char *language_string)
    }
 }
 
-void dtv_audio_copy_raw_mute_frame(void *buffer, int raw_format) {
-
-    switch (raw_format) {
-       case AUDIO_FORMAT_AC3:
-         memcpy(buffer, mute_dd_frame, sizeof(mute_dd_frame));
-         break;
-       case AUDIO_FORMAT_E_AC3:
-         memcpy(buffer, mute_ddp_frame, sizeof(mute_ddp_frame));
-         break;
-       default:
-         ALOGW("do not support the format %d",raw_format);
-    }
-}
-const char* mediasyncAudiopolicyType2Str(audio_policy type)
-{
-    ENUM_TYPE_TO_STR_START("MEDIASYNC_AUDIO_");
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_NORMAL_OUTPUT)
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_DROP_PCM)
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_INSERT)
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_HOLD)
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_MUTE)
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_RESAMPLE)
-    ENUM_TYPE_TO_STR(MEDIASYNC_AUDIO_ADJUST_CLOCK)
-    ENUM_TYPE_TO_STR_END
-}
-
 const char* dtvAudioPatchCmd2Str(AUDIO_DTV_PATCH_CMD_TYPE type)
 {
     ENUM_TYPE_TO_STR_START("AUDIO_DTV_PATCH_");

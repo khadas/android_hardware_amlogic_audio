@@ -39,9 +39,7 @@
 #include "audio_hw_resource_mgr.h"
 #include <cutils/properties.h>
 #include <fcntl.h>
-#ifdef ENABLE_DVB_PATCH
-#include "dtv_patch_dtvsync.h"
-#endif
+#include "audio_hwsync_utils.h"
 
 #include "audio_data_process.h"
 #define MS12_MAIN_WRITE_LOOP_THRESHOLD                  (2000)
@@ -49,12 +47,46 @@
 #define MS12_TRUNK_SIZE                                 (1024)
 #define SECOND_2_PTS (90000) // 1s = 90000 (pts)
 
-int aml_audio_ms12_process_wrapper(struct audio_stream_out *stream, const void *write_buf, size_t write_bytes)
+int aml_audio_ms12_process_wrapper(struct audio_stream_out *stream, void *abuffer)
 
 {
-#ifndef AUDIO_HAL_DISABLE_MS12
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
+    if (!abuffer || !aml_out) {
+        ALOGE("abuffer or aml_out  NULL return");
+        return -1;
+    }
     struct aml_audio_device *adev = aml_out->dev;
+    aml_audio_buffer_t *inBuffer = (aml_audio_buffer_t *)abuffer;
+    const void *write_buf = inBuffer->pData;
+    size_t write_bytes = inBuffer->size;
+    if (aml_out->hw_sync_mode && aml_out->hwsync) {
+         audio_hwsync_t *hw_sync = aml_out->hwsync;
+         uint64_t apts64 = 0;
+         uint64_t cur_pts = inBuffer->apts;
+         if (!is_dtv_stream_out(stream)) {
+             bool amaster_mode = true;
+             if (hw_sync->wait_video_done == false && hw_sync->use_mediasync) {
+                 apts64 = cur_pts & ULLONG_MAX;
+                 aml_out->is_waiting_video = true;
+                 aml_hwsync_wait_video_start(hw_sync);
+                 aml_hwsync_wait_video_drop(hw_sync, apts64);
+                 aml_out->is_waiting_video = false;
+                 hw_sync->wait_video_done = true;
+                 aml_out->trace_last_write_time_ms = 0;
+             } else {
+                 aml_hwsync_wrap_is_amaster(hw_sync, &amaster_mode);
+                 if (!amaster_mode) {
+                     aml_out->restore_vmaster = true;
+                     aml_hwsync_wrap_set_amaster(hw_sync, true);
+                 }
+             }
+         }
+         if (cur_pts != HWSYNC_INVALID_PTS) {
+             aml_audio_hwsync_checkin_apts(aml_out->hwsync, aml_out->hwsync->payload_offset, cur_pts);
+         }
+         aml_out->hwsync->payload_offset += write_bytes;
+    }
+#ifndef AUDIO_HAL_DISABLE_MS12
     int return_bytes = write_bytes;
     int ret = 0;
     int total_write = 0;
@@ -143,82 +175,6 @@ re_write:
 #endif
 }
 
-static void aml_audio_ms12_init_pts_param(struct dolby_ms12_desc *ms12, uint64_t first_pts)
-{
-    if (!ms12)
-        return;
-    ms12->first_in_frame_pts = first_pts;
-    ms12->last_synced_frame_pts = -1;
-    ms12->out_synced_frame_count = 0;
-    ALOGI("first_in_frame_pts  %" PRIu64 " ms" , ms12->first_in_frame_pts / 90);
-}
-
-static int aml_audio_ms12_process(struct audio_stream_out *stream, const void *write_buf, size_t write_bytes) {
-    struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
-    struct aml_audio_device *adev = aml_out->dev;
-    int return_bytes = write_bytes;
-    bool need_separate_frame  = false;
-    int ret = 0;
-    bool is_heaac_format = ((aml_out->hal_internal_format == AUDIO_FORMAT_AAC) || \
-                            (aml_out->hal_internal_format == AUDIO_FORMAT_AAC_LATM) || \
-                            (aml_out->hal_internal_format == AUDIO_FORMAT_HE_AAC_V1) || \
-                            (aml_out->hal_internal_format == AUDIO_FORMAT_HE_AAC_V2));
-
-    /*
-     * case 1 for local ddp 44.1khz, now the input size is too big,
-     * the passthrough output will be blocked by the decoded pcm output,
-     * so we need feed it with small trunk to fix this issue
-     *
-     *
-     * case 2 SWPL-66107
-     * for dtv passthrough case, sometimes it has big input size,
-     * we need separate it to small trunk
-     *
-     * todo, we need add a parser for such case
-     */
-    if (aml_out->hal_format == AUDIO_FORMAT_DOLBY_TRUEHD) {
-        need_separate_frame = true;
-    } else if (is_dtv_stream_out(stream) &&
-            (AML_DIGITAL_AUDIO_MODE_BYPASS == adev->digital_audio_mode) &&
-            (!is_heaac_format)) {
-        /*heaac can't be bypass, so we don't need to separate the frame*/
-        need_separate_frame = true;
-    }
-    if (need_separate_frame) {
-        size_t left_bytes = write_bytes;
-        size_t used_bytes = 0;
-        int process_size = 0;
-        /*
-         * Reason:
-         * After enable the amlogic_truehd encoded by the dolby mat encoder, passthrough the Dolby MS12 pipeline.
-         * Found the process_bytes(MS12_TRUNK_SIZE 1024Bytes) can lead the alsa underrun.
-         *
-         * Solution:
-         * After send all the truehd to ms12, sound is smooth. If dolby truehd occur underrun in passthrough mode,
-         * please take care of the value of process_size(aml_audio_ms12_render: bytes).
-         *
-         * Issue:
-         * SWPL-60957: passthrough TrueHD format in Movie player.
-         */
-        int process_bytes = (aml_out->hal_format == AUDIO_FORMAT_DOLBY_TRUEHD) ? (write_bytes / 4) : MS12_TRUNK_SIZE;
-        while (1) {
-            process_size = left_bytes > process_bytes ? process_bytes : left_bytes;
-            ret = aml_audio_ms12_process_wrapper(stream, (char *)write_buf + used_bytes, process_size);
-            if (ret <= 0) {
-                break;
-            }
-            used_bytes += process_size;
-            left_bytes -= process_size;
-            if (left_bytes <= 0) {
-                break;
-            }
-        }
-    } else {
-        aml_audio_ms12_process_wrapper(stream, write_buf, write_bytes);
-    }
-    return return_bytes;
-}
-
 int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
 {
     aml_audio_buffer_t *inBuffer = (aml_audio_buffer_t *)abuffer;
@@ -254,30 +210,6 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
         bypass_aml_dec = true;
     }
 
-    if (aml_out->hw_sync_mode) {
-         audio_hwsync_t *hw_sync = aml_out->hwsync;
-         uint64_t apts64 = 0;
-         uint64_t  cur_pts = inBuffer->apts;
-         bool amaster_mode = true;
-         if (hw_sync->wait_video_done == false && hw_sync->use_mediasync) {
-             apts64 = cur_pts & ULLONG_MAX;
-             aml_out->is_waiting_video = true;
-             aml_hwsync_wait_video_start(hw_sync);
-             aml_hwsync_wait_video_drop(hw_sync, apts64);
-             aml_out->is_waiting_video = false;
-             hw_sync->wait_video_done = true;
-             aml_out->trace_last_write_time_ms = 0;
-         } else {
-             aml_hwsync_wrap_is_amaster(hw_sync, &amaster_mode);
-             if (!amaster_mode) {
-                 aml_out->restore_vmaster = true;
-                 aml_hwsync_wrap_set_amaster(hw_sync, true);
-             }
-         }
-         aml_audio_hwsync_checkin_apts(aml_out->hwsync, aml_out->hwsync->payload_offset, cur_pts);
-         aml_out->hwsync->payload_offset += bytes;
-    }
-
     // system/deep buffer audio already handled in mixer_aux_buffer_write function
     if (aml_out->is_netflix_src_stream
         && audio_is_linear_pcm(aml_out->hal_format)
@@ -287,24 +219,29 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
     }
 
     if (bypass_aml_dec) {
-#ifdef ENABLE_DVB_PATCH
-        if (dtv_stream_flag) {
-           dtv_audio_sync_ms12_raw_check_in_wrapper(stream, abuffer);
-        }
-#endif
         /* audio data/apts, then we send the audio data*/
         aml_out->hal_dec_pcm_format = aml_out->hal_internal_format;
-        aml_audio_ms12_process(stream, buffer, bytes);
+        aml_audio_ms12_process_wrapper(stream, abuffer);
     } else {
         if (aml_out->aml_dec == NULL) {
             config_output(stream, true);
         }
         aml_dec_t *aml_dec = aml_out->aml_dec;
-
+        aml_audio_buffer_info_t *pBuffer = aml_out->audio_buffer;
+        aml_audio_buffer_t *outPBuffer = pBuffer->outBuffer[AUDIO_BUFFER_OUT_PCM];
         if (aml_dec) {
             dec_data_info_t * dec_pcm_data = &aml_dec->dec_pcm_data;
             dec_data_info_t * dec_raw_data = &aml_dec->dec_raw_data;
             dec_data_info_t * raw_in_data  = &aml_dec->raw_in_data;
+
+            if (inBuffer->apts != HWSYNC_INVALID_PTS) {
+                if (inBuffer->apts != 0 &&
+                    outPBuffer->apts != inBuffer->apts) {
+                    outPBuffer->apts = inBuffer->apts;
+                    outPBuffer->data_offset = 0;
+                 }
+            }
+            int total_out_frames = 0;
             left_bytes = bytes;
             do {
                 if (adev->debug_flag)
@@ -329,11 +266,20 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                 }
                 if (dec_pcm_data->data_len > 0) {
                     void  *dec_data = (void *)dec_pcm_data->buf;
+                     if (aml_out->hw_sync_mode) {
+                        outPBuffer->apts += (90 * outPBuffer->data_offset  / (dec_pcm_data->data_sr / 1000));
+                        outPBuffer->data_offset += dec_pcm_data->data_len / (int)(audio_bytes_per_sample(dec_pcm_data->data_format) * dec_pcm_data->data_ch);
+                        if (get_debug_value(AML_DEBUG_AUDIOHAL_AUT)) {
+                           ALOGI("pes_pts: %" PRIx64 ", frame_pts: %" PRIx64 ", pcm[len:%d, pcm_dur:%dms, total_dur:%dms].",\
+                               inBuffer->apts, outPBuffer->apts, dec_pcm_data->data_len,\
+                               dec_pcm_data->data_len * 1000 / ((int)audio_bytes_per_sample(get_primary_out_format(adev)) * dec_pcm_data->data_ch * dec_pcm_data->data_sr),\
+                               total_out_frames /(dec_pcm_data->data_sr / 1000));
+                        }
+                    }
                     if (dec_pcm_data->data_sr > 0) {
                         aml_out->config.rate = dec_pcm_data->data_sr;
                         ms12->config_sample_rate = dec_pcm_data->data_sr;
                     }
-
                     int input_sr = dec_pcm_data->data_sr;
                     int output_sr = OUTPUT_ALSA_SAMPLERATE;
                     if (dec_pcm_data->data_sr != OUTPUT_ALSA_SAMPLERATE) {
@@ -352,11 +298,6 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                         }
                         ms12->config_sample_rate = OUTPUT_ALSA_SAMPLERATE;
                     }
-#ifdef ENABLE_DVB_PATCH
-                    if (dtv_stream_flag) {
-                       dtv_audio_sync_nonms12_pts_update_wrapper(stream, dec_pcm_data, raw_in_data->data_len);
-                    }
-#endif
                     /* audio data/apts, then we send the audio data*/
 
                     /* In DTV case for AAC/HEAAC/MPEG-L1~L3 format data, every pcm sample will do pre attenuation */
@@ -385,7 +326,13 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                             );
                     }
                     aml_out->hal_dec_pcm_format = dec_pcm_data->data_format;
-                    aml_audio_ms12_process_wrapper(stream, dec_data, dec_pcm_data->data_len);
+                    outPBuffer->size = dec_pcm_data->data_len;
+                    outPBuffer->pData = dec_pcm_data->buf;
+                    outPBuffer->isAptsValid = inBuffer->isAptsValid;
+                    outPBuffer->bufFormat.channelCount = dec_pcm_data->data_ch;
+                    outPBuffer->bufFormat.format = dec_pcm_data->data_format;
+                    outPBuffer->bufFormat.sampleRate = OUTPUT_ALSA_SAMPLERATE;
+                    aml_audio_ms12_process_wrapper(stream, outPBuffer);
                 }
 
                 if ((aml_out->hal_format & AUDIO_FORMAT_IAMF) == AUDIO_FORMAT_IAMF && dec_used_size > 0 && !aml_out->hw_sync_mode) {

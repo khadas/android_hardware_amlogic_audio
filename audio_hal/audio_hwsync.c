@@ -39,9 +39,7 @@
 #include "aml_audio_ms12_sync.h"
 #include "aml_audio_timer.h"
 #include "audio_hw_ms12.h"
-#include "audio_mediasync_wrap.h"
 #include "audio_hwsync_wrap.h"
-#include "audio_tsync_wrap.h"
 
 static int aml_audio_get_hwsync_flag()
 {
@@ -50,88 +48,57 @@ static int aml_audio_get_hwsync_flag()
     return debug_flag;
 }
 
-void aml_mediasync_init(void *pSyncHandle)
+void* aml_audio_hwsync_create()
 {
-    media_sync_info_t *pMediaSyncTable = (media_sync_info_t *)pSyncHandle;
-    int index = 0;
-    for (index = 0; index < HW_SYNC_MAX; ++index) {
-        pMediaSyncTable[index].handle = NULL;
-        pMediaSyncTable[index].id = -1;
+    audio_hwsync_t *p_hwsync = aml_audio_calloc(1, sizeof(audio_hwsync_t));
+    if (!p_hwsync) {
+        ALOGE("%s,malloc hwsync failed", __func__);
+        return p_hwsync;
+    } else {
+         ALOGI("%s p_hwsync %p \n", __func__, p_hwsync);
     }
+
+    p_hwsync->first_apts_flag = false;
+    p_hwsync->hw_sync_state = HW_SYNC_STATE_HEADER;
+    p_hwsync->hw_sync_header_cnt = 0;
+    p_hwsync->hw_sync_frame_size = 0;
+    p_hwsync->bvariable_frame_size = 0;
+    p_hwsync->version_num = 0;
+    p_hwsync->wait_video_done = false;
+    p_hwsync->play_rate = 0.0f;
+    p_hwsync->dtv_dec_offset_base = 0;
+
+    memset(p_hwsync->pts_tab, 0, sizeof(apts_tab_t)*HWSYNC_APTS_NUM);
+    pthread_mutex_init(&p_hwsync->lock, NULL);
+    p_hwsync->payload_offset = 0;
+
+    p_hwsync->sync_status = SYNC_STATUS_INIT;
+    clock_gettime(CLOCK_MONOTONIC, &p_hwsync->last_hwsync_timestamp);
+    ALOGI("%s done", __func__);
+    return p_hwsync;
 }
 
-void aml_add_mediasync_info(void *pSyncHandle, void *pItem, int32_t id)
+void aml_audio_hwsync_destroy(audio_hwsync_t *p_hwsync)
 {
-    media_sync_info_t *pMediaSyncTable = (media_sync_info_t *)pSyncHandle;
-    int index = 0;
-    for (index = 0; index < HW_SYNC_MAX; ++index) {
-        if (pMediaSyncTable[index].handle == NULL) {
-            pMediaSyncTable[index].handle = pItem;
-            pMediaSyncTable[index].id = id;
-            pMediaSyncTable[index].ref_count = 0;
-            break;
-        }
-    }
-    if (index >= HW_SYNC_MAX) {
-        AM_LOGW("no enough space to store mediasync info in MediaSyncTable");
-    }
-}
-
-// should be used with adev->mediasync_lock
-// return the media sync item ref_count
-int aml_remove_mediasync_info(void *pSyncHandle, void *pItem)
-{
-    media_sync_info_t *pMediaSyncTable = (media_sync_info_t *)pSyncHandle;
-    int index = 0;
-    int ref_count = 0;
-    for (index = 0; index < HW_SYNC_MAX; ++index) {
-        if (pMediaSyncTable[index].handle == pItem) {
-            pMediaSyncTable[index].ref_count--;
-            ref_count = pMediaSyncTable[index].ref_count;
-            if (ref_count <= 0) {
-                pMediaSyncTable[index].handle = NULL;
-                pMediaSyncTable[index].id = -1;
-            }
-            break;
-        }
-    }
-    return ref_count;
-}
-
-// should be used with adev->mediasync_lock
-void aml_add_mediasync_ref_count(void *pSyncHandle, int32_t id)
-{
-    media_sync_info_t *pMediaSyncTable = (media_sync_info_t *)pSyncHandle;
-    int index = 0;
-    for (index = 0; index < HW_SYNC_MAX; ++index) {
-        if (pMediaSyncTable[index].id == id) {
-            pMediaSyncTable[index].ref_count++;
-            break;
-        }
-    }
-}
-
-void *aml_lookup_mediasync_handle(void *pSyncHandle, int32_t id)
-{
-    media_sync_info_t *pMediaSyncTable = (media_sync_info_t *)pSyncHandle;
-    int index = 0;
-    void *pHandle = NULL;
-    for (index = 0; index < HW_SYNC_MAX; ++index) {
-        if (pMediaSyncTable[index].id == id) {
-            pHandle = pMediaSyncTable[index].handle;
-            break;
-        }
-    }
-
-    return pHandle;
-}
-
-
-void aml_audio_hwsync_init(audio_hwsync_t *p_hwsync, struct aml_stream_out  *out)
-{
-    ALOGI("%s p_hwsync %p out %p\n", __func__, p_hwsync, out);
-    int fd = -1;
+    ALOGI("%s p_hwsync %p \n", __func__, p_hwsync);
     if (p_hwsync == NULL) {
+        return;
+    }
+    pthread_mutex_destroy(&p_hwsync->lock);
+    aml_audio_free(p_hwsync);
+    ALOGI("%s done", __func__);
+    return;
+}
+
+void aml_audio_hwsync_flush(audio_hwsync_t *p_hwsync)
+{
+    ALOGI("%s p_hwsync %p \n", __func__, p_hwsync);
+    if (p_hwsync == NULL) {
+        return;
+    }
+
+    struct aml_stream_out *out = p_hwsync->aout;
+    if (out == NULL) {
         return;
     }
     p_hwsync->first_apts_flag = false;
@@ -153,17 +120,9 @@ void aml_audio_hwsync_init(audio_hwsync_t *p_hwsync, struct aml_stream_out  *out
     }
 
     memset(p_hwsync->pts_tab, 0, sizeof(apts_tab_t)*HWSYNC_APTS_NUM);
-    pthread_mutex_init(&p_hwsync->lock, NULL);
     p_hwsync->payload_offset = 0;
-    p_hwsync->aout = out;
 
-    if (p_hwsync->tsync_fd < 0 && p_hwsync->hwsync_id == 12345678) {
-        fd = open(TSYNC_PCRSCR, O_RDONLY);
-        p_hwsync->tsync_fd = fd;
-        ALOGI("%s open tsync fd %d", __func__, fd);
-    }
-
-    out->tsync_status = TSYNC_STATUS_INIT;
+    p_hwsync->sync_status = SYNC_STATUS_INIT;
     clock_gettime(CLOCK_MONOTONIC, &p_hwsync->last_hwsync_timestamp);
     ALOGI("%s done", __func__);
     return;
@@ -262,7 +221,7 @@ int aml_audio_hwsync_find_frame(audio_hwsync_t *p_hwsync,
         ALOGE("p_hwsync or in_buffer is NULL");
         return 0;
     }
-    struct aml_audio_device *adev = p_hwsync->aout->dev;
+
     size_t  v2_hwsync_header = HW_AVSYNC_HEADER_SIZE_V2;
     int debug_enable = aml_audio_get_hwsync_flag();
     mediasync_wrap_set_debug(debug_enable);
@@ -625,233 +584,6 @@ int aml_audio_hwsync_find_frame(audio_hwsync_t *p_hwsync,
     return in_bytes - remain;
 }
 
-int aml_audio_hwsync_set_first_pts(audio_hwsync_t *p_hwsync, uint64_t pts)
-{
-    ALOGI("%s", __func__);
-    char tempbuf[128];
-    int vframe_ready_cnt = 0;
-    int delay_count = 0;
-
-    if (p_hwsync == NULL) {
-        return -1;
-    }
-
-    p_hwsync->first_apts_flag = true;
-    p_hwsync->first_apts = pts;
-
-    if (aml_hwsync_wrap_set_start_pts64(p_hwsync, pts) < 0)
-        return -EINVAL;
-    p_hwsync->aout->tsync_status = TSYNC_STATUS_RUNNING;
-    return 0;
-}
-
-/*
-@offset :ms12 real costed offset
-@p_adjust_ms: a/v adjust ms.if return a minus,means
- audio slow,need skip,need slow.return a plus value,means audio quick,need insert zero.
-*/
-int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int *p_adjust_ms, struct aml_stream_out *src_stream)
-{
-    int ret = 0;
-    *p_adjust_ms = 0;
-    uint64_t pcr = 0;
-    uint gap = 0;
-    int gap_ms = 0;
-    int debug_enable = 0;
-    char tempbuf[32] = {0};
-    struct aml_audio_device *adev = NULL;
-    int latency_frames = 0;
-    struct audio_stream_out *stream = NULL;
-    struct dolby_ms12_dec_desc *ms12_dec = NULL;
-    int latency_pts = 0;
-
-    // add protection to avoid NULL pointer.
-    if (p_hwsync == NULL) {
-        ALOGE("%s,p_hwsync == NULL", __func__);
-        return 0;
-    }
-    struct aml_stream_out  *out = p_hwsync->aout;
-    struct timespec ts;
-    int pcr_pts_gap = 0;
-    bool amaster_mode = true;
-    aml_stream_speed_info_t *speed_info = NULL;
-    aml_audio_speed_post_delay_t *p_post_delay = NULL;
-
-    ALOGV("%s,================", __func__);
-
-    if (p_hwsync->aout == NULL) {
-        ALOGE("%s,p_hwsync->aout == NULL", __func__);
-        return 0;
-    } else {
-        adev = p_hwsync->aout->dev;
-        ms12_dec = out->ms12_dec_handle;
-        if (adev == NULL) {
-            ALOGE("%s,adev == NULL", __func__);
-            return 0;
-        } else {
-            debug_enable = aml_audio_get_hwsync_flag();
-            mediasync_wrap_set_debug(debug_enable);
-        }
-    }
-
-    aml_audio_hwsync_update_threshold(p_hwsync);
-
-    if (ret) {
-        ALOGE("%s lookup failed", __func__);
-        return 0;
-    }
-
-    /*get MS12 pipe line delay + alsa delay*/
-    stream = (struct audio_stream_out *)p_hwsync->aout;
-    if (!stream) {
-        ALOGE("%s,stream == NULL", __func__);
-        return 0;
-    }
-    if (adev && (eDolbyMS12Lib == adev->dolby_lib_type)) {
-        latency_frames = aml_audio_get_ms12_tunnel_latency(stream);
-    } else {
-        latency_frames = (int32_t)out_get_latency_frames(stream);
-    }
-    latency_pts = latency_frames / 48 * 90;
-    speed_info = &out->speed_info;
-    p_post_delay = &speed_info->post_delay;
-
-    if (p_hwsync->use_mediasync) {
-        uint64_t apts64 = 0;
-        bool speed_transitioning = false;
-        if (p_post_delay->transitioning || !is_float_equal(p_post_delay->next_speed, speed_info->speed)) {
-            speed_transitioning = true;
-        }
-        if (p_hwsync->first_apts_flag == false && (apts >= abs(latency_pts) || latency_pts <= 0) && !speed_transitioning) {
-            ALOGI("%s apts =%" PRIx64 "", __func__, apts);
-            ALOGI("%s apts = 0x%" PRIx64 " (%" PRIu64 " ms) latency=0x%x (%d ms)", __func__, apts, apts / 90, latency_pts, latency_pts/90);
-            ALOGI("%s aml_audio_hwsync_set_first_pts = 0x%" PRIx64 " (%" PRIu64 " ms)", __func__, apts - latency_pts, (apts - latency_pts)/90);
-            apts64 = apts - latency_pts;
-            /*if the pts is zero, to avoid video pcr not set issue, we just set it as 1ms*/
-            if ((apts64 / 90) == 0) {
-                apts64 = 1 * 90;
-            }
-            aml_audio_hwsync_set_first_pts(out->hwsync, apts64);
-            /*the wait function sometime causes too much time which causes audio break*/
-            //aml_hwsync_wait_video_drop(out->hwsync, apts32);
-            aml_hwsync_wrap_reset_pcrscr_speed(out->hwsync, apts64, speed_info->speed, true);
-            out->video_delay_changed = false;
-            ALOGI("first_apts_flag %d video_delay_changed %d ", p_hwsync->first_apts_flag, out->video_delay_changed);
-        } else  if (p_hwsync->first_apts_flag) {
-            if (apts >= abs(latency_pts) || latency_pts <= 0) {
-                //apts -= latency_pts;
-                apts64 = apts - latency_pts;
-            } else {
-                ALOGE("wrong PTS =0x%" PRIx64 " delay pts=%d",apts, latency_pts);
-                return 0;
-            }
-            /*if the pts is zero, to avoid video pcr not set issue, we just set it as 1ms*/
-            if (apts64 == 0) {
-                apts64 = 1 * 90;
-            }
-
-            clock_gettime(CLOCK_REALTIME, &ts);
-            ret = aml_hwsync_wrap_get_pts(out->hwsync, &pcr);
-            pcr_pts_gap = ((int)(apts64 - pcr)) / 90;
-            gap = pcr_pts_gap * 90;
-            /*resume from pause status, we can sync it exactly*/
-            if (ms12_dec && ms12_dec->need_resync) {
-                ms12_dec->need_resync = false;
-                aml_audio_hwsync_set_first_pts(out->hwsync, apts64);
-                ALOGI("%s resync pcr_pts_gap %d ms\n", __func__, pcr_pts_gap);
-            }
-
-            if (adev && adev->continuous_audio_mode && (out->write_status == false)) {
-                // ms12 continuous mode, stream just resume and not ready for write
-                //ALOGI("%s : continuous mode, waiting stream[%p] write_status to be true", __func__, out);
-            } else {
-                float speed_select = speed_info->speed;
-                bool force_update = false;
-
-                if (p_post_delay->transitioning || !is_float_equal(p_post_delay->next_speed, speed_info->speed)) {
-                    speed_select = p_post_delay->last_speed;
-                } else if (speed_info->hwsync_force_update) {
-                    if (out->hwsync->last_output_pts && out->hwsync->last_output_pts != ULLONG_MAX) {
-                        // Make sure : different speed has different apts value.
-                        uint64_t mini_apts64 = out->hwsync->last_output_pts + 90;
-                        if (apts64 < mini_apts64) {
-                            AM_LOGI("apts64 change %" PRIu64 " to %" PRIu64 "", apts64, mini_apts64);
-                            apts64 = mini_apts64;
-                        }
-                    }
-                    force_update = true;
-                    speed_info->hwsync_force_update = false;
-                    pcr = apts64;
-                    pcr_pts_gap = gap = 0;
-                }
-                aml_hwsync_wrap_reset_pcrscr_speed(out->hwsync, apts64, speed_select, force_update);
-
-                if (out->video_delay_changed) {
-                    ALOGI("%s video_delay_changed =%d, apts64=0x%"PRIx64, __func__, out->video_delay_changed, apts64);
-                    aml_hwsync_wrap_force_reset_pcrscr(out->hwsync,apts64);
-                    out->video_delay_changed = false;
-                }
-            }
-
-            {
-                int pts_gap = ((int)apts64 - (int)out->hwsync->last_output_pts)/ 90;
-                int time_gap = (int)calc_time_interval_us(&out->hwsync->last_timestamp, &ts) / 1000;
-
-                if (debug_enable || abs(pcr_pts_gap) > 20) {
-                    ALOGI("%s apts =%#" PRIx64 " %" PRIu64 " ms", __func__, apts, apts/90);
-                    ALOGI("%s pcr =%" PRIu64 " ms pts =0x%" PRIx64 " %" PRIu64 " ms gap =%d ms", __func__, pcr / 90, apts64, apts64/90, pcr_pts_gap);
-                    ALOGI("latency_frames =%d ms=%d", latency_frames, latency_frames / 48);
-                    ALOGI("pts last =0x%" PRIx64 " now =0x%" PRIx64 " diff =%d ms time diff =%d ms jitter =%d ms",
-                        out->hwsync->last_output_pts, apts64, pts_gap, time_gap, pts_gap - time_gap);
-                }
-            }
-            out->hwsync->last_output_pts = apts64;
-            out->hwsync->last_timestamp  = ts;
-
-            aml_hwsync_wrap_is_amaster(out->hwsync, &amaster_mode);
-            if (!amaster_mode) {
-                ALOGE("%s not amaster mode", __func__);
-                out->hwsync->first_apts_flag = false;
-                return 0;
-            }
-
-            if (!adev->is_netflix &&
-                abs(pcr_pts_gap) > (APTS_DISCONTINUE_THRESHOLD_MIN_70MS) &&
-                abs(pcr_pts_gap) < APTS_DISCONTINUE_THRESHOLD_MIN_3S &&
-                apts64 > pcr &&
-                pcr != 0) {
-                int insert_size = 0;
-                insert_size = pcr_pts_gap * 48 * 4;
-                ALOGI("%s(), pcrscr %" PRIu64 " ms adjusted_apts %" PRIu64 " ms", __func__, pcr/90, apts64/90);
-                ALOGI("audio gap: pcr < apts %d ms, need insert data %d\n", pcr_pts_gap, insert_size);
-                *p_adjust_ms = pcr_pts_gap;
-                out->is_insert_zero_data = true;
-            } else {
-                if (out->is_insert_zero_data) {
-                    struct timespec current_timestamp;
-                    clock_gettime(CLOCK_MONOTONIC, &current_timestamp);
-                    int64_t diffms = calc_time_interval_us(&out->pre_insert_zero_timestamp, &current_timestamp);
-                    if (diffms > out->insert_zero_data_ms * 1000LL) {
-                        out->is_insert_zero_data = false;
-                        AM_LOGD("out->is_insert_zero_data,out->insert_zero_data_ms %d diffms :%" PRId64 ",",out->insert_zero_data_ms,diffms);
-                    }
-                }
-            }
-        } else {
-            ALOGI("%s not ready  apts =%" PRIx64 ", latency_frames =%d, speed_transitioning =%d", __func__,
-                  apts, latency_frames, speed_transitioning);
-        }
-
-        // ALOGI("%s : apts 0x%llx, apts64 0x%llx, pcr 0x%llx, latency_pts 0x%x", __func__, apts, apts64, pcr, latency_pts);
-        aml_avsync_sampler_out_set_tunel(src_stream, apts, apts64, pcr, &ts);
-    } else {
-        //do nothing
-        //it don't have tsync mode after u-amloigc branch.
-    }
-    return ret;
-}
-
-
 int aml_audio_hwsync_checkin_apts(audio_hwsync_t *p_hwsync, uint64_t offset, uint64_t apts)
 {
     int i = 0;
@@ -1007,42 +739,6 @@ int aml_audio_hwsync_lookup_apts(audio_hwsync_t *p_hwsync, uint64_t offset, uint
     return ret;
 }
 
-void* aml_audio_hwsync_create(void)
-{
-    return aml_hwsync_mediasync_create();
-}
-
-void aml_audio_hwsync_release(audio_hwsync_t *p_hwsync)
-{
-    ALOGI("%s", __func__);
-    if (!p_hwsync) {
-        ALOGE("%s p_hwsync is null, release failed", __func__);
-        return;
-    }
-    aml_hwsync_wrap_release(p_hwsync);
-
-    ALOGI("%s done", __func__);
-}
-
-int aml_audio_hwsync_open(void)
-{
-    struct aml_audio_device *adev = (struct aml_audio_device *)aml_adev_get_handle();
-
-    adev->tsync_fd = aml_hwsync_wrap_set_tsync_open();
-    if (adev->tsync_fd < 0) {
-        ALOGE("%s() open tsync failed", __func__);
-    }
-    return 0;
-}
-
-int aml_audio_hwsync_close(void)
-{
-    struct aml_audio_device *adev = (struct aml_audio_device *)aml_adev_get_handle();
-
-    aml_hwsync_wrap_set_tsync_close(adev->tsync_fd);
-    return 0;
-}
-
 /*
 ** parsed_size is counsed data size of inBuffer
 ** outBuffer is payload data
@@ -1114,7 +810,6 @@ static int aml_hwsync_data_process(void *pHwsync, const void *inABuffer, void *o
     const void *inBuffer = audioBuffer->pData;
     size_t inBytes = audioBuffer->size;
     aml_audio_buffer_t *outAudioBuffer = (aml_audio_buffer_t *)outABuffer;
-    struct aml_stream_out *aml_out = ((audio_hwsync_t *)pHwsync)->aout;
     int ret = 0;
     void *outBuffer = NULL;
     size_t outBytes = 0;
@@ -1156,7 +851,6 @@ static int aml_get_hwsync_parser_instance(void **pphandle, void *pParserConfig _
 static int aml_hwsync_parser_close(void *phandle)
 {
     phandle;
-    //aml_audio_hwsync_close();
     //aml_audio_hwsync_create();
     return 0;
 }

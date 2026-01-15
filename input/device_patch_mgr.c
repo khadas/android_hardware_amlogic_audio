@@ -989,10 +989,12 @@ int init_patch_manager(struct aml_audio_device *adev)
         goto err_exit;
     }
 
+#if ENABLE_DVB_PATCH
     ret = init_dtv_object(adev);
     if (ret != 0) {
         goto err_exit;
     }
+#endif
 
     patch_mgr->adev = adev;
     list_init(&patch_mgr->patch_list);

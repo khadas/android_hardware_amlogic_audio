@@ -29,10 +29,9 @@
 
 #include "audio_hw_utils.h"
 #include "audio_hwsync.h"
-#include "audio_mediasync_wrap.h"
-#include "audio_tsync_wrap.h"
 #include "aml_audio_sysfs.h"
 #include "dolby_lib_api.h"
+#include "audio_mediasync_wrap.h"
 
 void aml_hwsync_wrap_set_playback_rate(audio_hwsync_t *p_hwsync, float rate);
 
@@ -42,9 +41,10 @@ void aml_hwsync_wrap_set_pause(audio_hwsync_t *p_hwsync)
 {
     ALOGI("%s(), send pause event", __func__);
     if (!p_hwsync || (p_hwsync && !p_hwsync->use_mediasync)) {
-        return aml_hwsync_wrap_single_set_tsync_pause();
+        return;
     }
     mediasync_wrap_setPause(p_hwsync->mediasync, true);
+    p_hwsync->sync_status = SYNC_STATUS_PAUSED;
 }
 
 void aml_hwsync_wrap_set_resume(audio_hwsync_t *p_hwsync)
@@ -53,7 +53,7 @@ void aml_hwsync_wrap_set_resume(audio_hwsync_t *p_hwsync)
     bool ret = false;
     sync_mode mode = MEDIA_SYNC_MODE_MAX;
     if (!p_hwsync || (p_hwsync && !p_hwsync->use_mediasync)) {
-        return aml_hwsync_wrap_single_set_tsync_resume();
+        return;
     }
     ret = mediasync_wrap_getSyncMode(p_hwsync->mediasync, &mode);
     if (ret && (mode == MEDIA_SYNC_VMASTER)) {
@@ -61,22 +61,24 @@ void aml_hwsync_wrap_set_resume(audio_hwsync_t *p_hwsync)
         return;
     }
     mediasync_wrap_setPause(p_hwsync->mediasync, false);
+    p_hwsync->sync_status = SYNC_STATUS_RUNNING;
 }
 
 void aml_hwsync_wrap_set_stop(audio_hwsync_t *p_hwsync)
 {
     ALOGI("%s(), send stop event", __func__);
     if (!p_hwsync->use_mediasync) {
-        return aml_hwsync_wrap_single_set_tsync_stop();
+        return;
     }
     mediasync_wrap_clearAnchor(p_hwsync->mediasync);
+    p_hwsync->sync_status = SYNC_STATUS_STOP;
 }
 
 int aml_hwsync_wrap_set_start_pts(audio_hwsync_t *p_hwsync, uint32_t pts)
 {
-    ALOGI("%s(), set tsync start pts: %d", __func__, pts);
+    ALOGI("%s(), set sync start pts: %d", __func__, pts);
     if (!p_hwsync->use_mediasync) {
-        return aml_hwsync_wrap_single_set_tsync_start_pts(pts);
+        return -1;
     }
     int64_t timeus = ((int64_t)pts) / 90 *1000;
     mediasync_wrap_setStartingTimeMedia(p_hwsync->mediasync, timeus);
@@ -87,7 +89,7 @@ int aml_hwsync_wrap_set_start_pts64(audio_hwsync_t *p_hwsync, uint64_t pts)
 {
     ALOGI("%s(), set start pts64: %" PRId64 "", __func__, pts);
     if (!p_hwsync->use_mediasync) {
-        return aml_hwsync_wrap_single_set_tsync_start_pts64(pts);
+        return -1;
     }
     int64_t timeus = pts / 90 *1000;
     mediasync_wrap_setStartingTimeMedia(p_hwsync->mediasync, timeus);
@@ -99,11 +101,8 @@ int aml_hwsync_wrap_get_pts(audio_hwsync_t *p_hwsync, uint64_t *pts)
     int64_t timeus = 0;
     int ret = 0;
     ALOGV("%s(), get tsync pts", __func__);
-    if (!p_hwsync->use_mediasync) {
-        uint32_t pts32 = 0;
-        ret = aml_hwsync_wrap_single_get_tsync_pts(&pts32);
-        *pts = pts32;
-        return ret;
+    if (!p_hwsync->use_mediasync || !pts) {
+        return -1;
     }
     ret = mediasync_wrap_getMediaTime(p_hwsync->mediasync, systemTime(SYSTEM_TIME_MONOTONIC) / 1000LL, &timeus, 0);
     if (!ret) {
@@ -115,9 +114,9 @@ int aml_hwsync_wrap_get_pts(audio_hwsync_t *p_hwsync, uint64_t *pts)
 
 int aml_hwsync_wrap_get_vpts(audio_hwsync_t *p_hwsync, uint32_t *pts)
 {
-    ALOGI("%s(), [To do ]get tsync vpts", __func__);
+    ALOGI("%s(), [To do ]get sync vpts", __func__);
     if (!p_hwsync->use_mediasync) {
-        return aml_hwsync_wrap_single_get_tsync_vpts(pts);
+        return -1;
     }
     /*To do*/
     (void)p_hwsync;
@@ -127,9 +126,9 @@ int aml_hwsync_wrap_get_vpts(audio_hwsync_t *p_hwsync, uint32_t *pts)
 
 int aml_hwsync_wrap_get_firstvpts(audio_hwsync_t *p_hwsync, uint32_t *pts)
 {
-    ALOGI("%s(), [To do ]get tsync firstvpts", __func__);
+    ALOGI("%s(), [To do ]get sync firstvpts", __func__);
     if (!p_hwsync->use_mediasync) {
-        return aml_hwsync_wrap_single_get_tsync_firstvpts(pts);
+        return -1;
     }
     /*To do*/
     (void)p_hwsync;
@@ -139,9 +138,9 @@ int aml_hwsync_wrap_get_firstvpts(audio_hwsync_t *p_hwsync, uint32_t *pts)
 
 int aml_hwsync_wrap_reset_pcrscr(audio_hwsync_t *p_hwsync, uint64_t pts)
 {
-    ALOGV("%s(), reset tsync pcr:(%" PRIu64 ")", __func__, pts);
+    ALOGV("%s(), reset sync pcr:(%" PRIu64 ")", __func__, pts);
     if (!p_hwsync->use_mediasync) {
-        return aml_hwsync_wrap_single_reset_tsync_pcrscr(pts);
+        return -1;
     }
     int64_t timeus = ((int64_t)pts) / 90 *1000;
     mediasync_wrap_updateAnchor(p_hwsync->mediasync, timeus, 0, 0);
@@ -153,7 +152,7 @@ int aml_hwsync_wrap_force_reset_pcrscr(audio_hwsync_t *p_hwsync, uint64_t pts)
 {
     ALOGI("%s(), reset mediasync pcr:(%" PRIu64 ")", __func__, pts);
     if (!p_hwsync->use_mediasync) {
-        ALOGE("%s : not support tsync", __func__);
+        ALOGE("%s : not support sync", __func__);
         return -1;
     }
     int64_t timeus = ((int64_t)pts) / 90 *1000;
@@ -174,7 +173,7 @@ int aml_hwsync_wrap_reset_pcrscr_speed(audio_hwsync_t *p_hwsync, uint64_t pts, f
     }
 
     if (!p_hwsync->use_mediasync) {
-        ALOGE("%s : not support tsync", __func__);
+        ALOGE("%s : not support sync", __func__);
         return -1;
     }
 
@@ -228,13 +227,6 @@ void aml_hwsync_wrap_get_playback_rate(audio_hwsync_t *p_hwsync, float *rate)
     return;
 }
 
-
-/***************  mediasync interfaces.   *****************/
-//mediasync interfaces.
-void* aml_hwsync_wrap_mediasync_create (void) {
-    return mediasync_wrap_create();
-}
-
 bool check_support_mediasync(void)
 {
     /*************************************************/
@@ -260,33 +252,50 @@ bool check_support_mediasync(void)
     return false;
 }
 
-void* aml_hwsync_mediasync_create(void)
-{
+/***************  mediasync interfaces.   *****************/
+//mediasync interfaces.
+void* aml_hwsync_wrap_mediasync_create (void) {
     ALOGI("%s", __func__);
+    void *pMediaSyncHandle =NULL;
     if (check_support_mediasync()) {
         ALOGI("%s use mediasync", __func__);
-        return aml_hwsync_wrap_mediasync_create();
+        int retryCount = 0;
+        while (pMediaSyncHandle == NULL && retryCount <= 3) {
+            pMediaSyncHandle = mediasync_wrap_create();
+            retryCount++;
+        }
     }
     ALOGI("%s use do not use mediasync", __func__);
-    return NULL;
+    return pMediaSyncHandle;
 }
-
 
 bool aml_hwsync_wrap_get_id(void *mediasync, int32_t* id)
 {
-    if(mediasync) {
+    if (mediasync) {
         return mediasync_wrap_allocInstance(mediasync, 0, 0, id);
     }
     return false;
 }
 
-bool aml_hwsync_wrap_set_id(audio_hwsync_t *p_hwsync, uint32_t id)
+bool aml_hwsync_wrap_set_id(void *mediasync, uint32_t id)
 {
-
-    if(p_hwsync->mediasync) {
-        return mediasync_wrap_bindInstance(p_hwsync->mediasync, id, MEDIA_AUDIO);
+    int ret = false;
+    if (mediasync) {
+        ret = mediasync_wrap_bindInstance(mediasync, id, MEDIA_AUDIO);
+        if (ret == false) {
+            ALOGI("mediasync set hwsync id fail, try gMediaSync_bindStaticInstance");
+            ret = mediasync_wrap_bindStaticInstance(mediasync, id, MEDIA_AUDIO);
+        }
+        if (ret == false) {
+            ALOGI("mediasync set hwsync id fail, need get new one");
+            ret = mediasync_wrap_allocInstance(mediasync, 0, 0, (int32_t*)&id);
+            if (ret && id != -1) {
+                //adev->hw_sync_id = out->hwsync->hwsync_id;
+                ret = mediasync_wrap_bindInstance(mediasync, id, MEDIA_AUDIO);
+            }
+        }
     }
-    return false;
+    return ret;
 }
 
 bool aml_hwsync_wrap_set_static_id(audio_hwsync_t *p_hwsync, uint32_t id)
@@ -297,16 +306,59 @@ bool aml_hwsync_wrap_set_static_id(audio_hwsync_t *p_hwsync, uint32_t id)
     return false;
 }
 
-bool aml_hwsync_wrap_release(audio_hwsync_t *p_hwsync)
+bool aml_hwsync_wrap_mediasync_destroy(void *mediasync)
 {
 
-    if(p_hwsync->mediasync) {
-        mediasync_wrap_destroy(p_hwsync->mediasync);
+    if (mediasync) {
+        mediasync_wrap_destroy(mediasync);
         return true;
     }
     return false;
 }
 
+bool aml_hwsync_wrap_setparameter(audio_hwsync_t *p_hwsync, mediasync_parameter type, void* arg)
+{
+    bool ret = false;
+    if (p_hwsync) {
+        pthread_mutex_lock(&p_hwsync->lock);
+        ret = mediasync_wrap_setParameter(p_hwsync->mediasync, type, arg);
+        pthread_mutex_unlock(&p_hwsync->lock);
+    }
+    return ret;
+}
+
+bool aml_hwsync_wrap_setPause(audio_hwsync_t *p_hwsync, bool pause)
+{
+    bool ret = false;
+    if (p_hwsync) {
+        pthread_mutex_lock(&p_hwsync->lock);
+        ret = mediasync_wrap_setPause(p_hwsync->mediasync, pause);
+        pthread_mutex_unlock(&p_hwsync->lock);
+    }
+    return ret;
+}
+
+bool aml_hwsync_wrap_reset(audio_hwsync_t *p_hwsync)
+{
+    bool ret = false;
+    if (p_hwsync) {
+        pthread_mutex_lock(&p_hwsync->lock);
+        ret = mediasync_wrap_reset(p_hwsync->mediasync);
+        pthread_mutex_unlock(&p_hwsync->lock);
+    }
+    return ret;
+}
+
+bool aml_hwsync_wrap_queue_audio_frame(audio_hwsync_t *p_hwsync, struct mediasync_audio_queue_info* info)
+{
+    bool ret = false;
+    if (p_hwsync) {
+        pthread_mutex_lock(&p_hwsync->lock);
+        ret = mediasync_wrap_queueAudioFrame(p_hwsync->mediasync, info);
+        pthread_mutex_unlock(&p_hwsync->lock);
+    }
+    return ret;
+}
 
 void aml_hwsync_wrap_wait_video_start(audio_hwsync_t *p_hwsync, uint32_t wait_count)
 {
@@ -472,101 +524,6 @@ bool aml_audio_hwsync_update_threshold(audio_hwsync_t *p_hwsync)
 
     return ret;
 }
-
-
-
-/***************  tsync interfaces.   *****************/
-//tsync interfaces.
-int aml_hwsync_get_tsync_pcr(audio_hwsync_t *p_hwsync, uint64_t *value)
-{
-    return aml_hwsync_tsync_get_pcr(p_hwsync, value);
-}
-
-int aml_hwsync_wrap_get_tsync_pts_by_handle(int fd, uint64_t *pts)
-{
-    return aml_hwsync_get_tsync_pts_by_handle(fd, pts);
-}
-
-int aml_hwsync_wrap_set_tsync_open(void)
-{
-    return aml_hwsync_open_tsync();
-}
-
-void aml_hwsync_wrap_set_tsync_close(int fd)
-{
-    aml_hwsync_close_tsync(fd);
-}
-
-void aml_hwsync_wrap_set_tsync_init(audio_hwsync_t *p_hwsync)
-{
-    ALOGI("%s(), send tsync enable", __func__);
-    if (!p_hwsync->use_mediasync) {
-        return aml_hwsync_wrap_single_set_tsync_init();
-    }
-}
-
-
-int aml_audio_start_trigger(void *stream)
-{
-    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
-    struct aml_audio_device *adev = aml_out->dev;
-    char tempbuf[128];
-    ALOGI("reset alsa to set the audio start\n");
-    pcm_stop(aml_out->pcm);
-    sprintf(tempbuf, "AUDIO_START:0x%x", adev->first_apts);
-    ALOGI("audio start set tsync -> %s", tempbuf);
-
-    aml_hwsync_wrap_set_tsync_init(aml_out->hwsync);
-
-    if (aml_hwsync_wrap_set_start_pts(aml_out->hwsync, adev->first_apts)  == -1) {
-        ALOGE("set AUDIO_START failed \n");
-        return -1;
-    }
-    return 0;
-}
-
-/*FIXME: not use them currently*/
-/*wrap the tsync/mediasync create and release interfaces*/
-int aml_audio_hwsync_wrap_create(void)
-{
-    struct aml_audio_device *adev = (struct aml_audio_device *)aml_adev_get_handle();
-
-    //try to create mediasync firstly.
-    adev->hw_mediasync = aml_hwsync_mediasync_create();
-    if (adev->hw_mediasync) {
-        ALOGI("%s  create mediasync successful\n",__func__);
-        return 0;
-    }
-
-    //then try to open tsync
-    adev->tsync_fd = aml_hwsync_wrap_set_tsync_open();
-    if (adev->tsync_fd < 0) {
-        ALOGE("%s() open tsync failed", __func__);
-    } else {
-        ALOGI("%s  open tsync successful\n",__func__);
-    }
-    return 0;
-}
-
-void aml_audio_hwsync_wrap_release(audio_hwsync_t *p_hwsync)
-{
-    struct aml_audio_device *adev = (struct aml_audio_device *)aml_adev_get_handle();
-
-    ALOGI("%s", __func__);
-    if (p_hwsync) {
-        //close the mediasync
-        aml_hwsync_wrap_release(p_hwsync);
-        ALOGI("%s release mediasync done", __func__);
-        return;
-    }
-
-    //try to close the tsync
-    aml_hwsync_wrap_set_tsync_close(adev->tsync_fd);
-
-    ALOGI("%s close tsync done", __func__);
-    return;
-}
-
 
 void aml_hwsync_wrap_is_amaster(audio_hwsync_t *p_hwsync, bool *b_amaster) {
     bool ret = false;

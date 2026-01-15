@@ -203,7 +203,6 @@ void submix_timer_callback_handler(union sigval sigv);
 int on_notify_cbk(void *data);
 int on_input_avail_cbk(void *data);
 
-int aml_do_hwsync_action(void *stream, void *abuffer);
 ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t bytes, void *abuffer);
 
 int initHalSubMixing(enum MIXER_TYPE type,

@@ -160,9 +160,6 @@ typedef struct aml_dec {
     char *ad_data;
     int ad_size;
 
-    int64_t in_frame_pts;
-    int64_t out_frame_pts;
-    int out_frames;
     int status;
     int frame_cnt;
     int fragment_left_size;
@@ -284,6 +281,8 @@ typedef struct aml_dec_config {
     aml_iamf_config_t iamf_config;
 
     /*config for runtime*/
+    char *ad_data;
+    int ad_size;
     bool ad_decoder_supported;
     bool ad_mixing_enable;
     int advol_level;

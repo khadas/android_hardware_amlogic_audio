@@ -40,11 +40,7 @@
 #define HW_AVSYNC_METADATA_UNIT_HEADER_SIZE 4
 #define HW_AVSYNC_METADATA_UNIT_TUNER_SIZE  9
 #define HW_AVSYNC_METADATA_UNIT_DVB_AD_SIZE 6
-
 #define HW_AVSYNC_PAYLOAD_HEADER_SIZE 6
-
-
-
 
 #define HW_AVSYNC_FLAG_TIMESTAMP_PRESENT  1 << 15
 #define HW_AVSYNC_FLAG_METADATA_PRESENT   1 << 14
@@ -77,18 +73,34 @@
 
 #define HW_SYNC_MAX 10
 
-enum hwsync_status {
-    CONTINUATION,  // good sync condition
-    ADJUSTMENT,    // can be adjusted by discarding or padding data
-    RESYNC,        // pts need resync
+enum sync_status {
+    SYNC_STATUS_INIT,
+    SYNC_STATUS_RUNNING,
+    SYNC_STATUS_PAUSED,
+    SYNC_STATUS_STOP
 };
 
-enum tsync_status {
-    TSYNC_STATUS_INIT,
-    TSYNC_STATUS_RUNNING,
-    TSYNC_STATUS_PAUSED,
-    TSYNC_STATUS_STOP
+enum hwsync_type {
+    SYNC_TUNNEL_MODE,
+    SYNC_PATCH_MODE,
 };
+typedef enum {
+    HWSYNC_AUDIO_UNKNOWN = 0,
+    HWSYNC_AUDIO_NORMAL_OUTPUT,
+    HWSYNC_AUDIO_DROP_PCM,
+    HWSYNC_AUDIO_INSERT,
+    HWSYNC_AUDIO_HOLD,
+    HWSYNC_AUDIO_MUTE,
+    HWSYNC_AUDIO_RESAMPLE,
+    HWSYNC_AUDIO_ADJUST_CLOCK,
+} hwsync_policy;
+
+struct hwsync_audio_policy {
+    hwsync_policy audiopolicy;
+    int32_t  param1;
+    int32_t  param2;
+};
+
 
 typedef struct apts_tab {
     int  valid;
@@ -138,7 +150,7 @@ typedef struct  audio_hwsync {
     uint8_t hw_sync_header[HW_AVSYNC_MAX_HEADER_SIZE];
     uint8_t hw_sync_metadata_header[HW_AVSYNC_METADATA_HEADER_SIZE];
     uint8_t hw_sync_metadata_unit_header[HW_AVSYNC_METADATA_UNIT_HEADER_SIZE];
-	uint16_t header_flags;
+    uint16_t header_flags;
     size_t hw_sync_header_cnt;
     size_t hw_sync_metadata_header_cnt;
     size_t hw_sync_metadata_unit_header_cnt;
@@ -185,12 +197,21 @@ typedef struct  audio_hwsync {
     float play_rate;
     bool end_of_hwsync_frame;
     uint64_t dtv_dec_offset_base;  /*save the dtv input offset, which is related with PTS*/
-    int hw_sync_status;/*save thec process status that get from the mediaysnc policy*/
-
     bool partial_output_enable;
     int partial_align_bytes;
     uint32_t hw_sync_out_body_offset;
     uint32_t hw_sync_out_last_size;
+
+    int64_t cur_outapts;
+    int64_t last_queue_apts;
+    int cur_speed;
+    struct hwsync_audio_policy apolicy;
+    int pcm_dropping;
+    int duration;
+    uint64_t last_package_pts;
+    uint64_t last_lookup_apts;
+    bool sync_blocked;
+    int  sync_status;
 } audio_hwsync_t;
 static inline bool hwsync_header_valid(uint8_t *header)
 {
@@ -337,25 +358,12 @@ static inline uint64_t get_pts_gap(uint64_t a, uint64_t b)
 int aml_audio_hwsync_find_frame(audio_hwsync_t *p_hwsync,
         const void *in_buffer, size_t in_bytes,
         uint64_t *cur_pts, int *outsize);
-int aml_audio_hwsync_set_first_pts(audio_hwsync_t *p_hwsync, uint64_t pts);
 int aml_audio_hwsync_checkin_apts(audio_hwsync_t *p_hwsync, uint64_t offset, uint64_t apts);
 int aml_audio_hwsync_lookup_apts(audio_hwsync_t *p_hwsync, uint64_t offset, uint64_t *p_apts);
-int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int *p_adjust_ms, struct aml_stream_out *src_stream);
-void aml_audio_hwsync_init(audio_hwsync_t *p_hwsync, struct aml_stream_out  *out);
 
-void* aml_audio_hwsync_create(void);
-void aml_audio_hwsync_release(audio_hwsync_t *p_hwsync);
-
-int aml_audio_hwsync_open(void);
-int aml_audio_hwsync_close(void);
-
-void aml_mediasync_init(void *adev);
-void aml_add_mediasync_info(void *pSyncHandle, void *pItem, int32_t id);
-int aml_remove_mediasync_info(void *pSyncHandle, void *pItem);
-void *aml_lookup_mediasync_handle(void *pSyncHandle, int32_t id);
-void aml_add_mediasync_ref_count(void *pSyncHandle, int32_t id);
-
-
+void* aml_audio_hwsync_create();
+void aml_audio_hwsync_destroy(audio_hwsync_t *p_hwsync);
+void aml_audio_hwsync_flush(audio_hwsync_t *p_hwsync);
 int aml_audio_hwsync_data_parser(audio_hwsync_t *pHwsync,
         const void *inBuffer, const size_t inbytes, size_t parsedSize, void **outBuffer, size_t *outBytes, uint64_t *outPts);
 aml_parser_func_t *get_hwsync_parser_func_handle(void);

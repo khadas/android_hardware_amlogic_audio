@@ -111,6 +111,18 @@ typedef enum tv_standards_t
     ISDB,//-24(LUFS/LKFS)
     SBTVD,//-24(LUFS/LKFS)
 } tv_standards_t;
+
+/**\brief Audio output mode*/
+typedef enum
+{
+    AM_AOUT_OUTPUT_STEREO,     /**< Stereo output*/
+    AM_AOUT_OUTPUT_DUAL_LEFT,  /**< Left audio output to dual channel*/
+    AM_AOUT_OUTPUT_DUAL_RIGHT, /**< Right audio output to dual channel*/
+    AM_AOUT_OUTPUT_SWAP,       /**< Swap left and right channel*/
+    AM_AOUT_OUTPUT_LRMIX,       /**< mix left and right channel*/
+    AM_AOUT_OUTPUT_JOINT_STEREO /**< JOINT output*/
+} AM_AOUT_OutputMode_t;
+
 #define AUDIO_FIFO_THREAD_DEFAULT_PRIORITY 5
 // High priority should be larger than vdec-core(priority 51)
 // to make sure audio high precision timer thread can be scheduled in time.

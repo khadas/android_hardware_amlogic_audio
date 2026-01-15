@@ -318,15 +318,6 @@ enum ms12_config_leveler {
 struct audio_hw_resource_mgr;
 struct sys_resource_manager_handler;
 
-typedef struct media_sync_info{
-    void *handle;
-    int32_t id;
-
-    // Sometimes NTS(fly audio) two output streams use same mediasync id,
-    // Can not simply release mediasync instance when close output stream.
-    int ref_count;
-} media_sync_info_t;
-
 #define HDMI_ARC_MAX_FORMAT  20
 struct aml_audio_device {
     struct audio_hw_device hw_device;
@@ -510,9 +501,7 @@ struct aml_audio_device {
 
     uint64_t  sys_audio_frame_written;
     uint64_t  deep_buf_audio_frame_written;
-    void* hw_mediasync;
-    media_sync_info_t mediasync[HW_SYNC_MAX];
-    pthread_mutex_t mediasync_lock; // used for create/release
+    void *mediasync_manager;
     struct aec_t *aec;
     bool bt_wbs;
     int security_mem_level;
@@ -529,8 +518,6 @@ struct aml_audio_device {
     /* for linein karaoke mixer */
     struct kara_manager linein_karaoke;
 #endif
-    //change variable name from hw_mediasync_id to hw_sync_id for more easy to extension.
-    int32_t hw_sync_id;
 
     struct timespec mute_start_ts;
 
@@ -789,7 +776,6 @@ struct aml_stream_out {
     int is_tv_platform;
     bool pause_status;
     bool hw_sync_mode;
-    int  tsync_status;
     float volume_l;
     float volume_r;
     float last_volume_l;
@@ -1040,6 +1026,8 @@ struct aml_stream_out {
     void *ms12_expand_mixer;
     int ms12_expand_mixer_port_id;
     int ms12_expand_dts_mixer_status;//Record the status of dts/mpegh expand mixer
+    /*postprocess mode: defined in AM_AOUT_OutputMode_t*/
+    int output_mode;
 };
 
 #ifdef LOWPOWER_DSP_FFV
@@ -1341,7 +1329,6 @@ int out_standby_new(struct audio_stream *stream);
 int dsp_process_output(struct aml_audio_device *adev, void *in_buffer,
                        size_t bytes);
 int release_patch_l(struct aml_audio_device *adev);
-enum hwsync_status check_hwsync_status (uint apts_gap);
 
 void config_output(struct audio_stream_out *stream, bool reset_decoder);
 
@@ -1363,7 +1350,6 @@ int start_input_stream(struct aml_stream_in *in);
 int do_input_standby (struct aml_stream_in *in);
 
 int get_audio_patch_by_src_dev(struct audio_hw_device *dev, audio_devices_t dev_type, struct audio_patch **p_audio_patch);
-int output_stream_hwsync_prepare(struct aml_stream_out *out, int hw_sync_id);
 bool aml_get_speaker_mute_status(void);
 /* timer callback function */
 void aml_stream_timer_callback_handler(union sigval sigv);

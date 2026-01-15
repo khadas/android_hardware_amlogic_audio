@@ -24,7 +24,6 @@
 #include "device_patch.h"
 #include "dtv_patch_utils.h"
 #include "dtv_patch_hal_avsync.h"
-#include "dtv_patch_dtvsync.h"
 
 enum {
     AUDIO_DTV_PATCH_DECODER_STATE_IDLE,
@@ -49,12 +48,8 @@ typedef enum dtv_tuner_type {
 
 #define  DVB_DEMUX_ID_BASE 25
 #define  DVB_DEMUX_SUPPORT_MAX_NUM 6
-
-#define DTVSYNC_INIT_PTS     (-10000)
-#define DTVSYNC_INVALID_PTS   (-20000)
 #define REPORT_LATENCY_THRESHOLD (500)
 
-#define DTVSYNC_APTS_THRESHOLD  (-5000)
 #define DTV_ATF_ADDRESS_ID  (SOURCE_DTVKIT + 1000)
 typedef enum {
    DTV_AUDIO_PATCH = 0,
@@ -97,20 +92,13 @@ typedef struct aml_dtv_audio_instance {
     bool package_checked_flag;
     unsigned char dtv_NchOriginal;
     unsigned char dtv_lfepresent;
-    uint64_t  dtv_pcm_wrote;
-    unsigned int dtv_pcm_readed;
     AM_AOUT_OutputMode_t mode;
 
     void *demux_handle;
     aml_dtv_audiopara_t dtv_audio_info;
-    aml_dtvsync_t dtvsync;
     dtv_audio_scene dtv_scene;
     int uio_fd;
     int dtv_audio_state;
-
-    int64_t last_min_pts;
-    int64_t last_max_pts;
-    int64_t last_checkin_apts;
     void *dtv_package_list;
     int audio_pts_dts_flag;
     int pts_margin;//use for t5d ptsserver lookup
@@ -134,8 +122,9 @@ typedef struct aml_dtv_audio_instance {
     bool do_pre_mute_flag;
     struct aml_stream_out *cbs_stream_out;
     struct timespec last_timestamp;
-    int64_t last_queue_es_apts;
     bool source_release_flag;
+    int playback_mode;
+    audio_hwsync_t *hw_sync;
 } aml_dtv_audio_instance_t;
 typedef struct aml_dtv_vol {
      int address_id;

@@ -14,7 +14,6 @@ LOCAL_C_INCLUDES +=                      \
     $(LOCAL_PATH)/dmxwrap/HwDemux \
     $(LOCAL_PATH)/dmxwrap/MultiHwDemux \
     $(LOCAL_PATH)/audio_read_api \
-    $(LOCAL_PATH)/sync \
     $(LOCAL_PATH)/../../../utils/include \
     hardware/amlogic/media/amavutils/include/ \
     vendor/amlogic/common/external/dvb/include/am_adp \
@@ -46,7 +45,6 @@ LOCAL_SRC_FILES  +=               \
     audio_data_read/dmx_audio_es.cpp \
     audio_data_read/uio_audio_read.c \
     audio_data_read/audio_dtv_ad.c \
-    sync/audio_dtv_sync.c \
 
 LOCAL_MODULE := libdvbaudioutils
 LOCAL_MULTILIB := both

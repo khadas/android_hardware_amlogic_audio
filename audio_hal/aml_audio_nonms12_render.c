@@ -27,14 +27,13 @@
 
 #include "audio_hw.h"
 #include "audio_hw_utils.h"
-#ifdef ENABLE_DVB_PATCH
-#include "dtv_patch.h"
-#endif
 #include "aml_dec_api.h"
 #include "aml_ddp_dec_api.h"
 #include "aml_audio_spdifout.h"
 #include "alsa_config_parameters.h"
 #include "aml_data_utils.h"
+#include "audio_hwsync_utils.h"
+
 #include "aml_audio_ms12_sync.h"
 #include "aml_audio_output.h"
 #include "dolby_lib_api.h"
@@ -431,7 +430,7 @@ ssize_t aml_audio_digital_output(struct audio_stream_out *stream, void **spdifou
     }
  #ifdef ENABLE_DVB_PATCH
     if (is_dtv_stream_out(stream)) {
-        if (aml_out->hwsync->hw_sync_status == DTVSYNC_AUDIO_DROP) {
+        if (aml_out->hwsync->apolicy.audiopolicy == HWSYNC_AUDIO_DROP_PCM) {
            return ret;
         }
     }
@@ -556,7 +555,18 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
     aml_dec_t *aml_dec = aml_out->aml_dec;
 
     bool high_res_pcm_direct_output = false;
+    if (aml_out->hw_sync_mode) {
+        if (get_debug_value(AML_DEBUG_AUDIOHAL_HW_SYNC)) {
+            ALOGI("inBuffer->apts: %" PRIx64 ", outPcmBuffer->apts: %" PRIx64 " outPcmBuffer->data_offset %d",
+                 inBuffer->apts,  outPcmBuffer->apts, outPcmBuffer->data_offset);
+        }
 
+        if (inBuffer->apts != outPcmBuffer->apts &&
+            inBuffer->apts != HWSYNC_INVALID_PTS) {
+            outPcmBuffer->apts = inBuffer->apts;
+            outPcmBuffer->data_offset = 0;
+        }
+    }
     if (aml_dec) {
         void *dec_data = NULL;
         int pcm_len = 0;
@@ -651,10 +661,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 
             if (dec_pcm_data->data_len > 0) {
                 // aml_dump_audio_bitstreams("/data/vendor/audiohal/dec_data.raw", dec_pcm_data->buf, dec_pcm_data->data_len);
-#ifdef ENABLE_DVB_PATCH
-                if (dtv_stream_flag)
-                    dtv_audio_sync_nonms12_pts_update_wrapper(stream, dec_pcm_data, raw_in_data->data_len);
-#endif
+
                 //TODO: using decoder output buffer format as next processing format
                 //Now, it's wrong so add some handle here
                 audio_format_t output_format;
@@ -842,7 +849,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 {
                     outPcmBuffer->pData = dec_data;
                     outPcmBuffer->size = pcm_len;
-                    outPcmBuffer->apts = inBuffer->apts;
+                    //outPcmBuffer->apts = inBuffer->apts;
                     outPcmBuffer->isAptsValid = inBuffer->isAptsValid;
                     outPcmBuffer->bufFormat.channelCount = pcmDataFormat.channelCount;
                     outPcmBuffer->bufFormat.channelMask = pcmDataFormat.channelMask;
@@ -854,7 +861,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         if (outPcmBuffer) {
                             //AM_LOGI("pData:%p size:%zu apts:%"PRIu64" ms", buffer, bytes, apts/90);
                             if (aml_out->hw_sync_mode && aml_out->hwsync && aml_out->hwsync->mediasync)
-                                aml_do_hwsync_action(stream, (void *)outPcmBuffer);
+                                audio_hwsync_non_ms12_process(stream, (void *)outPcmBuffer);
                         }
                     }
                 }
@@ -982,9 +989,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                             data_info.channel_mask = audio_channel_out_mask_from_count(dec_pcm_data->data_ch);
 #ifdef ENABLE_DVB_PATCH
                             if (is_dtv_stream_out(stream)) {
-                                dtvsync_process_res ret = dtv_audio_sync_non_ms12_process_wrapper(stream, abuffer);
-                                aml_out->hwsync->hw_sync_status = ret;
-                                if (ret == DTVSYNC_AUDIO_DROP) {
+                                ret = audio_hwsync_non_ms12_process(stream, abuffer);
+                                if (aml_out->hwsync->apolicy.audiopolicy == HWSYNC_AUDIO_DROP_PCM) {
                                    return bytes;
                                 }
                             }
@@ -1248,7 +1254,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     }
                 }
             }
-            memset(outPcmBuffer, 0, sizeof(aml_audio_buffer_t));
+            //memset(outPcmBuffer, 0, sizeof(aml_audio_buffer_t));
 
             if ((aml_out->hal_format & AUDIO_FORMAT_IAMF) == AUDIO_FORMAT_IAMF && dec_used_size > 0 && !aml_out->hw_sync_mode) {
                 return_bytes = dec_used_size;
@@ -1354,20 +1360,14 @@ static void ddp_decoder_config_prepare(struct audio_stream_out *stream, aml_dcv_
     ddp_config->digital_raw = AML_DEC_CONTROL_CONVERT;
     ddp_config->decoding_mode = DDP_DECODE_MODE_SINGLE;
 
-#ifdef ENABLE_DVB_PATCH
-    aml_dtv_audiopara_t *dtv_audio_info = NULL;
-    if (audioBuffer->isDtv) {
-        dtv_audio_info = (aml_dtv_audiopara_t *)audioBuffer->privObject;
-    }
-
-    if (dtv_audio_info && dtv_audio_info->dual_decoder_support) {
+    if (aml_out->dec_config.ad_decoder_supported ) {
         ddp_config->decoding_mode = DDP_DECODE_MODE_AD_DUAL;
     } else if (aml_out->ad_substream_supported) {
         ddp_config->decoding_mode = DDP_DECODE_MODE_AD_SUBSTREAM;
     } else {
         ddp_config->decoding_mode = DDP_DECODE_MODE_SINGLE;
     }
-#endif
+
     /*passthrough raw output priority level higher than ad output*/
     if (aml_out->last_sink_format != AUDIO_FORMAT_PCM_16_BIT &&
         aml_out->last_sink_format != AUDIO_FORMAT_PCM_32_BIT) {
@@ -1623,18 +1623,6 @@ int aml_decoder_config_prepare(struct audio_stream_out *stream, audio_format_t f
     struct audio_board_config *bd_config = &adev->board_config;
     aml_audio_buffer_info_t *pBuffer = (aml_audio_buffer_info_t *)aml_out->audio_buffer;
     aml_audio_buffer_t *audioBuffer = pBuffer->inBuffer;
-
-#ifdef ENABLE_DVB_PATCH
-    aml_dtv_audiopara_t *dtv_audio_info = (aml_dtv_audiopara_t *)audioBuffer->privObject;
-    if (dtv_audio_info && audioBuffer->isDtv) {
-        dec_config->ad_decoder_supported = dtv_audio_info->dual_decoder_support;
-        dec_config->ad_mixing_enable = dtv_audio_info->associate_audio_mixing_enable;
-        dec_config->mixer_level = dtv_audio_info->mixing_level;
-        dec_config->advol_level = dtv_audio_info->advol_level;
-        ALOGI("mixer_level %d associate_audio_mixing_enable %d advol_level %d",
-            dtv_audio_info->mixing_level, dtv_audio_info->associate_audio_mixing_enable, dtv_audio_info->advol_level);
-    }
-#endif
 
     dec_config->dts_decode_enable = adev->dts_decode_enable;
     dec_config->dts_lib_type = adev->dts_lib_type;

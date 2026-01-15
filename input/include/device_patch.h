@@ -31,8 +31,6 @@
 #include "aml_audio_heaacparser.h"
 #include "tv_patch_avsync.h"
 
-typedef void (*dtv_avsync_process_cb)(struct audio_stream_out *stream, size_t bytes, audio_format_t output_format);
-
 enum patch_route_e {
     /*source is device, sink is device*/
     PATCH_ROUTE_DEV_DEV = 0,
@@ -51,17 +49,6 @@ enum patch_type_e
     PATCH_TYPE_ALL = 1 << 2,
     PATCH_TYPE_INVAL = 1 << 3,
 };
-
-/**\brief Audio output mode*/
-typedef enum
-{
-    AM_AOUT_OUTPUT_STEREO,     /**< Stereo output*/
-    AM_AOUT_OUTPUT_DUAL_LEFT,  /**< Left audio output to dual channel*/
-    AM_AOUT_OUTPUT_DUAL_RIGHT, /**< Right audio output to dual channel*/
-    AM_AOUT_OUTPUT_SWAP,       /**< Swap left and right channel*/
-    AM_AOUT_OUTPUT_LRMIX,       /**< mix left and right channel*/
-    AM_AOUT_OUTPUT_JOINT_STEREO /**< JOINT output*/
-} AM_AOUT_OutputMode_t;
 
 /* all latency in unit 'ms' */
 struct audio_patch_latency_detail

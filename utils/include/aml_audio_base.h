@@ -47,6 +47,7 @@ typedef struct aml_audio_buffer {
     uint32_t size;//unit is byte
     buffer_data_format_t bufFormat;
     uint64_t apts;
+    uint32_t data_offset;//unit is byte
     bool isAptsValid;
 
     //it can be used by dtv/hdmi

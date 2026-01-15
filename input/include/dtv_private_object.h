@@ -55,24 +55,9 @@ int init_dtv_object(struct aml_audio_device *adev);
 int destroy_dtv_object(struct aml_audio_device *adev);
 
 int enable_dtv_patch_for_tuner_framework_wrapper(void *config, void *stream);
-
 int disable_dtv_patch_for_tuner_framework_wrapper(void *stream);
-
-void dtv_audio_sync_prepare_wrapper(void *dec, void *audioBuffer);
-
-void dtv_audio_sync_ms12_raw_check_in_wrapper (void *stream, void *abuffer);
-
-void dtv_audio_sync_nonms12_pts_update_wrapper(void *stream, void *dec_pcm_data, int frame_size);
-
-unsigned int dtv_audio_sync_non_ms12_process_wrapper(void *stream, void *abuffer);
-
-int aml_dtvsync_ms12_process_resample_wrapper(void *stream, void *p_policy);
-
-void aml_dtvsync_ms12_get_policy_wrapper(void *stream);
 int get_dtv_sound_channel_mode_wrapper(void *stream);
-
 int set_dtv_parameters_wrapper(void *dev,void *parms);
-
 char *get_dtv_parameters_wrapper(void *dev, const char *keys);
 int dtv_patch_set_source_gain_by_address_wrapper(float gain, const char *address);
 

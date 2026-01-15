@@ -25,12 +25,6 @@ typedef struct dtv_audio_operations {
     void *phandle;
     int (*enable_dtv_patch_for_tuner_framework)(void *config, void *stream);
     int (*disable_dtv_patch_for_tuner_framework)(void *stream);
-    void (*dtv_audio_sync_prepare) (void *aml_dec, void *audioBuffer);
-    void (*dtv_audio_sync_ms12_raw_check_in) (void *stream, void *abuffer);
-    void (*dtv_audio_sync_nonms12_pts_update)(void *stream, void *dec_pcm_data, int frame_size);
-    unsigned int (*dtv_audio_sync_non_ms12_process)(void *stream, void *abuffer);
-    int (*aml_dtvsync_ms12_process_resample)(void *stream, void *p_policy);
-    void (*aml_dtvsync_ms12_get_policy)(void *stream);
 
     int (*set_dtv_parameters)(void *dev,void *parms);
     char *(*get_dtv_parameters)(void *dev, const char *keys);

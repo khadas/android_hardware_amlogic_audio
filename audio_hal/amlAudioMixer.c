@@ -55,11 +55,9 @@
 #include "aml_audio_ms12_sync.h"
 #include "aml_stream_manager.h"
 #include "aml_audio_device_manager.h"
-#ifdef ENABLE_DVB_PATCH
-#include "dtv_patch_dtvsync.h"
-#endif
 #include "aml_fast_mixer.h"
 #include "aml_hfp.h"
+#include "audio_hwsync_utils.h"
 
 #ifdef ENABLE_AUTOMOTIVE_AUDIO_FUNCTION
 #include "../automotive/aml_channel_index.h"
@@ -1112,7 +1110,7 @@ static void process_port_msg(input_port *in_port)
         case MSG_PAUSE: {
             struct aml_stream_out *out = (struct aml_stream_out *)in_port->notify_cbk_data;
             audio_hwsync_t *hwsync = (out != NULL) ? (out->hwsync) : NULL;
-            AM_LOGI("[%s:%d] hwsync:%p tsync pause", __func__, __LINE__, hwsync);
+            AM_LOGI("[%s:%d] hwsync:%p sync pause", __func__, __LINE__, hwsync);
             if (hwsync != NULL) {
                 aml_hwsync_wrap_set_pause(hwsync);
                 // prepare for the next wait_video_drop function
@@ -1133,7 +1131,7 @@ static void process_port_msg(input_port *in_port)
         case MSG_RESUME: {
             struct aml_stream_out *out = (struct aml_stream_out *)in_port->notify_cbk_data;
             audio_hwsync_t *hwsync = (out != NULL) ? (out->hwsync) : NULL;
-            //AM_LOGI("[%s:%d] hwsync:%p tsync resume", hwsync);
+            //AM_LOGI("[%s:%d] hwsync:%p sync resume", hwsync);
             if ((hwsync != NULL) && (hwsync->use_mediasync)) {
                 hwsync->hwsync_need_resume = true;
             }
@@ -1256,7 +1254,7 @@ static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
                 struct aml_stream_out *out = (struct aml_stream_out *)in_port->notify_cbk_data;
                 audio_hwsync_t *hwsync = (out != NULL) ? (out->hwsync) : NULL;
                 fade_in = 1;
-                AM_LOGI("input port:%s tsync resume", mixerInputType2Str(type));
+                AM_LOGI("input port:%s sync resume", mixerInputType2Str(type));
                 if (hwsync)
                     hwsync->hwsync_need_resume = true;
                 set_inport_state(in_port, ACTIVE);
@@ -1301,7 +1299,7 @@ static int mixer_inports_read(struct amlAudioMixer *audio_mixer)
                     int drop_bytes = 0;
                     audio_hwsync_t *hwsync = (out != NULL) ? (out->hwsync) : NULL;
                     struct aml_audio_device *adev = (out != NULL) ? (out->dev) : NULL;
-                    AM_LOGI("output port:%s fade out, pausing->pausing_1, tsync pause audio", mixerInputType2Str(type));
+                    AM_LOGI("output port:%s fade out, pausing->pausing_1, sync pause audio", mixerInputType2Str(type));
                     aml_hwsync_wrap_set_pause(hwsync);
                     if (out) {
                         if (in_port->cfg.format == AUDIO_FORMAT_PCM_32_BIT) {
@@ -2754,184 +2752,6 @@ int on_input_avail_cbk(void *data)
     return 0;
 }
 
-
-int aml_do_hwsync_action(void *stream, void *abuffer)
-{
-    aml_audio_buffer_t *audioBuffer = (aml_audio_buffer_t *)abuffer;
-    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
-    struct aml_audio_device *adev = aml_out->dev;
-    struct amlAudioMixer *audio_mixer = adev->mixerData;
-    audio_hwsync_t *hw_sync = aml_out->hwsync;
-    uint64_t  cur_pts = ULLONG_MAX;
-    bool amaster_mode = true;
-    uint64_t apts64 = 0, apts = 0;
-    int debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_HW_SYNC);
-    int inport_latency_ms = 0, alsa_latency_ms = 0;
-    int tuning_latency_ms = 0;
-    int video_delay_ms = 0;
-    int speed_latency_ms = 0;
-    int total_latency_pts = 0;
-    bool is_valid_pts = true;
-    bool alsa_running_status = true;
-    bool is_dts = is_dts_stream(aml_out);
-    uint64_t cur_real_pts = 0; // just for speed avsync
-    struct timespec current_timestamp;
-    aml_stream_speed_info_t *speed_info = &aml_out->speed_info;
-    aml_audio_speed_post_delay_t *p_post_delay = &speed_info->post_delay;
-    int post_delay_ms = 0;
-    int mixer_delay_ms = 0;
-
-    if (audioBuffer) {
-        cur_pts = audioBuffer->apts;
-    }
-
-    //inport + alsa + tuning + video  latency
-    if (eDolbyMS12Lib == adev->dolby_lib_type_last) {
-        alsa_latency_ms = out_get_alsa_latency_frames(stream)* 1000 / aml_out->config.rate;
-    } else {
-        inport_latency_ms = mixer_get_inport_latency_frames(audio_mixer, aml_out->inputPortID) * 1000 / aml_out->config.rate;
-        alsa_latency_ms = mixer_get_outport_latency_frames(audio_mixer) * 1000 / aml_out->config.rate;
-        mixer_delay_ms = pcm_mixer_get_delay(&audio_mixer->stereo_mixer)/48;
-    }
-    tuning_latency_ms = aml_audio_get_nonms12_tunnel_latency(stream, adev->sink_format)/48;
-    video_delay_ms = get_media_video_delay(&adev->alsa_mixer);
-    post_delay_ms = inport_latency_ms + alsa_latency_ms + mixer_delay_ms;
-
-    if (speed_info->speed_handle) {
-        int post_delay_frame = post_delay_ms * 48;
-        speed_latency_ms = speed_info->last_latency_frame / 48;
-        if (speed_latency_ms < 0) {
-            speed_latency_ms = 0;
-        }
-        aml_audio_speed_update_post_delay(&speed_info->post_delay, speed_info->speed, post_delay_frame);
-        post_delay_frame = aml_audio_speed_calculate_post_delay(&speed_info->post_delay, post_delay_frame);
-        post_delay_ms = post_delay_frame / 48;
-    }
-    total_latency_pts = (speed_latency_ms + post_delay_ms + tuning_latency_ms - video_delay_ms) * 90;
-    if (cur_pts >= abs(total_latency_pts)) {
-        apts = cur_pts - total_latency_pts;
-        is_valid_pts = true;
-    } else {
-        apts = 0;
-        is_valid_pts = false;
-    }
-    apts64 = apts & ULLONG_MAX;
-    /*if the pts is zero, to avoid video pcr not set issue, we just set it as 1ms*/
-    if (apts64 == 0) {
-        apts64 = 1 * 90;
-    }
-    if (debug_enable) {
-        AM_LOGI("total latency:%d ms  inport_latency_ms:%d alsa_latency_ms:%d post_delay_ms %d video delay:%d speed_latency_ms:%d tuning latency_ms:%d; input apts 0x%"
-            PRIx64 "(%" PRIu64 "ms); adjusted apts64 0x%" PRIx64 "(%" PRIu64 "ms)\n",
-            total_latency_pts / 90, inport_latency_ms, alsa_latency_ms, post_delay_ms, video_delay_ms, speed_latency_ms, tuning_latency_ms, cur_pts, cur_pts/90, apts64, apts64/90);
-    }
-
-    aml_audio_hwsync_update_threshold(hw_sync);
-    if (hw_sync->wait_video_done == false) {
-        aml_out->is_waiting_video = true;
-        aml_hwsync_wait_video_start(hw_sync);
-        aml_hwsync_wait_video_drop(hw_sync, apts64);
-        aml_out->is_waiting_video = false;
-        hw_sync->wait_video_done = true;
-        aml_out->trace_last_write_time_ms = 0;
-    } else {
-        aml_hwsync_wrap_is_amaster(hw_sync, &amaster_mode);
-        if (!amaster_mode) {
-            aml_out->restore_vmaster = true;
-            aml_hwsync_wrap_set_amaster(hw_sync, true);
-        }
-    }
-
-    if (hw_sync->first_apts_flag == false) {
-        if (audio_is_linear_pcm(adev->sink_format)) {
-            alsa_running_status = aml_out->alsa_running_status;
-        } else if (aml_out->spdifout_handle){
-            alsa_running_status = aml_audio_spdifout_get_status(aml_out->spdifout_handle);
-        }
-        if (alsa_running_status == false) {
-            AM_LOGI("alsa is not stable, skip this packet !");
-            return 0;
-        }
-        if (p_post_delay->transitioning || !is_float_equal(p_post_delay->next_speed, speed_info->speed)) {
-            AM_LOGI("speed is transitioning, skip this packet !");
-            return 0;
-        }
-    }
-
-    if (is_valid_pts) {
-        uint64_t pcr = 0;
-        int pcr_pts_gap = 0;
-        if (hw_sync->first_apts_flag == false) {
-            aml_audio_hwsync_set_first_pts(aml_out->hwsync, apts64);
-            aml_hwsync_wrap_reset_pcrscr_speed(aml_out->hwsync, apts64, speed_info->speed, true);
-        }
-
-        aml_hwsync_wrap_get_pts(aml_out->hwsync, &pcr);
-        pcr_pts_gap = ((int)(apts64 - pcr)) / 90;
-        if (speed_info->speed_handle) {
-            aml_audio_speed_add_apts_gap(&speed_info->sync_apts_gap, pcr_pts_gap);
-        }
-
-        if (aml_out->streamType == STREAM_PCM_HWSYNC &&
-            abs(pcr_pts_gap) > (APTS_DISCONTINUE_THRESHOLD_MIN_70MS) &&
-            abs(pcr_pts_gap) < APTS_DISCONTINUE_THRESHOLD_MIN_3S &&
-            apts64 > pcr &&
-            pcr != 0) {
-            // this code is for CTS cases about pcm tunnel mode stream.
-            aml_out->is_insert_zero_data = true;
-            aml_out->insert_zero_data_ms = pcr_pts_gap;
-        } else {
-            float speed_select = speed_info->speed;
-            bool force_update = false;
-
-            if (p_post_delay->transitioning || !is_float_equal(p_post_delay->next_speed, speed_info->speed)) {
-                speed_select = p_post_delay->last_speed;
-            } else if (speed_info->hwsync_force_update) {
-                if (hw_sync->last_output_pts && hw_sync->last_output_pts != ULLONG_MAX) {
-                    // Make sure : different speed has different apts value.
-                    uint64_t mini_apts64 = hw_sync->last_output_pts + 90;
-                    if (apts64 < mini_apts64) {
-                        AM_LOGI("apts64 change %" PRIu64 " to %" PRIu64 "", apts64, mini_apts64);
-                        apts64 = mini_apts64;
-                    }
-                }
-                force_update = true;
-                speed_info->hwsync_force_update = false;
-            }
-            aml_hwsync_wrap_reset_pcrscr_speed(aml_out->hwsync, apts64, speed_select, force_update);
-            aml_out->is_insert_zero_data = false;
-        }
-        clock_gettime(CLOCK_MONOTONIC, &current_timestamp);
-        hw_sync->last_output_pts = apts64;
-        hw_sync->last_timestamp  = current_timestamp;
-
-        {
-            int64_t time_diff = calc_time_interval_us(&aml_out->last_avsync_timestamp, &current_timestamp);
-            if (debug_enable || time_diff >= (TIME_DIFF_THRESHOLD * USEC_PER_SEC)) {
-                AM_LOGI("[stream_id:%p, %s]tunnel status:%d hwsync:%p mediasync:%p hwsync_id:%d 0x%x"
-                    " start_pts[%"PRIu64"]ms, current_pts[%"PRIu64"]ms current_pcr[%"PRIu64"]ms diff[%d]ms",
-                    aml_out,
-                    aml_out->nickname,
-                    aml_out->stream_status,
-                    aml_out->hwsync,
-                    aml_out->hwsync->mediasync,
-                    aml_out->hwsync->hwsync_id,aml_out->hwsync->hwsync_id,
-                    aml_out->hwsync->first_apts / 90,
-                    apts64 / 90,
-                    pcr / 90,
-                    pcr_pts_gap);
-                aml_out->last_avsync_timestamp = current_timestamp;
-            }
-        }
-    } else {
-        AM_LOGI("%s aml_out:%p  write_count:%d,  drop this pts (is_valid_pts:%d), input apts 0x%" PRIx64 "(%" PRIu64 "ms) ", __func__,
-            aml_out, aml_out->write_count, is_valid_pts, cur_pts, cur_pts/90);
-    }
-
-    return 0;
-}
-
-
 void audio_mixer_post_sleep(void *out)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)out;
@@ -2992,31 +2812,23 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
         buffer = audioBuffer->pData;
         bytes = audioBuffer->size;
         uint64_t apts = audioBuffer->apts;
-
         //AM_LOGI("pData:%p size:%zu apts:%"PRIu64" ms", buffer, bytes, apts/90);
-        if (out->hw_sync_mode && out->hwsync && out->hwsync->mediasync)
-            aml_do_hwsync_action(stream, abuffer);
-
-            AM_AOUT_OutputMode_t cur_sound_track_mode = adev->sound_track_mode;
-#ifdef ENABLE_DVB_PATCH
-            if (is_dtv_stream_out(stream)) {
-                cur_sound_track_mode = get_dtv_sound_channel_mode_wrapper(stream);
-            }
-#endif
-
-            if (audioBuffer->bufFormat.channelMask == AUDIO_CHANNEL_OUT_STEREO && cur_sound_track_mode > AM_AOUT_OUTPUT_STEREO) {
-                aml_audio_switch_output_mode(audioBuffer->pData, audioBuffer->size, audioBuffer->bufFormat.format, cur_sound_track_mode);
-            }
-
-#ifdef ENABLE_DVB_PATCH
-        if (is_dtv_stream_out(stream)) {
-            dtvsync_process_res ret = dtv_audio_sync_non_ms12_process_wrapper(stream, abuffer);
-            out->hwsync->hw_sync_status = ret;
-            if (ret == DTVSYNC_AUDIO_DROP) {
+        if (out->hw_sync_mode && out->hwsync && out->hwsync->mediasync) {
+            audio_hwsync_non_ms12_process(stream, abuffer);
+            if (out->hwsync->apolicy.audiopolicy == HWSYNC_AUDIO_DROP_PCM) {
                return bytes;
             }
         }
+
+        AM_AOUT_OutputMode_t cur_sound_track_mode = adev->sound_track_mode;
+#ifdef ENABLE_DVB_PATCH
+            if (is_dtv_stream_out(stream)) {
+                cur_sound_track_mode = out->output_mode;
+            }
 #endif
+            if (audioBuffer->bufFormat.channelMask == AUDIO_CHANNEL_OUT_STEREO && cur_sound_track_mode > AM_AOUT_OUTPUT_STEREO) {
+                aml_audio_switch_output_mode(audioBuffer->pData, audioBuffer->size, audioBuffer->bufFormat.format, cur_sound_track_mode);
+            }
     }
 
     in_port = audio_mixer->in_ports[out->inputPortID];

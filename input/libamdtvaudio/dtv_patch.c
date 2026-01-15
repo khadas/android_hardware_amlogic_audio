@@ -69,6 +69,7 @@
 #include "dtv_private_object.h"
 #include "aml_stream_manager.h"
 #include "aml_audio_device_manager.h"
+#include "audio_hwsync_utils.h"
 
 static int create_dtv_output_stream_thread(struct aml_dtv_audio_instance *instance);
 static int release_dtv_output_stream_thread(struct aml_dtv_audio_instance *instance);
@@ -360,9 +361,9 @@ int audio_dtv_patch_parser_process_write(struct package *p_package,
         //When decoder_main_size is 0, it indicates that the cached fragmented frames have been assembled into a complete data packet,
         //and the PTS needs to be calculated for the next packet; otherwise, the PTS and PA difference will jump by 32ms.
         parser_remain_size = aml_get_ac3_parser_remain_size(instance->ac3_parser_handle);
-        if (parser_remain_size > 0 && audioBuffer->apts != DTVSYNC_INVALID_PTS) {
+        if (parser_remain_size > 0 && audioBuffer->apts != HWSYNC_INVALID_PTS) {
             audioBuffer->apts -= DDP_DECODER_CACHE;
-            instance->dtvsync.last_package_pts = audioBuffer->apts;
+            aml_out->hwsync->last_package_pts = audioBuffer->apts;
         }
 
         struct ac3_parser_info ac3_info = { 0 };
@@ -382,10 +383,10 @@ int audio_dtv_patch_parser_process_write(struct package *p_package,
             }
             /*only the first frame has the correct pts*/
             if (used_size != 0) {
-                audioBuffer->apts = DTVSYNC_INVALID_PTS;
+                audioBuffer->apts = HWSYNC_INVALID_PTS;
             }  else {
-                if (p_package->pts == DTVSYNC_INVALID_PTS) {
-                    audioBuffer->apts = instance->dtvsync.last_package_pts;
+                if (p_package->pts == HWSYNC_INVALID_PTS) {
+                    audioBuffer->apts = aml_out->hwsync->last_package_pts;
                 }
             }
             used_size += parser_used_size;
@@ -458,10 +459,10 @@ int audio_dtv_patch_parser_process_write(struct package *p_package,
 
             /*only the first frame has the correct pts*/
             if (used_size != 0) {
-                audioBuffer->apts = DTVSYNC_INVALID_PTS;
+                audioBuffer->apts = HWSYNC_INVALID_PTS;
             } else {
-                if (p_package->pts == DTVSYNC_INVALID_PTS) {
-                    audioBuffer->apts = instance->dtvsync.last_package_pts;
+                if (p_package->pts == HWSYNC_INVALID_PTS) {
+                    audioBuffer->apts = aml_out->hwsync->last_package_pts;
                }
             }
             used_size += parser_used_size;
@@ -553,10 +554,10 @@ int audio_dtv_patch_parser_process_write(struct package *p_package,
 
             /*only the first frame has the correct pts*/
             if (used_size != 0) {
-                audioBuffer->apts = DTVSYNC_INVALID_PTS;
+                audioBuffer->apts = HWSYNC_INVALID_PTS;
             } else {
-                if (p_package->pts == DTVSYNC_INVALID_PTS) {
-                    audioBuffer->apts = instance->dtvsync.last_package_pts;
+                if (p_package->pts == HWSYNC_INVALID_PTS) {
+                    audioBuffer->apts = aml_out->hwsync->last_package_pts;
                }
             }
             used_size += parser_used_size;
@@ -613,12 +614,12 @@ int audio_dtv_patch_parser_process_write(struct package *p_package,
                 AM_LOGI("p_package->size = %d p_package->pts %0" PRIx64 " main_frame_size %d main_frame_buffer %p", p_package->size,p_package->pts,main_frame_size,main_frame_buffer);
             }
             if (main_frame_buffer && main_frame_size > 0) {
-                if (p_package->pts == DTVSYNC_INVALID_PTS) {
-                     audioBuffer->apts = instance->dtvsync.last_package_pts;
+                if (p_package->pts == HWSYNC_INVALID_PTS) {
+                     audioBuffer->apts = aml_out->hwsync->last_package_pts;
                 }
                 ret = dtv_stream_out_write(stream_out, main_frame_buffer, main_frame_size);
             } else {
-                audioBuffer->apts = DTVSYNC_INVALID_PTS;
+                audioBuffer->apts = HWSYNC_INVALID_PTS;
             }
         } while (parser_used_size < input_len);
         AM_LOGV("main_frame_buffer = %p, main_frame_size = %d, frame size =%d sample rate=%d used =%d",\
@@ -724,10 +725,21 @@ static ssize_t dtv_stream_out_write(struct audio_stream_out *stream_out,
         audioBuffer->bufFormat.channelMask = aml_out->hal_channel_mask;
         audioBuffer->bufFormat.format = aml_out->hal_internal_format;
         audioBuffer->bufFormat.sampleRate = aml_out->hal_rate;
-        //audioBuffer->privObject = demux_info;
-        if (get_debug_value(AML_DUMP_AUDIOHAL_DTV)) {
-            aml_dump_audio_bitstreams("/data/audio/audio_main.es",  buffer, bytes);
-            aml_dump_audio_bitstreams("/data/audio/audio_ad.es", dtv_audio_info->ad_data, dtv_audio_info->ad_size);
+        if (dtv_audio_info) {
+            aml_out->dec_config.ad_decoder_supported = dtv_audio_info->dual_decoder_support;
+            aml_out->dec_config.ad_mixing_enable = dtv_audio_info->associate_audio_mixing_enable;
+            aml_out->dec_config.mixer_level = dtv_audio_info->mixing_level;
+            aml_out->dec_config.advol_level = dtv_audio_info->advol_level;
+            aml_out->ac4_pres_group_idx = dtv_audio_info->media_presentation_id;
+            aml_out->output_mode = dtv_audio_info->output_mode;
+            aml_out->dec_config.ad_data = dtv_audio_info->ad_data;
+            aml_out->dec_config.ad_size = dtv_audio_info->ad_size;
+            ALOGI("mixer_level %d associate_audio_mixing_enable %d advol_level %d",
+                dtv_audio_info->mixing_level, dtv_audio_info->associate_audio_mixing_enable, dtv_audio_info->advol_level);
+            if (get_debug_value(AML_DUMP_AUDIOHAL_DTV)) {
+                aml_dump_audio_bitstreams("/data/audio/audio_main.es",  buffer, bytes);
+                aml_dump_audio_bitstreams("/data/audio/audio_ad.es", dtv_audio_info->ad_data, dtv_audio_info->ad_size);
+            }
         }
     } else {
         ALOGW("audio_buffer:%p, please check it.", aml_out->audio_buffer);
@@ -737,7 +749,10 @@ static ssize_t dtv_stream_out_write(struct audio_stream_out *stream_out,
         if (!aml_out->aml_dec) {
              config_output(stream_out, true);
         }
-        dtv_audio_sync_prepare(aml_out->aml_dec, audioBuffer);
+        if (dtv_audio_info) {
+            aml_out->aml_dec->ad_data = dtv_audio_info->ad_data;
+            aml_out->aml_dec->ad_size =  dtv_audio_info->ad_size;
+        }
     }
 
     pthread_mutex_lock(&adev->lock);
@@ -857,7 +872,7 @@ void *audio_dtv_patch_input_threadloop(void *data)
     struct mAudioEsDataInfo *mEsData = NULL ,*mAdEsData = NULL;
 
     struct mediasync_audio_queue_info audio_queue_info;
-    aml_dtvsync_t *Dtvsync = NULL ;
+    audio_hwsync_t *Dtvsync = NULL ;
     aml_dtv_audiopara_t *dtv_audio_info = NULL;
     int64_t last_queue_es_apts = 0, data_offset = 0;
     bool need_ad_main_align = property_get_bool("vendor.dtv.audio.need_ad_main_align",true);
@@ -879,7 +894,6 @@ void *audio_dtv_patch_input_threadloop(void *data)
         pthread_mutex_lock(&dtv_audio_instance->dtv_input_mutex);
         demux_handle = dtv_audio_instance->demux_handle;
         dtv_audio_info = &dtv_audio_instance->dtv_audio_info;
-        Dtvsync = &dtv_audio_instance->dtvsync;
 
         if (is_multi_demux) {
             if (demux_handle == NULL) {
@@ -1064,11 +1078,19 @@ void *audio_dtv_patch_input_threadloop(void *data)
         /* mediasync check dmx package */
 
 dtvsync_queue:
-        if (Dtvsync->last_queue_apts == DTVSYNC_INIT_PTS) {
+        Dtvsync = dtv_audio_instance->hw_sync;
+        if (!Dtvsync) {
+            ALOGI("Dtvsync %p", Dtvsync);
+            continue;
+        }
+        if (Dtvsync->last_queue_apts == HWSYNC_INIT_PTS) {
             AM_LOGI("[audiohal_kpi][%s,%d] get first audio es data , pts:%" PRIx64 ".\n",
                    __FUNCTION__, __LINE__, dtv_package->pts);
         }
-        Dtvsync->last_queue_apts = dtv_package->pts;
+        if (dtv_package->pts) {
+            Dtvsync->last_queue_apts = dtv_package->pts;
+        }
+
         if (is_multi_demux) {
             if ((dtv_package->pts_dts_flag & 0x0F) != DVB_AUDIO_ES_PTS_INVALID &&
                 dtv_package->pts) {
@@ -1080,25 +1102,25 @@ dtvsync_queue:
             }
             pthread_mutex_lock(&dtv_audio_instance->dtv_input_mutex);
             if (Get_Audio_LastES_Apts(dtv_audio_instance->demux_handle, &last_queue_es_apts) == 0 && dtv_package->pts) {
-                audio_queue_info.duration =  dtv_package->pts - (int)(dtv_audio_instance->last_queue_es_apts);
-                dtv_audio_instance->last_queue_es_apts = last_queue_es_apts;
+                audio_queue_info.duration =  dtv_package->pts - (int)(Dtvsync->last_queue_apts);
+                Dtvsync->last_queue_apts = last_queue_es_apts;
             }
             pthread_mutex_unlock(&dtv_audio_instance->dtv_input_mutex);
 
             if (dtv_audio_info->playback_mode == NORMAL_MODE) {
                 audio_queue_info.isworkingchannel = true;
-                if (Dtvsync->playback_mode == CACHE_MODE) {
+                if (Dtvsync->sync_blocked) {
                      bool alsa_status = true;
-                     aml_dtvsync_setParameter(Dtvsync, MEDIASYNC_KEY_ALSAREADY, &alsa_status);
-                     ALOGI("playback mode switch from %d to %d", Dtvsync->playback_mode, dtv_audio_info->playback_mode);
-                     Dtvsync->playback_mode = dtv_audio_info->playback_mode;
+                     aml_hwsync_wrap_setparameter(Dtvsync, MEDIASYNC_KEY_ALSAREADY, &alsa_status);
+                     ALOGI("playback mode switch to %d ", dtv_audio_info->playback_mode);
+                     Dtvsync->sync_blocked = false;
                 }
             } else {
                 audio_queue_info.isworkingchannel = false;
-                if (Dtvsync->playback_mode == NORMAL_MODE) {
-                    aml_dtvsync_reset(Dtvsync);
-                    ALOGI("playback mode switch from %d to %d", Dtvsync->playback_mode, dtv_audio_info->playback_mode);
-                    Dtvsync->playback_mode = dtv_audio_info->playback_mode;
+                if (Dtvsync->sync_blocked == NORMAL_MODE) {
+                    aml_hwsync_wrap_reset(Dtvsync);
+                    ALOGI("playback mode switch to %d ", dtv_audio_info->playback_mode);
+                    Dtvsync->sync_blocked = true;
                 }
 
                 if (!dtv_package_is_empty(dtv_audio_instance->dtv_package_list)) {
@@ -1106,11 +1128,11 @@ dtvsync_queue:
                 }
             }
             audio_queue_info.tunit = MEDIASYNC_UNIT_PTS;
-            aml_dtvsync_queue_audio_frame(Dtvsync, &audio_queue_info);
+            aml_hwsync_wrap_queue_audio_frame(Dtvsync, &audio_queue_info);
             if (debug_enable)
                  AM_LOGI("path_no %d working_channel:%d,queue pts:[%" PRIx64 ",%" PRIx64 "], size:%d,"
                        "dur:%d ms, isneedupdate %d flag %0x.\n",\
-                       dtv_audio_info->demux_id, audio_queue_info.isworkingchannel, dtv_package->pts,dtv_audio_instance->last_queue_es_apts,\
+                       dtv_audio_info->demux_id, audio_queue_info.isworkingchannel, dtv_package->pts,Dtvsync->last_queue_apts,\
                        dtv_package->size, audio_queue_info.duration/90,audio_queue_info.isneedupdate, dtv_package->pts_dts_flag);
 
             if (!audio_queue_info.isworkingchannel) {
@@ -1344,7 +1366,7 @@ void update_dtv_audio_decoder_runtime_params(struct aml_stream_out *aml_out, aml
     }
     dtv_audio_info->source_gain = dtv_patch_get_source_gain_by_address(dtv_audio_info->address_id);
     /*f or u and m ,use source gain to control stream gain */
-    float dtv_vol = dtv_audio_info->volume * dtv_audio_info->source_gain;
+    float dtv_vol = aml_out->offload_mute ? 0 : dtv_audio_info->volume * dtv_audio_info->source_gain;
     if (aml_out->volume_l != dtv_vol) {
         AM_LOGI("aml_out->volume_l %f dtv_audio_info->volume %f ", aml_out->volume_l, dtv_audio_info->volume);
         /*when multi passthrough stream switch ,need to update sink format to reset output*/
@@ -1383,8 +1405,8 @@ void dtv_audio_reset_instance(struct aml_dtv_audio_instance *instance)
         instance->ad_remain_size = 0;
     }
 
-    AM_LOGI("reset_dtvsync (mediasync:%p)", instance->dtvsync.mediasync);
-    aml_dtvsync_reset(&instance->dtvsync);
+    //AM_LOGI("reset_dtvsync (mediasync:%p)", instance->dtvsync.mediasync);
+    //aml_hwsync_wrap_reset(&instance->dtvsync);
 
     if (aml_dev->audio_ease) {
         stop_dtv_patch(aml_dev);
@@ -1404,7 +1426,7 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
 
     //check package data to get first valid data
     if (!instance->package_checked_flag) {
-        if (package_data_valid && p_package->pts <= instance->dtvsync.last_queue_apts) {
+        if (package_data_valid && p_package->pts <= instance->hw_sync->last_queue_apts) {
             instance->package_checked_flag = true;
         } else {
             AM_LOGI("dtv package pts_dts_flag %0x pts %"PRIx64" invalid, free the package.",
@@ -1438,13 +1460,13 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
         }
     }
     data_arrive_jitter_ms = calc_time_interval_us(&instance->last_timestamp, &p_package->current_timestamp) / 1000;
-    if (instance->dtvsync.last_package_pts !=  DTVSYNC_INIT_PTS)
-        data_es_cache_ms = (instance->last_queue_es_apts - instance->dtvsync.last_package_pts) / 90;
+    if (instance->hw_sync->last_package_pts !=  HWSYNC_INIT_PTS)
+        data_es_cache_ms = (instance->hw_sync->last_queue_apts - instance->hw_sync->last_package_pts) / 90;
     if (package_data_valid) {
-        data_pts_jitter_ms = DIFF_ABS(instance->dtvsync.last_package_pts, p_package->pts) / 90;
+        data_pts_jitter_ms = DIFF_ABS(instance->hw_sync->last_package_pts, p_package->pts) / 90;
     } else {
         data_pts_jitter_ms = 0;
-        p_package->pts = DTVSYNC_INVALID_PTS;
+        p_package->pts = HWSYNC_INVALID_PTS;
     }
 
     if (aml_dev->debug_flag > 0) {
@@ -1454,7 +1476,7 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
     /*  do mute then do fade in.
      *  do mute when data arrvie jitter > 400ms or data pts jump back.
      */
-    if (instance->dtvsync.last_package_pts != DTVSYNC_INIT_PTS &&
+    if (instance->hw_sync->last_package_pts != HWSYNC_INIT_PTS &&
         ((data_arrive_jitter_ms >= DTV_AUDIO_DATA_JITTERMS_THRESHOLD &&
         data_es_cache_ms <= 0) ||
         (data_pts_jitter_ms >= AUDIO_PTS_DISCONTINUE_THRESHOLD / 90))) {
@@ -1473,7 +1495,7 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
      */
     if (!dtv_audio_info->tv_mute && instance->do_pre_mute_flag) {
         int64_t time_mute_ms = 0;
-        if (p_package->pts != DTVSYNC_INVALID_PTS) {
+        if (p_package->pts != HWSYNC_INVALID_PTS) {
             if (p_package->pts > instance->mute_start_apts) {
                 time_mute_ms = (p_package->pts - instance->mute_start_apts) / 90;
             } else {
@@ -1491,8 +1513,8 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
         }
     }
 
-    if (p_package->pts != DTVSYNC_INVALID_PTS) {
-        instance->dtvsync.last_package_pts = p_package->pts;
+    if (p_package->pts != HWSYNC_INVALID_PTS) {
+       instance->hw_sync->last_package_pts = p_package->pts;
     }
     instance->last_timestamp = p_package->current_timestamp;
     return ret;
@@ -1505,12 +1527,10 @@ void *audio_dtv_patch_output_threadloop(void *data)
     aml_dtv_audiopara_t *dtv_audio_info = &instance->dtv_audio_info;
     package_list *list = instance->dtv_package_list;
     aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);
-    struct audio_stream_out *stream_out = NULL;
     struct aml_stream_out *aml_out = NULL;
+    struct audio_stream_out *stream_out;
     struct audio_config stream_config = AUDIO_CONFIG_INITIALIZER;
     int ret;
-    struct timespec ts;
-    AM_LOGI("[audiohal_kpi]++%s created.", __FUNCTION__);
     stream_config.sample_rate = 48000;
     stream_config.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
     stream_config.format = instance->aformat;
@@ -1525,21 +1545,22 @@ void *audio_dtv_patch_output_threadloop(void *data)
 
     ret = aml_dev->hw_device.open_output_stream(&aml_dev->hw_device, 0,
                                       instance->output_sink,        // devices_t
-                                      AUDIO_OUTPUT_FLAG_DIRECT, // flags
+                                      AUDIO_OUTPUT_FLAG_DIRECT|AUDIO_OUTPUT_FLAG_HW_AV_SYNC, // flags
                                       &stream_config, &stream_out, "AML_DTV_SOURCE");
     if (ret < 0) {
         ALOGE("open output stream failed, ret = %d", ret);
         goto exit;
     }
-
     aml_out = (struct aml_stream_out *)stream_out;
+    aml_out->hwsync = instance->hw_sync;
+    aml_out->hwsync->aout = aml_out;
+    aml_out->hw_sync_mode = true;
     aml_out->is_eos = false;
+    aml_out->report_latency = 0;
     aml_out->output_speed = 1.0f;
     aml_out->offload_mute = 0;
     aml_out->volume_l = aml_out->volume_r = 0;
     aml_out->stream.set_volume(&aml_out->stream, aml_out->volume_l, aml_out->volume_r);
-    aml_out->hwsync->mediasync = &instance->dtvsync;
-    aml_out->hwsync->use_mediasync = true;
     aml_out->dtvsync_enable =  property_get_int32("vendor.media.dtvsync.enable", 1);
     AM_LOGI("output_speed=%f,dtvsync_enable=%d\n", aml_out->output_speed, aml_out->dtvsync_enable);
 
@@ -1589,6 +1610,7 @@ void *audio_dtv_patch_output_threadloop(void *data)
         struct package *p_package = NULL;
         p_package = dtv_package_get(list);
         if (!p_package) {
+            struct timespec ts;
             ts_wait_time(&ts, 100000);
             pthread_cond_timedwait(&instance->cond, &instance->mutex, &ts);
             pthread_mutex_unlock(&instance->mutex);
@@ -1624,9 +1646,13 @@ void *audio_dtv_patch_output_threadloop(void *data)
     }
 
 exit:
-    aml_out->hwsync->mediasync = NULL;
-    aml_out->stream.common.standby((struct audio_stream *)(aml_out));
-    aml_dev->hw_device.close_output_stream(&aml_dev->hw_device, stream_out);
+    /*do not release hwsync handle util dtv instance closed*/
+    if (aml_out) {
+        aml_out->hwsync = NULL;
+        aml_out->stream.common.standby((struct audio_stream *)(aml_out));
+        aml_dev->hw_device.close_output_stream(&aml_dev->hw_device, stream_out);
+    }
+
     instance->dtv_stream_out.stream_out = NULL;
     dtv_audio_reset_instance(instance);
     AM_LOGI("--%s path_id %d", __FUNCTION__, dtv_audio_info->demux_id);
@@ -1738,36 +1764,74 @@ static void unset_dtv_audio_datasource(aml_dtv_audio_instance_t *instance)
     }
     pthread_mutex_unlock(&instance->dtv_input_mutex);
 }
-static void set_dtv_audio_mediasync(aml_dtvsync_t *dtvsync, aml_dtv_audiopara_t *dtv_audio_info)
-{
-    int has_audio = 1;
-    int audio_sync_mode = 0;
-    int path_id = dtv_audio_info->demux_id;
-    if (dtvsync->mediasync == NULL) {
-       dtvsync->mediasync = aml_dtvsync_create(dtvsync);
-       if (dtvsync->mediasync == NULL)
-           AM_LOGI("mediasync create failed\n");
-       else {
-           dtvsync->mediasync_id = dtv_audio_info->media_sync_id;
-           dtvsync->playback_mode = dtv_audio_info->playback_mode;
-           ALOGI("path_id:%d,dtvsync media_sync_id=%d, init cur_outapts: %" PRId64 "\n", path_id, dtvsync->mediasync_id, dtvsync->cur_outapts);
-           mediasync_wrap_setParameter(dtvsync->mediasync, MEDIASYNC_KEY_ISOMXTUNNELMODE, &audio_sync_mode);
-           mediasync_wrap_bindInstance(dtvsync->mediasync, dtvsync->mediasync_id, MEDIA_AUDIO);
-           AM_LOGI("normal output version CMD open audio bind syncId:%d\n", dtvsync->mediasync_id);
-           mediasync_wrap_setParameter(dtvsync->mediasync, MEDIASYNC_KEY_HASAUDIO, &has_audio);
-       }
-   }
-   AM_LOGI("%s create mediasync:%p\n", __FUNCTION__, dtvsync->mediasync);
 
-}
-
-static void unset_dtv_audio_mediasync(aml_dtvsync_t *dtvsync)
+int dtv_hwsync_prepare(aml_dtv_audio_instance_t *instance, int  sync_id)
 {
-    if (dtvsync) {
-        aml_dtvsync_release(dtvsync);
+    struct aml_audio_device *aml_dev = aml_adev_get_handle();
+    if (!aml_dev) {
+        ALOGE("%s,aml_adev_get_handle failed", __func__);
+        return -1;
     }
-    AM_LOGI("%s release mediasync.\n",__FUNCTION__);
+    bool ret_set_id = false;
+    instance->hw_sync = aml_audio_hwsync_create();
+    if (!instance->hw_sync ) {
+        ALOGE("%s,malloc hwsync failed", __func__);
+        return -1;
+    }
+
+    instance->hw_sync->use_mediasync = true;
+    instance->hw_sync->hwsync_id = sync_id;
+
+    ALOGI("[%s] hw_sync_id:%d\n", __FUNCTION__, sync_id);
+    instance->hw_sync->mediasync = aml_mediasync_prepare(sync_id, &ret_set_id);
+    if (!instance->hw_sync->mediasync) {
+        AM_LOGE(" pMediaSyncHandle is NULL, hw_sync_id:%d", sync_id);
+        return -1;
+    } else {
+        int has_audio = 1;
+        int audio_sync_mode = 0;
+        struct mediasync_audio_format audio_format;
+        struct media_out_portinfo audio_outport;
+        audio_format.format = instance->dtv_aformat;
+        audio_outport.output_port = (audio_out_port)aml_audio_device_get_single_device(aml_dev->cur_out_devices);
+        bool alsa_status = true;
+        aml_hwsync_wrap_setparameter(instance->hw_sync, MEDIASYNC_KEY_ISOMXTUNNELMODE, &audio_sync_mode);
+        aml_hwsync_wrap_setparameter(instance->hw_sync, MEDIASYNC_KEY_HASAUDIO, &has_audio);
+        aml_hwsync_wrap_setparameter(instance->hw_sync, MEDIASYNC_KEY_AUDIOFORMAT, &audio_format);
+        aml_hwsync_wrap_setparameter(instance->hw_sync, MEDIASYNC_KEY_AUDIO_EQUIPMENT, &audio_outport);
+        aml_hwsync_wrap_setparameter(instance->hw_sync, MEDIASYNC_KEY_HASVIDEO, &instance->dtv_has_video);
+        aml_hwsync_wrap_setparameter(instance->hw_sync, MEDIASYNC_KEY_ALSAREADY, &alsa_status);
+        instance->hw_sync->cur_outapts = HWSYNC_INIT_PTS;
+        instance->hw_sync->last_package_pts = HWSYNC_INIT_PTS;
+        instance->hw_sync->last_queue_apts = HWSYNC_INIT_PTS;
+        instance->hw_sync->last_lookup_apts = HWSYNC_INVALID_PTS;
+        instance->hw_sync->sync_blocked = false;
+        aml_hwsync_wrap_setPause(instance->hw_sync, false);
+    }
+
+    return 0;
 }
+
+int dtv_hwsync_cleanup(aml_dtv_audio_instance_t *instance)
+{
+    if (instance->hw_sync) {
+        if (instance->hw_sync->mediasync) {
+            aml_mediasync_cleanup(instance->hw_sync->mediasync);
+        }
+        aml_audio_hwsync_destroy(instance->hw_sync);
+        instance->hw_sync = NULL;
+    }
+    return 0;
+}
+audio_hwsync_t *dtv_get_hwsync(aml_dtv_audio_instance_t *instance)
+{
+   if (!instance || !instance->dtv_stream_out.stream_out) {
+      return NULL;
+   }
+   return instance->dtv_stream_out.stream_out->hwsync;
+
+}
+
 int dtv_audio_context_get_cmd(struct aml_dtv_audio_context *context, int *cmd, int *path_id)
 
 {
@@ -1793,10 +1857,7 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
     int ret = 0;
     int cmd = AUDIO_DTV_PATCH_CMD_NUM;
     int path_id  = 0;
-    aml_dtvsync_t *dtvsync;
     struct timespec ts;
-    struct mediasync_audio_format audio_format;
-    struct media_out_portinfo audio_outport;
     struct aml_dtv_audio_instance *dtv_audio_instance;
     audio_patch_handle_t handle = 0;;
     //struct aml_dtv_audio_patch *patch;
@@ -1817,7 +1878,7 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
         }
 
         dtv_audio_instance = &dtv_audio_context->instances[path_id];
-        aml_dtvsync_t *dtvsync = &dtv_audio_instance->dtvsync;
+        audio_hwsync_t *dtvsync = NULL;
         aml_dtv_audiopara_t *dtv_audio_info = &dtv_audio_instance->dtv_audio_info;
 
         switch (dtv_audio_instance->dtv_audio_state) {
@@ -1863,7 +1924,8 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                 dtv_audio_instance->audio_patch_base.patch_id = handle;
                 create_dtv_input_stream_thread(dtv_audio_instance);
                 set_dtv_audio_datasource(dtv_audio_instance);
-                set_dtv_audio_mediasync(dtvsync, dtv_audio_info);
+                dtv_hwsync_prepare(dtv_audio_instance, dtv_audio_info->media_sync_id);
+                ALOGI("mediasync %p media_sync_id %d",  dtv_audio_instance->hw_sync, dtv_audio_info->media_sync_id);
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_PREPARED;
                 dtv_audio_instance->update_stable_count = 0;
             } else {
@@ -1874,44 +1936,23 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
             break;
         case AUDIO_DTV_PATCH_DECODER_STATE_PREPARED:
             if (cmd == AUDIO_DTV_PATCH_CMD_START) {
-                dtv_audio_info = &dtv_audio_instance->dtv_audio_info;
                 dtv_audio_instance->mode = dtv_audio_info->output_mode;
                 dtv_audio_instance->dtv_aformat = dtv_audio_info->main_fmt;
                 dtv_audio_instance->dtv_has_video = dtv_audio_info->has_video;
                 AM_LOGI("dtv_has_video %d demux_info->media_presentation_id %d",dtv_audio_instance->dtv_has_video,dtv_audio_info->media_presentation_id);
                 stop_dtv_patch(aml_dev);
-
                 AM_LOGI("patch->demux_handle %p patch->aformat %0x", dtv_audio_instance->demux_handle, dtv_audio_instance->aformat);
                 dtv_audio_instance->in_format = dtv_audio_instance->aformat;
-                AM_LOGI("dtvsync->mediasync %p dtvsync %p ", dtvsync->mediasync, dtvsync);
-                if (dtvsync) {
-                    audio_format.format = dtv_audio_instance->dtv_aformat;
-                    bool alsa_status = true;
-                    mediasync_wrap_setParameter(dtvsync->mediasync, MEDIASYNC_KEY_AUDIOFORMAT, &audio_format);
-                    audio_outport.output_port = (audio_out_port)aml_audio_device_get_single_device(aml_dev->cur_out_devices);
-                    mediasync_wrap_setParameter(dtvsync->mediasync, MEDIASYNC_KEY_AUDIO_EQUIPMENT, &audio_outport);
-                    mediasync_wrap_setParameter(dtvsync->mediasync, MEDIASYNC_KEY_HASVIDEO, &dtv_audio_instance->dtv_has_video);
-                    AM_LOGI("aml_dtvsync_setParameter (MEDIASYNC_KEY_ALSAREADY)");
-                    aml_dtvsync_setParameter(dtvsync, MEDIASYNC_KEY_ALSAREADY, &alsa_status);
-                    dtvsync->cur_outapts = DTVSYNC_INIT_PTS;
-                    dtvsync->out_start_apts = DTVSYNC_INIT_PTS;
-                    dtvsync->out_end_apts = DTVSYNC_INIT_PTS;
-                    dtvsync->last_package_pts = DTVSYNC_INIT_PTS;
-                    dtvsync->last_queue_apts = DTVSYNC_INIT_PTS;
-                    dtvsync->last_lookup_apts = DTVSYNC_INVALID_PTS;
-                }
-
                 dtv_audio_instance->aformat = aml_fmt_convert_to_android_fmt(dtv_audio_info->main_fmt);
                 AM_LOGI("dtv_audio_instance->demux_handle %p dtv_audio_instance->aformat %0x", dtv_audio_instance->demux_handle, dtv_audio_instance->aformat);
-                dtv_audio_instance->dtv_pcm_wrote = 0;
                 dtv_audio_instance->in_read_frame_size = 0;
                 dtv_audio_instance->package_checked_flag = false;
                 create_dtv_output_stream_thread(dtv_audio_instance);
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_RUNNING;
-           } else if (cmd == AUDIO_DTV_PATCH_CMD_STOP) {
+            } else if (cmd == AUDIO_DTV_PATCH_CMD_STOP) {
                AM_LOGI("[audiohal_kpi]++%s now  stop  the audio decoder now \n", __FUNCTION__);
                dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_RELEASE;
-           } else {
+            } else {
                 AM_LOGI("state unsupport state %d cmd %d !\n",
                         dtv_audio_instance->dtv_audio_state, cmd);
             }
@@ -1921,9 +1962,13 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
             if (cmd == AUDIO_DTV_PATCH_CMD_PAUSE) {
                 AM_LOGI("now start  pause  the audio decoder now \n");
                 aml_audio_set_ease(dtv_audio_instance->dtv_stream_out.stream_out, EaseOut, true/*is_async*/);
-                if (dtvsync->mediasync) {
-                    aml_dtvsync_setPause(dtvsync, true);
+                if (dtv_audio_instance) {
+                    dtvsync = dtv_get_hwsync(dtv_audio_instance);
                 }
+                if (dtvsync) {
+                    aml_hwsync_wrap_setPause(dtvsync, true);
+                }
+
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_PAUSED;
                 AM_LOGI("now end  pause  the audio decoder now \n");
             } else if (cmd == AUDIO_DTV_PATCH_CMD_STOP) {
@@ -1943,9 +1988,12 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
         case AUDIO_DTV_PATCH_DECODER_STATE_PAUSED:
 
             if (cmd == AUDIO_DTV_PATCH_CMD_RESUME) {
+                if (dtv_audio_instance) {
+                    dtvsync = dtv_get_hwsync(dtv_audio_instance);
+                }
 
                 if (dtvsync) {
-                    aml_dtvsync_setPause(dtvsync, false);
+                    aml_hwsync_wrap_setPause(dtvsync, false);
                 }
                 aml_audio_set_ease(dtv_audio_instance->dtv_stream_out.stream_out, EaseIn, true/*is_async*/);
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_RUNNING;
@@ -1972,7 +2020,7 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
 
             if (cmd == AUDIO_DTV_PATCH_CMD_CLOSE) {
                 unset_dtv_audio_datasource(dtv_audio_instance);
-                unset_dtv_audio_mediasync(dtvsync);
+                dtv_hwsync_cleanup(dtv_audio_instance);
                 release_dtv_input_stream_thread(dtv_audio_instance);
                 handle = dtv_audio_instance->audio_patch_base.patch_id;
                 ret = aml_dev->hw_device.release_audio_patch(&aml_dev->hw_device, handle);
@@ -2290,19 +2338,25 @@ int dtv_patch_get_audio_cache(struct aml_audio_device *aml_dev, int dmx_id)
 {
     aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);
     aml_dtv_audio_instance_t *dtv_audio_instance = &dtv_audio_context->instances[dmx_id];
-    aml_dtvsync_t *dtvsync = &dtv_audio_context->instances[dmx_id].dtvsync;
+    struct aml_stream_out *stream_out = dtv_audio_context->instances[dmx_id].dtv_stream_out.stream_out;
     int audio_cache_ms = 0;
-    if (dtvsync == NULL ||
-        dtvsync->mediasync == NULL) {
-        audio_cache_ms = -1;
+    if (stream_out == NULL) {
+         audio_cache_ms = -1;
     } else {
-        int es_cache = dtv_audio_instance->last_queue_es_apts - dtvsync->last_package_pts;
-        int pcm_cache = 0;
-        if (dtvsync->last_package_pts > dtvsync->cur_outapts) {
-            pcm_cache = dtvsync->last_package_pts - dtvsync->cur_outapts;
+        audio_hwsync_t *dtvsync = stream_out->hwsync;
+        if (dtvsync == NULL ||
+            dtvsync->mediasync == NULL) {
+            audio_cache_ms = -1;
+        } else {
+            int es_cache = dtvsync->last_queue_apts - dtvsync->last_package_pts;
+            int pcm_cache = 0;
+            if (dtvsync->last_package_pts > dtvsync->cur_outapts) {
+                pcm_cache = dtvsync->last_package_pts - dtvsync->cur_outapts;
+            }
+            audio_cache_ms =  (es_cache + pcm_cache) / 90;
         }
-        audio_cache_ms =  (es_cache + pcm_cache) / 90;
     }
+
     AM_LOGI("audio_cache_ms %d", audio_cache_ms);
     return audio_cache_ms;
 }
@@ -2310,13 +2364,18 @@ int dtv_patch_get_audio_cache(struct aml_audio_device *aml_dev, int dmx_id)
 int dtv_patch_get_cmd_close_status(struct aml_audio_device *aml_dev, int dmx_id)
 {
     aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(aml_dev);
-    aml_dtvsync_t *dtvsync = &dtv_audio_context->instances[dmx_id].dtvsync;
+    struct aml_stream_out *stream_out = dtv_audio_context->instances[dmx_id].dtv_stream_out.stream_out;
     int cmd_close_status = 0;
-    if (dtvsync == NULL ||
-        dtvsync->mediasync == NULL) {
+    if (stream_out == NULL) {
         cmd_close_status = 1;
     } else {
-        cmd_close_status =  0;
+        audio_hwsync_t *dtvsync = stream_out->hwsync;
+        if (dtvsync == NULL ||
+            dtvsync->mediasync == NULL) {
+            cmd_close_status = 1;
+        } else {
+            cmd_close_status =  0;
+        }
     }
     AM_LOGI("cmd_close_status %d", cmd_close_status);
     return cmd_close_status;
@@ -2526,10 +2585,10 @@ int enable_dtv_patch_for_tuner_framework(struct audio_config *config, struct aud
         val = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_OPEN);
         ret = dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, val);
 
-        aml_dtvsync_t *dtvsync = &dtv_audio_context->instances[path_id].dtvsync;
-        if (dtvsync) {
-            aml_dtvsync_setPause(dtvsync, false);
-        }
+        //aml_dtvsync_t *dtvsync = &dtv_audio_context->instances[path_id].dtvsync;
+        //if (dtvsync) {
+            //aml_dtvsync_setPause(dtvsync, false);
+        //}
 
         ALOGD("%s[%d] ret: %d", __func__, __LINE__, ret);
     }
@@ -2574,7 +2633,6 @@ int out_pause_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     int path_id = aml_out->demux_id;
     aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(adev);
     aml_dtv_audiopara_t *dmx_info = &dtv_audio_context->instances[path_id].dtv_audio_info;
-    aml_dtvsync_t *dtvsync = &dtv_audio_context->instances[path_id].dtvsync;
 
     clock_gettime(CLOCK_MONOTONIC, &aml_out->cbs_cmd_timestamp);
 
@@ -2600,7 +2658,6 @@ int out_resume_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     int path_id = aml_out->demux_id;
     aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(adev);
     aml_dtv_audiopara_t *dmx_info = &dtv_audio_context->instances[path_id].dtv_audio_info;
-    aml_dtvsync_t *dtvsync = &dtv_audio_context->instances[path_id].dtvsync;
 
     ALOGD("%s[%d]", __func__, __LINE__);
 
@@ -2624,7 +2681,6 @@ int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     int path_id = aml_out->demux_id;
     aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(adev);
     aml_dtv_audiopara_t *dmx_info = &dtv_audio_context->instances[path_id].dtv_audio_info;
-    aml_dtvsync_t *dtvsync = &dtv_audio_context->instances[path_id].dtvsync;
     void *demux_handle = dtv_audio_context->instances[path_id].demux_handle;
     aml_dtv_audio_instance_t *dtv_audio_instance =  &get_dtv_audio_context(adev)->instances[path_id];
 
@@ -2689,20 +2745,11 @@ int out_start_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct audio_hw_device *dev = (struct audio_hw_device *)(aml_out)->dev;
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
-
     int path_id = aml_out->demux_id;
-    aml_dtv_audio_context_t *dtv_audio_context = get_dtv_audio_context(adev);
-    aml_dtv_audiopara_t *dmx_info = &dtv_audio_context->instances[path_id].dtv_audio_info;
-    aml_dtvsync_t *dtvsync = &dtv_audio_context->instances[path_id].dtvsync;
-
     AM_LOGI("aml_out->demux_id %d aml_out %p", aml_out->demux_id, aml_out);
-    struct mediasync_audio_format audio_format;
     /*make dtv patch start via cmds*/
-    ALOGD("%s[%d]", __func__, __LINE__);
+    AM_LOGI("%s[%d]", __func__, __LINE__);
 
-    if (dtvsync) {
-        aml_dtvsync_setPause(dtvsync, false);
-    }
     cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_RESUME);
     dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, cmd);
     cmd = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_START);
@@ -2820,13 +2867,13 @@ bool on_stream_format_changed(struct aml_stream_out *aml_out) {
     struct aml_audio_patch *audio_patch = get_dev_patch(adev);
     aml_dtv_audio_instance_t *dtv_audio_instance =  &get_dtv_audio_context(adev)->instances[aml_out->demux_id];
     int64_t latency_diff = 0;
-    if (!dtv_audio_instance) {
+    if (!dtv_audio_instance || !dtv_audio_instance->dtv_stream_out.stream_out) {
         ALOGE("dtv_audio_instance null return false");
         return false;
     }
 
-    aml_dtvsync_t *Dtvsync = &dtv_audio_instance->dtvsync;
-    dtv_audio_instance->dtv_latency = (int64_t)(dtv_audio_instance->last_queue_es_apts - Dtvsync->cur_outapts) / 90;
+    audio_hwsync_t *Dtvsync = dtv_get_hwsync(dtv_audio_instance);
+    dtv_audio_instance->dtv_latency = (int64_t)(Dtvsync->last_queue_apts - Dtvsync->cur_outapts) / 90;
     latency_diff =  DIFF_ABS(aml_out->report_latency, dtv_audio_instance->dtv_latency);
     if (aml_out->hal_format != dtv_audio_instance->in_format && dtv_audio_instance->update_stable_count > FORMAT_STABLE_COUNT) {
         aml_out->hal_format = dtv_audio_instance->in_format;
@@ -2863,8 +2910,7 @@ int out_set_playback_rate_parameters_for_tunerframework(struct audio_stream_out 
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
     int path_id = aml_out->demux_id;
     aml_dtv_audio_instance_t *dtv_audio_instance =  &get_dtv_audio_context(adev)->instances[path_id];
-    aml_dtvsync_t *dtvsync = &dtv_audio_instance->dtvsync;
-
+    audio_hwsync_t *dtvsync = dtv_get_hwsync(dtv_audio_instance);
     float speed = playbackRate->mSpeed;
     if (speed != 1.0f) {
         if (speed != aml_out->output_speed) {
@@ -2872,11 +2918,7 @@ int out_set_playback_rate_parameters_for_tunerframework(struct audio_stream_out 
                 aml_out->output_speed, speed);
         }
     }
-
-    if (eDolbyMS12Lib == adev->dolby_lib_type) {
-        //set_dolby_ms12_main_speed(&adev->ms12, (double)speed);
-    }
-    aml_dtvsync_setPlaybackRate(dtvsync, speed);
+    aml_hwsync_wrap_set_playback_rate(dtvsync, speed);
 
     aml_out->output_speed = speed;
     return 0;
@@ -3071,7 +3113,6 @@ int out_set_params_for_tunerframework(struct audio_stream *stream, const char *k
     int path_id = aml_out->demux_id;
     aml_dtv_audio_instance_t *dtv_audio_instance =  &get_dtv_audio_context(adev)->instances[path_id];
     aml_dtv_audiopara_t *dmx_info = &dtv_audio_instance->dtv_audio_info;
-    struct audio_stream_out *dtv_stream = (struct audio_stream_out *)(dtv_audio_instance->dtv_stream_out.stream_out);
 
     int presentation_id = -1;
     ret = str_parms_get_int(parms, AUDIO_PARAMETER_STREAM_PRESENTATION_ID, &presentation_id);
@@ -3318,7 +3359,7 @@ char *get_dtv_parameters(struct audio_hw_device *dev, const char *keys)
     char *dmx_id_str = strtok(NULL,"@");
     if (dmx_id_str) {
         dmx_id = atoi(dmx_id_str);
-	    if (adev->debug_flag > 0)
+        if (adev->debug_flag > 0)
             ALOGI("dmx_id %d ", dmx_id);
     }
     if (ret >= 0) {

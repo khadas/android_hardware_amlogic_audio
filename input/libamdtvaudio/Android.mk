@@ -53,7 +53,6 @@ ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
     LOCAL_CFLAGS += -DDOLBY_MS12_ENABLE
     LOCAL_SRC_FILES += dtv_patch.c \
                        dtv_patch_utils.c \
-                       dtv_patch_dtvsync.c \
                        dtv_patch_hal_avsync.c \
 
     LOCAL_C_INCLUDES += \
@@ -79,7 +78,8 @@ ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
             hardware/amlogic/audio/input/libamdtvaudio/dtv_audio_utils/audio_read_api \
             hardware/amlogic/audio/utils/channel_map/include \
             hardware/amlogic/audio/vendor_process/libaudioeffect/Utility \
-            hardware/amlogic/audio/utils/mixer/include
+            hardware/amlogic/audio/utils/mixer/include \
+            hardware/amlogic/audio/hwsync/include
 
     LOCAL_SHARED_LIBRARIES := \
         libcutils liblog libutils\
