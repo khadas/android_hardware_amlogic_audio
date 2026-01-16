@@ -4052,11 +4052,20 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
         if (!adev->spdif_coexist_other || aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
             set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPDIF, !enable, false/*no fade*/);
         }
+        if (enable) {
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, device, 300 /*ms*/);
+        }
         break;
     case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP:
     case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES:
     case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER:
         adev->a2dp_updated = 1;
+    case AUDIO_DEVICE_OUT_BLE_HEADSET:
+    case AUDIO_DEVICE_OUT_BLE_SPEAKER:
+    case AUDIO_DEVICE_OUT_BLE_BROADCAST:
+        if (enable) {
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, device, 300 /*ms*/);
+        }
         break;
     case AUDIO_DEVICE_OUT_BLUETOOTH_SCO:
     case AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET:
@@ -4066,7 +4075,7 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
         break;
     case AUDIO_DEVICE_OUT_USB_HEADSET:
     case AUDIO_DEVICE_OUT_USB_DEVICE:
-        if (enable && (!(is_TV(adev) || adev->enable_soundbar_mode))) {
+        if (enable) {
             aml_audio_command_mute_delay_unmute(adev->aml_command_worker, device, 300 /*ms*/);
         }
         break;

@@ -32,6 +32,7 @@
 #include "alsa_device_parser.h"
 #include "aml_audio_command_worker.h"
 #include "audio_usb_hal.h"
+#include "audio_bt_hal.h"
 
 #define MIXER_XML_PATH "/vendor/etc/mixer_paths.xml"
 //#define DEBUG_DUMP_PORT_INFO 1
@@ -750,6 +751,18 @@ int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device
             adev->usb->mute_flag = true;
         } else {
             adev->usb->mute_flag = false;
+        }
+        break;
+    case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP:
+    case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES:
+    case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER:
+    case AUDIO_DEVICE_OUT_BLE_HEADSET:
+    case AUDIO_DEVICE_OUT_BLE_SPEAKER:
+    case AUDIO_DEVICE_OUT_BLE_BROADCAST:
+        if (enable) {
+            aml_bluetooth_audio_set_mute(true);
+        } else {
+            aml_bluetooth_audio_set_mute(false);
         }
         break;
     default:
