@@ -7021,6 +7021,10 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
 
     if (aml_out->standby) {
         AM_LOGI("io %d: out:%p streamType:%s standby to unstandby", aml_out->io_handle, aml_out, streamType2Str(aml_out->streamType));
+        /*if there is no main stream, we need check update the sink format*/
+        if (!hw_mix) {
+            get_sink_format (stream);
+        }
         patch_mgr_check_sink_and_routing_by_stream(adev, aml_out);
         aml_audio_data_handle_init(stream);
 
@@ -7685,20 +7689,29 @@ ssize_t out_write_new(struct audio_stream_out *stream,
      * sink format
      */
     if (!aml_out->is_sink_format_prepared) {
-        get_sink_format(&aml_out->stream);
-        if (is_dolby_truehd && (eDolbyMS12Lib == adev->dolby_lib_type)) {
-            aml_out->ms12_dec_handle->is_bypass_ms12 = is_ms12_passthrough(stream);
+        bool update_sink_format = true;
+        bool hw_mix = aml_get_is_need_hw_mix(aml_out);
+        /*there is active main stream, don't update primary stream sink format*/
+        if (aml_out->is_normal_pcm && hw_mix) {
+            update_sink_format = false;
         }
-        if (!is_TV(adev)) {
-            if (is_use_spdifb(aml_out)) {
-                aml_audio_select_src_to_hdmi(AML_SPDIF_B_TO_HDMITX);
-                aml_out->restore_hdmitx_selection = true;
+
+        if (update_sink_format) {
+            get_sink_format(&aml_out->stream);
+            if (is_dolby_truehd && (eDolbyMS12Lib == adev->dolby_lib_type)) {
+                aml_out->ms12_dec_handle->is_bypass_ms12 = is_ms12_passthrough(stream);
             }
-            aml_out->card = alsa_device_get_card_index();
-            if (adev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
-                aml_out->device = PORT_I2S;
-            } else {
-                aml_out->device = PORT_SPDIF;
+            if (!is_TV(adev)) {
+                if (is_use_spdifb(aml_out)) {
+                    aml_audio_select_src_to_hdmi(AML_SPDIF_B_TO_HDMITX);
+                    aml_out->restore_hdmitx_selection = true;
+                }
+                aml_out->card = alsa_device_get_card_index();
+                if (adev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
+                    aml_out->device = PORT_I2S;
+                } else {
+                    aml_out->device = PORT_SPDIF;
+                }
             }
         }
         aml_out->is_sink_format_prepared = true;

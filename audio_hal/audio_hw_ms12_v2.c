@@ -6224,10 +6224,10 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
         }
 
         /*the main stream is closed, we should update the sink format now*/
-        if ((adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS) && !is_tv_stream_out(aml_out)) {
-            if (adev->active_outputs[STREAM_PCM_NORMAL]) {
+        if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS) {
+            if (adev->active_outputs[STREAM_PCM_NORMAL] && adev->active_outputs[STREAM_PCM_NORMAL]->stream_status != STREAM_STANDBY) {
                 get_sink_format(&adev->active_outputs[STREAM_PCM_NORMAL]->stream);
-            } else if (adev->active_outputs[STREAM_PCM_DEEP_BUF]) {
+            } else if (adev->active_outputs[STREAM_PCM_DEEP_BUF] && adev->active_outputs[STREAM_PCM_DEEP_BUF]->stream_status != STREAM_STANDBY) {
                 get_sink_format(&adev->active_outputs[STREAM_PCM_DEEP_BUF]->stream);
             }
         }
