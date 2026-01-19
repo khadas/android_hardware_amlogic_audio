@@ -6028,6 +6028,11 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
                 codec_info.s32EnforceTimeslice = 1;
                 ALOGI("hdmi in ddp/dd case, use enforce timeslice");
             }
+            if (hal_internal_format == AUDIO_FORMAT_MAT) {
+                //The Dolby MAT truehd audio is not a constant output, Need more buffer size to prevent write block.
+                codec_info.s32CodecBufFrames = 6144;
+                ALOGI("hdmi in mat case, use codec buffer frame %d", codec_info.s32CodecBufFrames);
+            }
         }
     }
 
