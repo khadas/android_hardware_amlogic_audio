@@ -634,6 +634,28 @@ static int parse_audio_fdrc_data(dictionary *pIniParser, struct audio_eq_drc_inf
     return 0;
 }
 
+static int parse_audio_headphone_fdrc_data(dictionary *pIniParser, struct audio_eq_drc_info_s* p_attr)
+{
+    struct audio_data_s *table;
+    char buf_section_name[64];
+
+    table = (struct audio_data_s *)aml_audio_calloc(1, sizeof(struct audio_data_s));
+    if (!table) {
+        ITEM_LOGE("%s: calloc audio_data_s failed!", __FUNCTION__);
+    } else {
+        p_attr->fdrc.fdrc_headphone_table = table;
+        memset(buf_section_name, 0, 64);
+        sprintf(buf_section_name, "%s%s", p_attr->fdrc.section_name, "drc_headhpone_table");
+        strncpy(table->section_name, buf_section_name, sizeof(table->section_name) - 1);
+        table->section_name[sizeof(table->section_name) - 1] = '\0';
+        ITEM_LOGD("%s, section_name = %s\n", __FUNCTION__, table->section_name);
+        parse_audio_table_data(pIniParser, table);
+        PrintRegData(p_attr->fdrc.drc_byte_mode, table);
+    }
+
+    return 0;
+}
+
 static int parse_audio_mdrc_data(dictionary *pIniParser, struct audio_eq_drc_info_s* p_attr)
 {
     struct audio_data_s *table;
@@ -788,6 +810,7 @@ int parse_audio_eq_drc_table(char *file_name, struct audio_eq_drc_info_s *p_attr
     }
     if (p_attr->fdrc.enable) {
         parse_audio_fdrc_data(ini, p_attr);
+        parse_audio_headphone_fdrc_data(ini, p_attr);
     }
     if (p_attr->mdrc.enable) {
         parse_audio_mdrc_data(ini, p_attr);
@@ -854,6 +877,8 @@ void free_eq_drc_table(struct audio_eq_drc_info_s *p_attr)
     }
     if (p_attr->fdrc.fdrc_table)
         aml_audio_free(p_attr->fdrc.fdrc_table);
+    if (p_attr->fdrc.fdrc_headphone_table)
+        aml_audio_free(p_attr->fdrc.fdrc_headphone_table);
     if (p_attr->mdrc.mdrc_table)
         aml_audio_free(p_attr->mdrc.mdrc_table);
     if (p_attr->mdrc.crossover_table)

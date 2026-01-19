@@ -128,6 +128,8 @@ static struct aml_mixer_list gAmlMixerList[] = {
     {AML_MIXER_ID_AUDIO_PCPD_MONITOR_DATA_TYPE,  "Pc_Pd_Monitor_A Audio Type"},
     {AML_MIXER_ID_AUDIO_SPDIF_ARC_SOURCE, "Audio spdif_arc source"},
     {AML_MIXER_ID_AED_MASTER_VOLUME, "AED master volume"},
+    {AML_MIXER_ID_AED_MUTE, "AED Mute"},
+    {AML_MIXER_ID_AED_SOURCE_SELECT, "AED Source Select"},
     {AML_MIXER_ID_AED_LCH_VOLUME, "AED Lch volume"},
     {AML_MIXER_ID_AED_RCH_VOLUME, "AED Rch volume"},
     {AML_MIXER_ID_HW_MIXER_VOLUME, "mixer vol"},

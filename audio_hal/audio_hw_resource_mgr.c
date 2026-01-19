@@ -388,6 +388,89 @@ bool is_earc_connected(struct aml_audio_device *adev)
     return mgr->bHDMIEARCon;
 }
 
+int do_drc_device_switch(struct aml_audio_device *adev, audio_devices_t out_device)
+{
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
+    int ret = 0;
+    unsigned int master_vol = 0;
+    int drc_src = 0;
+    bool is_headphone = false;
+    bool is_attr_valid = false;
+
+    if (!adev || !mgr) {
+        AM_LOGW("invalid input pointer, adev = %p mgr = %p\n", adev, mgr);
+        return -EINVAL;
+    }
+
+    is_attr_valid = (adev->eq_data.aml_attr != NULL) &&
+                    (adev->eq_data.aml_attr->fdrc.fdrc_headphone_table != NULL) &&
+                    (adev->eq_data.aml_attr->fdrc.fdrc_headphone_table->reg_cnt != 0);
+    if (!is_attr_valid) {
+        AM_LOGW("aml_attr/fdrc_table is NULL or reg_cnt = 0, skip drc/eq set\n");
+        goto routing_done;
+    }
+
+    switch (out_device) {
+        case AUDIO_DEVICE_OUT_WIRED_HEADPHONE:
+            is_headphone = true;
+            drc_src = AML_EQDRC_SRC_HEADPHONE;
+            master_vol = AML_DRC_HEADPHONE_VOLUME;
+            break;
+        case AUDIO_DEVICE_OUT_SPEAKER:
+            drc_src = AML_EQDRC_SRC_SPEAKER;
+            master_vol = adev->eq_data.aml_attr->volume.master;
+            break;
+        default:
+            AM_LOGW("Warning! un-support device:0x%x", out_device);
+            ret = -EINVAL;
+            goto routing_done;
+    }
+
+    ret = eq_drc_ctl_value_set(0, false, "AED Full-band DRC enable");
+    if (ret < 0) {
+        AM_LOGW("eq_drc_ctl_value_set close DRC fail, ret = %d\n", ret);
+        goto routing_done;
+    }
+    fdrc_set_table(&adev->eq_data, drc_src);
+    aml_mixer_ctrl_set_int(mgr->mixer_ctrl, AML_MIXER_ID_AED_MASTER_VOLUME, master_vol);
+
+    if (is_headphone) {
+        ret = eq_drc_ctl_value_set(0, true, "AED Full-band DRC enable");
+        if (ret < 0) {
+            AM_LOGW("eq_drc_ctl_value_set open DRC fail, ret = %d\n", ret);
+            goto routing_done;
+        }
+    } else {
+        bool eq_enable = (adev->eq_data.aml_attr->eq.enable) && (adev->eq_data.eq_enable_setting);
+        char *eq_enable_name = adev->eq_data.aml_attr->eq.eq_enable_name;
+        if (eq_enable_name == NULL) {
+            AM_LOGW("eq_enable_name is NULL, skip eq set\n");
+            ret = -EINVAL;
+            goto routing_done;
+        }
+        ret = eq_drc_ctl_value_set(0, (int)eq_enable, eq_enable_name);
+        if (ret < 0) {
+            AM_LOGW("eq parm set fail, ret = %d\n", ret);
+            goto routing_done;
+        }
+
+        char *fdrc_enable_name = adev->eq_data.aml_attr->fdrc.fdrc_enable_name;
+        if (fdrc_enable_name == NULL) {
+            AM_LOGW("fdrc_enable_name is NULL, skip fdrc set\n");
+            ret = -EINVAL;
+            goto routing_done;
+        }
+        ret = eq_drc_ctl_value_set(0, (int)adev->eq_data.aml_attr->fdrc.enable, fdrc_enable_name);
+        if (ret < 0) {
+            AM_LOGW("fdrc parm set fail, ret = %d\n", ret);
+            goto routing_done;
+        }
+    }
+
+routing_done:
+    return ret;
+}
+
 //which source DMA is selected for input port
 int set_audio_source_routing(struct aml_audio_device *adev, enum input_source audio_source)
 {
@@ -563,6 +646,7 @@ int do_output_device_routing(struct aml_audio_device *adev, audio_devices_t out_
     case AUDIO_DEVICE_OUT_WIRED_HEADPHONE:
         if (enable) {
             audio_route_apply_path(mgr->ar, "headphone");
+            do_drc_device_switch(adev, AUDIO_DEVICE_OUT_WIRED_HEADPHONE);
         } else{
             audio_route_apply_path(mgr->ar, "headphone_off");
         }
@@ -572,6 +656,7 @@ int do_output_device_routing(struct aml_audio_device *adev, audio_devices_t out_
     case AUDIO_DEVICE_OUT_EARPIECE:
         if (enable) {
             audio_route_apply_path(mgr->ar, "speaker");
+            do_drc_device_switch(adev, AUDIO_DEVICE_OUT_SPEAKER);
         } else {
             audio_route_apply_path(mgr->ar, "speaker_off");
         }

@@ -74,7 +74,7 @@ int16_t swapInt16(int16_t value)
            ((value & 0xFF00) >> 8) ;
 }
 
-static int eq_drc_ctl_value_set(int card, int val, char *name)
+int eq_drc_ctl_value_set(int card, int val, char *name)
 {
     int ret = -1, i, num_ctl_values;
     struct mixer_ctl *ctl;
@@ -416,6 +416,7 @@ int eq_drc_init(struct eq_drc_data *pdata)
     pdata->aed_lch_volume = -1;
     pdata->aed_rch_volume = -1;
     pdata->aed_master_volume = -1;
+    pdata->eq_enable_setting = true;
 
     ret = get_model_name(model_name, sizeof(model_name));
     if (ret < 0) {
@@ -760,6 +761,60 @@ int aml_set_aed_lrch_volume(struct audio_hw_device *dev, int lch_volume, int rch
     return 0;
 }
 
+int fdrc_set_table(struct eq_drc_data *pdata, eEqDrc_Device_Source Source)
+{
+    char *name = NULL;
+    struct audio_data_s *table = NULL;
+    int ret = 0;
+
+    if (!pdata) {
+        ALOGI("fdrc_set_table: pdata is NULL!\n");
+        return -EINVAL;
+    }
+
+    if (!pdata->aml_attr) {
+        ALOGI("fdrc_set_table: pdata->aml_attr is NULL!\n");
+        return -EINVAL;
+    }
+
+    if (!pdata->aml_attr->fdrc.enable) {
+        ALOGI("fdrc_set_table: fdrc is disabled, skip\n");
+        return 0;
+    }
+
+    name = pdata->aml_attr->fdrc.fdrc_table_name;
+    if (!name) {
+        ALOGI("fdrc_set_table: fdrc_table_name is NULL!\n");
+        return -EINVAL;
+    }
+
+    switch (Source) {
+        case AML_EQDRC_SRC_SPEAKER:
+            table = pdata->aml_attr->fdrc.fdrc_table;
+            break;
+        case AML_EQDRC_SRC_HEADPHONE:
+            table = pdata->aml_attr->fdrc.fdrc_headphone_table;
+            break;
+        default:
+            ALOGI("fdrc_set_table: invalid Source %d!\n", Source);
+            return -EINVAL;
+    }
+
+    if (!table) {
+        ALOGI("fdrc_set_table: fdrc table is NULL (Source: %d)!\n", Source);
+        return -EINVAL;
+    }
+
+    ret = aml_table_set(table, pdata->card, name);
+    if (ret) {
+        ALOGI("fdrc_set_table: aml_table_set failed (ret: %d, Source: %d)!\n", ret, Source);
+        return ret;
+    }
+
+    ALOGI("fdrc_set_table: set table success (Source: %d)\n", Source);
+    return 0;
+}
+
 int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
 {
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
@@ -786,6 +841,7 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
                     return -1;
                 }
                 ALOGI("%s() PEQ & HPF enable: %d", __func__, enable);
+                adev->eq_data.eq_enable_setting = enable;
                 goto exit;
             }
             parm = strstr(value, "-b");

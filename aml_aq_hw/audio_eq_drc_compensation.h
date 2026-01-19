@@ -27,6 +27,8 @@ extern "C" {
 int eq_drc_init(struct eq_drc_data *pdata);
 int eq_drc_release(struct eq_drc_data *pdata);
 int ext_eq_mode_set(struct eq_drc_data *pdata, int eq_mode, int amp_num);
+int fdrc_set_table(struct eq_drc_data *pdata, eEqDrc_Device_Source Source);
+int eq_drc_ctl_value_set(int card, int val, char *name);
 int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms);
 int get_AQ_parameters(const struct audio_hw_device *dev, char *temp_buf, const char *keys);
 int aml_get_aed_default_master_volume(struct audio_hw_device *dev, int *master_vol);

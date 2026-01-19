@@ -152,6 +152,7 @@ struct audio_fdrc_s {
     int drc_byte_mode;
     char fdrc_table_name[MAX_NAME_SIZE];
     struct audio_data_s *fdrc_table;
+    struct audio_data_s *fdrc_headphone_table;
 };
 
 /*hw multiband drc*/
@@ -188,6 +189,7 @@ struct audio_eq_drc_info_s {
 
 struct eq_drc_data {
     int     card;
+    bool    eq_enable_setting;
 
     struct  audio_source_gain_s s_gain;
     struct  audio_post_gain_s p_gain;
@@ -203,6 +205,11 @@ struct eq_drc_data {
     int     aed_rch_volume;
     int     aed_master_volume;
 };
+
+typedef enum AML_EQDRC_DEVICE_SOURCE {
+    AML_EQDRC_SRC_SPEAKER = 0, //speaker
+    AML_EQDRC_SRC_HEADPHONE = 1, //headphone
+} eEqDrc_Device_Source;
 
 #ifdef __cplusplus
 extern "C" {

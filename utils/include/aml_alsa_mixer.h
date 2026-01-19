@@ -32,6 +32,7 @@ typedef enum SPDIF_PROTECTION__MODE {
 
 #define SPDIF_PROTECTION_ENABLE 65537
 #define SPDIF_PROTECTION_DISABLE 1
+#define AML_DRC_HEADPHONE_VOLUME 831
 
 /*
  *  Value of the Alsa Mixer Control Point
@@ -214,6 +215,8 @@ typedef enum AML_MIXER_CTRL_ID {
     AML_MIXER_ID_AUDIO_PCPD_MONITOR_DATA_TYPE,
     AML_MIXER_ID_AUDIO_SPDIF_ARC_SOURCE,
     AML_MIXER_ID_AED_MASTER_VOLUME,
+    AML_MIXER_ID_AED_MUTE,
+    AML_MIXER_ID_AED_SOURCE_SELECT,
     AML_MIXER_ID_AED_LCH_VOLUME,
     AML_MIXER_ID_AED_RCH_VOLUME,
     AML_MIXER_ID_HW_MIXER_VOLUME,
@@ -337,6 +340,16 @@ typedef enum AML_HWMIX_LANE_SOURCE {
     AML_HWMIX_LANE_SRC_2 = 2, //headphone
     AML_HWMIX_LANE_SRC_3 = 3, //others
 } eMixerHwmix_Lane_Source;
+
+/*
+ *tinymix "EQ Source Select" list
+ */
+typedef enum AML_EQDRC_LANE_SOURCE {
+    AML_EQDRC_LANE_SRC_0 = 0, //speaker
+    AML_EQDRC_LANE_SRC_1 = 1, //spdif
+    AML_EQDRC_LANE_SRC_2 = 2, //headphone
+    AML_EQDRC_LANE_SRC_3 = 3, //others
+} eEqDrc_Lane_Source;
 
 struct aml_mixer_list {
     int  id;
