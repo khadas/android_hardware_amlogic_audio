@@ -746,7 +746,7 @@ int aml_audio_spdifout_process(void *phandle, void *buffer, size_t byte)
                                                       spdifout_phandle->in_data_ch,
                                                       spdifout_phandle->temp_buf,
                                                       spdifout_phandle->out_data_ch,
-                                                      sizeof(int16_t),
+                                                      audio_bytes_per_sample(spdifout_phandle->audio_format),
                                                       output_buffer_bytes);
                 if (output_buffer_bytes == 0) {
                     ALOGE("%s adjust_channels errors", __func__);
