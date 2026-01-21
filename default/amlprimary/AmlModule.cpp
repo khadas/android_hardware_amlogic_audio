@@ -1239,6 +1239,10 @@ ndk::ScopedAStatus AmlModule::getVendorParameters(const std::vector<std::string>
         paramsAndValues.setTo(halValues);
         free(halValues);
         AudioParameter VendorPara(paramsAndValues);
+        if (VendorPara.size() == 0) {
+            ALOGV("%s() halKeys:%s is not supported", __func__,halKeys.keysToString().c_str());
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
         for (int i = 0; i <  static_cast<int>(VendorPara.size()); i++) {
             String8 key,value;
             VendorPara.getAt(i,key,value);
