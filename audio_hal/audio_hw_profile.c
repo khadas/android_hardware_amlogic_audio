@@ -865,7 +865,7 @@ char*  get_hdmi_sink_cap_new(const char *keys, audio_format_t format, struct aml
         /*check EAC3*/
         audio_cap_item = get_edid_support_audio_format(AUDIO_FORMAT_E_AC3);
         if (audio_cap_item) {
-            if (audio_cap_item->max_channels > 2) {
+            if (audio_cap_item->max_channels > 2 || (audio_cap_item->dep_value & 0x1)) {
                 size += sprintf(aud_cap + size, "|%s", "AUDIO_FORMAT_E_AC3");
                 p_hdmi_descs->ddp_fmt.is_support = 1;
                 if (audio_cap_item->dep_value & 0x1) {
