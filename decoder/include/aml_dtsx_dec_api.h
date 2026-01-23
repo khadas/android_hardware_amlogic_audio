@@ -193,7 +193,6 @@ typedef struct dtsx_dec_s {
     bool is_iec61937;
     int sink_dev_type;
     int passthroug_enable;
-    int auto_config_out_for_vx;
     int loudness_enable;
     int output_bitwidth;
     unsigned char *inbuf;

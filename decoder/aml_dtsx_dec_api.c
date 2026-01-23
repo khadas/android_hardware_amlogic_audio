@@ -1218,7 +1218,6 @@ int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_config)
     dtsx_dec->stream_type = 0;
     dtsx_dec->is_headphone_x = false;
     dtsx_dec->init_argc = 0;
-    dtsx_dec->auto_config_out_for_vx = adev->dts_x.dtsxHandle.config_params.auto_config_out_for_vx;
     dtsx_dec->sink_support_multich_pcm = dtsx_config->sink_support_multich_pcm;
     _dtsx_config_params.loudness_enable[DTSX_OUTPUT_SPK] = adev->dts_x.dtsxHandle.config_params.loudness_enable[DTSX_OUTPUT_SPK];
     _dtsx_config_params.drc_enable[DTSX_OUTPUT_SPK] = adev->dts_x.dtsxHandle.config_params.drc_enable[DTSX_OUTPUT_SPK];
