@@ -88,13 +88,31 @@ static float g_hwmixer_src_volume = 1.0;
 static float g_hwmixer_sink_volume = 1.0;
 
 /* update pcm config according to capability of hwmixer and config of main stream */
-static void update_hwmixer_pcm_config(struct pcm_config *pcm_cfg) {
-    if (!pcm_cfg) {
+static void update_hwmixer_pcm_config(struct aml_hwmixer_handle *mixer) {
+    if (!mixer) {
         AM_LOGE("invalid parameter");
         return;
     }
+    struct aml_hwmixer_param *hw_param = &mixer->param;
 
-    //todo: modify pcm config when hwmixer support more
+    /* if user pcm config exit
+       apply param except channel/format/samplerate */
+    if (mixer->user_pcm_cfg) {
+        if (mixer->user_pcm_cfg->period_size != 0)
+            hw_param->mixer_pcm_config.period_size = mixer->user_pcm_cfg->period_size;
+        if (mixer->user_pcm_cfg->period_count != 0)
+            hw_param->mixer_pcm_config.period_count = mixer->user_pcm_cfg->period_count;
+        if (mixer->user_pcm_cfg->start_threshold != 0)
+            hw_param->mixer_pcm_config.start_threshold = mixer->user_pcm_cfg->start_threshold;
+        if (mixer->user_pcm_cfg->stop_threshold != 0)
+            hw_param->mixer_pcm_config.stop_threshold = mixer->user_pcm_cfg->stop_threshold;
+        if (mixer->user_pcm_cfg->silence_threshold != 0)
+            hw_param->mixer_pcm_config.silence_threshold = mixer->user_pcm_cfg->silence_threshold;
+        if (mixer->user_pcm_cfg->silence_size != 0)
+            hw_param->mixer_pcm_config.silence_size = mixer->user_pcm_cfg->silence_size;
+    }
+
+    //todo: modify channel/format/samplerate when hwmixer support more
     return;
 }
 
@@ -297,6 +315,14 @@ void aml_hwmixer_set_sink_volume(float volume)
     g_hwmixer_sink_volume = volume;
 }
 
+int dump_pcm_config(struct pcm_config *config)
+{
+    AM_LOGD("channel cnt:%d, sample rate:%d, format:%d, start_threshold:%ld, period_size:%d, period_count:%d",
+            config->channels, config->rate, config->format,
+            config->start_threshold, config->period_size, config->period_count);
+    return 0;
+}
+
 /* external api defined below */
 
 /* start: pcm operation for hwmxier */
@@ -340,7 +366,7 @@ int aml_hwmixer_pcm_open(struct aml_hwmixer_handle *mixer)
     }
 
     //update hwmixer config for different ic or usage scene
-    update_hwmixer_pcm_config(&hw_param->mixer_pcm_config);
+    update_hwmixer_pcm_config(mixer);
 
     //update flag for mmap
     unsigned int flags = PCM_OUT;
@@ -350,6 +376,7 @@ int aml_hwmixer_pcm_open(struct aml_hwmixer_handle *mixer)
         flags = flags|PCM_MMAP|PCM_MONOTONIC|PCM_NOIRQ;
     }
 
+    dump_pcm_config(&hw_param->mixer_pcm_config);
     hw_param->pcm_handle = pcm_open(card, device, flags, &hw_param->mixer_pcm_config);
     if (!pcm_is_ready(hw_param->pcm_handle)) {
          AM_LOGE("cannot open hw mixer, err: %s", pcm_get_error(hw_param->pcm_handle));
@@ -616,7 +643,7 @@ int aml_hwmixer_get_avail_frames(struct aml_hwmixer_handle *mixer)
 
 /* start: hwmixer handle functions */
 /* init hwmixer handle */
-int aml_hwmixer_handle_init(struct aml_hwmixer_handle *mixer, struct audioCfg *data_cfg) {
+int aml_hwmixer_handle_init(struct aml_hwmixer_handle *mixer, struct audioCfg *data_cfg, struct pcm_config *user_pcm_cfg) {
     AM_LOGI("enter");
     if (!mixer) {
         AM_LOGE("invalid parameter");
@@ -630,6 +657,8 @@ int aml_hwmixer_handle_init(struct aml_hwmixer_handle *mixer, struct audioCfg *d
         AM_LOGE("init fail because hwmixer is not available");
         return -1;
     }
+    // get user pcm config
+    mixer->user_pcm_cfg = user_pcm_cfg;
 
     /* open hw mixer pcm handle */
     if (aml_hwmixer_pcm_open(mixer)) {

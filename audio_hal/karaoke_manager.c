@@ -589,7 +589,7 @@ static int kara_init_hw_mixer(struct kara_manager *kara)
     }
 
     /* init hwmixer */
-    if (aml_hwmixer_handle_init(&kara->hw_mixer, &kara->in.cfg)) {
+    if (aml_hwmixer_handle_init(&kara->hw_mixer, &kara->in.cfg, NULL)) {
         AM_LOGE("aml_hwmixer_handle_init error!");
         return -1;
     }

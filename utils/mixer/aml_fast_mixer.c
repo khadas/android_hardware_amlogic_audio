@@ -198,7 +198,7 @@ static bool aml_fast_mixer_init_buffer(aml_fast_mixer_inport_st *input_port, aml
 
     // init hwmixer handle if use hw mixer
     if (input_port->use_hw_mixer) {
-        ret = aml_hwmixer_handle_init(&input_port->hwmixer_hdl, &input_port->param.config);
+        ret = aml_hwmixer_handle_init(&input_port->hwmixer_hdl, &input_port->param.config, &param->hw_mixer_config);
         if (0 != ret) {
             AM_LOGD("aml_hwmixer_handle_init fail and back to AML_FAST_MIX_TYPE_SW");
             param->mixer_type == AML_FAST_MIX_TYPE_SW;

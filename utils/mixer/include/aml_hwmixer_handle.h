@@ -68,6 +68,7 @@ struct aml_hwmixer_handle {
     size_t conversion_buffer_size;
     struct aml_mixer_handle alsa_mixer;
     float src_volume;
+    struct pcm_config *user_pcm_cfg;
 };
 
 /* pcm operation for hwmxier */
@@ -106,7 +107,7 @@ bool aml_hwmixer_is_avail();
 int aml_hwmixer_get_avail_frames(struct aml_hwmixer_handle *mixer);
 
 /* init hwmixer handle with original sub data config */
-int aml_hwmixer_handle_init(struct aml_hwmixer_handle *mixer, struct audioCfg *data_cfg);
+int aml_hwmixer_handle_init(struct aml_hwmixer_handle *mixer, struct audioCfg *data_cfg, struct pcm_config *user_pcm_cfg);
 
 /* hwmixer sub data process and write */
 int aml_hwmixer_handle_write(struct aml_hwmixer_handle *mixer, void *buffer, unsigned int bytes);
