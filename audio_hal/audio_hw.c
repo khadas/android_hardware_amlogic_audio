@@ -4055,14 +4055,15 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
         do_output_device_routing(adev, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, enable);
         break;
     case AUDIO_DEVICE_OUT_SPDIF:
-        /* 1. audio_patch of Android cannot coexist with devices with different modules.
-         * 2. So, we need to mute SPDIF when USB is inserted, and SPDIF also needs to mute when dev->dev is played.
+        /* If Spdif Coexit is closed in quick ui setting, the spdif is normal device.
+         * Like this, it should do spdif on/off action.
          */
-        if (!adev->spdif_coexist_other || aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
-            set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPDIF, !enable, false/*no fade*/);
-        }
-        if (enable) {
-            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, device, 300 /*ms*/);
+        if (!adev->spdif_coexist_other) {
+            if (enable) {
+                aml_audio_command_mute_delay_unmute(adev->aml_command_worker, device, 300 /*ms*/);
+            } else {
+                set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPDIF, !enable, false/*no fade*/);
+            }
         }
         break;
     case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP:
