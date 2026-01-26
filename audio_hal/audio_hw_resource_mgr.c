@@ -691,8 +691,7 @@ int do_output_device_routing(struct aml_audio_device *adev, audio_devices_t out_
                     }
                 }
 
-                //currently mute arc/earc immediately
-                aml_audio_command_delay_mute(adev->aml_command_worker, AUDIO_DEVICE_OUT_HDMI_ARC, 0 /*ms*/);
+                audio_route_apply_path(mgr->ar, "hdmi_arc_off");
             }
         }
         break;
