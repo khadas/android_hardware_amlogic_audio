@@ -494,6 +494,7 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, struct a
         patch->audio_latency.ms12_latency = 0;
     }
 
+    pthread_mutex_lock(&aml_dev->alsa_pcm_lock);
     if (pcm) {
         ret = pcm_ioctl(pcm, SNDRV_PCM_IOCTL_DELAY, &frames);
         if (ret >= 0) {
@@ -535,6 +536,7 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, struct a
     } else {
         patch->audio_latency.alsa_in_latency = 0;
     }
+    pthread_mutex_unlock(&aml_dev->alsa_pcm_lock);
 
     if (aml_dev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
         if ((eDolbyMS12Lib == aml_dev->dolby_lib_type) &&
