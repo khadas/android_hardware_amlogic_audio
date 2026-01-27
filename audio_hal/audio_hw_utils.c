@@ -1461,6 +1461,7 @@ int aml_audio_get_hdmi_latency_offset(audio_format_t source_format,
                  latency_ms = 45; /*TB44 v1.2, DDP(DDP with Direct), target [-40, 40]*/
              }
         } else if (is_mpegh_format(source_format)) {//taregt [-60, 40]
+            prop_name = "vendor.media.audio.hal.hdmi_latency.mpegh";
             latency_ms = -70;
 
             /*Test Procedures for Set-Top-Box Device Profile requirements:
