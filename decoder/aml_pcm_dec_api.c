@@ -37,6 +37,7 @@ static inline short CLIP16(int r)
            r;
 }
 
+/*input layout is L R C LFE Ls Rs*/
 static void downmix_6ch_to_2ch(void *in_buf, void *out_buf, int bytes, int audio_format) {
     int frames_num = 0;
     int channel = 6;
@@ -46,13 +47,14 @@ static void downmix_6ch_to_2ch(void *in_buf, void *out_buf, int bytes, int audio
         int16_t *src = (int16_t *)in_buf;
         int16_t *dst = (int16_t *)out_buf;
         for (i = 0; i < frames_num; i++) {
-            dst[2*i]   = (int16_t)CLIP16((int)src[channel*i] * 0.5     + (int)src[channel*i + 2] * 0.25 + (int)src[channel*i + 3] * 0.25 + (int)src[channel*i + 5] * 0.25) ;
-            dst[2*i+1] = (int16_t)CLIP16((int)src[channel*i + 1] * 0.5 + (int)src[channel*i + 2] * 0.25 + (int)src[channel*i + 4] * 0.25 + (int)src[channel*i + 5] * 0.25);
+            dst[2*i]   = (int16_t)CLIP16((int)src[channel*i] * 0.5     + (int)src[channel*i + 2] * 0.25 + (int)src[channel*i + 3] * 0.25 + (int)src[channel*i + 4] * 0.25) ;
+            dst[2*i+1] = (int16_t)CLIP16((int)src[channel*i + 1] * 0.5 + (int)src[channel*i + 2] * 0.25 + (int)src[channel*i + 3] * 0.25 + (int)src[channel*i + 5] * 0.25);
         }
     }
     return;
 }
 
+/*input layout is L R C LFE Ls Rs Lrs lrr*/
 static void downmix_8ch_to_2ch(void *in_buf, void *out_buf, int bytes, int audio_format) {
     int frames_num = 0;
     int channel = 8;
