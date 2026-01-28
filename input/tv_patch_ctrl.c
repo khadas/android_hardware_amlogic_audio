@@ -62,6 +62,8 @@
 #define INVALID_TYPE                -1
 #define MINUS_3_DB_IN_FLOAT M_SQRT1_2 // -3dB = 0.70710678
 #define AUDIO_CHANNEL_OUT_MASK         0x3u
+#define PERIOD_SIZE_OF_HW_MIXER        128
+#define PLAYBACK_PERIOD_COUNT_OF_HW_MIXER          6
 
 typedef enum AML_INPUT_STREAM_CONFIG_TYPE {
     AML_INPUT_STREAM_CONFIG_TYPE_CHANNELS   = 0,
@@ -1127,11 +1129,19 @@ int hdmiin_gamemode_audio_stream_init(struct aml_stream_in *stream_in, struct am
 
         memset(&mixer_param, 0, sizeof(mixer_param));
         memcpy(&mixer_param.config, &audio_cfg, sizeof(mixer_param.config));
-        mixer_param.mixer_type = AML_FAST_MIX_TYPE_SW;
+        if (adev->board_config.use_hwmixer_for_hdmiin && aml_hwmixer_is_avail()) {
+            mixer_param.mixer_type = AML_FAST_MIX_TYPE_HW;
+            patch->game_mode_param.use_hw_mixer = true;
+            mixer_param.hw_mixer_config.period_count = PLAYBACK_PERIOD_COUNT_OF_HW_MIXER;
+            mixer_param.hw_mixer_config.start_threshold = PERIOD_SIZE_OF_HW_MIXER * 3;
+        } else {
+            mixer_param.mixer_type = AML_FAST_MIX_TYPE_SW;
+            mixer_param.read_callback = game_mode_data_read_callback;
+        }
+
         mixer_param.start_threshold_frame = 2 * LOW_LATENCY_PLAYBACK_PERIOD_SIZE;
         mixer_param.buffer_frame_count = 2 * 2 * LOW_LATENCY_PLAYBACK_PERIOD_SIZE;
         mixer_param.estimate_buffer_level = false;
-        mixer_param.read_callback = game_mode_data_read_callback;
         mixer_param.callback_data = adev;
 
         patch->game_mode_param.stPostMixer = post_mixer;
@@ -1141,7 +1151,14 @@ int hdmiin_gamemode_audio_stream_init(struct aml_stream_in *stream_in, struct am
         usleep(30* 1000);
         if (stream_in->pcm)
             patch->game_mode_param.pcm = stream_in->pcm;
+
         patch->game_mode_param.s32PostMixPortId = aml_fast_mixer_inport_add(post_mixer, &mixer_param);
+        if (patch->game_mode_param.s32PostMixPortId < 0 && mixer_param.mixer_type == AML_FAST_MIX_TYPE_HW) {
+            mixer_param.mixer_type = AML_FAST_MIX_TYPE_SW;
+            patch->game_mode_param.s32PostMixPortId = aml_fast_mixer_inport_add(post_mixer, &mixer_param);
+            patch->game_mode_param.use_hw_mixer = false;
+        }
+
         if (patch->game_mode_param.s32PostMixPortId < 0) {
             AM_LOGE("%s Add game mode mixer inport fail !", __FUNCTION__);
             patch->game_mode_param.stPostMixer = NULL;
@@ -1149,11 +1166,19 @@ int hdmiin_gamemode_audio_stream_init(struct aml_stream_in *stream_in, struct am
             patch->game_mode_param.is_mixer_inited = true;
             set_game_mode_param(adev, patch, true);
             hdmiin_gamemode_audio_set_stream_state(patch, true);
-            AM_LOGI("%s Add game mode mixer inport successfully (port id %d)", __FUNCTION__, patch->game_mode_param.s32PostMixPortId);
+            AM_LOGI("%s Add game mode mixer inport successfully (port id %d) mixer_type %d", __FUNCTION__, patch->game_mode_param.s32PostMixPortId, mixer_param.mixer_type);
         }
     } else {
         AM_LOGD("%s Already add game mode mixer inport (port id %d)", __FUNCTION__, patch->game_mode_param.s32PostMixPortId);
     }
+
+    return 0;
+}
+
+int hdmiin_gamemode_audio_stream_write(struct aml_audio_patch *patch, void *buffer, int bytes)
+{
+    if (patch->game_mode_param.s32PostMixPortId >= 0)
+        aml_fast_mixer_inport_write(patch->game_mode_param.stPostMixer, patch->game_mode_param.s32PostMixPortId, buffer, bytes);
 
     return 0;
 }
@@ -1185,6 +1210,7 @@ int hdmiin_gamemode_audio_stream_deinit(struct aml_audio_device *adev, struct am
         patch->game_mode_param.s32PostMixPortId = -1;
         patch->game_mode_param.stPostMixer = NULL;
         patch->game_mode_param.none_pcm_stream = false;
+        patch->game_mode_param.use_hw_mixer = false;
         set_game_mode_param(adev, patch, false);
     }
 

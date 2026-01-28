@@ -92,6 +92,7 @@ bool is_data_packet_changed(struct aml_stream_in *stream_in);
 bool is_earcrx_support_hw_multi_ch_resample(struct aml_mixer_handle *alsa_mixer);
 void enable_tv_avsync(struct aml_stream_out *out, bool do_avsync);
 int hdmiin_gamemode_audio_stream_init(struct aml_stream_in *stream_in, struct aml_audio_patch *patch, void *post_mixer);
+int hdmiin_gamemode_audio_stream_write(struct aml_audio_patch *patch, void *buffer, int bytes);
 void hdmiin_gamemode_audio_set_stream_state(struct aml_audio_patch *patch, bool enable);
 int hdmiin_gamemode_audio_stream_deinit(struct aml_audio_device *adev, struct aml_audio_patch *patch);
 #endif /* _TV_PATCH_CTRL_H_ */

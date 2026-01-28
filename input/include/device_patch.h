@@ -102,6 +102,7 @@ struct low_latency_param
     int s32PostMixPortId;
     bool is_mixer_inited;
     bool none_pcm_stream;
+    bool use_hw_mixer;
     pthread_mutex_t game_mode_mutex;
     void *stPostMixer;
     struct pcm *pcm;

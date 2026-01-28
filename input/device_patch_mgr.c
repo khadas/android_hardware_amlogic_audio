@@ -1611,7 +1611,6 @@ void set_game_mode_param(struct aml_audio_device *adev, struct aml_audio_patch *
     if (flag) {
         patch_manager->game_mode_param.is_mixer_inited = patch->game_mode_param.is_mixer_inited;
         patch_manager->game_mode_param.s32PostMixPortId = patch->game_mode_param.s32PostMixPortId;
-        patch->game_mode_param.is_mixer_inited = false;
         if (patch->game_mode_param.pcm)
             patch_manager->game_mode_param.pcm = patch->game_mode_param.pcm;
     } else {

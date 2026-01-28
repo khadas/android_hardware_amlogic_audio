@@ -162,6 +162,7 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         config->global_Mic_Device_Type = aml_get_jason_int_value("Global_Mic_Device_Type_Config", 0);
         config->vad_Switch_Audio_Config = aml_get_jason_int_value("VAD_Switch_Audio_Config", 0);
         config->effect_DBX_Audio_Config = aml_get_jason_int_value("Effect_DBX_Audio_Config", 0);
+        config->use_hwmixer_for_hdmiin = aml_get_jason_int_value("Use_hwmixer_for_hdmiin", 0);
         /* End: Audio Setting UI/Core relevant configurations */
 
         /* get config of alsa device id for builtinmic, default -1 for using pdm device */

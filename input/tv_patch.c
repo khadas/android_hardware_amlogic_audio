@@ -443,6 +443,7 @@ void *audio_patch_input_threadloop(void *data)
     int old_chip_with_hw_det = check_chip_name("t5d", 3, &aml_dev->alsa_mixer);
     unsigned char *buffer = NULL;
     patch->game_mode_param.s32PostMixPortId = -1;
+    patch->game_mode_param.use_hw_mixer = false;
 
     ALOGI("++%s", __FUNCTION__);
 
@@ -539,7 +540,10 @@ void *audio_patch_input_threadloop(void *data)
         if (!is_game_mode(aml_dev, patch)) {
             read_bytes = DEFAULT_CAPTURE_PERIOD_SIZE * audio_stream_in_frame_size(&in->stream) * period_mul;
         } else {
-            read_bytes = LOW_LATENCY_CAPTURE_PERIOD_SIZE * audio_stream_in_frame_size(&in->stream);
+            if (patch->game_mode_param.use_hw_mixer)
+                read_bytes = (LOW_LATENCY_CAPTURE_PERIOD_SIZE / 2) * audio_stream_in_frame_size(&in->stream);
+            else
+                read_bytes = LOW_LATENCY_CAPTURE_PERIOD_SIZE * audio_stream_in_frame_size(&in->stream);
         }
 
         if (patch->input_src == AUDIO_DEVICE_IN_LINE) {
@@ -605,7 +609,8 @@ void *audio_patch_input_threadloop(void *data)
 
                 aml_audio_trace_int("input_read_thread", read_bytes);
 
-                if (is_game_mode(aml_dev, patch)) {
+                if (is_game_mode(aml_dev, patch) &&
+                    !patch->game_mode_param.use_hw_mixer) {
                     usleep(LOW_LATENCY_CAPTURE_PERIOD_SIZE / 48 * 1000);
                     memset(patch->in_buf, 0, read_bytes);
                 } else {
@@ -667,6 +672,18 @@ void *audio_patch_input_threadloop(void *data)
                     pthread_mutex_lock(&in->lock);
                     reconfig_read_param_through_hdmiin(aml_dev, in, patch, ringbuffer, ring_buffer_size);
                     pthread_mutex_unlock(&in->lock);
+                    if (!is_tv_mute(aml_dev) && is_game_mode(aml_dev, patch) && patch->game_mode_param.use_hw_mixer) {
+                        if (patch->game_mode_param.is_mixer_inited) {
+                            patch->game_mode_param.is_mixer_inited = false;
+                            ALOGI("%s The first time of reading data for hw mixer", __FUNCTION__);
+                        } else {
+                            hdmiin_gamemode_audio_stream_write(patch, patch->in_buf, read_bytes);
+                            if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+                                aml_dump_audio_bitstreams("/data/vendor/audiohal/tv_hwmixer_write.raw", patch->in_buf, bytes_avail);
+                            }
+                        }
+                        break;
+                    }
                 }
 
                 if (!stable_flag) {

@@ -233,6 +233,12 @@ struct audio_board_config {
     /* Edid info */
     char edid_array[EDID_TYPE_LEN][EDID_ARRAY_LEN];
     int edid_length[EDID_TYPE_LEN];
+   /*
+      It can use hardware mixer to reduce the latency in game mode of hdmi.
+      0: Hardware mixer disable
+      1: Hardware mixer enable
+    */
+   int use_hwmixer_for_hdmiin;
 };
 
 void aml_audio_board_config_init(struct audio_board_config *config);
