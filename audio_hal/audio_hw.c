@@ -6773,6 +6773,9 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE)) {
             aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, 300 /*ms*/);
         }
+        if (aml_audio_device_contains_out_arc(adev->cur_out_devices)) {
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_HDMI_ARC, 2000 /*ms*/);
+        }
 
         //easeout and easein for usb/bt
         if (is_usb_device || is_bt_device) {
@@ -7279,6 +7282,9 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
             }
             if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE)) {
                 aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, 300 /*ms*/);
+            }
+            if (aml_audio_device_contains_out_arc(adev->cur_out_devices)) {
+                aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_HDMI_ARC, 2000 /*ms*/);
             }
         }
         adev->aux_digital_audio_mode_updated = false;

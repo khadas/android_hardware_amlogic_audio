@@ -3062,11 +3062,6 @@ int ac3_and_eac3_bypass_process(struct audio_stream_out *stream, void *buffer, s
                 bitstream_out->is_bypass_ms12 = aml_out->ms12_dec_handle->is_bypass_ms12;
                 bitstream_out->is_restart = true;
 
-                ///< Mute first to avoid pop noise when samesource switching.
-                if (aml_audio_device_contains_out_arc(adev->cur_out_devices)) {
-                    aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_HDMI_ARC, 300 /*ms*/);
-                }
-
                 ret = aml_audio_spdifout_open(&bitstream_out->spdifout_handle, &spdif_config);
                 if (ret != 0) {
                     pthread_mutex_unlock(&adev->bitstream_lock);

@@ -169,12 +169,6 @@ ssize_t aml_audio_digital_output(struct audio_stream_out *stream, void **spdifou
         spdif_config.rate = data_info->data_sr;
         spdif_config.output_flag = output_flag;
 
-        if (spdif_config.sub_format == AUDIO_FORMAT_DTS) {
-            ///< Mute first to avoid pop noise when samesource switching.
-            if (aml_audio_device_contains_out_arc(aml_dev->cur_out_devices)) {
-                aml_audio_command_mute_delay_unmute(aml_dev->aml_command_worker, AUDIO_DEVICE_OUT_HDMI_ARC, 300 /*ms*/);
-            }
-        }
         ret = aml_audio_spdifout_open(spdifout_handle, &spdif_config);
         if (ret != 0) {
             return -1;
