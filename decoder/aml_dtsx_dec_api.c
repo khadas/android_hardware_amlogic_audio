@@ -741,6 +741,8 @@ static int _dtsx_pcm_output(dtsx_dec_t *dtsx_dec)
         ALOGI("mute the first frame");
         memset(dec_pcm_data->buf, 0, dtsx_dec->a_dtsx_pp_output_size[cur_dtsx_output_type]);
     }
+
+    #if 0   ///< With TDMA 4-Lane samesource enabled, the following logic is no longer needed.
     int read_space = get_buffer_read_space(&dtsx_dec->spdif_ring_buffer);
     if (dtsx_dec->device_type == TV && dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] > 0) {
         if (get_buffer_write_space(&dtsx_dec->spdif_ring_buffer) < dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] && read_space > 0) {
@@ -754,12 +756,10 @@ static int _dtsx_pcm_output(dtsx_dec_t *dtsx_dec)
                         dtsx_dec->a_dtsx_pp_output[DTSX_OUTPUT_HP],
                         dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP], 0);
     }
+    #endif
 
     if (_dtsx_debug.fp_spk_pcm) {
         fwrite(dec_pcm_data->buf, 1, dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_SPK], _dtsx_debug.fp_spk_pcm);
-    }
-    if (_dtsx_debug.fp_hp_pcm) {
-        fwrite(dtsx_dec->a_dtsx_pp_output[DTSX_OUTPUT_HP], 1, dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP], _dtsx_debug.fp_hp_pcm);
     }
 
     if (dtsx_dec->core1_pcm_out_info.bytes_per_sample == 3)
@@ -775,6 +775,48 @@ static int _dtsx_pcm_output(dtsx_dec_t *dtsx_dec)
             dec_pcm_data->data_len,
             dec_pcm_data->data_sr,
             dec_pcm_data->data_ch);
+    }
+
+    return AML_DEC_RETURN_TYPE_OK;
+}
+
+static int _dtsx_spdif_pcm_output(dtsx_dec_t *dtsx_dec)
+{
+    aml_dec_t *aml_dec = (aml_dec_t *)dtsx_dec;
+    dec_data_info_t *spdif_pcm_data = &aml_dec->spdif_pcm_data;
+
+    if (dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] > spdif_pcm_data->buf_size) {
+        ALOGI("[%s:%d] realloc bus[2] buffer from (%d) to (%u)", __func__, __LINE__,
+            spdif_pcm_data->buf_size, dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP]);
+        spdif_pcm_data->buf = aml_audio_realloc(spdif_pcm_data->buf, dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP]);
+        if (spdif_pcm_data->buf == NULL) {
+            ALOGE("[%s:%d] realloc for bus[2] buffer(%u) failed", __func__, __LINE__,
+                dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP]);
+            return AML_DEC_RETURN_TYPE_FAIL;
+        }
+        spdif_pcm_data->buf_size = dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP];
+    }
+    memcpy(spdif_pcm_data->buf, dtsx_dec->a_dtsx_pp_output[DTSX_OUTPUT_HP], dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP]);
+
+    if (_dtsx_debug.fp_hp_pcm) {
+        fwrite(dtsx_dec->a_dtsx_pp_output[DTSX_OUTPUT_HP], 1, dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP], _dtsx_debug.fp_hp_pcm);
+    }
+
+    if (dtsx_dec->core1_pcm_out_info.bytes_per_sample == 3)
+        spdif_pcm_data->data_format = AUDIO_FORMAT_PCM_32_BIT;
+    else
+        spdif_pcm_data->data_format = AUDIO_FORMAT_PCM_16_BIT;
+
+    spdif_pcm_data->sub_format = spdif_pcm_data->data_format;
+    spdif_pcm_data->data_ch = 2;
+    spdif_pcm_data->data_sr = 48000;
+    spdif_pcm_data->data_len = dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP];
+
+    if (_dtsx_debug.debug_flag) {
+        ALOGD("pcm_spdif_output: length:%d sr:%d ch:%d",
+            spdif_pcm_data->data_len,
+            spdif_pcm_data->data_sr,
+            spdif_pcm_data->data_ch);
     }
 
     return AML_DEC_RETURN_TYPE_OK;
@@ -1206,6 +1248,7 @@ int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_config)
     dec_data_info_t *dec_raw_data = &aml_dec->dec_raw_data;
     dec_data_info_t *raw_in_data  = &aml_dec->raw_in_data;
     dec_data_info_t *dec_multich_pcm_data = &aml_dec->dec_multich_pcm_data;
+    dec_data_info_t *spdif_pcm_data  = &aml_dec->spdif_pcm_data;
 
     dtsx_dec->output_bitwidth = dtsx_config->output_bw;
     dtsx_dec->sink_dev_type = dtsx_config->sink_dev_type;
@@ -1218,6 +1261,7 @@ int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_config)
     aml_dec->format = dtsx_config->format;
     dtsx_dec->stream_type = 0;
     dtsx_dec->is_headphone_x = false;
+    dtsx_dec->is_t1cc = false;
     dtsx_dec->init_argc = 0;
     dtsx_dec->sink_support_multich_pcm = dtsx_config->sink_support_multich_pcm;
     _dtsx_config_params.loudness_enable[DTSX_OUTPUT_SPK] = adev->dts_x.dtsxHandle.config_params.loudness_enable[DTSX_OUTPUT_SPK];
@@ -1291,15 +1335,18 @@ int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_config)
     dec_pcm_data->buf = (unsigned char *)aml_audio_malloc(dec_pcm_data->buf_size);
     dec_raw_data->buf_size = MAX_DTS_RAW_OUTPUT_LENGTH * 2;
     dec_raw_data->buf = (unsigned char *)aml_audio_malloc(dec_raw_data->buf_size);
+    spdif_pcm_data->buf_size = MAX_DTS_PCM_OUTPUT_LENGTH * 2;
+    spdif_pcm_data->buf = (unsigned char *)aml_audio_malloc(spdif_pcm_data->buf_size);
     dtsx_dec->sample_convert_buf_size = dec_pcm_data->buf_size;
     dtsx_dec->sample_convert_buf = (unsigned char *)aml_audio_malloc(dtsx_dec->sample_convert_buf_size);
-    if (!dec_pcm_data->buf || !dec_raw_data->buf || !dtsx_dec->inbuf) {
+    if (!dec_pcm_data->buf || !dec_raw_data->buf || !dtsx_dec->inbuf || !spdif_pcm_data->buf) {
         ALOGE("%s malloc memory failed!", __func__);
         goto DTSX_INIT_FAIL;
     }
     memset(dec_pcm_data->buf, 0, dec_pcm_data->buf_size);
     memset(dtsx_dec->sample_convert_buf, 0, dtsx_dec->sample_convert_buf_size);
     memset(dec_raw_data->buf , 0, dec_raw_data->buf_size);
+    memset(spdif_pcm_data->buf, 0, spdif_pcm_data->buf_size);
     memset(dtsx_dec->inbuf, 0, dtsx_dec->inbuf_size);
     memset(raw_in_data, 0, sizeof(dec_data_info_t));  ///< no use in DTSX
     memset(dec_multich_pcm_data, 0, sizeof(dec_data_info_t));
@@ -1428,6 +1475,10 @@ DTSX_INIT_FAIL:
             aml_audio_free(dec_multich_pcm_data->buf);
             dec_multich_pcm_data->buf = NULL;
         }
+        if (spdif_pcm_data->buf) {
+            aml_audio_free(spdif_pcm_data->buf);
+            spdif_pcm_data->buf = NULL;
+        }
         if (dtsx_dec->sample_convert_buf) {
             aml_audio_free(dtsx_dec->sample_convert_buf);
             dtsx_dec->sample_convert_buf = NULL;
@@ -1461,6 +1512,7 @@ int dtsx_decoder_release_patch(aml_dec_t *aml_dec)
     dec_data_info_t *dec_pcm_data = &aml_dec->dec_pcm_data;
     dec_data_info_t *dec_raw_data = &aml_dec->dec_raw_data;
     dec_data_info_t *dec_multich_pcm_data  = &aml_dec->dec_multich_pcm_data;
+    dec_data_info_t *spdif_pcm_data = &aml_dec->spdif_pcm_data;
 
     ALOGI("%s enter", __func__);
 
@@ -1485,6 +1537,10 @@ int dtsx_decoder_release_patch(aml_dec_t *aml_dec)
     if (dec_pcm_data->buf) {
         aml_audio_free(dec_pcm_data->buf);
         dec_pcm_data->buf = NULL;
+    }
+    if (spdif_pcm_data->buf) {
+        aml_audio_free(spdif_pcm_data->buf);
+        spdif_pcm_data->buf = NULL;
     }
     if (dec_raw_data->buf) {
         aml_audio_free(dec_raw_data->buf);
@@ -1542,6 +1598,7 @@ int dtsx_decoder_release_patch(aml_dec_t *aml_dec)
     memset(&adev->dts_x.core2_pcm_out_info, 0, sizeof(struct pcm_info));
     adev->dts_x.stream_type = DTSXDECSTRMTYPE_UNKNOWN;
     adev->dts_x.is_headphone_x = 0;
+    adev->dts_x.is_t1cc = 0;
 
     ring_buffer_reset(&adev->dts_x.spdif_ring_buffer);
     aml_dec->frame_cnt = 0;
@@ -1576,6 +1633,7 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
     struct ring_buffer *input_rbuffer = NULL;
     dec_data_info_t *dec_pcm_data = NULL;
     dec_data_info_t *dec_raw_data = NULL;
+    dec_data_info_t *spdif_pcm_data = NULL;
     int frame_size = 0;
     int ret = 0, bits_per_sample = 0;
     unsigned char *dec_pcm_out = NULL;
@@ -1590,10 +1648,11 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
     input_rbuffer = &dtsx_dec->input_ring_buf;
     dec_pcm_data = &aml_dec->dec_pcm_data;
     dec_raw_data = &aml_dec->dec_raw_data;
-
+    spdif_pcm_data = &aml_dec->spdif_pcm_data;
     dtsx_dec->outlen_pcm = 0;
     dtsx_dec->stream_type = TYPE_DTS;
     dtsx_dec->is_headphone_x = false;
+    dtsx_dec->is_t1cc = false;
 
     adev = (struct aml_audio_device *)(aml_dec->dev);
     if (!adev) {
@@ -1802,6 +1861,10 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
         if (dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_SPK] > 0) {
             _dtsx_pcm_output(dtsx_dec);
         }
+        if (dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] > 0) {
+            _dtsx_spdif_pcm_output(dtsx_dec);
+        }
+
         ret = (dtsx_dec->dtsxHandle.postprocess_get_out_info)(dtsx_dec->p_dtsx_pp_inst, DTSX_OUTPUT_SPK,
                                          &dtsx_dec->core2_pcm_out_info.sample_rate,
                                          &dtsx_dec->core2_pcm_out_info.channel_num,
@@ -1817,12 +1880,12 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
             _dtsx_raw_output(dtsx_dec);
         }
 
-
         if ((dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_SPK] > 0) || (dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_RAW] > 0)) {
             ///< get dts stream type, display audio info banner.
             if (!dtsx_dec->dtsxHandle.dec_getparameter) {
                 dtsx_dec->stream_type = -1;
                 dtsx_dec->is_headphone_x = false;
+                dtsx_dec->is_t1cc = false;
             } else {
                 dtsx_stream_info_t stream_info;
                 memset(&stream_info, 0, sizeof(stream_info));
@@ -1830,11 +1893,11 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
                 if (!ret) {
                     dtsx_dec->stream_type = _dtsx_stream_type_mapping(stream_info.stream_type);
                     dtsx_dec->is_headphone_x = !!(stream_info.stream_type & DTSXDECSTRMTYPE_DTS_HEADPHONE);
-                    dtsx_dec->is_t1cc = stream_info.is_type1CC_flag_present;
+                    dtsx_dec->is_t1cc = !!(stream_info.is_type1CC_flag_present);
                 } else {
                     dtsx_dec->stream_type = -1;
                     dtsx_dec->is_headphone_x = false;
-                    dtsx_dec->is_t1cc = 0;
+                    dtsx_dec->is_t1cc = false;
                 }
                 if (_dtsx_debug.debug_flag) {
                     ALOGD("[%s:%d] stream_type:(%d)(0x%x) is_headphone_x:(%d)", __func__, __LINE__,
@@ -1844,6 +1907,7 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
 
             adev->dts_x.stream_type = dtsx_dec->stream_type;
             adev->dts_x.is_headphone_x = dtsx_dec->is_headphone_x;
+            adev->dts_x.is_t1cc = dtsx_dec->is_t1cc;
             adev->dts_x.core2_pcm_out_info.bytes_per_sample = dtsx_dec->core2_pcm_out_info.bytes_per_sample;
             adev->dts_x.core2_pcm_out_info.sample_rate = dtsx_dec->core2_pcm_out_info.sample_rate;
             adev->dts_x.core2_pcm_out_info.channel_num = dtsx_dec->core2_pcm_out_info.channel_num;
