@@ -79,6 +79,7 @@ const char *submix_state_2_string[SUBMIX_SCHEDULER_MAX] = {
 #define DUMP_AUDIOMIXER_OUTDUMP         0x0040
 
 #define AML_MIXER_INPUT_BUF_PCM_NS          (48000000LL)
+#define AML_TIMEOUT_GUARD_US            3000000
 
 // submix internal control info
 typedef struct aml_mixer_control {
@@ -3174,6 +3175,11 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
                     if (start_threshold_us >= written_data_us && sleep_time_us < written_data_us/2) {
                         sleep_time_us = written_data_us/2;
                     }
+                }
+                if (sleep_time_us > AML_TIMEOUT_GUARD_US) {
+                    AM_LOGE("sleep_time_us %d, calc_buffer_us %d, target_buffer_us %d, avail_buffer_us %" PRId64 " written_data_us=%d",
+                       sleep_time_us, calc_buffer_us, target_buffer_us, avail_buffer_us, written_data_us);
+                    sleep_time_us = AML_TIMEOUT_GUARD_US;
                 }
             }
             if (adev->debug_flag) {
