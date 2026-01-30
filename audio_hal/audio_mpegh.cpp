@@ -246,6 +246,8 @@ int aml_mpegh_uimanager_process(struct audio_stream_out *stream, aml_audio_buffe
                 }
             }
         }
+    } else if (ret == MPEGH_UI_NOT_ALLOWED) {
+        ret = 0;
     }
     return ret;
 }
