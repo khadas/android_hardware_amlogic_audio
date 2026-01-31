@@ -170,7 +170,7 @@ int alsa_device_get_card_index()
 	bool isCardIndexFound = false;
 	int mCardIndex = -1;
 
-	if (p_info)
+	if (p_info && p_info->alsa_card_index >= 0)
 		return p_info->alsa_card_index;
 
 	mCardFile = fopen(ALSASOUND_CARD_PATH, "r");
@@ -185,17 +185,24 @@ int alsa_device_get_card_index()
 				fclose(mCardFile);
 				return -1;
 			}
+			p_aml_alsa_info->alsa_card_index = -1;
 		}
 
 		while (!feof(mCardFile)) {
-			fgets(tempbuffer, READ_BUFFER_SIZE, mCardFile);
+			if (!fgets(tempbuffer, READ_BUFFER_SIZE, mCardFile)) {
+				break;
+			}
 
 			/* this line contain '[' character */
 			if (strchr(tempbuffer, '[') && strstr(tempbuffer, CARD_AML_KEYWORD)) {
 				char *Rch = strtok(tempbuffer, "[");
+				if (!Rch)
+					continue;
 				mCardIndex = atoi(Rch);
 				ALOGD("\tcurrent mCardIndex = %d, Rch = %s", mCardIndex, Rch);
 				Rch = strtok(NULL, " ]");
+				if (!Rch)
+					continue;
 				ALOGD("\tcurrent sound card name = %s", Rch);
 				if (strcmp(Rch, CARD_NAME_AUGE) == 0) {
 					ALOGD("\t auge sound cardIndex found = %d", mCardIndex);
