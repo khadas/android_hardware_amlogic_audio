@@ -120,6 +120,8 @@ typedef struct _aml_mmap_audio_manager_st {
 
 static enum aml_mmap_audio_status_t mmap_audio_get_client_status(void *pstManager, int client_id);
 static void mmap_audio_set_buffer_ready(void *pstManager, int client_id, bool buffer_ready);
+static bool mmap_audio_get_buffer_ready(void *pstManager, int client_id);
+static void mmap_audio_free_buffer(void *pstManager, aml_mmap_audio_param_st *pstParam);
 static int mmap_audio_init_info_hw(struct audio_mmap_buffer_info *info,
                                    aml_mmap_audio_manager_st* pstMmapManager,
                                    aml_mmap_audio_param_st* pstParam,
@@ -487,6 +489,43 @@ static int dma_buffer_allocate(aml_mmap_audio_param_st *pstParam)
     return 0;
 }
 
+static void mmap_audio_free_buffer(void *pstManager, aml_mmap_audio_param_st *pstParam)
+{
+    aml_mmap_audio_manager_st *pstMmapManager = pstManager;
+
+    if (pstMmapManager == NULL
+        || pstParam == NULL
+        || pstParam->pu8MmapAddr == NULL
+        || pstParam->pu8MmapAddr == MAP_FAILED) {
+        ALOGE("%s : invalid params !", __func__);
+        return;
+    }
+
+    if (pstParam->fastMixType == AML_FAST_MIX_TYPE_HW_NOIRQ) {
+        ALOGI("%s : skip HW_NOIRQ buffer here", __func__);
+        return;
+    }
+
+    munmap(pstParam->pu8MmapAddr, pstParam->u32BufferSize);
+    pstParam->pu8MmapAddr = NULL;
+
+    if (pstMmapManager->bSupportDmaBuffer) {
+        close(pstParam->s32DmaFd);
+        if (pstParam->pstBufferAllocator) {
+            FreeDmabufHeapBufferAllocator(pstParam->pstBufferAllocator);
+        }
+        pstParam->s32DmaFd = -1;
+        pstParam->pstBufferAllocator = NULL;
+    } else {
+        close(pstParam->s32IonShareFd);
+        if (ion_is_legacy(pstParam->s32IonFd))
+            ion_free(pstParam->s32IonFd, pstParam->hIonHandle);
+        ion_close(pstParam->s32IonFd);
+        pstParam->s32IonShareFd = -1;
+        pstParam->s32IonFd = -1;
+    }
+}
+
 static int outMmapCreateBuffer(const struct audio_stream_out *stream,
                                              int32_t min_size_frames,
                                              struct audio_mmap_buffer_info *info)
@@ -506,6 +545,11 @@ static int outMmapCreateBuffer(const struct audio_stream_out *stream,
     // AmlModule::populateConnectedDevicePort : halConfig.frame_count = 2048
     // rather than using framework or apk config, so the min_size_frames is a fake value, don't use it
     min_size_frames = 0;
+
+    if (mmap_audio_get_buffer_ready(pstMmapManager, out->mmap_audio_client_id)) {
+        ALOGW("%s : mmap buffer already allocated, free and realloc buffer", __func__);
+        mmap_audio_free_buffer(pstMmapManager, pstParam);
+    }
 
     mmap_audio_get_burst_info(pstMmapManager, &write_size_frame, &default_buffer_num);
     default_buffer_frame = write_size_frame * default_buffer_num;
@@ -692,25 +736,7 @@ int outMmapDeInit(struct aml_stream_out *out)
 
     mmap_audio_unregister_client(pstMmapManager, out->mmap_audio_client_id);
     mmap_audio_enable_post_mix(pstMmapManager, out->mmap_audio_client_id, adev->hal_post_mixer, false);
-
-    if (pstParam->pu8MmapAddr && pstParam->pu8MmapAddr != MAP_FAILED) {
-        munmap(pstParam->pu8MmapAddr, pstParam->u32BufferSize);
-
-        if (pstMmapManager->bSupportDmaBuffer) {
-            close(pstParam->s32DmaFd);
-            if (pstParam->pstBufferAllocator) {
-                FreeDmabufHeapBufferAllocator(pstParam->pstBufferAllocator);
-            }
-            pstParam->s32DmaFd = -1;
-            pstParam->pstBufferAllocator = NULL;
-        } else {
-            close(pstParam->s32IonShareFd);
-            if (ion_is_legacy(pstParam->s32IonFd))
-                ion_free(pstParam->s32IonFd, pstParam->hIonHandle);
-            ion_close(pstParam->s32IonFd);
-        }
-        pstParam->pu8MmapAddr = NULL;
-    }
+    mmap_audio_free_buffer(pstMmapManager, pstParam);
 
     aml_audio_free(pstParam);
     out->pstMmapAudioParam = NULL;
@@ -1204,6 +1230,22 @@ static int mmap_audio_init_info_hw(struct audio_mmap_buffer_info *info,
     return ret;
 }
 
+static bool mmap_audio_get_buffer_ready(void *pstManager, int client_id)
+{
+    aml_mmap_audio_manager_st *pstMmapManager = pstManager;
+    aml_mmap_audio_client_st *pstMmapClient = NULL;
+    bool ready = false;
+
+    if (pstManager == NULL || client_id < 0 || client_id >= AML_MMAP_AUDIO_CLIENT_MAX_NUM) {
+        AM_LOGE("invalid param : pstManager %p, client_id %d", pstManager, client_id);
+        return ready;
+    }
+    pstMmapClient = pstMmapManager->pstClientList[client_id];
+    if (pstMmapClient != NULL) {
+        ready = pstMmapClient->bBufferReady;
+    }
+    return ready;
+}
 
 static int mmap_audio_process_client_data(aml_mmap_audio_manager_st *pstMmapManager, aml_mmap_audio_client_st *pstMmapClient, int frames)
 {
