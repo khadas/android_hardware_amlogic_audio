@@ -1032,6 +1032,8 @@ struct aml_stream_out {
     float last_pcm_attenuation;
     int stream_drc_mode;
     avsync_sampler_stream_info sampler_info;
+    int last_video_delay_ms;
+    bool video_delay_changed;
 };
 
 #ifdef LOWPOWER_DSP_FFV

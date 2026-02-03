@@ -635,6 +635,8 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
             /*the wait function sometime causes too much time which causes audio break*/
             //aml_hwsync_wait_video_drop(out->hwsync, apts32);
             aml_hwsync_wrap_reset_pcrscr_speed(out->hwsync, apts64, speed_info->speed, true);
+            out->video_delay_changed = false;
+            ALOGI("first_apts_flag %d video_delay_changed %d ", p_hwsync->first_apts_flag, out->video_delay_changed);
         } else  if (p_hwsync->first_apts_flag) {
             if (apts >= abs(latency_pts) || latency_pts <= 0) {
                 //apts -= latency_pts;
@@ -683,6 +685,12 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
                     pcr_pts_gap = gap = 0;
                 }
                 aml_hwsync_wrap_reset_pcrscr_speed(out->hwsync, apts64, speed_select, force_update);
+
+                if (out->video_delay_changed) {
+                    ALOGI("%s video_delay_changed =%d, apts64=0x%llx", __func__, out->video_delay_changed, apts64);
+                    aml_hwsync_wrap_force_reset_pcrscr(out->hwsync,apts64);
+                    out->video_delay_changed = false;
+                }
             }
 
             {
