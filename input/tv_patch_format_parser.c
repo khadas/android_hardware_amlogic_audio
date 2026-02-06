@@ -808,7 +808,7 @@ static int reconfig_pcm_by_packet_type(audio_type_parse_t *audio_type_status,
     return 0;
 }
 
-static void update_earc_type_parser_status(audio_type_parse_t *type_parser, enum audio_type type, int samplerate)
+static void update_earc_type_parser_status(audio_type_parse_t *type_parser, enum audio_type type)
 {
     bool mute = eArcIn_get_cs_mute(type_parser->mixer_handle);
     /* if mute, only set flag as muting is done by driver;
@@ -830,14 +830,6 @@ static void update_earc_type_parser_status(audio_type_parse_t *type_parser, enum
     if (type_parser->audio_type != type_parser->cur_audio_type) {
         type_parser->fmt_change = true;
         AM_LOGI("format_change: type %d->%d", type_parser->audio_type, type_parser->cur_audio_type);
-        // LPCM<->MULTICH_LPCM switching, bypass HW resampler for chips not supporting
-        if (!type_parser->earcrx_hw_resample && is_linear_pcm_type(type_parser->audio_type) &&
-                is_linear_pcm_type(type_parser->cur_audio_type)) {
-            if (type_parser->cur_audio_type == LPCM)
-                enable_HW_resample(type_parser->mixer_handle, samplerate);
-            else
-                enable_HW_resample(type_parser->mixer_handle, HW_RESAMPLE_DISABLE);
-        }
     }
 }
 
@@ -1028,7 +1020,11 @@ static void* audio_type_parse_threadloop(void *data)
                 AM_LOGI("audio_bit_depth change from %d to %d", audio_type_status->audio_bit_depth, bit_depth);
                 audio_type_status->audio_bit_depth = bit_depth;
             }
-            is_pcm_signal = audio_type_status->audio_type == LPCM;
+            // Disable HW resampler by raw data flag if chip doesn't support multi-ch resampler.
+            if (bypass_hw_resample)
+                is_pcm_signal = false;
+            else
+                is_pcm_signal = (audio_type_status->audio_type == LPCM) || (audio_type_status->audio_type == MULTICH_LPCM);
         }
         AM_LOGV(" input_dev:0x%x cur_samplerate:%d, type:%d, bit_depth:%d",
             audio_type_status->input_dev, audio_type_status->audio_samplerate, type, bit_depth);
@@ -1171,7 +1167,7 @@ static void* audio_type_parse_threadloop(void *data)
                 if (type != NOT_READY)
                     audio_type_status->cur_audio_type = type;
             } else if (audio_type_status->input_dev == AUDIO_DEVICE_IN_HDMI_ARC) {
-                update_earc_type_parser_status(audio_type_status, type, cur_samplerate);
+                update_earc_type_parser_status(audio_type_status, type);
             }
 
             if (!is_linear_pcm_type(audio_type_status->audio_type) && is_linear_pcm_type(audio_type_status->cur_audio_type)) {
