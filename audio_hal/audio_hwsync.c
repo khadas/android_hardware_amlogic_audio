@@ -687,7 +687,7 @@ int aml_audio_hwsync_audio_process(audio_hwsync_t *p_hwsync, uint64_t apts, int 
                 aml_hwsync_wrap_reset_pcrscr_speed(out->hwsync, apts64, speed_select, force_update);
 
                 if (out->video_delay_changed) {
-                    ALOGI("%s video_delay_changed =%d, apts64=0x%llx", __func__, out->video_delay_changed, apts64);
+                    ALOGI("%s video_delay_changed =%d, apts64=0x%"PRIx64, __func__, out->video_delay_changed, apts64);
                     aml_hwsync_wrap_force_reset_pcrscr(out->hwsync,apts64);
                     out->video_delay_changed = false;
                 }
