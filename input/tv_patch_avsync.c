@@ -547,8 +547,9 @@ int aml_dev_sample_audio_path_latency(struct aml_audio_device *aml_dev, struct a
             out_path_ltcy = alsa_out_i2s_ltcy + spk_tuning_ltcy;
         alsa_output_latency = alsa_out_i2s_ltcy;
         /* In AVR case, for PCM only AVR or UI setting to PCM */
-        /* add more 10ms AVR latency */
+        /* add more 50ms AVR latency for TCL */
         if (aml_audio_device_contains_out_arc(aml_dev->cur_out_devices)) {
+            out_path_ltcy += AVR_LATENCY_PCM;
             alsa_output_latency += AVR_LATENCY_PCM;
         }
     } else if (aml_dev->sink_format == AUDIO_FORMAT_AC3 ||
