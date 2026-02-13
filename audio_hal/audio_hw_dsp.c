@@ -341,7 +341,7 @@ int fetch_suspend_data_from_dsp(void* buf)
     return ret;
 }
 
-void pcm_get_delay_frames_dsp(int sound_trigger_hdl_num, unsigned int *avail_dsp)
+void pcm_get_delay_frames_dsp(int sound_trigger_hdl_num, int *avail_dsp)
 {
     if (open_config == NULL) {
         ALOGE("%s open_config is NULL\n", __func__);
