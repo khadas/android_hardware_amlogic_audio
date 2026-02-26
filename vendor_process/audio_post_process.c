@@ -260,6 +260,16 @@ int aml_add_audio_effect(struct aml_native_postprocess *native_postprocess, effe
     int status = 0;
     effect_descriptor_t desc;
 
+    if (!native_postprocess) {
+        ALOGE("%s() native_postprocess is NULL", __func__);
+        return -EINVAL;
+    }
+
+    if (!effect || !(*effect)) {
+        ALOGE("%s() invalid effect handle", __func__);
+        return -EINVAL;
+    }
+
     if (native_postprocess->num_postprocessors >= MAX_POSTPROCESSORS) {
         status = -ENOSYS;
         ALOGW("%s() warning, num_postprocessors > MAX_POSTPROCESSORS", __func__);
@@ -309,6 +319,16 @@ int aml_remove_audio_effect(struct aml_native_postprocess *native_postprocess, e
     effect_descriptor_t desc;
     struct aml_post_effect_info *rmEffectInfo = NULL;
 
+    if (!native_postprocess) {
+        ALOGE("%s() native_postprocess is NULL", __func__);
+        return -EINVAL;
+    }
+
+    if (!effect || !(*effect)) {
+        ALOGE("%s() invalid effect handle", __func__);
+        return -EINVAL;
+    }
+
     if (native_postprocess->num_postprocessors <= 0) {
         status = -ENOSYS;
         goto exit;
@@ -356,11 +376,17 @@ exit:
 
 bool check_vx_effect_in_low_latency_mode(struct aml_native_postprocess *native_postprocess, effect_handle_t effect, int index)
 {
+    if (!native_postprocess || !effect || !(*effect) || !(*effect)->get_descriptor) {
+        return false;
+    }
+
     if (native_postprocess->effect_ctrl.is_low_latency_mode && (index == 0)) {
         char *name_VX = "VirtualX_V4";
         effect_descriptor_t tmpdesc;
 
-        (*effect)->get_descriptor(effect, &tmpdesc);
+        if ((*effect)->get_descriptor(effect, &tmpdesc) != 0) {
+            return false;
+        }
         if (0 == strcmp(tmpdesc.name, name_VX)) {
             return true;
         }
@@ -383,6 +409,11 @@ size_t audio_post_process(struct aml_native_postprocess *native_postprocess, voi
     audio_buffer_t in_buf;
     audio_buffer_t out_buf;
     int frames = in_frames;
+
+    if (!native_postprocess) {
+        ALOGE("%s() native_postprocess is NULL", __func__);
+        return frames;
+    }
 
     if (format != AUDIO_FORMAT_PCM_16_BIT && format != AUDIO_FORMAT_PCM_32_BIT) {
         ALOGE("%s() Not support format:%x return!",__func__, format);
@@ -437,6 +468,11 @@ size_t audio_peq_process(struct aml_native_postprocess *native_postprocess, void
     audio_buffer_t in_buf;
     int frames = in_frames;
 
+    if (!native_postprocess) {
+        ALOGE("%s() native_postprocess is NULL", __func__);
+        return frames;
+    }
+
     if (format != AUDIO_FORMAT_PCM_16_BIT && format != AUDIO_FORMAT_PCM_32_BIT) {
         ALOGE("%s() Not support format:%x return!",__func__, format);
         return frames;
@@ -466,6 +502,11 @@ int audio_VX_post_process(struct aml_native_postprocess *native_postprocess, int
     //TODO: The management of buffer combinations will be implemented in the underlying layer
     int buffer_need_size = bytes * 3; // src_format to proc_format need size.
     int out_frames = 0;
+
+    if (!native_postprocess) {
+        ALOGE("%s() native_postprocess is NULL", __func__);
+        return 0;
+    }
 
     if (native_postprocess->libvx_running) {
         check_dts_chmask_config(native_postprocess);
@@ -599,6 +640,11 @@ static int do_effect_process(struct aml_native_postprocess *native_postprocess, 
 */
 void set_post_process_callback(struct aml_native_postprocess *native_postprocess, void *owner, AmlEffectCallbacks *callbacks)
 {
+    if (!native_postprocess) {
+        ALOGE("%s() native_postprocess is NULL", __func__);
+        return;
+    }
+
     int try_count = 0;
     while (true && (try_count < 20)) {
         int ret = pthread_mutex_trylock(&native_postprocess->lock);
@@ -940,6 +986,12 @@ void destroy_vendor_post_process(struct aml_native_postprocess *native_postproce
     if (native_postprocess->temp_proc_buffer != NULL) {
         aml_audio_free(native_postprocess->temp_proc_buffer);
         native_postprocess->temp_proc_buffer = NULL;
+    }
+
+    if (native_postprocess->temp_vx_proc_buffer != NULL) {
+        aml_audio_free(native_postprocess->temp_vx_proc_buffer);
+        native_postprocess->temp_vx_proc_buffer = NULL;
+        native_postprocess->temp_vx_proc_capacity = 0;
     }
 
     pthread_mutex_destroy(&native_postprocess->lock);
