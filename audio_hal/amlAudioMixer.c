@@ -741,7 +741,12 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
                 if (aml_audio_device_contains_out_usb(adev->cur_out_devices)) {
                     usb_check_write(adev, proc_buf, proc_bytes, &in_data_config);
                 } else {
-                    aml_bluetooth_audio_write(bt_device, &in_data_config, proc_buf, proc_bytes);
+                    if (aml_audio_device_contains_out_le_audio(adev->cur_out_devices)
+                        && audio_mixer->submix_scheduler_state != SUBMIX_SCHEDULER_RUNNING) {
+                        // Do nothing
+                    } else {
+                        aml_bluetooth_audio_write(bt_device, &in_data_config, proc_buf, proc_bytes);
+                    }
                 }
             }
 

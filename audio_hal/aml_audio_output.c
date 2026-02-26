@@ -123,7 +123,15 @@ static int bt_or_usb_sound_output(struct audio_stream_out *stream,
             usb_check_write(adev, adev->audioeffect_tmp_buffer, buffer_need_size, &in_data_config);
         } else {
             if (bt_device != AUDIO_DEVICE_NONE) {
-                aml_bluetooth_audio_write(bt_device, &in_data_config, adev->audioeffect_tmp_buffer, buffer_need_size);
+                bool b_write_bt = true;
+                /*if ms12 is standby, don't need send data to a2dp*/
+                if (eDolbyMS12Lib == adev->dolby_lib_type && adev->ms12.ms12_scheduler_state != MS12_SCHEDULER_RUNNING
+                    && aml_audio_device_contains_out_le_audio(adev->cur_out_devices)) {
+                    b_write_bt = false;
+                }
+                if (b_write_bt) {
+                    aml_bluetooth_audio_write(bt_device, &in_data_config, adev->audioeffect_tmp_buffer, buffer_need_size);
+                }
             }
         }
     }
@@ -392,6 +400,7 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
     adev->native_postprocess.effect_ctrl.is_dts = is_dts;
     audio_devices_t bt_device = aml_audio_device_get_one_bt_device(adev->cur_out_devices);
     bool include_usb = aml_audio_device_contains_out_usb(adev->cur_out_devices);
+    bool b_write_bt = true;
 
     size_t i, j;
     int ret;
@@ -536,7 +545,14 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                 memcpy(adev->out_16_buf, buffer, bytes);
                 apply_volume(volume, adev->out_16_buf, sizeof(uint32_t), samples * sizeof(int32_t));
                 in_data_config.format = AUDIO_FORMAT_PCM_32_BIT;
-                aml_bluetooth_audio_write(bt_device, &in_data_config, adev->out_16_buf, samples * sizeof(int32_t));
+                /*if ms12 is standby, don't need send data to a2dp*/
+                if (eDolbyMS12Lib == adev->dolby_lib_type && adev->ms12.ms12_scheduler_state != MS12_SCHEDULER_RUNNING
+                    && aml_audio_device_contains_out_le_audio(adev->cur_out_devices)) {
+                    b_write_bt = false;
+                }
+                if (b_write_bt) {
+                    aml_bluetooth_audio_write(bt_device, &in_data_config, adev->out_16_buf, samples * sizeof(int32_t));
+                }
             }
         }
         if (aml_out->is_tv_platform == 1 && !usecase_headphone) {
@@ -588,7 +604,14 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
             if (include_usb) {
                 usb_check_write(adev, adev->out_16_buf, bytes, &in_data_config);
             } else {
-                aml_bluetooth_audio_write(bt_device, &in_data_config, adev->out_16_buf, bytes);
+                /*if ms12 is standby, don't need send data to a2dp*/
+                if (eDolbyMS12Lib == adev->dolby_lib_type && adev->ms12.ms12_scheduler_state != MS12_SCHEDULER_RUNNING
+                    && aml_audio_device_contains_out_le_audio(adev->cur_out_devices)) {
+                    b_write_bt = false;
+                }
+                if (b_write_bt) {
+                    aml_bluetooth_audio_write(bt_device, &in_data_config, adev->out_16_buf, bytes);
+                }
             }
         }
         if (aml_out->is_tv_platform == 1) {
