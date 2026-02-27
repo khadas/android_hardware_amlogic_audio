@@ -527,11 +527,13 @@ int aml_update_audio_vocal_isolate_volume(void* handle, int32_t music_gain) {
     if (pAudioVocalIsolateModule->music_gain != music_gain) {
         float volume_gain = (float)music_gain / 100;
         pAudioVocalIsolateModule->volume_gain = DbToAmpl(volume_gain);
-        pAudioVocalIsolateModule->compensation_gain = DbToAmpl(-1 * volume_gain);
-        ALOGD("%s, volume change from %ddB to %ddB, volume gain = %f, compensation gain = %f", __func__,
-              pAudioVocalIsolateModule->music_gain / 100, music_gain / 100, pAudioVocalIsolateModule->volume_gain,
-              pAudioVocalIsolateModule->compensation_gain);
-        pAudioVocalIsolateModule->music_gain = music_gain;
+        if (!is_float_equal(pAudioVocalIsolateModule->volume_gain, 0.0f)) {
+            pAudioVocalIsolateModule->compensation_gain = DbToAmpl(-1 * volume_gain);
+            ALOGD("%s, volume change from %ddB to %ddB, volume gain = %f, compensation gain = %f", __func__,
+                pAudioVocalIsolateModule->music_gain / 100, music_gain / 100, pAudioVocalIsolateModule->volume_gain,
+                pAudioVocalIsolateModule->compensation_gain);
+            pAudioVocalIsolateModule->music_gain = music_gain;
+        }
     }
     return 0;
 }

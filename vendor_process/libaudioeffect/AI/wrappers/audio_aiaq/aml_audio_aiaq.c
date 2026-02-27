@@ -242,9 +242,18 @@ int aml_aiaq_process(void *handle, audio_buffer_t *inBuf, audio_buffer_t *outBuf
                         audio_channel_count_from_out_mask(aiModule->target_config.channel_mask);
     if (src_channels != dest_channels) {
         uint32_t dest_sample_bytes = audio_bytes_per_sample(aiModule->target_config.format);
-        uint32_t req_buf_size = dest_channels * src_data_bytes / src_channels + 16;
+        // Ensure processed_out_bytes is aligned to src_channels * dest_sample_bytes
+        if (processed_out_bytes % (src_channels * dest_sample_bytes) != 0) {
+            ALOGE("%s() processed_out_bytes %u not aligned to src_channels %u * sample_size %u",
+                  __func__, processed_out_bytes, src_channels, dest_sample_bytes);
+            return -EINVAL;
+        }
+        uint32_t req_buf_size = dest_channels * processed_out_bytes / src_channels + 16;
         if (aiModule->process_buffer_capacity < req_buf_size) {
             void *tmp_addr = aml_audio_realloc(aiModule->process_buffer, req_buf_size);
+            if (processed_out_buffer == aiModule->process_buffer) {
+                processed_out_buffer = tmp_addr;
+            }
             aiModule->process_buffer = tmp_addr;
             aiModule->process_buffer_capacity = req_buf_size;
             ALOGD("%s() realloc addr:%p bytes:%d for Channel Convert",__func__, tmp_addr, req_buf_size);

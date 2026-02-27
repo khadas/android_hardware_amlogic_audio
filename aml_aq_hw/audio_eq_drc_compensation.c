@@ -1225,8 +1225,8 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
         if (ret >= 0) {
             int record_enable = 0;
             int delay_in_ms = 0;
-            aml_ai_audio_set_enable(AML_AI_TYPE_ALOOP, val);
             sscanf(value,"%d,%d", &record_enable, &delay_in_ms);
+            aml_ai_audio_set_enable(AML_AI_TYPE_ALOOP, record_enable);
             if (false == aml_ai_audio_query_module(AML_AI_TYPE_ALOOP) && record_enable == 1) {
                 AmlAiConfig ai_config;
                 ai_config.samplerate = 48000;

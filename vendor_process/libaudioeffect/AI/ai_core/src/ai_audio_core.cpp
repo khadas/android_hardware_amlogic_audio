@@ -13,8 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#include "log/log_main.h"
-#include "system/audio-hal-enums.h"
+
 #define LOG_TAG "[AUDIO_AI][CORE] AmlAiManager"
 #include <audio_utils/format.h>
 #include <log/log.h>
@@ -326,7 +325,7 @@ bool AmlAiManager::getEnable(AmlAiAudioTypes type) {
     if (mAiModules[type].isCreate == true && mAiModules[type].isEnable == true) {
         enable = true;
     }
-    ALOGD("%s ai_module:%s enable:%d", __func__, ai_module_name_list[type].c_str(), enable);
+    // ALOGD("%s ai_module:%s enable:%d", __func__, ai_module_name_list[type].c_str(), enable);
     return enable;
 }
 
