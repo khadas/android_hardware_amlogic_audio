@@ -4031,6 +4031,12 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     /*all the ms12 related resource is released, free the handle itself*/
     dolby_ms12_release_dec_handle(stream);
 
+    /*when all the main streams are closed, update the sink format to meet the customer's Output strategy*/
+    if (!aml_get_is_main_stream_exist(adev)) {
+        AM_LOGI("When only system mixer stream, call get_sink_format() for output strategy!");
+        get_sink_format(&adev->active_outputs[STREAM_PCM_NORMAL]->stream);
+    }
+
     // for aml_stream_timer_pause_callback is async function,
     // should be very careful when you try to free output stream resource.
     aml_stream_wait_callback_finish(adev, out);

@@ -359,6 +359,12 @@ bool aml_get_is_need_hw_mix(struct aml_stream_out *amlStream)
     return adev->is_main_stream_exist;
 }
 
+//to get the is_main_stream_exist from "struct aml_audio_device" handle
+bool aml_get_is_main_stream_exist(struct aml_audio_device *adev)
+{
+    return adev->is_main_stream_exist;
+}
+
 //check there is active stream or not.
 bool aml_get_is_exist_active_stream(void)
 {
