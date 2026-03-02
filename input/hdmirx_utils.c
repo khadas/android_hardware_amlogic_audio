@@ -324,7 +324,8 @@ static int update_dolby_atmos_decoding_and_rendering_cap_for_ddp_sad(
  *Note: If bit 0 of byte 3 is set to 0, then bits 1 through 7 of byte 3 are also set to 0.
  */
 static int update_dolby_MAT_decoding_cap_for_dolby_MAT_and_dolby_TRUEHD_sad(
-    void *array
+    struct aml_audio_device *adev
+    , void *array
     , int count
     , bool is_mat_pcm_supported
     , bool is_truehd_supported)
@@ -345,6 +346,11 @@ static int update_dolby_MAT_decoding_cap_for_dolby_MAT_and_dolby_TRUEHD_sad(
 
         mat_sad[2] &= 0xFC;
         mat_sad[2] |= value;
+
+        /* For ms12 library with version 2.8, it should set the third byte of sad information with value zero. */
+        if (adev->dev_ms12_version == eDolbyMS12_V282 &&
+            !is_mat_pcm_supported && !is_truehd_supported)
+            mat_sad[2] &= 0x00;
 
         ret = 0;
     } else {
@@ -673,14 +679,16 @@ int update_edid_after_edited_audio_sad(struct audio_hw_device *dev)
                 /* MAT dependent value is chanegd with ddp atmos flag: case 1948,1954 */
                 if (output_device == ATTEND_TYPE_ARC)
                     update_dolby_MAT_decoding_cap_for_dolby_MAT_and_dolby_TRUEHD_sad(
-                        (void *)(EDID_cur_array  + SAD_SIZE*n)
+                          adev
+                        , (void *)(EDID_cur_array  + SAD_SIZE*n)
                         , (EDID_ARRAY_MAX_LEN - SAD_SIZE * n)
                         , hdmi_desc->ddp_fmt.atmos_supported
                         , hdmi_desc->ddp_fmt.atmos_supported);
                 else
                     /* MAT dependent value is chanegd with ddp atmos flag: case 1952, 1958 */
                     update_dolby_MAT_decoding_cap_for_dolby_MAT_and_dolby_TRUEHD_sad(
-                        (void *)(EDID_cur_array  + SAD_SIZE*n)
+                          adev
+                        , (void *)(EDID_cur_array  + SAD_SIZE*n)
                         , (EDID_ARRAY_MAX_LEN - SAD_SIZE * n)
                         , hdmi_desc->mat_fmt.atmos_supported
                         , hdmi_desc->mat_fmt.atmos_supported);
