@@ -45,6 +45,7 @@ enum chip_type_e {
 //confirm platform type when adev_open
 struct platform_type {
     bool is_TV;
+    bool is_TABLET;
     bool is_BDS;
     bool is_SBR;
     bool is_STB;
@@ -858,6 +859,12 @@ bool is_TV(struct aml_audio_device *adev)
     return mgr->platform_types.is_TV;
 }
 
+bool is_TABLET(struct aml_audio_device *adev)
+{
+    audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
+    return mgr->platform_types.is_TABLET;
+}
+
 bool is_BDS(struct aml_audio_device *adev)
 {
     audio_hw_resource_mgr *mgr = get_hw_resource_manager(adev);
@@ -906,7 +913,8 @@ void confirm_platform_type(audio_hw_resource_mgr *mgr)
     mgr->platform_types.is_BDS = /*check_chip_name("t7", 2, &adev->alsa_mixer) ? true : */false;
     /*Now SoundBar type is depending on TV audio as only tv support multi-channel LPCM output*/
     mgr->platform_types.is_SBR = aml_audio_check_sbr_product();
-    AM_LOGI("TV platform,soundbar platform %d", mgr->platform_types.is_SBR);
+    mgr->platform_types.is_TABLET = property_get_bool("ro.vendor.platform.is.tablet", false);
+    AM_LOGI("TV platform,soundbar platform %d tablet platform %d", mgr->platform_types.is_SBR, mgr->platform_types.is_TABLET);
 #else
     mgr->platform_types.is_STB = true;//property_get_bool("ro.vendor.platform.is.stb", false);
     mgr->platform_types.is_SBR = aml_audio_check_sbr_product();

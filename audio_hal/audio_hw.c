@@ -8343,6 +8343,7 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
 
     dprintf(fd, "\n");
     dprintf(fd, "[AML_HAL]      TV platform     : %10d   |  SoundBar platform :    %d\n", is_TV(aml_dev), is_SBR(aml_dev));
+    dprintf(fd, "[AML_HAL]      Tablet platform : %10d\n", is_TABLET(aml_dev));
     char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     dprintf(fd, "[AML_HAL] digital_audio_mode   : %10s   |  cur_out_devices   :    %s\n",
         digitalAudioModeType2Str(aml_dev->digital_audio_mode), aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
@@ -9215,9 +9216,14 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     for (i = 0; i < OUTPORT_MAX; i++) {
         adev->sink_gain[i] = 1.0;
     }
-    adev->sink_gain[OUTPORT_HEADPHONE] = 0;
-    adev->sink_gain[OUTPORT_USB_HEADSET] = 0;
-    adev->sink_gain[OUTPORT_SPEAKER] = 0;
+    if (is_TABLET(adev)) {
+        AM_LOGI("Tablet platform not set sink gain, all sink gain = 1.0");
+    } else {
+        adev->sink_gain[OUTPORT_HEADPHONE] = 0;
+        adev->sink_gain[OUTPORT_USB_HEADSET] = 0;
+        adev->sink_gain[OUTPORT_SPEAKER] = 0;
+    }
+
     adev->continuous_audio_mode_default = 0;
     adev->enable_soundbar_mode = 0;
     adev->dual_spdif_support = property_get_bool("ro.vendor.platform.is.dualspdif", false);

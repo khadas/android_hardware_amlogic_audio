@@ -96,6 +96,7 @@ bool is_output_device_muted(struct aml_audio_device *adev,
 
 /* get platform type */
 bool is_TV(struct aml_audio_device *adev);
+bool is_TABLET(struct aml_audio_device *adev);
 bool is_BDS(struct aml_audio_device *adev);
 bool is_SBR(struct aml_audio_device *adev);
 bool is_STB(struct aml_audio_device *adev);
