@@ -1023,7 +1023,8 @@ int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* bu
         frame_size = 8;
 
     pthread_mutex_lock(&game_mode_param->game_mode_mutex);
-    if (game_mode_param->none_pcm_stream) {
+    int cur_data_type = aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_HDMIIN_NONAUDIO);
+    if (game_mode_param->none_pcm_stream || cur_data_type) {
         ALOGE("game mode stream change to raw");
         pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
         return 0;
