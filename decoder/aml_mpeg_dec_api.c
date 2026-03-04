@@ -420,6 +420,7 @@ static int mad_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
 
     if (mad_dec->ad_decoder_supported) {
         used_size = 0;
+        bool data_cached = false;
         int ad_in_size = aml_dec->ad_size;
         if (aml_dec->ad_size > 0) {
             if ((aml_dec->ad_size + mad_dec->ad_remain_size) > MAD_REMAIN_BUFFER_SIZE) {
@@ -449,11 +450,12 @@ static int mad_decoder_process(aml_dec_t * aml_dec, unsigned char*buffer, int by
                 }
                 mad_dec->ad_remain_size = mad_dec->ad_remain_size - used_size;
                 memmove(mad_dec->ad_remain_data, mad_dec->ad_remain_data + used_size, mad_dec->ad_remain_size );
+                data_cached = true;
                 aml_dec->ad_size = 0;
                 if (ad_dec_pcm_data->data_len)
                     break;
             } else {
-                if (mad_dec->ad_remain_size > used_size) {
+                if (!data_cached && mad_dec->ad_remain_size > used_size) {
                     if (used_size) {
                        mad_dec->ad_remain_size = mad_dec->ad_remain_size - used_size;
                        if (mad_dec->ad_remain_size > MAD_REMAIN_BUFFER_SIZE) {
