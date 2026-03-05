@@ -6898,9 +6898,8 @@ bool is_bypass_dolbyms12(struct audio_stream_out *stream)
 bool is_audio_postprocessing_add_dolbyms12_dap(struct aml_audio_device *adev)
 {
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
-    bool is_dap_enable = aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER) && (!adev->ms12.dap_bypass_enable);
-    //ALOGI("%s cur_out_devices %#x SPEAKER %#x dap_bypass_enable %d is_dap_enable %d is_ui_force_dap_disable %d!",
-    //    __func__, adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER,  adev->ms12.dap_bypass_enable, is_dap_enable, adev->is_ui_force_dap_disable);
+    bool is_dap_enable = (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER) ||
+        aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_LINE)) && (!adev->ms12.dap_bypass_enable);
 
     if (adev->is_ui_force_dap_disable == true) {
         is_dap_enable =  false;
