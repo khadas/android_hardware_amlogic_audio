@@ -1587,8 +1587,10 @@ void *audio_dtv_patch_output_threadloop(void *data)
             }
         }
 
-        //FIXME:This function is only implemented to work with Google TV's special UI and will not affect normal operation.
-        if (dtv_audio_context->ext_product_dtv_ad_param.function_enable && is_TV(aml_dev)) {
+        //FIXME:This function is only implemented to work with Google TV's special UI (Speaker and Headphone)and will not affect normal operation.
+        if (dtv_audio_context->ext_product_dtv_ad_param.function_enable && is_TV(aml_dev)
+            && (aml_audio_device_get_single_device(aml_dev->cur_out_devices) == OUTPORT_SPEAKER
+            ||aml_audio_device_get_single_device(aml_dev->cur_out_devices) == OUTPORT_HEADPHONE)) {
             set_dtv_output_devices_ad_param(aml_dev,dtv_audio_info);
         }
         dtv_audio_package_write(p_package, &instance->dtv_stream_out);
