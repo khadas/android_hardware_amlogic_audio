@@ -32,6 +32,7 @@
 #include "audio_hw_utils.h"
 #include "audio_hw_ms12_v2.h"
 #include "audio_hw_ms12_common.h"
+#include "aml_audio_spdifout.h"
 
 static bool _is_stream_raw_format(struct aml_stream_out *amlStream)
 {
@@ -46,8 +47,10 @@ static bool _is_stream_raw_format(struct aml_stream_out *amlStream)
         case AUDIO_FORMAT_DTS:
         case AUDIO_FORMAT_DTS_HD:
         case AUDIO_FORMAT_AAC:
+        case AUDIO_FORMAT_AAC_LATM:
         case AUDIO_FORMAT_HE_AAC_V1:
         case AUDIO_FORMAT_HE_AAC_V2:
+        case AUDIO_FORMAT_MP2:
         case AUDIO_FORMAT_MP3:
         case AUDIO_FORMAT_DRA:
             retValue = true;
@@ -77,6 +80,26 @@ static bool _is_dts_stream(struct aml_stream_out *amlStream)
     return retValue;
 }
 
+static bool _is_dolby_stream(struct aml_stream_out *amlStream)
+{
+    bool retValue = false;
+
+    switch (amlStream->hal_internal_format) {
+        case AUDIO_FORMAT_AC3:
+        case AUDIO_FORMAT_E_AC3:
+        case AUDIO_FORMAT_AC4:
+        case AUDIO_FORMAT_MAT:
+        case AUDIO_FORMAT_DOLBY_TRUEHD:
+            retValue = true;
+            break;
+        default:
+            retValue = false;
+            break;
+    };
+
+    return retValue;
+}
+
 static bool _is_hwsync_stream(struct aml_stream_out *amlStream)
 {
     bool retValue = false;
@@ -93,6 +116,46 @@ static bool _is_hwsync_stream(struct aml_stream_out *amlStream)
     };
 
     return retValue;
+}
+
+/*mark the num of stream that can do pasthrough*/
+static int aml_get_num_of_passthrough_stream(void)
+{
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    struct aml_stream_out *amlStream = NULL;
+    int count = 0;
+    if (!list_empty(&adev->stream_ListHead)) {
+        struct listnode *item = NULL, *temp = NULL;
+        struct stream_infos *ptmp = NULL;
+
+        list_for_each_safe(item, temp, &adev->stream_ListHead) {
+            ptmp = (struct stream_infos *)item;
+            amlStream = (struct aml_stream_out *)ptmp->pStream;
+            if (_is_dolby_stream(amlStream) || _is_dts_stream(amlStream))
+                count++;
+        }
+    }
+    return count;
+}
+
+/*mark the num of stream that is non pcm format*/
+static int aml_get_num_of_raw_stream(void)
+{
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    struct aml_stream_out *amlStream = NULL;
+    int count = 0;
+    if (!list_empty(&adev->stream_ListHead)) {
+        struct listnode *item = NULL, *temp = NULL;
+        struct stream_infos *ptmp = NULL;
+
+        list_for_each_safe(item, temp, &adev->stream_ListHead) {
+            ptmp = (struct stream_infos *)item;
+            amlStream = (struct aml_stream_out *)ptmp->pStream;
+            if (_is_stream_raw_format(amlStream))
+                count++;
+        }
+    }
+    return count;
 }
 
 int aml_stream_check_hwsync_release_policy(struct aml_stream_out *amlStream)
@@ -163,12 +226,11 @@ int aml_stream_check_dts_write_policy(struct aml_stream_out *amlStream)
     return policyValue;
 }
 
-
-int aml_check_spdif_write_policy(struct aml_stream_out *amlStream)
+static struct aml_stream_out *aml_get_passthrough_stream()
 {
-    struct aml_audio_device *adev = (struct aml_audio_device *)amlStream->dev;
-    aml_write_policy_type_t policyValue = AML_WRITE_POLICY_INVALID;
-    uint32_t nodeIndex = 0;
+    struct aml_audio_device *adev = aml_adev_get_handle();
+    struct aml_stream_out *amlStream = NULL;
+    bool retValue = false;
 
     if (!list_empty(&adev->stream_ListHead)) {
         struct listnode *item = NULL, *temp = NULL;
@@ -176,25 +238,97 @@ int aml_check_spdif_write_policy(struct aml_stream_out *amlStream)
 
         list_for_each_safe(item, temp, &adev->stream_ListHead) {
             ptmp = (struct stream_infos *)item;
-            //AM_LOGI(" item:%p ptmp:%p  lNode:%p pStream:%p", item, ptmp, &ptmp->lNode, ptmp->pStream);
-
-            nodeIndex++;
-            struct aml_stream_out *pOutStream = (struct aml_stream_out *)ptmp->pStream;
-            if (_is_stream_raw_format(pOutStream))
-                break;
-        }
-
-        //AM_LOGI(" ptmp:%p  pStream:%p, amlStream:%p, streamCount:%u nodeIndex:%u",
-        //    ptmp, ptmp->pStream, amlStream, adev->streamCount, nodeIndex);
-        if (amlStream == ptmp->pStream) {
-            //the first raw node is this stream,
-            //the policy is the first coming stream has the high priority to write.
-            policyValue = AML_WRITE_POLICY_APPROVAL;
-        } else {
-            policyValue = AML_WRITE_POLICY_REJECTION;
+            amlStream = (struct aml_stream_out *)ptmp->pStream;
+            if (amlStream->spdifout_handle ||
+                amlStream->spdifout2_handle ) {
+                return amlStream;
+            }
         }
     }
+    return NULL;
+}
 
+/*
+ *@brief aml_stream_raw2pcm_write_check
+ *
+ * input parameters
+ *     stream: audio_stream_out handle
+ * function:
+ *    check if the stream need to switch to pcm output
+ *    if need to switch to pcm output, close the passthrough
+ *    spdifout handle and reset the submix.
+ */
+void aml_stream_raw2pcm_write_check(struct aml_stream_out *amlStream)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *)amlStream->dev;
+    if (_is_stream_raw_format(amlStream) && amlStream->volume_l) {
+        struct aml_stream_out *passthrough_stream = aml_get_passthrough_stream();
+        if (passthrough_stream && passthrough_stream != amlStream) {
+            //ALOGI("passthrough_stream->stream_status %d",passthrough_stream->stream_status);
+            if (passthrough_stream->stream_status == STREAM_STANDBY ||
+                passthrough_stream->offload_mute) {
+                ALOGD("passthrough_stream %p release spdif resource", passthrough_stream);
+                if (passthrough_stream->spdifout_handle != NULL ||
+                    passthrough_stream->spdifout2_handle ) {
+                    if (passthrough_stream->spdifout_handle != NULL) {
+                        pthread_mutex_lock(&adev->alsa_pcm_lock);
+                        aml_audio_spdifout_close(passthrough_stream->spdifout_handle);
+                        pthread_mutex_unlock(&adev->alsa_pcm_lock);
+                        passthrough_stream->spdifout_handle = NULL;
+                    }
+                    if (passthrough_stream->spdifout2_handle != NULL) {
+                        pthread_mutex_lock(&adev->alsa_pcm_lock);
+                        aml_audio_spdifout_close(passthrough_stream->spdifout2_handle);
+                        pthread_mutex_unlock(&adev->alsa_pcm_lock);
+                        passthrough_stream->spdifout2_handle = NULL;
+                    }
+                }
+            } else {
+              ALOGD("passthrough_stream %p is on focus status %d offload_mute %d",
+                passthrough_stream, passthrough_stream->stream_status, passthrough_stream->offload_mute);
+            }
+        }
+    }
+}
+
+/*
+ *@brief aml_check_spdif_write_policy
+ *
+ * input parameters
+ *     stream: audio_stream_out handle
+ * function:
+ *    check if the stream need to passthrough
+ *    policy:
+ *    1.if only one raw stream,approve
+ *    2.if offload_mute true,reject
+ *    3. first-Come, first-served
+ */
+int aml_check_spdif_write_policy(struct aml_stream_out *amlStream)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *)amlStream->dev;
+    aml_write_policy_type_t policyValue = AML_WRITE_POLICY_INVALID;
+
+    bool passthrough_one = (aml_get_num_of_passthrough_stream() == 1);
+    bool raw_one = (aml_get_num_of_raw_stream() == 1);
+    /*only one raw stream*/
+    if (passthrough_one && raw_one) {
+        policyValue = AML_WRITE_POLICY_APPROVAL;
+    } else {
+        /*offload mute do not need passthrough*/
+        if (amlStream->offload_mute) {
+            policyValue = AML_WRITE_POLICY_REJECTION;
+        } else {
+            /*First-Come, First-Served*/
+            if (!aml_get_passthrough_stream()) {
+                policyValue = AML_WRITE_POLICY_APPROVAL;
+            } else if (amlStream->spdifout_handle ||
+                       amlStream->spdifout2_handle) {
+                policyValue = AML_WRITE_POLICY_APPROVAL;
+            } else {
+                policyValue = AML_WRITE_POLICY_REJECTION;
+            }
+        }
+    }
     return policyValue;
 }
 

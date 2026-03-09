@@ -692,6 +692,7 @@ void get_sink_format(struct audio_stream_out *stream)
     if (adev->sink_format != sink_audio_format ||
         adev->optical_format != optical_audio_format) {
         adev->sink_format_changed = true;
+        aml_out->sink_format_changed = true;
         if (eDolbyMS12Lib == adev->dolby_lib_type) {
             b_reset_encoder = 1;
         }
@@ -699,6 +700,8 @@ void get_sink_format(struct audio_stream_out *stream)
     adev->sink_format = sink_audio_format;
     adev->optical_format = optical_audio_format;
     adev->sink_max_channels = get_sink_format_max_channels(adev, adev->sink_format);
+    aml_out->last_optical_format = adev->optical_format;
+    aml_out->last_sink_format = adev->sink_format;
 
     /* set the dual output format flag */
     if (adev->sink_format != adev->optical_format) {

@@ -3084,6 +3084,10 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
 
     netflix_stream_apply_attenuation(out, (void *)buffer, bytes);
 
+    if (aml_is_audio_samesource_enable()) {
+        aml_stream_raw2pcm_write_check(out);
+    }
+
     if (audioBuffer) {
         buffer = audioBuffer->pData;
         bytes = audioBuffer->size;

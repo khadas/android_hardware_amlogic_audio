@@ -677,6 +677,9 @@ static ssize_t dtv_audio_package_write(struct package *p_package,
         stream_out->restore_dolby_lib_type = true;
         ALOGI("bypass ms12 change dolby dcv lib type");
     }
+    if (dtv_audio_info->playback_mode == CACHE_MODE) {
+        goto free_package;
+    }
     if (aml_dev->debug_flag) {
         ALOGD("AD pid %d fade %d  pan %d mixing_level %d advol %d package_pts %"PRIx64" package_ad_pts %"PRIx64"",
             dtv_audio_info->ad_pid,  dtv_audio_info->ad_fade, dtv_audio_info->ad_pan,dtv_audio_info->mixing_level, dtv_audio_info->advol_level,p_package->pts,p_package->ad_pts);
@@ -1320,6 +1323,11 @@ void update_dtv_audio_decoder_runtime_params(struct aml_stream_out *aml_out, aml
     float dtv_vol = dtv_audio_info->volume * dtv_audio_info->source_gain;
     if (aml_out->volume_l != dtv_vol) {
         AM_LOGI("aml_out->volume_l %f dtv_audio_info->volume %f ", aml_out->volume_l, dtv_audio_info->volume);
+        /*when multi passthrough stream switch ,need to update sink format to reset output*/
+        if (is_dolby_ddp_support_compression_format(aml_out->hal_internal_format) &&
+            aml_out->offload_mute && dtv_vol) {
+            get_sink_format(&aml_out->stream);
+        }
         aml_out->stream.set_volume(&aml_out->stream, dtv_vol, dtv_vol);
     }
 }
@@ -1547,6 +1555,12 @@ void *audio_dtv_patch_output_threadloop(void *data)
             usleep(1000);
             continue;
         }
+        /*when switch to cache mode ,set the stream out status to standby*/
+        if (dtv_audio_info->playback_mode == CACHE_MODE &&
+            aml_out->stream_status != STREAM_STANDBY) {
+            aml_out->stream_status = STREAM_STANDBY;
+        }
+
         pthread_mutex_lock(&instance->mutex);
         struct package *p_package = NULL;
         p_package = dtv_package_get(list);

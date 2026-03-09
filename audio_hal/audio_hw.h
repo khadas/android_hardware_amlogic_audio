@@ -911,8 +911,16 @@ struct aml_stream_out {
     aml_audio_resample_t *resample_handle;
     void * mpegh_uimanager_handle;
     /*spdif output related info start*/
+
+   /*
+    *sink_format_changed, last_optical_format, last_sink_format
+    * need to marked under stream out to avoid multistream affect
+    */
     audio_format_t optical_format;
+    audio_format_t last_optical_format;
     audio_format_t sink_format;
+    audio_format_t last_sink_format;
+    bool sink_format_changed;
     //audio_format_t spdif_audio_format;
     void *spdifout_handle;
     //audio_format_t spdif2_audio_format;

@@ -125,7 +125,7 @@ ssize_t aml_audio_digital_output(struct audio_stream_out *stream, void **spdifou
     //current stream not write spdif alsa, if there had active raw stream.
     ret = aml_check_spdif_write_policy(aml_out);
     if (ret != AML_WRITE_POLICY_APPROVAL) {
-        AM_LOGV(" aml_out:%p  format:0x%x  writePolicy:%d", aml_out, aml_out->hal_internal_format, ret);
+        AM_LOGI(" aml_out:%p  format:0x%x  writePolicy:%d", aml_out, aml_out->hal_internal_format, ret);
         return ret;
     }
 
@@ -276,17 +276,20 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
             ALOGV("used_size %d total used size %d %s() left_bytes =%d pcm len =%d raw len=%d",
                 used_size, dec_used_size, __func__, left_bytes, dec_pcm_data->data_len, dec_raw_data->data_len);
 
-            if (aml_out->optical_format != adev->optical_format || aml_out->sink_format != adev->sink_format ||
-                adev->sink_format_changed) {
-                if (aml_out->optical_format != adev->optical_format) {
-                    ALOGI("optical format change from 0x%x --> 0x%x", aml_out->optical_format, adev->optical_format);
+            if (aml_out->optical_format != aml_out->last_optical_format ||
+                aml_out->sink_format != aml_out->last_sink_format ||
+                aml_out->sink_format_changed) {
+                if (aml_out->optical_format != aml_out->last_optical_format) {
+                    ALOGI("optical format change from 0x%x --> 0x%x", aml_out->optical_format, aml_out->last_optical_format);
                 } else {
-                    ALOGI("%s", __func__);
+                   ALOGI("sink format change from 0x%x --> 0x%x", aml_out->sink_format, aml_out->last_sink_format);
+                   ALOGI("sink_format_changed %d",aml_out->sink_format_changed);
                 }
-
-                aml_out->optical_format = adev->optical_format;
-                aml_out->sink_format = adev->sink_format;
-                adev->sink_format_changed = false;
+                ALOGI("optical format 0x%x --> 0x%x sink format 0x%x --> 0x%x sink_format_changed %d",
+                    aml_out->optical_format, aml_out->last_optical_format, aml_out->sink_format, aml_out->last_sink_format);
+                aml_out->optical_format = aml_out->last_optical_format;
+                aml_out->sink_format = aml_out->last_sink_format;
+                aml_out->sink_format_changed = false;
 
                 if (aml_out->spdifout_handle != NULL) {
                     pthread_mutex_lock(&adev->alsa_pcm_lock);
@@ -335,7 +338,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 
                 if (is_tv_stream_out(aml_out)) {
                     if (aml_out->tv_param.last_sample_rate != dec_pcm_data->data_sr)
-                        adev->sink_format_changed = true;
+                        aml_out->sink_format_changed = true;
                     aml_out->tv_param.last_sample_rate = dec_pcm_data->data_sr;
                 }
                 /* For dts certification:
@@ -661,11 +664,11 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
              *
              *use optical_format for optical connected and hdmi unconnected case.
              */
-            if (!dts_pcm_direct_output && adev->optical_format != AUDIO_FORMAT_PCM_16_BIT) {
+            if (!dts_pcm_direct_output && aml_out->optical_format != AUDIO_FORMAT_PCM_16_BIT) {
                 if (aml_dec->format == AUDIO_FORMAT_E_AC3 || aml_dec->format == AUDIO_FORMAT_AC3) {
                     if (adev->dual_spdif_support) {
                         /*output raw ddp to hdmi*/
-                        if (aml_dec->format == AUDIO_FORMAT_E_AC3 && adev->sink_format == AUDIO_FORMAT_E_AC3) {
+                        if (aml_dec->format == AUDIO_FORMAT_E_AC3 && aml_out->sink_format == AUDIO_FORMAT_E_AC3) {
                             if (raw_in_data->data_len)
                                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, raw_in_data, output_flag);
                         }
@@ -674,7 +677,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         if (dec_raw_data->data_len > 0)
                             aml_audio_digital_output(stream, &aml_out->spdifout2_handle, dec_raw_data, output_flag);
                     } else {
-                        if (aml_dec->format == AUDIO_FORMAT_E_AC3 && adev->sink_format == AUDIO_FORMAT_AC3) {
+                        if (aml_dec->format == AUDIO_FORMAT_E_AC3 && aml_out->sink_format == AUDIO_FORMAT_AC3) {
                             /* DDP transcode to DD data for spdif or DD support only output */
                             if (dec_raw_data->data_len)
                                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_raw_data, output_flag);
@@ -685,8 +688,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     }
                 } else if (dec_raw_data->data_format == AUDIO_FORMAT_IEC61937 &&
                     (dec_raw_data->sub_format == AUDIO_FORMAT_MAT || dec_raw_data->sub_format == AUDIO_FORMAT_DOLBY_TRUEHD)) {
-                    bool support_mat = adev->sink_format == AUDIO_FORMAT_MAT;
-                    bool support_truehd = (adev->sink_format == AUDIO_FORMAT_MAT) || (adev->sink_format == AUDIO_FORMAT_DOLBY_TRUEHD);
+                    bool support_mat = aml_out->sink_format == AUDIO_FORMAT_MAT;
+                    bool support_truehd = (aml_out->sink_format == AUDIO_FORMAT_MAT) || (aml_out->sink_format == AUDIO_FORMAT_DOLBY_TRUEHD);
                     /*only output mat/truehd when sink device supporting*/
                     if (dec_raw_data->sub_format == AUDIO_FORMAT_MAT && support_mat) {
                         aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_raw_data, output_flag);
@@ -752,7 +755,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 tmp_pcm_data.data_sr = pcmDataFormat.sampleRate;
 
                 /*write pcm data to optical port.*/
-                switch (adev->optical_format) {
+                switch (aml_out->optical_format) {
                 case AUDIO_FORMAT_PCM_16_BIT:
                 case AUDIO_FORMAT_PCM_32_BIT:
                     output_flag = AML_AUDIO_FLAG_PCM_TO_SPDIF1;
@@ -764,7 +767,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 
                 if (is_earc_connected(adev) || is_arc_connected(adev)) {
                     /*write pcm/raw data to arc/earc or hdmitx.*/
-                    switch (adev->sink_format) {
+                    switch (aml_out->sink_format) {
                     case AUDIO_FORMAT_PCM_16_BIT:
                     case AUDIO_FORMAT_PCM_32_BIT:
                         //write pcm data to arc/earc or hdmitx.
@@ -923,7 +926,8 @@ static void ddp_decoder_config_prepare(struct audio_stream_out *stream, aml_dcv_
     }
 #endif
     /*passthrough raw output priority level higher than ad output*/
-    if (adev->sink_format != AUDIO_FORMAT_PCM_16_BIT &&  adev->sink_format != AUDIO_FORMAT_PCM_32_BIT) {
+    if (aml_out->last_sink_format != AUDIO_FORMAT_PCM_16_BIT &&
+        aml_out->last_sink_format != AUDIO_FORMAT_PCM_32_BIT) {
         ddp_config->decoding_mode = DDP_DECODE_MODE_SINGLE;
     }
 
