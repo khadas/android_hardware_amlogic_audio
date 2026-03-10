@@ -685,7 +685,7 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
         }
     }
     /* The code logic isn't used now. Comment them first and will optimize it in future. */
-    if (adev->dev2mix_patch) {
+    if (adev->dev2mix_patch && !is_bootvideo_running()) {
         aml_data_write_for_dev_to_mix(stream, buffer, bytes);
         if (aml_out->is_tv_platform == 1) {
            memset(adev->tmp_buffer_8ch, 0, (*output_buffer_bytes));

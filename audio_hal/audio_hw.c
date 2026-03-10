@@ -4963,10 +4963,13 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
             sprintf(parm, "-drc %d -dap_drc %d",  adev->ms12.drc, adev->ms12.dap_drc);
             ALOGI("Amlogic_HAL - %s: set drc is line mode", __FUNCTION__);
         }
+        //because this function will effect the sound immediately,
+#if 0
         pthread_mutex_lock(&adev->lock);
         if (strlen(parm) > 0)
             aml_ms12_update_runtime_params(&(adev->ms12), parm);
         pthread_mutex_unlock(&adev->lock);
+#endif
         goto exit;
     }
 
@@ -4978,10 +4981,13 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         ALOGI("Amlogic_HAL - %s: set drc boost value is %d", __FUNCTION__, drc_boost_value);
         char parm[32] = "";
         sprintf(parm, "-bs %d -b %d",  adev->ms12.bs, adev->ms12.b);
+        //because this function will effect the sound immediately,
+#if 0
         pthread_mutex_lock(&adev->lock);
         if (strlen(parm) > 0)
             aml_ms12_update_runtime_params(&(adev->ms12), parm);
         pthread_mutex_unlock(&adev->lock);
+#endif
         goto exit;
     }
 
@@ -4993,10 +4999,13 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         ALOGI("Amlogic_HAL - %s: set drc cut value is %d", __FUNCTION__, drc_cut_value);
         char parm[32] = "";
         sprintf(parm, "-cs %d -c %d", adev->ms12.cs, adev->ms12.c);
+        //because this function will effect the sound immediately,
+#if 0
         pthread_mutex_lock(&adev->lock);
         if (strlen(parm) > 0)
             aml_ms12_update_runtime_params(&(adev->ms12), parm);
         pthread_mutex_unlock(&adev->lock);
+#endif
         goto exit;
     }
 
