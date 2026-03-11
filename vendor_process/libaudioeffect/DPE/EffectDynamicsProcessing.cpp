@@ -694,10 +694,10 @@ int DP_process(effect_handle_t self, audio_buffer_t *inBuffer,
         }
 
         if (outBuffer->frameCount < dpe_frameCount && pContext->left_process_bytes <= 0) {
-          ALOGD("DP_process() dpe_frameCount %d, outBuffer frameCount %d, "
-                "left_process_bytes %d",
-                dpe_frameCount, outBuffer->frameCount,
-                pContext->left_process_bytes);
+         // ALOGD("DP_process() dpe_frameCount %d, outBuffer frameCount %d, "
+         //       "left_process_bytes %d",
+         //       dpe_frameCount, outBuffer->frameCount,
+         //       pContext->left_process_bytes);
           int tmp_byte = dpe_frameCount * sizeof(int32_t) * channelCount -
                          outBuffer->frameCount * sizeof(int32_t) * channelCount;
           memmove((int8_t *)out + tmp_byte, out,

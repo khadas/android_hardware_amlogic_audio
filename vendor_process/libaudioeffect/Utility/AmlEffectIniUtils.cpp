@@ -255,7 +255,25 @@ int parse_default_effect_setting(struct aq_default_setting_t *pdata) {
     char file_name[128] = {0};
     int result = get_ini_value_from_model_file(file_name, 128, AUDIO_EFFECT_TAG);
     if (result < 0) {
-        ALOGE("%s: Error, No matched tag:%s", __func__, AUDIO_EFFECT_TAG);
+        /* default: standard */
+        pdata->sound_mode_default = 1;
+        /* default: AVL Disable */
+        pdata->avl_enable = 0;
+        pdata->avl_volume_level_default = 0;
+        pdata->avl_limiter_post_gain = 0;
+        /* default: Auto */
+        pdata->digital_format_default = 1;
+        pdata->speaker_delay_default = 0;
+        pdata->dmx_mode_default = 0;
+        pdata->dialog_mode_default = 0;
+        /* default media volume: 20 */
+        pdata->media_volume_default = 20;
+        pdata->system_volume_default = 20;
+        /* default basic processing: enable */
+        pdata->basic_processing_default = 1;
+        /* default dual effect mode: auto */
+        pdata->dual_effect_mode_default = 0;
+        ALOGW("%s: Warning, No matched tag: %s, using default values", __func__, AUDIO_EFFECT_TAG);
         return result;
     }
 
@@ -267,7 +285,8 @@ int parse_default_effect_setting(struct aq_default_setting_t *pdata) {
         goto error;
     }
 
-    ini_value = pIniParser->GetString("SoundMode", "sound_mode_default", "0");
+    /* 1:standard, 2:music, 3:news, 4:movie, 5:game, 6:night, 7:custom */
+    ini_value = pIniParser->GetString("SoundMode", "sound_mode_default", "1");
     ALOGD("%s: sound_mode_default -> %s", __FUNCTION__, ini_value);
     pdata->sound_mode_default = atoi(ini_value);
 
@@ -276,14 +295,15 @@ int parse_default_effect_setting(struct aq_default_setting_t *pdata) {
     pdata->avl_enable = atoi(ini_value);
 
     ini_value = pIniParser->GetString("AVL", "avl_volume_level_default", "0");
-    ALOGD("%s: avl_enable -> %s", __FUNCTION__, ini_value);
+    ALOGD("%s: avl_volume_level_default -> %s", __FUNCTION__, ini_value);
     pdata->avl_volume_level_default = atoi(ini_value);
 
     ini_value = pIniParser->GetString("AVL", "avl_limiter_post_gain", "0");
-    ALOGD("%s: avl_enable -> %s", __FUNCTION__, ini_value);
+    ALOGD("%s: avl_limiter_post_gain -> %s", __FUNCTION__, ini_value);
     pdata->avl_limiter_post_gain = atoi(ini_value);
 
-    ini_value = pIniParser->GetString("DigitalOutput", "digital_format_default", "0");
+    /* 0: None, 1: Auto, 3: Passthrough */
+    ini_value = pIniParser->GetString("DigitalOutput", "digital_format_default", "1");
     ALOGD("%s: digital_format_default -> %s", __FUNCTION__, ini_value);
     pdata->digital_format_default = atoi(ini_value);
 
@@ -291,19 +311,22 @@ int parse_default_effect_setting(struct aq_default_setting_t *pdata) {
     ALOGD("%s: speaker_delay_default -> %s", __FUNCTION__, ini_value);
     pdata->speaker_delay_default = atoi(ini_value);
 
+    /* 0: surround, 1:stereo */
     ini_value = pIniParser->GetString("DownmixMode", "dmx_mode_default", "0");
     ALOGD("%s: dmx_mode_default -> %s", __FUNCTION__, ini_value);
     pdata->dmx_mode_default = atoi(ini_value);
 
+    /* 0: off, 1: low, 2: medium, 3: highest */
     ini_value = pIniParser->GetString("DialogEnhancer", "dialog_mode_default", "0");
     ALOGD("%s: dialog_mode_default -> %s", __FUNCTION__, ini_value);
     pdata->dialog_mode_default = atoi(ini_value);
 
-    ini_value = pIniParser->GetString("SystemVolume", "media_volume_default", "10");
+    /* range: [0, 100] */
+    ini_value = pIniParser->GetString("SystemVolume", "media_volume_default", "20");
     ALOGD("%s: media_volume_default -> %s", __FUNCTION__, ini_value);
     pdata->media_volume_default = atoi(ini_value);
-
-    ini_value = pIniParser->GetString("SystemVolume", "system_volume_default", "10");
+    /* range: [0, 100] */
+    ini_value = pIniParser->GetString("SystemVolume", "system_volume_default", "20");
     ALOGD("%s: system_volume_default -> %s", __FUNCTION__, ini_value);
     pdata->system_volume_default = atoi(ini_value);
 
@@ -311,6 +334,7 @@ int parse_default_effect_setting(struct aq_default_setting_t *pdata) {
     ALOGD("%s: basic processing -> %s", __FUNCTION__, ini_value);
     pdata->basic_processing_default = atoi(ini_value);
 
+    /* 0: auto, 1: dts, 2: dolby, 3: off */
     ini_value = pIniParser->GetString("DualEffectMode", "mode", "0");
     ALOGD("%s: dual effect mode -> %s", __FUNCTION__, ini_value);
     pdata->dual_effect_mode_default = atoi(ini_value);

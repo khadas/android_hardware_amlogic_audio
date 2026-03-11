@@ -476,7 +476,7 @@ int32_t AmlPostEffect::vxProcess(audio_buffer_t* inBuf, audio_buffer_t* outBuf, 
 
         if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
             char filePathName[256] = {0};
-            snprintf(filePathName, 256, "/data/vendor/audiohal/pre_remap_%dch.raw", src_channel_num);
+            snprintf(filePathName, 256, "/data/vendor/audiohal/pre_remap_%zuch.raw", src_channel_num);
             aml_dump_audio_bitstreams(filePathName, inBuf->raw, inBuf->frameCount * sourceBufferInf->frameSize);
         }
 
@@ -492,7 +492,7 @@ int32_t AmlPostEffect::vxProcess(audio_buffer_t* inBuf, audio_buffer_t* outBuf, 
 
         if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
             char filePathName[256] = {0};
-            snprintf(filePathName, 256, "/data/vendor/audiohal/after_remap_%dch.raw", dst_channel_num);
+            snprintf(filePathName, 256, "/data/vendor/audiohal/after_remap_%zuch.raw", dst_channel_num);
             aml_dump_audio_bitstreams(filePathName, mProcessingBuffer, required_buffer_size);
         }
 

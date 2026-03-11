@@ -498,7 +498,7 @@ int aml_audio_post_process(struct aml_native_postprocess *native_postprocess,
     }
 
     if (sourceBufferInfo->format != AUDIO_FORMAT_PCM_32_BIT) {
-        ALOGE("%s() unsupport format:%x return!",__func__, frame_count);
+        ALOGE("%s() unsupport format:%x return!", __func__, sourceBufferInfo->format);
         return frame_count;
     }
 
@@ -588,7 +588,7 @@ int aml_audio_post_process(struct aml_native_postprocess *native_postprocess,
 
         ret = effect->process(&in_buf, &out_buf, &basicInBufferInfo);
         if (ret < 0 || out_buf.frameCount != frame_count) {
-            ALOGE("postprocess failed! ret:%d inFrames:%d outFrames:%d", ret, frame_count, out_buf.frameCount);
+            ALOGE("postprocess failed! ret:%d inFrames:%zu outFrames:%zu", ret, frame_count, out_buf.frameCount);
         }
 
 #if ENABLE_ALL_EFFECTS_DUMP
@@ -626,7 +626,7 @@ int aml_audio_post_process(struct aml_native_postprocess *native_postprocess,
 
         ret = hpeqEffect->process(&in_buf, &out_buf, &basicInBufferInfo);
         if (ret < 0 || out_buf.frameCount != frame_count) {
-            ALOGE("Hpeq::process() failed! ret:%d inFrames:%d outFrames:%d", ret, frame_count, out_buf.frameCount);
+            ALOGE("Hpeq::process() failed! ret:%d inFrames:%zu outFrames:%zu", ret, frame_count, out_buf.frameCount);
         }
     }
 

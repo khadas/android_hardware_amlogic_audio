@@ -40,6 +40,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <inttypes.h>
 
 #include "ARM32DBXEffect.h"
 #include "IniParser.h"
@@ -455,7 +456,7 @@ int DBX_init(DBXContext *pContext) {
             break;
     }
     U32 MACMatch2 = pContext->gDBXapi.pDBXVerifyMAC(pContext->pdbx_decinfo, licensedMACs);
-    ALOGI("%s():DeviceMAC = %llx,MACMatch2 = %x\n", __func__, DeviceMAC, MACMatch2);
+    ALOGI("%s():DeviceMAC = %" PRIu64 ",MACMatch2 = %x\n", __func__, DeviceMAC, MACMatch2);
     pContext->DBX_process_inBuffer = (I32 *)malloc(DBX_PROCESS_BUF_SIZE);
     pContext->DBX_process_outBuffer = (I32 *)malloc(DBX_PROCESS_BUF_SIZE);
     if (pContext->DBX_process_inBuffer == NULL || pContext->DBX_process_outBuffer == NULL) {

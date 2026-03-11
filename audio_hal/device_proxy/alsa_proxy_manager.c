@@ -304,7 +304,7 @@ static int aml_proxy_process_write(struct aml_device_proxy *aml_proxy, const voi
     data_lane_num = sink_ch / src_ch;
     to_write_bytes = bytes * data_lane_num;
     if (aml_proxy->buffer_size < to_write_bytes) {
-        ALOGD("%s(), realloc %d, former size: %d", __func__, to_write_bytes, aml_proxy->buffer_size);
+        ALOGD("%s(), realloc %d, former size: %zu", __func__, to_write_bytes, aml_proxy->buffer_size);
         ret = aml_audio_check_and_realloc(&aml_proxy->buffer, &aml_proxy->buffer_size, to_write_bytes);
         if (ret) {
             ALOGE("%s(), no memory", __func__);
