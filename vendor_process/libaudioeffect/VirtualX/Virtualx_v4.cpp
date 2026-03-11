@@ -3577,12 +3577,6 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
                 if (paramIndex == VIRTUALX_PARAM_ENABLE || paramIndex == VIRTUALX_EFFECT_ENABLE) {
                     setParamsToHal(String8("Effect_enable=VX_OFF"));
                 }
-
-                int inmode = 0; //inmode: 0 -- channelMask: AML_DTS_CHANNEL_MASK_2_0
-                ret = (pContext->gVirtualxapi.vx_v4_set_inmode)(pContext->vxInst, inmode);
-                pContext->effect_ch_in = 2;
-                pContext->effect_chmask_in = AML_DTS_CHANNEL_MASK_2_0;
-                Virtualx_reset(pContext);
             }
 
             start_pcm_fade_in(&pContext->fadeInIns, PCM_FADE_MUTE_COUNT, PCM_FADE_FRAME_LENGTH);

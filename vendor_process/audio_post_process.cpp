@@ -527,11 +527,17 @@ int aml_audio_post_process(struct aml_native_postprocess *native_postprocess,
 
     AmlPostEffect *virtualXEffect = (AmlPostEffect *)native_postprocess->mVirtualxEffect;
     if (virtualXEffect) {
-        virtualXEffect->updateInputChannelMask();
+        if (native_postprocess->effect_ctrl.vx_switch) {
+            virtualXEffect->updateInputChannelMask();
+            native_postprocess->effect_ctrl.vx_switch = false;
+        }
         if (!byPassVirtualx_l(native_postprocess)) {
             //Only do vx processing for multi-channel output from DCA in none-ms12 render path
             //Basic processing called after mixing
             uint32_t dcaChannels = virtualXEffect->getDtsDcaChannels();
+            if (dcaChannels != virtualXEffect->getInChNum()) {
+                virtualXEffect->updateInputChannelMask();
+            }
             if (dcaChannels > 2/*ch*/ && sourceBufferInfo->sourceType == AUDIO_SOURCE_DTS) {
                 //ALOGD("From DTS: DCA channel:%d sourceChannel:%d", virtualXEffect->getDtsDcaChannels(), sourceBufferInfo->channels);
                 audio_VX_post_process(native_postprocess, in_buffer, frame_count, sourceBufferInfo, outBufferInfo);

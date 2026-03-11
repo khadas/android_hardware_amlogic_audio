@@ -1145,10 +1145,12 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
             adev->is_ui_force_dap_disable = true;
         } else if (strncmp(value, "VX_ON", 5) == 0) {
             adev->effect_ctrl.vx_enable = 1;
+            adev->effect_ctrl.vx_switch = true;
             if (adev->native_postprocess.libvx_running)
                 dca_set_out_ch_internal(0);
         } else if (strncmp(value, "VX_OFF", 6) == 0) {
             adev->effect_ctrl.vx_enable = 0;
+            adev->effect_ctrl.vx_switch = true;
             dca_set_out_ch_internal(2);
         }
 

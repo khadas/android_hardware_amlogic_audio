@@ -9451,6 +9451,12 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     /*set audio hal process bitwidth*/
     adev_config_process_bitwidth(adev);
 
+    if (adev->useAudioMixer) {
+        void *process = &adev->native_postprocess;
+        subMixingSetAudioPostprocess(adev, &process);
+        ALOGI("%s, add audio postprocess: %p", __func__, process);
+    }
+
     //this init is simple,no need check return value.
     aml_init_stream_manager(adev);
 

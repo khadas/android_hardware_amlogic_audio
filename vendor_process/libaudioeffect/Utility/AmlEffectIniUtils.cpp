@@ -53,7 +53,7 @@
 //tag layer: default ini value for specified Tag
 #define AUDIO_EFFECT_TAG            "AMLOGIC_AUDIO_EFFECT_INI_PATH"
 #define AUDIO_EFFECT_DEFAULT_PATH   "/mnt/vendor/odm_ext/etc/tvconfig/audio/AUDIO_EFFECT.ini"
-#define AUDIO_EFFECT_SOC_TAG        "AMLOGIC_SOC_INI_PATH" 
+#define AUDIO_EFFECT_SOC_TAG        "AMLOGIC_SOC_INI_PATH"
 #define AMLOGIC_SOC_INI_PATH        "/mnt/vendor/odm_ext/etc/tvconfig/audio/AMLOGIC_SOC.ini"
 #define EXT_AMP_INI_PATH_TAG        "EXT_AMP_INI_PATH"
 #define EXT_AMP_INI_PATH            "/mnt/vendor/odm_ext/etc/tvconfig/audio/EXT_AMP.ini"
@@ -103,7 +103,7 @@ int get_model_name(char *model_name, int size)
         strncpy(model_name, gModelName.c_str(), gModelName.size());
         ALOGI("%s: Model Name from unify_key -> %s", __FUNCTION__, model_name);
         return 0;
-    } 
+    }
 
     char node[PROPERTY_VALUE_MAX] = {0};
     ret = property_get("vendor.tv.model_name", node, NULL);
@@ -224,7 +224,7 @@ int get_ini_value_from_model_file(char *ini_value, int size, const char *tag) {
             tag_value = pIniParser->GetString(model_name, tag, AUDIO_EFFECT_DEFAULT_PATH);
             ALOGW("%s: Warning, Not find matched tag:%s in model file P1, using default:%s", __func__, tag, tag_value);
          }
-        
+
     } else if (file_type == MODEL_FILE_PRI_P2) {
         if (strcmp(tag, AUDIO_EFFECT_TAG) == 0) {
             tag_value = pIniParser->GetString(MODEL_AUDIO_SECTION, tag, AUDIO_EFFECT_DEFAULT_PATH);
