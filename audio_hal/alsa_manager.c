@@ -791,7 +791,7 @@ size_t aml_alsa_input_read(struct audio_stream_in *stream,
             int ret_bytes = pcm_frames_to_bytes(pcm_handle, ret);
 
             if (get_debug_value(AML_DUMP_AUDIOHAL_IN) && pcm_handle != NULL) {
-                aml_dump_audio_bitstreams("/data/vendor/audiohal/alsa_read.raw", (char *)buffer + read_bytes, ret_bytes);
+                aml_dump_audio_bitstreams("/data/vendor/audiohal/alsa_read_original.raw", (char *)buffer + read_bytes, ret_bytes);
             }
 
             nodata_count = 0;

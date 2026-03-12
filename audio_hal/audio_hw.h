@@ -1103,6 +1103,8 @@ struct aml_stream_in {
     void* adjust_ch_buf;
     unsigned int adjust_ch_size;
     bool adjust_ch;
+    /* PLC(Packet Loss Concealment) structure*/
+    struct aml_bt_plc *bt_plc;
 };
 typedef  int (*do_standby_func)(struct aml_stream_out *out);
 typedef  int (*do_startup_func)(struct aml_stream_out *out);

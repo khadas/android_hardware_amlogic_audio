@@ -143,6 +143,8 @@ cc_library_shared {
         "pid_controller/pid_controller.c",
         "aml_audio_ease.c",
         "aml_audio_limiter.c",
+        "aml_bt_plc/aml_bt_plc_wrapper.c",
+        "aml_bt_plc/plc_interface.c",
     ],
 
     shared_libs: [
@@ -181,6 +183,7 @@ cc_library_headers {
         "ini/include",
         "pid_controller/include",
         "mpegh_iec/include",
+        "aml_bt_plc/include",
     ],
 }
 

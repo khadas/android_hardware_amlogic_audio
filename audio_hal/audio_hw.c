@@ -109,6 +109,7 @@
 #include "audio_mpegh.h"
 #include "atv_tuner_hal_audio_wrapper.h"
 #include "aml_audio_limiter.h"
+#include "aml_bt_plc/include/aml_bt_plc_wrapper.h"
 
 #define ENABLE_NANO_NEW_PATH 1
 #if ENABLE_NANO_NEW_PATH
@@ -2800,7 +2801,8 @@ static ssize_t in_read_from_hw(struct audio_stream_in *stream, void* buffer, siz
     struct aml_stream_in *in = (struct aml_stream_in *)stream;
     struct aml_audio_device *adev = in->dev;
     int channel_count = audio_channel_count_from_in_mask(in->hal_channel_mask);
-    size_t in_frames = bytes / audio_stream_in_frame_size(&in->stream);
+    size_t frame_size = audio_stream_in_frame_size(&in->stream);
+    size_t in_frames = bytes / frame_size;
     size_t cur_in_bytes, cur_in_frames;
     void* read_buf = buffer;
     void* out_buf = buffer;
@@ -2861,6 +2863,13 @@ static ssize_t in_read_from_hw(struct audio_stream_in *stream, void* buffer, siz
             if (ret < 0)
                 goto exit;
             in->standby = 0;
+            if ((in->device & AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET) && (in->config.format == PCM_FORMAT_S16_LE)) {
+                in->bt_plc = aml_audio_calloc(1, sizeof(struct aml_bt_plc));
+                if (!in->bt_plc)
+                    AM_LOGE("malloc bt_plc buffer failed, size:%d", sizeof(struct aml_bt_plc));
+                else
+                    plc_bt_init(in->bt_plc, bytes, in->config.channels / channel_count);
+            }
         }
     }
 
@@ -2915,6 +2924,10 @@ static ssize_t in_read_from_hw(struct audio_stream_in *stream, void* buffer, siz
             }
             if (ret < 0)
                 goto exit;
+
+            if ((in->device & AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET) && in->bt_plc)
+                plc_process(in->bt_plc, read_buf, read_bytes, frame_size);
+
             //DoDumpData(buffer, bytes, CC_DUMP_SRC_TYPE_INPUT);
             if (in->adjust_ch && (ret >= 0))
                 adjust_ch_process(in, channel_count, read_buf, out_buf, read_bytes);
@@ -5954,6 +5967,12 @@ void adev_close_input_stream(struct audio_hw_device *dev,
     if (in->adjust_ch_buf) {
         aml_audio_free(in->adjust_ch_buf);
         in->adjust_ch_buf = NULL;
+    }
+
+    if ((in->device & AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET) && in->bt_plc) {
+        plc_bt_deinit(in->bt_plc);
+        aml_audio_free(in->bt_plc);
+        in->bt_plc = NULL;
     }
 
     pthread_mutex_lock (&in->lock);
