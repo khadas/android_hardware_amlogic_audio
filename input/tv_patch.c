@@ -516,10 +516,7 @@ void *audio_patch_input_threadloop(void *data)
                     || patch->param_config.spdif_fmt_hw == MAT
                     || patch->param_config.spdif_fmt_hw == DTSHD_MA)) {
             period_mul = 4;
-            if (!(in->device & AUDIO_DEVICE_IN_HDMI_ARC))
-                in->tv_param.read_mul_factor = EAC3_MULTIPLIER;
-            else
-                in->tv_param.read_mul_factor = HBR_MULTIPLIER;
+            in->tv_param.read_mul_factor = HBR_MULTIPLIER;
         } else if (patch->aformat == AUDIO_FORMAT_E_AC3) {
             period_mul = 1;
             in->tv_param.read_mul_factor = EAC3_MULTIPLIER;
