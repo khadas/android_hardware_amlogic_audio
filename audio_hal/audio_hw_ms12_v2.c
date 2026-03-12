@@ -2171,6 +2171,7 @@ MAIN_INPUT:
                 /*set the dolby ms12 debug level*/
                 dolby_ms12_enable_debug();
                 char *frame_addr = (char *)main_frame_buffer;
+                aml_audio_trace_int("main_process", 1);
 
                 do {
                     left_size = main_frame_size - n_bytes_decoder_consumed;
@@ -2219,12 +2220,14 @@ MAIN_INPUT:
                      * for pcm case we don't need check the available buf size, ms12 will allocate new one
                      */
                     if ((max_size - main_avail) >= write_size || audio_is_linear_pcm(ms12_hal_format)) {
+                        aml_audio_trace_int("aml_ms12_main_decoder_write", 1);
                         dolby_ms12_input_bytes = aml_ms12_main_decoder_write(
                                                             ms12
                                                             , ms12_dec
                                                             , (frame_addr + n_bytes_decoder_consumed)
                                                             , write_size
                                                             , &ms12_pcminfo);
+                        aml_audio_trace_int("aml_ms12_main_decoder_write", 0);
                         if (dolby_ms12_input_bytes < 0) {
                             *use_size = bytes;
                             goto exit;
@@ -2264,6 +2267,7 @@ MAIN_INPUT:
 
                 }
                 while (aml_out->stream_status != STREAM_STANDBY && (n_bytes_decoder_consumed < main_frame_size))  ;
+                aml_audio_trace_int("main_process", 0);
             }
 
             if (n_bytes_decoder_consumed > 0) {
@@ -3472,7 +3476,12 @@ int mat_bypass_process(struct audio_stream_out *stream, void *buffer, size_t byt
              * if the alsa(use the spdif sound card) out handle is invalid, initialize it immediately.
              */
             if (bitstream_out->spdifout_handle == NULL) {
-                spdif_config.audio_format = aml_out->hal_internal_format;;
+                /*hdmi in  data format is IEC*/
+                if (aml_out->is_tv_src_stream) {
+                    spdif_config.audio_format = AUDIO_FORMAT_IEC61937;
+                } else {
+                    spdif_config.audio_format = aml_out->hal_internal_format;
+                }
                 spdif_config.sub_format = aml_out->hal_internal_format;
                 /*
                  * FIXME:
@@ -3508,7 +3517,9 @@ int mat_bypass_process(struct audio_stream_out *stream, void *buffer, size_t byt
         }
 
         /* send these IEC61937 data to alsa */
+        aml_audio_trace_int("mat_bypass_process", bytes);
         aml_audio_spdifout_process(bitstream_out->spdifout_handle, buffer, bytes);
+        aml_audio_trace_int("mat_bypass_process", 0);
         pthread_mutex_unlock(&adev->bitstream_lock);
     }
     return 0;
@@ -6177,12 +6188,12 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
 
 
     /*register bypass function*/
-    if (hal_internal_format == AUDIO_FORMAT_AC3 ||
+    if ((!aml_out->is_tv_src_stream) &&
+        (hal_internal_format == AUDIO_FORMAT_AC3 ||
         hal_internal_format == AUDIO_FORMAT_E_AC3 ||
         hal_internal_format == AUDIO_FORMAT_E_AC3_JOC ||
         hal_internal_format == AUDIO_FORMAT_DOLBY_TRUEHD ||
-        hal_internal_format == AUDIO_FORMAT_MAT) {
-
+        hal_internal_format == AUDIO_FORMAT_MAT)) {
         aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_BYPASS, ms12_bypass_callback, (void *)stream);
     }
 
@@ -7671,9 +7682,9 @@ static int ms12_decoder_volume_process(struct aml_stream_out *aml_out, Aml_MS12_
             }
         }
 
-        // About 2.1s(256*400 frames) print once stream volume information.
+        // About 10s(256*2000 frames) print once stream volume information.
         aml_out->volume_shaper.s32RunCount++;
-        if ((aml_out->volume_shaper.s32RunCount % 400) == 0) {
+        if ((aml_out->volume_shaper.s32RunCount % 2000) == 0) {
             debug_value |= 1;
         }
 

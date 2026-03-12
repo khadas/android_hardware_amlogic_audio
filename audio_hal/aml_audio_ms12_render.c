@@ -86,6 +86,12 @@ int aml_audio_ms12_process_wrapper(struct audio_stream_out *stream, const void *
         ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, write_buf, write_bytes, &data_info);
 
     } else {
+
+        /*if it is hdmi in, IEC data bypass ms12 directly*/
+        if (aml_out->is_tv_src_stream) {
+            dolby_ms12_bypass_process(stream, buffer, write_bytes);
+        }
+
         /*begin to write, clear the total write*/
         total_write = 0;
 re_write:
