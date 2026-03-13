@@ -1288,16 +1288,6 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
                 adev->ms12_out->volume_l = out->volume_l;
             }
         }
-        /*
-         * The postgain value has an impact on the Volume Modeler and the Audio Regulator:
-         * Volume Modeler: Uses the postgain value to select the appropriate frequency response curve
-         * to maintain a consistent perceived timbre at different listening levels.
-         * SP45: Postgain
-         * Sets the amount of gain that is to be applied to the signal after exiting MS12.
-         * Settings From -130 to +30 dB, in 0.0625 dB steps
-         */
-        int dap_postgain = volume2Ms12DapPostgain(out->volume_l);
-        set_ms12_dap_postgain(&adev->ms12, dap_postgain);
     }
     /* set volume for AAudio with hwmixer type */
     if (out->flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ) {
@@ -8766,18 +8756,6 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
             need_ease = true;
             /* only start volume dependent peq for speaker */
             set_volume_dependent_PEQ(&aml_dev->native_postprocess, config->gain.index);
-            if (eDolbyMS12Lib == aml_dev->dolby_lib_type) {
-                /*
-                 * The postgain value has an impact on the Volume Modeler and the Audio Regulator:
-                 * Volume Modeler: Uses the postgain value to select the appropriate frequency response curve
-                 * to maintain a consistent perceived timbre at different listening levels.
-                 * SP45: Postgain
-                 * Sets the amount of gain that is to be applied to the signal after exiting MS12.
-                 * Settings From -130 to +30 dB, in 0.0625 dB steps
-                 */
-                int dap_postgain = volume2Ms12DapPostgain(aml_dev->sink_gain[OUTPORT_SPEAKER]);
-                set_ms12_dap_postgain(&aml_dev->ms12, dap_postgain);
-            }
         } else if (outport == OUTPORT_HEADPHONE && aml_dev->last_sink_gain[outport] != aml_dev->sink_gain[outport] &&
                 (aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
                 aml_audio_device_contains(aml_dev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADSET))) {
