@@ -36,7 +36,7 @@ extern unsigned int gSys_log_level;
 #define DD_MUTE_FRAME_SIZE 1536
 #define DDP_MUTE_FRAME_SIZE 6144
 #define MAT_MUTE_FRAME_SIZE 15360
-#define BOOT_VIDEO_FIXED_VOLUME 0.1205f
+#define BOOT_VIDEO_FIXED_VOLUME             aml_get_bootvideo_volume()
 
 #define ENUM_TYPE_TO_STR_DEFAULT_STR            "INVALID_ENUM"
 #define ENUM_TYPE_TO_STR_START(prefix)                      \
@@ -360,9 +360,10 @@ inline bool aml_get_bootvideo_exit_flag(void)
      * get value of vendor.bootvideo.exit.
      * 1 stands for bootvideo exit and 0 stands for bootvideo playing.
      */
-    return property_get_bool("vendor.bootvideo.exit", true);
+    return property_get_bool(BOOT_VIDEO_FIXED_EXIT_PROPERTY, true);
 }
 
+float aml_get_bootvideo_volume();
 void aml_audio_stream_migrate_to_apu(struct aml_stream_out *aml_out);
 void aml_audio_stream_delete_migrate_flag(struct aml_stream_out *aml_out);
 void aml_audio_stream_priority_upgrade(struct aml_stream_out *aml_out, bool real_time);

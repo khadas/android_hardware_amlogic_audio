@@ -4416,7 +4416,7 @@ void aml_audio_lock_so_memory(void)
 bool is_bootvideo_running() {
     struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
     if (adev->bootvideo_running) {
-        if (property_get_int32("vendor.bootvideo.exit", 1) == 0) {
+        if (property_get_int32(BOOT_VIDEO_FIXED_EXIT_PROPERTY, 1) == 0) {
             if (adev->debug_flag) {
                 AM_LOGD("waiting for bootvideo exit...");
             }
@@ -4428,6 +4428,25 @@ bool is_bootvideo_running() {
     return adev->bootvideo_running;
 }
 
+float aml_get_bootvideo_volume() {
+    float bootVideoVolumeGain = 0.0f;
+    char buf[PROPERTY_VALUE_MAX] = {'\0'};
+    float volumeDb = 0;
+    int ret = property_get(BOOT_VIDEO_FIXED_VOLUME_PROPERTY, buf, NULL);
+    if (ret <= 0) {
+        bootVideoVolumeGain = 0.1205f; // -18.36 Db
+        return bootVideoVolumeGain;
+    }
+    sscanf(buf, "%f", &volumeDb);
+    if (volumeDb > 0) {
+        bootVideoVolumeGain =  1.0f;
+    } else if (volumeDb <= VOLUME_MIN_DB) {
+        bootVideoVolumeGain = 0.0f;
+    } else {
+        bootVideoVolumeGain = exp( volumeDb * 0.115129f); // exp( dB * ln(10) / 20 )
+    }
+    return bootVideoVolumeGain;
+}
 
 #define AML_ALSA_BUF_CALCULATE_COUNT     100
 #define AML_ALSA_BUF_CALCULATE_FACTOR    0.95f

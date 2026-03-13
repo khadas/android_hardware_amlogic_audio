@@ -24,6 +24,8 @@ extern "C" {
 #include <math.h>
 
 #define HAL_PARAM_CONNECTING_OUTPUT_DEVICE                          "hal_param_connecting_output_device"
+#define BOOT_VIDEO_FIXED_VOLUME_PROPERTY                            "persist.vendor.media.audio.hal.bootvideo.volume"  // db
+#define BOOT_VIDEO_FIXED_EXIT_PROPERTY                              "vendor.bootvideo.exit"
 
 typedef enum AML_BOOLEAN_DEFINE {
 	eAML_BOOL_FALSE = 0,
