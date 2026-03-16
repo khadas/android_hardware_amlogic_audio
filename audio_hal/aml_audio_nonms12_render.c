@@ -245,6 +245,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
         dec_data_info_t * dec_pcm_data = &aml_dec->dec_pcm_data;
         dec_data_info_t * dec_raw_data = &aml_dec->dec_raw_data;
         dec_data_info_t * raw_in_data  = &aml_dec->raw_in_data;
+        dec_data_info_t * dec_multich_pcm_data  = &aml_dec->dec_multich_pcm_data;
         left_bytes = bytes;
 
         do {
@@ -695,13 +696,14 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 } else {
                     aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_raw_data, output_flag);
                 }
-            } else if (is_dts_format(aml_out->hal_internal_format) && (dec_raw_data->data_format == AUDIO_FORMAT_PCM_16_BIT ||
-                        dec_raw_data->data_format ==AUDIO_FORMAT_PCM_32_BIT)) {
-                /*dtsx multi ch pcm output for STB*/
-                aml_audio_stream_volume_process(stream, dec_raw_data->buf, audio_bytes_per_sample(dec_raw_data->data_format), dec_raw_data->data_ch, dec_raw_data->data_len);
-                aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_raw_data, output_flag);
             } else if (aml_out->hal_format == AUDIO_FORMAT_IEC61937 && !aml_out->is_tv_src_stream) {
                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_raw_data, output_flag);
+            }
+            /*dtsx multi ch pcm output for STB*/
+            if (dec_multich_pcm_data->data_len > 0 && is_dts_format(aml_out->hal_internal_format) && (dec_multich_pcm_data->data_format == AUDIO_FORMAT_PCM_16_BIT ||
+                        dec_multich_pcm_data->data_format ==AUDIO_FORMAT_PCM_32_BIT)) {
+                aml_audio_stream_volume_process(stream, dec_multich_pcm_data->buf, audio_bytes_per_sample(dec_multich_pcm_data->data_format), dec_multich_pcm_data->data_ch, dec_multich_pcm_data->data_len);
+                aml_audio_digital_output(stream, &aml_out->spdifout2_handle, dec_multich_pcm_data, output_flag);
             }
             if (useAudioMixer) {
                 audio_mixer_post_sleep(aml_out);

@@ -155,6 +155,7 @@ typedef struct aml_dec {
     dec_data_info_t ad_dec_pcm_data;
     dec_data_info_t dec_raw_data;
     dec_data_info_t raw_in_data;
+    dec_data_info_t dec_multich_pcm_data;
     char *ad_data;
     int ad_size;
 
