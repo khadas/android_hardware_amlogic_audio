@@ -657,6 +657,8 @@ struct aml_audio_device {
     /* if no data write, donot open pcm device and write,
        otherwise bootvideo can't open pcm device and play failed.*/
     bool first_data;
+    /* even for the first data packet, it still need to further determine whether it is the first data under eARC.*/
+    bool earc_first_data;
     bool ms12_dynamic_sleep;
     int apu_migrate_stream_count; /* number of output stream migrated on audio-cpu */
 

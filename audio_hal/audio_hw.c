@@ -9361,6 +9361,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->hi_pcm_mode = false;
     adev->sink_device_capability = 0;
     adev->first_data = false;
+    adev->earc_first_data = false;
     adev->avsync_compensate_delay_ms = 0;
 
     /* skip first drc setting */

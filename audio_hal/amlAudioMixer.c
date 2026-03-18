@@ -1687,6 +1687,13 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
                 return -1;
             }
             no_data_cnt++;
+        } else if (is_earc_connected(adev) && aml_audio_device_contains_out_arc(adev->cur_out_devices)) {
+            if (!adev->earc_first_data) {
+                if (!audio_mixer->submix_standby) {
+                    mixer_thread_sleep(audio_mixer);
+                }
+                return -1;
+            }
         } else if (is_TV(adev) && !adev->first_data){
             no_data_cnt = 0;
             return -1;
@@ -1697,6 +1704,12 @@ static int mixer_do_mixing_16bit(struct amlAudioMixer *audio_mixer)
         no_data_cnt = 0;
         if (!adev->first_data) {
             adev->first_data = true;
+        }
+        if (is_earc_connected(adev) && aml_audio_device_contains_out_arc(adev->cur_out_devices)) {
+            if (!adev->earc_first_data) {
+                AM_LOGI("EARC device output send first data.");
+                adev->earc_first_data = true;
+            }
         }
     }
 
@@ -2632,12 +2645,15 @@ input_port *mixer_get_inport(
 }
 
 void set_submix_continuous_state(struct amlAudioMixer *audio_mixer, int state) {
+    int value = 0;
     audio_mixer->submix_scheduler_state = state;
     if (state == SUBMIX_SCHEDULER_RUNNING) {
-        if (sem_post(&audio_mixer->submix_standby_sem)) {
-            ALOGE("%s post submix unstandby semaphore failed", __FUNCTION__);
-        } else {
-            ALOGD("%s  post submix unstandby semaphore successful", __FUNCTION__);
+        if (!sem_getvalue(&audio_mixer->submix_standby_sem, &value) && value == 0) {
+            if (sem_post(&audio_mixer->submix_standby_sem)) {
+                ALOGE("%s post submix unstandby semaphore failed", __FUNCTION__);
+            } else {
+                ALOGD("%s  post submix unstandby semaphore successful", __FUNCTION__);
+            }
         }
     } else {
         // do nothing
