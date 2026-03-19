@@ -4187,6 +4187,9 @@ int hbr_bitstream_output(void *buffer, void *priv_data, size_t size, audio_forma
      * when truehd should bypass ms12 and output the MAT, ignore the MS12 MAT output.
      */
     if (ms12->focus_is_bypass_ms12) {
+        if (adev->debug_flag) {
+            ALOGD("%s : focus_is_bypass_ms12 = true, return", __func__);
+        }
         return 0;
     }
 
@@ -6280,6 +6283,7 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
         aml_ms12_bypass_close(ms12_dec->ms12_bypass_handle);
         ms12_dec->ms12_bypass_handle = NULL;
         ms12_dec->is_bypass_ms12 = false;
+        ms12->focus_is_bypass_ms12 = false;
 
         aml_ms12_main_decoder_close(ms12, aml_out->ms12_dec_handle);
         //set_ms12_main_audio_mute(ms12, false, 0);
