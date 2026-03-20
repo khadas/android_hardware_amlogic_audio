@@ -4085,7 +4085,7 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
         do_output_device_routing(adev, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, enable);
         break;
     case AUDIO_DEVICE_OUT_SPDIF:
-        /* If Spdif Coexit is closed in quick ui setting, the spdif is normal device.
+        /* If Spdif Coexist is closed in quick ui setting, the spdif is normal device.
          * Like this, it should do spdif on/off action.
          */
         if (!adev->spdif_coexist_other) {
@@ -4122,6 +4122,15 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
     default:
         AM_LOGW("cur device:%#x unsupported", device);
         break;
+    }
+
+    if (adev->spdif_coexist_other && !enable) {
+        /* If Spdif Coexist is enabled in quick ui setting, the spdif is always active device.
+         * Like this, add mute/delay/unmute to depop for spdif device when out device change.
+         */
+        AM_LOGW("cur device:%#x to depop for spdif when mute device", device);
+        aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPDIF, 600 /*ms*/);
+        aml_audio_sleep(10*1000);//sleep 10ms to keep mute_delay_unmute done.
     }
 
     if (enable) {

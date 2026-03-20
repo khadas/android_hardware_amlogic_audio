@@ -207,7 +207,10 @@ static void aml_audio_command_timer_callback(union sigval sigv)
     pthread_mutex_lock(&pAudioCmdWorker->cmdMutexLock);
     //do unmute action
     if (is_processing_action || (cmdDevice == AUDIO_DEVICE_OUT_SPEAKER)) {
-        aml_command_process_mute(pAudioCmdWorker->adev, cmdDevice, false);//AUDIO_DEVICE_OUT_SPEAKER
+        aml_command_process_mute(pAudioCmdWorker->adev, cmdDevice, false);
+    } else if (cmdDevice == AUDIO_DEVICE_OUT_SPDIF) {
+        /* add for spdif unmute because spdif not in cur_out_devices */
+        aml_command_process_mute(pAudioCmdWorker->adev, cmdDevice, false);
     } else {
         AM_LOGI(" skip unmute process action, cmdDevice:0x%x ", cmdDevice);
     }
