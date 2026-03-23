@@ -35,12 +35,13 @@
 
 #include "audio_hw.h"
 #include "audio_hw_utils.h"
-#include "aml_bluetooth_hal.h"
+#include "audio_bt_hal.h"
 #include "aml_audio_stream_base.h"
 #include "bus_mix_playback_handler.h"
 #include "playback_handler_base.h"
 #include "aml_channel_index.h"
 #include "aml_volume_utils.h"
+#include "aml_audio_device_manager.h"
 
 #define DEFAULT_STREAM_OUT_SAMPLE_RATE      48000
 #define DEFAULT_STREAM_OUT_FORMAT          AUDIO_FORMAT_PCM_16_BIT
@@ -270,7 +271,7 @@ static ssize_t bus_out_write(struct audio_stream_out *stream, const void* buffer
     if (aml_audio_device_contains_out_a2dp(adev->out_device) && adev->a2dp_out_follow_bus_id == out->bus_id) {
         audio_config_base_t in_data_config = {out->src_config.sample_rate, out->src_config.channel_mask, out->src_config.format};
         audio_devices_t a2dp_device = (aml_audio_device_to_mask(adev->out_device) & AUDIO_DEVICE_OUT_ALL_A2DP);
-        aml_bluetooth_audio_write(a2dp_device, &in_data_config, buffer, bytes);
+        aml_bluetooth_audio_write(a2dp_device, &in_data_config, (void *)buffer, bytes);
         out->sink_to_a2dp = true;
     } else {
         //when stream sink switch from a2dp to normal playback handler
@@ -310,12 +311,18 @@ static int bus_out_get_presentation_position(const struct audio_stream_out *stre
     pthread_mutex_lock(&out->lock);
 
     if (aml_audio_device_contains_out_a2dp(adev->out_device) && adev->a2dp_out_follow_bus_id == out->bus_id) {
-        uint64_t a2dp_latency_frames = a2dp_out_get_latency(adev) * out->src_config.sample_rate / MSEC_PER_SEC;
-        if (out->written_all_frames > a2dp_latency_frames) {
-            *frames = out->written_all_frames - a2dp_latency_frames;
-        }  else {
+        audio_devices_t bt_device = aml_audio_device_get_one_bt_device(adev->cur_out_devices);
+        if (bt_device != 0) {
+            uint64_t a2dp_latency_frames = aml_bluetooth_audio_get_latency(bt_device) * out->src_config.sample_rate / MSEC_PER_SEC;
+            if (out->written_all_frames > a2dp_latency_frames) {
+                *frames = out->written_all_frames - a2dp_latency_frames;
+            }  else {
+                *frames = 0;
+            }
+        } else {
             *frames = 0;
         }
+
         clock_gettime(CLOCK_MONOTONIC, timestamp);
         ret = 0;
     }
