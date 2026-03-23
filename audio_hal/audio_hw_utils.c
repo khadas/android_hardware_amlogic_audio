@@ -1701,6 +1701,9 @@ void aml_audio_stream_migrate_to_apu(struct aml_stream_out *aml_out)
         return;
     }
 
+    /*set to root cpuset, then it can do sched_setaffinity*/
+    aml_set_root_cpuset();
+
     CPU_SET(bd_config->cpux_affinity_support, &cpuSet);
     status = sched_setaffinity(0, sizeof(cpu_set_t), &cpuSet);
     if (status) {
