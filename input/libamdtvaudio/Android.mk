@@ -54,7 +54,8 @@ ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
             hardware/amlogic/audio/input/include \
             hardware/amlogic/audio/utils/pid_controller/include \
             hardware/amlogic/audio/input/libamdtvaudio/dtv_audio_utils/audio_read_api \
-            hardware/amlogic/audio/utils/channel_map/include
+            hardware/amlogic/audio/utils/channel_map/include \
+            hardware/amlogic/audio/vendor_process/libaudioeffect/Utility \
 
     LOCAL_SHARED_LIBRARIES := \
         libcutils liblog libutils\

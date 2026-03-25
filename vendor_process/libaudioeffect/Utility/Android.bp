@@ -34,3 +34,58 @@ cc_library_headers {
     vendor_available: true,
     host_supported: true,
 }
+
+cc_library_static {
+     name: "libamleffectiniutils",
+     proprietary: true,
+     compile_multilib: "both",
+     defaults: [
+        "aml_aidl_effect_client",
+        "aidlaudioservice_defaults",
+    ],
+
+    srcs: [
+         "AmlEffectIniUtils.cpp",
+    ],
+
+    include_dirs: [
+       "vendor/amlogic/common/interfaces/droidaudio/default/libdroidaudioclient",
+       "hardware/amlogic/audio/utils/include",
+       "hardware/amlogic/audio/vendor_process/libaudioeffect/Utility",
+       "hardware/amlogic/audio/utils/ini/include",
+    ],
+
+    shared_libs: [
+       "liblog",
+       "libbinder",
+       "libaudioutils",
+       "liblog",
+       "libhardware",
+       "libamaudioutils",
+       "libsystemcontrolservice",
+       "vendor.amlogic.hardware.systemcontrol-V1-ndk",
+    ],
+
+    header_libs: [
+        "libutils_headers",
+        "libexpectedutils_headers",
+        "libaudiohalimpl_headers",
+        "libaudiohal_headers",
+        "libaudioaidl_headers",
+        "libaudioutils_headers",
+        "libexpectedutils_headers",
+        "libhardware_headers",
+        "libmedia_helper_headers",
+        "libaudioaidl_headers_aml",
+        "libaudio_system_headers",
+        "libsystem_headers",
+        "libsystemcontrol_header",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wthread-safety",
+        "-DBACKEND_NDK",
+    ],
+}

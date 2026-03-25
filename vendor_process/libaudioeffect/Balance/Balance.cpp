@@ -40,7 +40,7 @@
 #include "IniParser.h"
 #include "Balance.h"
 #include "../../include/aml_effect_param.h"
-#include "aml_effect_util.h"
+#include "AmlEffectIniUtils.h"
 
 extern "C" {
 

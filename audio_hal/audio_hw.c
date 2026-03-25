@@ -157,7 +157,6 @@
 
 #define CARD_AMLOGIC_BOARD 0
 
-
 /*Google Voice Assistant channel_mask */
 #define BUILT_IN_MIC 12
 

@@ -41,7 +41,7 @@
 #include "aml_android_aidl_utils.h"
 #include "IniParser.h"
 #include "Virtualx.h"
-#include "aml_effect_util.h"
+#include "AmlEffectIniUtils.h"
 
 using namespace android;
 

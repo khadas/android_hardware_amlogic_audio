@@ -26,7 +26,7 @@
 #include "audio_eq_drc_parser.h"
 #include "iniparser.h"
 #include "aml_malloc_debug.h"
-#include "aml_effect_util.h"
+#include "AmlEffectIniUtils.h"
 
 #undef  LOG_TAG
 #define LOG_TAG "audio_hw_aq_eqdrc"

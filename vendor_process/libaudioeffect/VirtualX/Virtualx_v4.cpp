@@ -43,7 +43,7 @@
 #include "Virtualx_v4.h"
 #include "aml_dts_chmask_table.h"
 #include "../../include/aml_effect_param.h"
-#include "aml_effect_util.h"
+#include "AmlEffectIniUtils.h"
 
 using namespace android;
 

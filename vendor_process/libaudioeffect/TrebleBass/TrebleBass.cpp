@@ -37,7 +37,7 @@
 
 #include "IniParser.h"
 #include "TrebleBass.h"
-#include "aml_effect_util.h"
+#include "AmlEffectIniUtils.h"
 
 extern "C" {
 
@@ -180,7 +180,8 @@ error:
 
 int TrebleBass_init(TREBLEBASSContext *pContext)
 {
-    //TreBassdata *data = &pContext->gTreBassdata;
+    TreBassdata *data = &pContext->gTreBassdata;
+    TrebleBasscfg *tbcfg = &data->tbcfg;
     //int32_t count = data->count;
 
     pContext->config.inputCfg.accessMode = EFFECT_BUFFER_ACCESS_READ;
@@ -199,7 +200,8 @@ int TrebleBass_init(TREBLEBASSContext *pContext)
     pContext->config.outputCfg.bufferProvider.releaseBuffer = NULL;
     pContext->config.outputCfg.bufferProvider.cookie = NULL;
     pContext->config.outputCfg.mask = EFFECT_CONFIG_ALL;
-    ALOGD("%s: successful", __FUNCTION__);
+    audio_Treble_Bass_init(tbcfg->bass_gain, tbcfg->treble_gain);
+    ALOGD("%s: successful, bass = %d, treble = %d", __FUNCTION__, tbcfg->bass_gain, tbcfg->treble_gain);
 
     return 0;
 }

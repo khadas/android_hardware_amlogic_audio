@@ -270,6 +270,8 @@ cc_binary {
         "libdpeaidl",
         "libtreblebassaidl",
         "libvirtualxaidl",
+        "libsystemcontrolservice",
+        "vendor.amlogic.hardware.systemcontrol-V1-ndk",
     ],
     shared_libs: [
         "libapexsupport",

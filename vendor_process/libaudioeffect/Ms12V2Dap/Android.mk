@@ -18,6 +18,8 @@ LOCAL_SHARED_LIBRARIES := \
     android.hardware.audio.common@4.0 \
     android.hardware.audio.common@4.0-util \
     audio.primary.amlogic\
+    libsystemcontrolservice \
+    vendor.amlogic.hardware.systemcontrol-V1-ndk \
 
 LOCAL_C_INCLUDES := \
     $(LOCAL_PATH) \
@@ -30,9 +32,10 @@ LOCAL_C_INCLUDES := \
     system/core/libutils/include \
     hardware/amlogic/audio/audio_hal \
     hardware/amlogic/audio/utils/cJSON \
+    hardware/amlogic/audio/vendor_process/libaudioeffect/Utility \
 
 LOCAL_SRC_FILES := ms12v2_dap_wrapper.cpp
-LOCAL_SRC_FILES += ../../aml_effect_util.cpp
+
 
 LOCAL_CFLAGS += -O2
 

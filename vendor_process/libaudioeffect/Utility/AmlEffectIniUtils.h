@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-#ifndef AML_EFFECT_UTIL_H_
-#define AML_EFFECT_UTIL_H_
+#ifndef AML_EFFECT_UTILS_H_
+#define AML_EFFECT_UTILS_H_
 
 #ifdef __cplusplus
 extern "C" {

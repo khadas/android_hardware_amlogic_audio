@@ -38,147 +38,79 @@
 #include <inttypes.h>
 #include <errno.h>
 
+#include "AmlEffectIniUtils.h"
 #include "IniParser.h"
-#include "include/aml_effect_util.h"
 #include "SystemControlClient.h"
 
-static android::sp<android::SystemControlClient> gSysctrlClient = nullptr;
-
-//model layer: default model file
-/*
-#if ANDROID_PLATFORM_SDK_VERSION < 29
-#define MODEL_SUM_DEFAULT_PATH "/odm/etc/tvconfig/model/"
-#elif ANDROID_PLATFORM_SDK_VERSION > 29
-#define MODEL_SUM_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/model/"
-#endif
-*/
-#define MODEL_SUM_DEFAULT_PATH "/mnt/vendor/odm_ext/etc/tvconfig/model/"
-
-#define MODEL_FILE_P1           "model_sum.ini"
-#define MODEL_NAME_P1_SECTION     "FHD"
-#define MODEL_FILE_P2_PREFIX    "Project_index_"
-#define MODEL_AUDIO_SECTION     "AUDIO"
+#define MODEL_SUM_DEFAULT_PATH      "/mnt/vendor/odm_ext/etc/tvconfig/model/"
+#define MODEL_FILE_P1               "model_sum.ini"
+#define MODEL_NAME_P1_SECTION       "FHD"
+#define MODEL_FILE_P2_PREFIX        "Project_index_"
+#define MODEL_AUDIO_SECTION         "AUDIO"
+#define  MODEL_FILE_PRI_P1           0
+#define  MODEL_FILE_PRI_P2           1
 
 //tag layer: default ini value for specified Tag
 #define AUDIO_EFFECT_TAG            "AMLOGIC_AUDIO_EFFECT_INI_PATH"
 #define AUDIO_EFFECT_DEFAULT_PATH   "/mnt/vendor/odm_ext/etc/tvconfig/audio/AUDIO_EFFECT.ini"
+#define AUDIO_EFFECT_SOC_TAG        "AMLOGIC_SOC_INI_PATH" 
+#define AMLOGIC_SOC_INI_PATH        "/mnt/vendor/odm_ext/etc/tvconfig/audio/AMLOGIC_SOC.ini"
+#define EXT_AMP_INI_PATH_TAG        "EXT_AMP_INI_PATH"
+#define EXT_AMP_INI_PATH            "/mnt/vendor/odm_ext/etc/tvconfig/audio/EXT_AMP.ini"
 
-#define  MODEL_FILE_PRI_P1   0
-#define  MODEL_FILE_PRI_P2   1
-
-//Below macros ared used for read model name by UNIFYKEY
-#define UNIFYKEY_PATH		"/sys/class/unifykeys/"
-#define UNIFYKEY_ATTACH		"/sys/class/unifykeys/attach"
-#define UNIFYKEY_NAME		"/sys/class/unifykeys/name"
-#define UNIFYKEY_WRITE		"/sys/class/unifykeys/write"
-#define UNIFYKEY_READ		"/sys/class/unifykeys/read"
-#define UNIFYKEY_EXIST		"/sys/class/unifykeys/exist"
-#define MAX_LINE_LEN        1024
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-static int WriteSysFile(const char *dir, const char *fileName, const char *wBuf, int len)
-{
-	int fd;
-	char fileBuf[MAX_LINE_LEN];
-
-	snprintf(fileBuf, MAX_LINE_LEN, "%s%s", dir, fileName);
-	if ((fd = open(fileBuf, O_RDWR)) < 0) {
-        ALOGE("%s: Failed to open file %s: %s", __FUNCTION__, fileBuf, strerror(errno));
-		return -1;
-	}
-
-	if (write(fd, (const void *)wBuf, len+1) < 0) {
-		ALOGE("write %s: %s", fileBuf, strerror(errno));
-		close(fd);
-		return -1;
-	}
-
-	close(fd);
-	return 0;
-}
-
-static int ReadSysFile(const char *dir, const char *fileName, char *wBuf, int len)
-{
-	int fd;
-	int slen;
-	char fileBuf[MAX_LINE_LEN];
-
-	snprintf(fileBuf, MAX_LINE_LEN, "%s%s", dir, fileName);
-	if ((fd = open(fileBuf, O_RDONLY)) < 0) {
-        ALOGE("%s: Failed to open file %s: %s", __FUNCTION__, fileBuf, strerror(errno));
-		return -1;
-	}
-
-	slen = read(fd, (void *)wBuf, len - 1);
-	if (slen < 0) {
-		ALOGE("read %s: %s", fileBuf, strerror(errno));
-		close(fd);
-		return -1;
-	}
-
-	wBuf[slen] = '\0';
-	close(fd);
-	return 0;
-}
-
-int ReadUnifykey(const char *key, char *wBuf, int len)
-{
-	char existKey[10] = {0};
-
-	WriteSysFile(UNIFYKEY_PATH, "attach", "1", 1);
-	WriteSysFile(UNIFYKEY_PATH, "name", key, strlen(key));
-	ReadSysFile(UNIFYKEY_PATH, "exist", existKey, 10);
-
-	if (strncmp(existKey, "exist", strlen("exist"))) {
-		ALOGE("key is not exist: %s", strerror(errno));
-		return -1;
-	}
-
-	if (ReadSysFile(UNIFYKEY_PATH, "read", wBuf, len)) {
-		ALOGE("failed to read key %s", strerror(errno));
-		return -1;
-	}
-
-	ALOGI("key = %s", wBuf);
-	return 0;
-}
+static ::android::sp<::android::SystemControlClient> gSysctrlClient = nullptr;
+static std::string gModelName;
 
 int readUnifyKey() {
     if (gSysctrlClient == nullptr) {
-        gSysctrlClient = android::SystemControlClient::getInstance();
+        gSysctrlClient = ::android::SystemControlClient::getInstance();
     }
-    std::string value;
-    bool ret = gSysctrlClient->readUnifyKey("model_name", value);
-    ALOGI("%s: read unify key model_name, ret:%d, value:%s", __FUNCTION__, ret, value.c_str());
-    return ret ? 0 : -1;
+    if (!gModelName.empty()) {
+        return 0;
+    }
+
+    bool result = gSysctrlClient->readUnifyKey("model_name", gModelName);
+    if (result) {
+        if (gModelName.empty()) {
+            ALOGW("%s: Warning, unify key model_name is empty!", __func__);
+            return -1;
+        } else {
+            return 0;
+        }
+    } else {
+        ALOGE("%s: Failed to read model_name from unify key! ret:%d", __FUNCTION__, result);
+        return -1;
+    }
 }
 
+/*
+  priority:
+    1.firstly try to read model name from: unify key
+    2.if failed then try to get from: property
+    3.if failed then use default model name: FHD
+*/
 int get_model_name(char *model_name, int size)
 {
     int ret = -1;
-    char node[PROPERTY_VALUE_MAX];
-#if 0
-    strcpy(node, "test");
-    ret = 4;
-#else
-    //ret = ReadUnifykey("model_name", model_name, size);
     ret = readUnifyKey();
     if (ret == 0) {
+        memset(model_name, 0, size);
+        strncpy(model_name, gModelName.c_str(), gModelName.size());
         ALOGI("%s: Model Name from unify_key -> %s", __FUNCTION__, model_name);
         return 0;
-    } else {
-        ret = property_get("vendor.tv.model_name", node, NULL);
-        ALOGE("%s: Failed to read model_name from unify key! try property, ret:%d", __FUNCTION__, ret);
-    }
-#endif
+    } 
 
+    char node[PROPERTY_VALUE_MAX] = {0};
+    ret = property_get("vendor.tv.model_name", node, NULL);
     if (ret <= 0) {
         ret = 0;
         memset(model_name, 0, size);
-        strncpy(model_name, MODEL_NAME_P1_SECTION, 3);
+        strncpy(model_name, MODEL_NAME_P1_SECTION, strlen(MODEL_NAME_P1_SECTION));
         ALOGW("%s: Warning, Model Name is empty, Use default: %s", __FUNCTION__, MODEL_NAME_P1_SECTION);
     } else {
         ret = 0;
@@ -191,6 +123,7 @@ int get_model_name(char *model_name, int size)
 /* Two type of model file, P1 or P2, 1st priority is to load P1
    P1: model_sum.in
    P2: Project_Index_${model_name}.ini
+   P3: if P1 and P2 both failed then try to access default model file: "model_sum.ini", if failed then return error
 */
 int get_model_file(char *model_file, int size, const char *model_name) {
     if (!model_name || strlen(model_name) == 0) {
@@ -210,7 +143,7 @@ int get_model_file(char *model_file, int size, const char *model_name) {
             delete pIniParser;
             return MODEL_FILE_PRI_P1;
         } else {
-            ALOGV("%s: Not find section:%s in model file P1: %s, then try P2", __func__, model_name, model_file_temp);
+            ALOGD("%s: Not find section:%s in model file P1: %s, then try P2", __func__, model_name, model_file_temp);
         }
     }
     delete pIniParser;
@@ -230,13 +163,29 @@ int get_model_file(char *model_file, int size, const char *model_name) {
         }
     }
     delete pIniParser;
+
+    //Try default model file: model_sum.ini, if failed then return error
+    snprintf(model_file_temp, sizeof(model_file_temp), "%s%s", MODEL_SUM_DEFAULT_PATH, MODEL_FILE_P1);
+    if (access(model_file_temp, F_OK) != -1) {
+        snprintf(model_file, size, "%s", model_file_temp);
+        ALOGD("%s: Use default model file -> %s", __func__, model_file);
+        return MODEL_FILE_PRI_P1;
+    } else {
+        ALOGE("%s: Fail to find default model file: %s", __func__, model_file_temp);
+    }
     return -1;
 }
 
 /* How to parse INI File for tag in model_file
 *  [model_name -> model file -> tag => tag_value (INI File) ]
-*   P1: model_name -> model_sum.ini -> tag => tag_value (INI File)
-*   P2: model_name -> Project_Index_${model_name}.ini -> tag => tag_value (INI File)
+*   P1: Fixed model_file: "model_sum.ini"
+*       -Dynamic Section: {model_name}, ex:"FHD"
+*            -Tag:under specified section, ex:AMLOGIC_AUDIO_EFFECT_INI_PATH
+*            -Tag_value: (INI File)
+*   P2: Dynamic model file: Project_Index_${model_name}.ini
+*       -Fixed Section: "Audio"
+*            -Tag:under specified section, ex:AMLOGIC_AUDIO_EFFECT_INI_PATH
+*            -Tag_value: (INI File)
 */
 int get_ini_value_from_model_file(char *ini_value, int size, const char *tag) {
 
@@ -265,13 +214,32 @@ int get_ini_value_from_model_file(char *ini_value, int size, const char *tag) {
     }
 
     if (file_type == MODEL_FILE_PRI_P1) {
-        tag_value = pIniParser->GetString(model_name, tag, AUDIO_EFFECT_DEFAULT_PATH);
+        if (strcmp(tag, AUDIO_EFFECT_TAG) == 0) {
+            tag_value = pIniParser->GetString(model_name, tag, AUDIO_EFFECT_DEFAULT_PATH);
+        } else if (strcmp(tag, AUDIO_EFFECT_SOC_TAG) == 0) {
+            tag_value = pIniParser->GetString(model_name, tag, AMLOGIC_SOC_INI_PATH);
+        } else if (strcmp(tag, EXT_AMP_INI_PATH_TAG) == 0) {
+            tag_value = pIniParser->GetString(model_name, tag, EXT_AMP_INI_PATH);
+        } else {
+            tag_value = pIniParser->GetString(model_name, tag, AUDIO_EFFECT_DEFAULT_PATH);
+            ALOGW("%s: Warning, Not find matched tag:%s in model file P1, using default:%s", __func__, tag, tag_value);
+         }
+        
     } else if (file_type == MODEL_FILE_PRI_P2) {
-        tag_value = pIniParser->GetString(MODEL_AUDIO_SECTION, tag, AUDIO_EFFECT_DEFAULT_PATH);
+        if (strcmp(tag, AUDIO_EFFECT_TAG) == 0) {
+            tag_value = pIniParser->GetString(MODEL_AUDIO_SECTION, tag, AUDIO_EFFECT_DEFAULT_PATH);
+        } else if (strcmp(tag, AUDIO_EFFECT_SOC_TAG) == 0) {
+            tag_value = pIniParser->GetString(MODEL_AUDIO_SECTION, tag, AMLOGIC_SOC_INI_PATH);
+        } else if (strcmp(tag, EXT_AMP_INI_PATH_TAG) == 0) {
+            tag_value = pIniParser->GetString(MODEL_AUDIO_SECTION, tag, EXT_AMP_INI_PATH);
+        } else {
+            tag_value = pIniParser->GetString(MODEL_AUDIO_SECTION, tag, AUDIO_EFFECT_DEFAULT_PATH);
+            ALOGW("%s: Warning, Not find matched tag:%s in model file P2, using default:%s", __func__, tag, tag_value);
+        }
     }
 
     if (tag_value && access(tag_value, F_OK) != -1) {
-        ALOGD("Tag: %s Ini: %s", tag, tag_value);
+        ALOGD("%s: Tag: %s Ini_value: %s", __func__, tag, tag_value);
         strncpy(ini_value, tag_value, size);
         ret = 0;
     } else {

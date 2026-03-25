@@ -39,7 +39,7 @@
 
 #include "IniParser.h"
 #include "Hpeq.h"
-#include "aml_effect_util.h"
+#include "AmlEffectIniUtils.h"
 
 extern "C" {
 

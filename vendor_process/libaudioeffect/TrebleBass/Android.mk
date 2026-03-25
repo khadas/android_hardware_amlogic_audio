@@ -13,7 +13,9 @@ LOCAL_SHARED_LIBRARIES := \
     libdl \
     libutils \
     libamaudioutils \
-    libamaudioutils_boot
+    libamaudioutils_boot \
+    libsystemcontrolservice \
+    vendor.amlogic.hardware.systemcontrol-V1-ndk \
 
 LOCAL_C_INCLUDES := \
     $(LOCAL_PATH) \
@@ -21,13 +23,16 @@ LOCAL_C_INCLUDES := \
     hardware/libhardware/include/hardware \
     hardware/libhardware/include \
     hardware/amlogic/audio/vendor_process/include \
-    system/media/audio/include
+    system/media/audio/include \
+    hardware/amlogic/audio/vendor_process/libaudioeffect/Utility \
 
 LOCAL_SRC_FILES += TrebleBass.cpp
-LOCAL_SRC_FILES += ../../aml_effect_util.cpp
 
 LOCAL_LDFLAGS_arm  += $(LOCAL_PATH)/libAmlTrebleBass.a
 LOCAL_LDFLAGS_arm64 += $(LOCAL_PATH)/libAmlTrebleBass64.a
+
+LOCAL_STATIC_LIBRARIES := \
+    libamleffectiniutils \
 
 LOCAL_MULTILIB := both
 

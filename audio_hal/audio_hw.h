@@ -83,7 +83,7 @@
 #include "aml_avsync_sampler.h"
 #include "channel_map.h"
 
-#include "../vendor_process/include/aml_effect_util.h"
+#include "AmlEffectIniUtils.h"
 
 /* number of frames per period */
 /*

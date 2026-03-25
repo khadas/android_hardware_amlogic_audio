@@ -41,7 +41,7 @@
 #include "../vendor_process/libaudioeffect/Utility/LibAudioEffect.h"
 #include "aml_audio_ai_core.h"
 #include "aml_audio_ai_config.h"
-#include "aml_effect_util.h"
+#include "AmlEffectIniUtils.h"
 
 #undef  LOG_TAG
 #define LOG_TAG  "audio_hw_aq"
@@ -73,23 +73,6 @@ int16_t swapInt16(int16_t value)
 {
     return ((value & 0x00FF) << 8) |
            ((value & 0xFF00) >> 8) ;
-}
-
-int get_model_name(char *model_name, int size)
-{
-    int ret = -1;
-    char node[PROPERTY_VALUE_MAX];
-
-    ret = property_get("vendor.tv.model_name", node, NULL);
-
-    if (ret <= 0) {
-        snprintf(model_name, size, MODEL_NAME_DEFAULT);
-        ALOGW("%s: Using Default Model Name -> %s", __FUNCTION__, model_name);
-    } else {
-        snprintf(model_name, size, "%s", node);
-        ALOGD("%s: Using Model Name -> %s", __FUNCTION__, model_name);
-    }
-    return ret;
 }
 
 int eq_drc_ctl_value_set(int card, int val, char *name)

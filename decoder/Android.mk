@@ -45,10 +45,10 @@ LOCAL_C_INCLUDES := \
    $(LOCAL_PATH)/../utils/parser/include \
    $(LOCAL_PATH)/../utils/cJSON \
    $(LOCAL_PATH)/../utils/pid_controller/include \
-   $(LOCAL_PATH)/../utils/channel_map/include
+   $(LOCAL_PATH)/../utils/channel_map/include \
+   hardware/amlogic/audio/vendor_process/libaudioeffect/Utility \
 
-
-#add dolby ms12support
+# add dolby ms12support
     LOCAL_CFLAGS += -DDOLBY_MS12_ENABLE
     LOCAL_CFLAGS += -DREPLACE_OUTPUT_BUFFER_WITH_CALLBACK
 #by default, we compile V2,V1 is not used now. TBD

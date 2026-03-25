@@ -12,10 +12,13 @@ LOCAL_SHARED_LIBRARIES := \
     libutils \
     libaudioutils \
     libamaudioutils \
-    libamaudioutils_boot
+    libamaudioutils_boot \
+    libsystemcontrolservice \
+    vendor.amlogic.hardware.systemcontrol-V1-ndk \
 
 LOCAL_STATIC_LIBRARIES := \
-    libmusicbundle
+    libmusicbundle \
+    libamleffectiniutils \
 
 LOCAL_C_INCLUDES := \
     $(LOCAL_PATH) \
@@ -29,9 +32,9 @@ LOCAL_C_INCLUDES := \
     hardware/amlogic/audio/vendor_process/include \
     system/media/audio/include \
     system/media/audio_utils/include \
+    hardware/amlogic/audio/vendor_process/libaudioeffect/Utility \
 
 LOCAL_SRC_FILES += Virtualsurround.cpp
-LOCAL_SRC_FILES += ../../aml_effect_util.cpp
 
 LOCAL_LDLIBS   +=  -llog
 ifeq ($(shell test $(PLATFORM_SDK_VERSION) -ge 26 && echo OK),OK)

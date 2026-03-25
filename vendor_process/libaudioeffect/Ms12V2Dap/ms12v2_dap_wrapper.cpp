@@ -42,7 +42,7 @@
 #include "IniParser.h"
 #include <android/api-level.h>
 
-#include "aml_effect_util.h"
+#include "AmlEffectIniUtils.h"
 
 using namespace android;
 

@@ -13,7 +13,9 @@ LOCAL_SHARED_LIBRARIES := \
     libdl \
     libutils \
     libamaudioutils \
-    libamaudioutils_boot
+    libamaudioutils_boot \
+    libsystemcontrolservice \
+    vendor.amlogic.hardware.systemcontrol-V1-ndk \
 
 LOCAL_C_INCLUDES := \
     $(LOCAL_PATH) \
@@ -25,7 +27,8 @@ LOCAL_C_INCLUDES := \
     hardware/libhardware/include \
     hardware/amlogic/audio/vendor_process/include \
     system/media/audio/include \
-    system/core/libutils/include
+    system/core/libutils/include \
+    hardware/amlogic/audio/vendor_process/libaudioeffect/Utility \
 
 ifeq ($(BOARD_AUDIO_EFFECT_DTS_VX_VERSION), v2)
     LOCAL_SRC_FILES := Virtualx.cpp \
@@ -35,7 +38,8 @@ else
     LOCAL_SRC_FILES := Virtualx_v4.cpp
 endif
 
-LOCAL_SRC_FILES += ../../aml_effect_util.cpp
+LOCAL_STATIC_LIBRARIES := \
+    libamleffectiniutils \
 
 LOCAL_CFLAGS += -O2
 LOCAL_CFLAGS += -DANDROID_PLATFORM_SDK_VERSION=$(PLATFORM_SDK_VERSION)

@@ -108,8 +108,6 @@ include $(BUILD_PREBUILT)
         ../vendor_process/AmlEffectInfo.cpp \
         ../vendor_process/aml_audio_peq.c \
         ../vendor_process/aml_volume_ease.c \
-        ../vendor_process/audio_post_process.c \
-        ../vendor_process/aml_effect_util.cpp \
         ../aml_aq_hw/audio_eq_drc_compensation.c \
         ../aml_aq_hw/audio_eq_drc_parser.c \
         ../aml_aq_hw/ini/dictionary.c \
@@ -164,9 +162,9 @@ include $(BUILD_PREBUILT)
         hardware/amlogic/audio/input/include \
         hardware/amlogic/audio/decoder/include \
         hardware/amlogic/audio/utils/mixer/include \
-        $(LOCAL_PATH)/../vendor_process/libaudioeffect/Utility \
         external/tinyalsa_new/include \
-        $(LOCAL_PATH)/../utils/channel_map/include
+        $(LOCAL_PATH)/../utils/channel_map/include \
+        hardware/amlogic/audio/vendor_process/libaudioeffect/Utility \
 
     LOCAL_SRC_FILES += \
         ../vendor_process/libaudioeffect/AI/ai_core/src/ai_audio_core.cpp \
@@ -218,12 +216,13 @@ include $(BUILD_PREBUILT)
         libamlaudiomixer \
         libaudiofoundation \
         libprocessgroup \
-        libamlchannelmap
+        libamlchannelmap \
         libsystemcontrolservice \
         vendor.amlogic.hardware.systemcontrol-V1-ndk \
 
     LOCAL_STATIC_LIBRARIES += \
-        libAudioSignalProcess
+        libAudioSignalProcess \
+        libamleffectiniutils \
 
     LOCAL_SRC_FILES += \
         audio_tsync_wrap.c \

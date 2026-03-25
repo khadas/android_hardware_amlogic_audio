@@ -46,7 +46,7 @@
 #include "CompLim.h"
 
 #include "IniParser.h"
-#include "aml_effect_util.h"
+#include "AmlEffectIniUtils.h"
 
 extern "C"{
 
