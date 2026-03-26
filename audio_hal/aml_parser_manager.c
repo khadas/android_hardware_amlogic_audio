@@ -420,11 +420,6 @@ int parser_data_callback(void *priObject, void *aBuffer, void *pParserHandle)
         aml_parser_func_t *pSubParserFunc = NULL;
         void *pSubParserHandle = NULL;
         aml_audio_buffer_t *outAudioBuffer = NULL;
-        retValue = _create_parser_and_config_parserinfo(pAmlParser, inSubFormat, isHwsyncParser);
-        if (retValue < 0) {
-            AM_LOGE("_create_parser_and_config_parserinfo failed, errno:%d %s\n", errno, strerror(errno));
-            return retValue;
-        }
         //AM_LOGI(" pParserHandle:%p  buffer:%p bytes:%zu outApts:0x%" PRIx64 " (%" PRIu64 " ms) ", pParserHandle, buffer, bytes, outApts, outApts/90);
         pAmlParser->outApts = inAudioBuffer->apts;
         pSubParserFunc = pAmlParser->parserInfos[type].pFunc;
@@ -702,6 +697,11 @@ int aml_parser_init(aml_parser_t **ppAmlParser, parser_config_t *pConfig)
         inFormat = pParserConfig->dataFormat.format;
         isHwsyncParser = false;//sub parser can't be hwsync type.
         retValue = _create_parser_and_config_parserinfo(pAmlParser, inFormat, isHwsyncParser);
+
+        if (inFormat == AUDIO_FORMAT_IEC61937 && is_mpegh_format(pParserConfig->dataFormat.subFormat)) {
+            inFormat = pParserConfig->dataFormat.subFormat;
+            retValue = _create_parser_and_config_parserinfo(pAmlParser, inFormat, isHwsyncParser);
+        }
         if (retValue < 0) {
             AM_LOGE("_create_parser_and_config_parserinfo failed, errno:%d %s\n", errno, strerror(errno));
             retValue = -1;
