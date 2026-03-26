@@ -1069,12 +1069,16 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
     ret = str_parms_get_str(parms, "Effect_enable", value, sizeof(value));
     if (ret >= 0) {
         if (strncmp(value, "DAP_ON", 6) == 0) {
-            char *str = "ms12_runtime=-full_dap_disable 0";
-            char *parm = strstr(str, "=");
-            pthread_mutex_lock(&adev->lock);
-            if (parm)
-                aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
-            pthread_mutex_unlock(&adev->lock);
+            //the "Game mode" refers to picture mode, not sound mode.
+            if (!is_tv_game_mode(adev)) {
+                char *str = "ms12_runtime=-full_dap_disable 0";
+                char *parm = strstr(str, "=");
+                pthread_mutex_lock(&adev->lock);
+                if (parm)
+                    aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
+                pthread_mutex_unlock(&adev->lock);
+                adev->ms12.dap_full_disable = 0;
+            }
             adev->effect_ctrl.dap_enable = 1;
             adev->ms12.dap_bypass_enable = 0;
             adev->is_ui_force_dap_disable = false;
@@ -1085,6 +1089,7 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
             if (parm)
                 aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
             pthread_mutex_unlock(&adev->lock);
+            adev->ms12.dap_full_disable = 1;
             adev->effect_ctrl.dap_enable = 0;
             adev->ms12.dap_bypass_enable = 1;
             adev->is_ui_force_dap_disable = true;
