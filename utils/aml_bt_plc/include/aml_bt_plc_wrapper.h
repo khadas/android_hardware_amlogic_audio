@@ -23,8 +23,10 @@ struct aml_bt_plc {
     int16_t* window_buffer;      /* PLC window buffer: [History | Current | Future1] */
     int plc_extra_read_times;    // Count of extra read operations for packet loss detection (read one more time to analyze packet loss)
     long global_sample_count;    /* Global audio sample count */
-    int valid_current;           /* Valid length of Current frame */
+    int valid_his;               /* Valid length of History frame */
+    int valid_cur;               /* Valid length of Current frame */
     int valid_f1;                /* Valid length of Future1 frame */
+    int fraction_ch;                /* Valid length of Future1 frame */
     adaptive_state_t plc_state;  /* PLC adaptive state machine */
 };
 

@@ -2224,7 +2224,7 @@ int adjust_ch_realloc(struct aml_stream_in *in, int channel_count, void** read_b
 void adjust_ch_process(struct aml_stream_in *in, int channel_count, void* read_buf, void* out_buf, size_t read_bytes)
 {
     if (get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
-        aml_dump_audio_bitstreams("/data/vendor/audiohal/alsa_read_original.raw",
+        aml_dump_audio_bitstreams("/data/vendor/audiohal/alsa_read_adjust_ch.raw",
             read_buf, read_bytes);
     }
     audio_format_t audio_format = in_get_format(&(in->stream.common));

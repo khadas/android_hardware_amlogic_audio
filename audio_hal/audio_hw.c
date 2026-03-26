@@ -2868,7 +2868,7 @@ static ssize_t in_read_from_hw(struct audio_stream_in *stream, void* buffer, siz
             if ((in->device & AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET) && (in->config.format == PCM_FORMAT_S16_LE)) {
                 in->bt_plc = aml_audio_calloc(1, sizeof(struct aml_bt_plc));
                 if (!in->bt_plc)
-                    AM_LOGE("malloc bt_plc buffer failed, size:%d", sizeof(struct aml_bt_plc));
+                    AM_LOGE("malloc bt_plc buffer failed");
                 else
                     plc_bt_init(in->bt_plc, bytes, in->config.channels / channel_count);
             }
