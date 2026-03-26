@@ -21,6 +21,10 @@
 #include "../../default/include/amleffect/AmlEffectCallback.h"
 
 #include "aml_effect_base.h"
+#include "aml_effect_fade_in_out.h"  // Include for audio_msg_type_t, audio_msg, and audio_msg_queue_t
+#include <sys/queue.h>
+#include <pthread.h>
+#include <stdint.h>
 
 #define MAX_POSTPROCESSORS 9
 
@@ -54,6 +58,8 @@ struct aml_post_effect_info {
     //insert sequence descriptor
     const struct effect_insert_seq_desc *idesc;
 };
+
+/* message types and structures are now defined in aml_effect_fade_in_out.h */
 
 typedef void (*AmlStreamProcessCallback)(void* userData, void* buffer, size_t bytes);
 
@@ -102,6 +108,14 @@ struct aml_native_postprocess {
     /* music gain from framework, vocal_isolate will use this gain to restore original volume */
     int music_gain;
     void *adev;
+    /* effect fade out/in */
+    void *fade_in_out;
+    /* message queue and thread for fade in/out and other delayed operations */
+    pthread_mutex_t msg_lock;
+    pthread_cond_t msg_cond;
+    pthread_t msg_thread;
+    bool msg_thread_running;
+    audio_msg_queue_t msg_queue;  // TAILQ head
 };
 
 /*
@@ -162,5 +176,9 @@ void set_aq_speaker_layout(struct aml_native_postprocess *native_postprocess, ui
 void destroy_vendor_post_process(struct aml_native_postprocess *native_postprocess);
 
 int init_vendor_post_process(struct aml_native_postprocess *native_postprocess, audio_format_t src_format);
+
+/* message queue APIs */
+int aml_audio_trigger_fade(struct aml_native_postprocess *native_postprocess, audio_msg_type_t type,
+                        int duration_ms);
 
 #endif

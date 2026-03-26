@@ -44,6 +44,7 @@
 
 #include "ARM32DBXEffect.h"
 #include "IniParser.h"
+#include "../../../include/aml_effect_param.h"
 
 extern "C" {
 #define BUFFSIZE (1024)
@@ -193,6 +194,7 @@ typedef struct DBXmode_s {
 typedef struct DBXdata_s {
     int enable;
     DBXmode mode;
+    int32_t fade_state;                // fade state for fade-in/fade-out
 } DBXdata;
 
 typedef struct DBXContext_s {
@@ -529,6 +531,29 @@ int DBX_getParameter(DBXContext *pContext, void *pParam, size_t *pValueSize, voi
             *pValueSize = sizeof(int32_t);
             break;
         }
+        case PARAM_POST_EFFECT_ENABLE:
+            if (*pValueSize < sizeof(int32_t)) {
+                *pValueSize = 0;
+                return -EINVAL;
+            }
+            if (data->fade_state == PARAM_FADE_STATE_BASE) {
+                pValue32[0] = data->enable;
+            } else {
+                pValue32[0] = data->fade_state == PARAM_FADE_STATE_OUT ? 0 : 1;
+            }
+            *pValueSize = sizeof(int32_t);
+            ALOGD("[FADE_OUT_IN] %s: Get enable -> %d (fade_state=%s)", __FUNCTION__,
+                  pValue32[0], FadeStatusstr[data->fade_state]);
+            break;
+        case PARAM_POST_EFFECT_FADE_STATE:
+            if (*pValueSize < sizeof(int32_t)) {
+                *pValueSize = 0;
+                return -EINVAL;
+            }
+            pValue32[0] = data->fade_state;
+            *pValueSize = sizeof(int32_t);
+            ALOGD("[FADE_OUT_IN] %s: Get fade state -> %s", __FUNCTION__, FadeStatusstr[data->fade_state]);
+            break;
         default:
             ALOGE("%s: unknown param %d", __FUNCTION__, param);
             return -EINVAL;
@@ -607,6 +632,15 @@ int DBX_setParameter(DBXContext *pContext, void *pParam, void *pValue) {
         //     ALOGD("%s() Set DBX Total_Immersion to:%d", __FUNCTION__, DbxValue);
         //     break;
 
+        case PARAM_POST_EFFECT_ENABLE:
+            data->enable = pValue32[1];
+            data->fade_state = PARAM_FADE_STATE_BASE;
+            ALOGD("[FADE_OUT_IN] %s: Set enable -> %d, reset fade_state to BASE", __FUNCTION__, data->enable);
+            break;
+        case PARAM_POST_EFFECT_FADE_STATE:
+            data->fade_state = pValue32[1];
+            ALOGD("[FADE_OUT_IN] %s: Set fade state -> %s", __FUNCTION__, FadeStatusstr[data->fade_state]);
+            break;
         default:
             ALOGE("%s: unknown param %08x", __FUNCTION__, param);
             return -EINVAL;
@@ -801,8 +835,11 @@ int DBXLib_Create(const effect_uuid_t *uuid, int32_t sessionId, int32_t ioId, ef
     pContext->itfe = &DBXInterface;
     pContext->state = DBX_STATE_UNINITIALIZED;
 
+    // Initialize fade state
+    pContext->gDBXdata.fade_state = PARAM_FADE_STATE_BASE;
+
     *pHandle = (effect_handle_t)pContext;
-    ALOGD("%s: pContext= %p", __FUNCTION__, pContext);
+    ALOGD("%s: pContext= %p, fade_state initialized to BASE", __FUNCTION__, pContext);
     return 0;
 }
 

@@ -47,6 +47,7 @@ extern "C" {
 #include "../Utility/AudioFade.h"
 #include "../Utility/LibAudioEffect.h"
 #include "aml_dump_debug.h"
+#include "../../include/aml_effect_param.h"
 //#define HPEQ_DEBUG
 
 #define HPEQ_5_BAND 5
@@ -106,6 +107,7 @@ typedef struct HPEQdata_s {
     int32_t       data_num;
     int32_t       level_range_min;
     int32_t       level_range_max;
+    int32_t       fade_state;
 } HPEQdata;
 
 typedef struct HPEQContext_s {
@@ -328,11 +330,16 @@ int HPEQ_getParameter(HPEQContext *pContext, void *pParam, size_t *pValueSize, v
 
     switch (param) {
     case HPEQ_PARAM_ENABLE:
+    case PARAM_POST_EFFECT_ENABLE:
         if (*pValueSize < sizeof(int32_t)) {
             *pValueSize = 0;
             return -EINVAL;
         }
-        value = data->enable;
+        if (data->fade_state == PARAM_FADE_STATE_BASE) {
+            value = data->enable;
+        } else {
+            value = data->fade_state == PARAM_FADE_STATE_OUT ? 0 : 1;
+        }
         *(int32_t *) pValue = value;
         ALOGD("%s: Get status -> %s", __FUNCTION__, HPEQStatusstr[value]);
         break;
@@ -416,6 +423,15 @@ int HPEQ_getParameter(HPEQContext *pContext, void *pParam, size_t *pValueSize, v
         *(int32_t *) pValue = value;
         ALOGD("%s: Get level range max -> %d", __FUNCTION__, value);
         break;
+    case PARAM_POST_EFFECT_FADE_STATE:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = data->fade_state;
+        *(int32_t *) pValue = value;
+        ALOGD("[FADE_OUT_IN] %s: Get fade state -> %s", __FUNCTION__, FadeStatusstr[value]);
+        break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
         return -EINVAL;
@@ -434,8 +450,15 @@ int HPEQ_setParameter(HPEQContext *pContext, void *pParam, void *pValue)
 
     switch (param) {
     case HPEQ_PARAM_ENABLE:
+    case PARAM_POST_EFFECT_ENABLE:
         value = *(int32_t *)pValue;
         data->enable = value;
+        if (param == PARAM_POST_EFFECT_ENABLE) {
+            ALOGD("[FADE_OUT_IN] %s: Set fade state %s -> %s", __FUNCTION__,
+                        FadeStatusstr[data->fade_state],
+                        FadeStatusstr[PARAM_FADE_STATE_BASE]);
+            data->fade_state = PARAM_FADE_STATE_BASE;
+        }
         ALOGD("%s: Set status -> %s", __FUNCTION__, HPEQStatusstr[value]);
         break;
     case HPEQ_PARAM_BAND_NUMBER:
@@ -536,6 +559,11 @@ int HPEQ_setParameter(HPEQContext *pContext, void *pParam, void *pValue)
             ALOGD("set eq data %d: %d ",i,data->usr_cfg[i]);
         }
     break;
+    case PARAM_POST_EFFECT_FADE_STATE:
+        value = *(int32_t *)pValue;
+        data->fade_state = (aml_fade_state_type)value;
+        ALOGD("[FADE_OUT_IN] %s: Set fade state -> %s", __FUNCTION__, FadeStatusstr[value]);
+        break;
     default:
         ALOGE("%s: unknown param %08x", __FUNCTION__, param);
         return -EINVAL;
@@ -831,6 +859,7 @@ int HPEQLib_Create(const effect_uuid_t *uuid, int32_t sessionId __unused, int32_
 
     }
 
+    pContext->gHPEQdata.fade_state = PARAM_FADE_STATE_BASE;
     pContext->itfe = &HPEQInterface;
     pContext->state = HPEQ_STATE_UNINITIALIZED;
 

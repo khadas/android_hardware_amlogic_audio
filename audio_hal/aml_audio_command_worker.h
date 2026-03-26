@@ -31,6 +31,10 @@ typedef enum aml_cmd_type {
     AML_CMD_TYPE_DELAY_UNMUTE,
     AML_CMD_TYPE_MUTE_DELAY_UNMUTE,
     AML_CMD_TYPE_DELAY_EASEIN,
+    // Fade-in/fade-out effect commands
+    AML_CMD_TYPE_FADE_OUT_IN,
+    AML_CMD_TYPE_FADE_OUT_DONE,
+    AML_CMD_TYPE_FADE_IN_DONE,
     AML_CMD_TYPE_MAX,
 } aml_cmd_type_t;
 
@@ -40,6 +44,16 @@ typedef struct aml_cmd_delay_unmute{
     bool isUnmute;
     void *privObject;
 } aml_cmd_delay_unmute_t;
+
+// Fade-in/fade-out command data structure
+typedef struct aml_cmd_fade_data {
+    void *fade_handle;           // Pointer to aml_fade_handle_t
+    int duration_ms;             // Duration in milliseconds (for FADE_OUT_IN)
+    int silence_duration_ms;     // Silence duration (optional, for FADE_OUT_IN)
+    int fade_out_duration_ms;    // Fade-out duration (optional, for FADE_OUT_IN)
+    int fade_in_duration_ms;     // Fade-in duration (optional, for FADE_OUT_IN)
+    void *callback_user_data;    // User data for callback
+} aml_cmd_fade_data_t;
 
 int aml_get_device_unmute_status(void *pCmdCtrl, int msgDevice);
 int aml_audio_command_delay_mute(void *pCmdCtrl, audio_devices_t handleDevice, int delayTime);

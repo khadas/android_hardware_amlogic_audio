@@ -50,6 +50,7 @@ extern "C" {
 
 #include "aml_config_data.h"
 #include "../Utility/LibAudioEffect.h"
+#include "../../include/aml_effect_param.h"
 
 #define MS12_DEV_VERSION_V28 3
 
@@ -369,6 +370,7 @@ typedef struct DAPV2Context_s {
     Ms12data                         gMs12data;
     bool                             dap_effect_enable;
     const char*                      ms12_audio_config;
+    int32_t                          fade_state;
 } DAPV2Context;
 
 static int DAPV2_get_ac4_de_amount(int de_enable, int de_amount) {
@@ -1101,11 +1103,16 @@ int DAPV2_getParameter(DAPV2Context *pContext, void *pParam, size_t *pValueSize,
         ALOGD("%s: get DAP misteering is %d", __FUNCTION__, value);
         break;
     case DAP_EFFECT_ENABLE:
+    case PARAM_POST_EFFECT_ENABLE:
         if (*pValueSize < sizeof(uint32_t)) {
             *pValueSize = 0;
             return -EINVAL;
         }
-        value = (int32_t)pContext->dap_effect_enable;
+        if (pContext->fade_state == PARAM_FADE_STATE_BASE) {
+            value = (int32_t)pContext->dap_effect_enable;
+        } else {
+            value = pContext->fade_state == PARAM_FADE_STATE_OUT ? 0 : 1;
+        }
         *(uint32_t *) pValue = value;
         ALOGD("%s: get DAP effect enable: %d", __FUNCTION__, value);
         break;
@@ -1135,6 +1142,15 @@ int DAPV2_getParameter(DAPV2Context *pContext, void *pParam, size_t *pValueSize,
         value = (int32_t)data->modeler;
         *(uint32_t *) pValue = value;
         ALOGD("%s: get volume modeler enable: %d", __FUNCTION__, value);
+        break;
+    case PARAM_POST_EFFECT_FADE_STATE:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = (int32_t)pContext->fade_state;
+        *(int32_t *) pValue = value;
+        ALOGD("[FADE_OUT_IN] %s: Get fade state -> %s", __FUNCTION__, FadeStatusstr[value]);
         break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
@@ -1452,7 +1468,14 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
         ALOGD("set volume leveler mode is %d and strength is %d",data->VolumeLevelerMode, data->VolumeLevelerStrength);
         break;
     case DAP_EFFECT_ENABLE:
+    case PARAM_POST_EFFECT_ENABLE:
         pContext->dap_effect_enable = *(bool *)pValue;
+        if (param == PARAM_POST_EFFECT_ENABLE) {
+            ALOGD("[FADE_OUT_IN] %s: Set fade state %s -> %s", __FUNCTION__,
+                    FadeStatusstr[pContext->fade_state],
+                    FadeStatusstr[PARAM_FADE_STATE_BASE]);
+            pContext->fade_state = PARAM_FADE_STATE_BASE;
+        }
         if (pContext->dap_effect_enable)
             setParamsToHal(String8("Effect_enable=DAP_ON"));
         else
@@ -1479,6 +1502,11 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
         sprintf(tempbuf, "ms12_runtime=-dap_modeler %d",data->modeler);
         setParamsToHal(String8(tempbuf));
         ALOGD("set volume modeler enable is %d",data->modeler);
+        break;
+    case PARAM_POST_EFFECT_FADE_STATE:
+        value = *(int32_t *)pValue;
+        ALOGD("[FADE_OUT_IN] %s: Set fade state -> %s", __FUNCTION__, FadeStatusstr[value]);
+        pContext->fade_state = (aml_fade_state_type)value;
         break;
     default:
         ALOGE("%s: unknown param %08x", __FUNCTION__, param);

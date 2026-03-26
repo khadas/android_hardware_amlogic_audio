@@ -29,6 +29,9 @@
 #include "aml_audio_command_worker.h"
 #include "aml_audio_device_manager.h"
 
+// Include fade-in/out effect header
+#include "../../vendor_process/include/aml_effect_fade_in_out.h"
+
 
 typedef struct aml_cmdtimer_info{
     int cmdTimerId;
@@ -71,6 +74,9 @@ static const char* cmdType2Str(aml_cmd_type_t type)
     ENUM_TYPE_TO_STR(AML_CMD_TYPE_DELAY_UNMUTE)
     ENUM_TYPE_TO_STR(AML_CMD_TYPE_MUTE_DELAY_UNMUTE)
     ENUM_TYPE_TO_STR(AML_CMD_TYPE_DELAY_EASEIN)
+    ENUM_TYPE_TO_STR(AML_CMD_TYPE_FADE_OUT_IN)
+    ENUM_TYPE_TO_STR(AML_CMD_TYPE_FADE_OUT_DONE)
+    ENUM_TYPE_TO_STR(AML_CMD_TYPE_FADE_IN_DONE)
     ENUM_TYPE_TO_STR(AML_CMD_TYPE_MAX)
     ENUM_TYPE_TO_STR_END
 }
@@ -416,6 +422,43 @@ static int aml_audio_command_process(aml_audio_command_worker_t *pAudioCmdWorker
         case AML_CMD_TYPE_DELAY_EASEIN:
             aml_command_process_delay_easein(pAudioCmdWorker, pCmdInfo);
             break;
+        case AML_CMD_TYPE_FADE_OUT_IN: {
+            aml_cmd_fade_data_t *pCmdData = (aml_cmd_fade_data_t *)pCmdInfo->pPrivData;
+            if (pCmdData) {
+                aml_fade_handle_t *fade_handle = (aml_fade_handle_t *)pCmdData->fade_handle;
+                if (fade_handle) {
+                    if (pCmdData->silence_duration_ms > 0 && pCmdData->fade_out_duration_ms > 0 && pCmdData->fade_in_duration_ms > 0) {
+                        aml_audio_fade_in_out_trigger_ex(fade_handle,
+                                                         pCmdData->silence_duration_ms,
+                                                         pCmdData->fade_out_duration_ms,
+                                                         pCmdData->fade_in_duration_ms);
+                    } else {
+                        aml_audio_fade_in_out_trigger(fade_handle, pCmdData->duration_ms);
+                    }
+                }
+            }
+            break;
+        }
+        case AML_CMD_TYPE_FADE_OUT_DONE: {
+            aml_cmd_fade_data_t *pCmdData = (aml_cmd_fade_data_t *)pCmdInfo->pPrivData;
+            if (pCmdData) {
+                aml_fade_handle_t *fade_handle = (aml_fade_handle_t *)pCmdData->fade_handle;
+                if (fade_handle) {
+                    aml_audio_fade_handle_out_done(fade_handle);
+                }
+            }
+            break;
+        }
+        case AML_CMD_TYPE_FADE_IN_DONE: {
+            aml_cmd_fade_data_t *pCmdData = (aml_cmd_fade_data_t *)pCmdInfo->pPrivData;
+            if (pCmdData) {
+                aml_fade_handle_t *fade_handle = (aml_fade_handle_t *)pCmdData->fade_handle;
+                if (fade_handle) {
+                    aml_audio_fade_handle_in_done(fade_handle);
+                }
+            }
+            break;
+        }
         default:
             break;
         };

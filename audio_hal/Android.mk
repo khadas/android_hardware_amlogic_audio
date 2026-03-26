@@ -129,6 +129,7 @@ include $(BUILD_PREBUILT)
         aml_hwmixer_manager.c \
         aml_effect.cpp \
         ../vendor_process/libaudioeffect/Utility/AmlLegacyEffect.cpp \
+        ../vendor_process/libaudioeffect/FadeInOut/fade_in_out.c \
         ../input/atv_tuner_hal_audio_wrapper.c \
         aml_avsync_sampler.c \
         device_proxy/alsa_proxy_manager.c \

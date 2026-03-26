@@ -28,6 +28,15 @@ typedef enum {
     PARAM_POST_EFFECT_IN_CHANNEL_MASK,
     PARAM_POST_EFFECT_OUT_CHANNEL_NUM,
     PARAM_POST_EFFECT_OUT_CHANNEL_MASK,
+    PARAM_POST_EFFECT_FADE_STATE,
+    PARAM_POST_EFFECT_ENABLE,
 } aml_post_effect_param_type;
 
+typedef enum {
+    PARAM_FADE_STATE_BASE = 0,
+    PARAM_FADE_STATE_IN,
+    PARAM_FADE_STATE_OUT,
+}aml_fade_state_type;
+
+const static char FadeStatusstr[3][10] = {"FadeNone", "FadeIn", "FadeOut"};
 #endif

@@ -88,8 +88,6 @@ int aml_command_process_mute(void *aDev, int cmdDevice, bool isMute)
     return 0;
 }
 
-
-
 int aml_audio_command_delay_easein(void *pCmdCtrl, void *pPrivObj, int delayTime)
 {
     struct aml_cmd_delay_unmute *pCmdData = aml_audio_calloc(1, sizeof(struct aml_cmd_delay_unmute));

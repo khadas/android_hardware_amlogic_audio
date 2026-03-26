@@ -17,7 +17,6 @@
  *
  */
 
-#include <cstdint>
 #define LOG_TAG "audio_hw_process_effect_VirtualX_V4"
 //#define LOG_NDEBUG 0
 
@@ -246,6 +245,8 @@ typedef struct vxContext_s {
     vxdata                          gvxdata;
     //fade processing
     SimpleFadeIn fadeInIns;
+    // fade out in state
+    int32_t fade_state;
 } vxContext;
 
 static void setParamsToHal(const String8 &keyValuePairs){
@@ -3533,15 +3534,21 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
         case PARAM_VX_ENABLE_I32:
         case VIRTUALX_PARAM_ENABLE:
         case VIRTUALX_EFFECT_ENABLE:
+        case PARAM_POST_EFFECT_ENABLE:
         {
             if (!pContext->gVXLibHandler) {
                 ALOGW("%s() gVXLibHandler = NULL", __func__);
                 pthread_mutex_unlock(&virtualx_mutex);
                 return 0;
             }
+            if (paramIndex == PARAM_POST_EFFECT_ENABLE) {
+                ALOGD("[FADE_OUT_IN] %s: Set fade state %s -> %s", __FUNCTION__,
+                        FadeStatusstr[pContext->fade_state],
+                        FadeStatusstr[PARAM_FADE_STATE_BASE]);
+                pContext->fade_state = PARAM_FADE_STATE_BASE;
+            }
             set_done = true;
-
-            if (paramIndex == VIRTUALX_PARAM_ENABLE || paramIndex == VIRTUALX_EFFECT_ENABLE) { /* old style parameter: Integer */
+            if (paramIndex == VIRTUALX_PARAM_ENABLE || paramIndex == VIRTUALX_EFFECT_ENABLE || paramIndex == PARAM_POST_EFFECT_ENABLE) { /* old style parameter: Integer */
                 value = *(int32_t *)pValue;
                 pData->enable = value;
             } else { /*new style parameter: c-string */
@@ -3568,13 +3575,13 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
                 /* mode 2: force 2ch output */
                 setParamsToHal(String8("VX_SET_DTS_Mode=0"));
                 //Dual effect control CMD
-                if (paramIndex == VIRTUALX_PARAM_ENABLE || paramIndex == VIRTUALX_EFFECT_ENABLE) {
+                if (paramIndex == VIRTUALX_PARAM_ENABLE || paramIndex == VIRTUALX_EFFECT_ENABLE || paramIndex == PARAM_POST_EFFECT_ENABLE) {
                     setParamsToHal(String8("Effect_enable=VX_ON"));
                 }
             } else {
                 setParamsToHal(String8("VX_SET_DTS_Mode=2"));
                 //Dual effect control CMD
-                if (paramIndex == VIRTUALX_PARAM_ENABLE || paramIndex == VIRTUALX_EFFECT_ENABLE) {
+                if (paramIndex == VIRTUALX_PARAM_ENABLE || paramIndex == VIRTUALX_EFFECT_ENABLE || paramIndex == PARAM_POST_EFFECT_ENABLE) {
                     setParamsToHal(String8("Effect_enable=VX_OFF"));
                 }
             }
@@ -3729,6 +3736,13 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
             ret = dump(pContext);
             break;
         }
+        case PARAM_POST_EFFECT_FADE_STATE:
+            value = *(int32_t *)pValue;
+            ALOGD("[FADE_OUT_IN] %s: Set fade state -> %s", __FUNCTION__, FadeStatusstr[value]);
+            pContext->fade_state = (aml_fade_state_type)value;
+            set_done = true;
+            ret = 0;
+            break;
     }
 
     if (set_done) {
@@ -3838,7 +3852,11 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
         ALOGD("%s: Get Output ChannelMask -> 0x%x channels:%d", __FUNCTION__, value, pContext->effect_ch_out);
         break;
     case VIRTUALX_PARAM_ENABLE:
-        value = data->enable;
+        if (pContext->fade_state == PARAM_FADE_STATE_BASE) {
+            value = data->enable;
+        } else {
+            value = pContext->fade_state == PARAM_FADE_STATE_OUT ? 0 : 1;
+        }
         *(uint32_t *) pValue = value;
         ALOGD("%s: Get Enable status -> %d", __FUNCTION__, value);
         break;
@@ -3915,7 +3933,16 @@ static int Virtualx_getParameter(vxContext *pContext, void *pParam, size_t *pVal
         }
         *(uint32_t *) pValue = (value == 1 ? 0 : 1);
         ALOGD("%s: Get TruBass Enable:%d", __func__, value);
-    break;
+        break;
+    case PARAM_POST_EFFECT_FADE_STATE:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = (int32_t)pContext->fade_state;
+        *(int32_t *) pValue = value;
+        ALOGD("[FADE_OUT_IN] %s: Get fade state -> %s", __FUNCTION__, FadeStatusstr[value]);
+        break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
         ret = -EINVAL;

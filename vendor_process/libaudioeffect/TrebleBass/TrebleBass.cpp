@@ -38,6 +38,7 @@
 #include "IniParser.h"
 #include "TrebleBass.h"
 #include "AmlEffectIniUtils.h"
+#include "../../include/aml_effect_param.h"
 
 extern "C" {
 
@@ -94,6 +95,7 @@ typedef struct TreBassdata_s {
     int32_t       count;
     TrebleBasscfg tbcfg;
     int32_t       enable;
+    int32_t       fade_state;
 } TreBassdata;
 
 typedef struct TREBLEBASSContext_s {
@@ -201,7 +203,7 @@ int TrebleBass_init(TREBLEBASSContext *pContext)
     pContext->config.outputCfg.bufferProvider.cookie = NULL;
     pContext->config.outputCfg.mask = EFFECT_CONFIG_ALL;
     audio_Treble_Bass_init(tbcfg->bass_gain, tbcfg->treble_gain);
-    ALOGD("%s: successful, bass = %d, treble = %d", __FUNCTION__, tbcfg->bass_gain, tbcfg->treble_gain);
+    ALOGD("%s: successful, bass = %f, treble = %f", __FUNCTION__, tbcfg->bass_gain, tbcfg->treble_gain);
 
     return 0;
 }
@@ -272,11 +274,16 @@ int TrebleBass_getParameter(TREBLEBASSContext *pContext, void *pParam, size_t *p
         ALOGD("%s: Get Treble default -> %d level", __FUNCTION__, tbcfg->treble_level_default);
         break;
     case TREBLEBASS_PARAM_ENABLE:
+    case PARAM_POST_EFFECT_ENABLE:
         if (*pValueSize < sizeof(int32_t)) {
             *pValueSize = 0;
             return -EINVAL;
         }
-        value = data->enable;
+        if (data->fade_state == PARAM_FADE_STATE_BASE) {
+            value = data->enable;
+        } else {
+            value = data->fade_state == PARAM_FADE_STATE_OUT ? 0 : 1;
+        }
         *(int32_t *) pValue = value;
         ALOGD("%s: Get status -> %s", __FUNCTION__, TREBLEBASSStatusstr[value]);
         break;
@@ -297,6 +304,15 @@ int TrebleBass_getParameter(TREBLEBASSContext *pContext, void *pParam, size_t *p
         value = tbcfg->level_range_max;
         *(int32_t *) pValue = value;
         ALOGD("%s: Get level range min -> %d", __FUNCTION__, value);
+        break;
+    case PARAM_POST_EFFECT_FADE_STATE:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = data->fade_state;
+        *(int32_t *) pValue = value;
+        ALOGD("[FADE_OUT_IN] %s: Get fade state -> %s", __FUNCTION__, FadeStatusstr[value]);
         break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
@@ -341,8 +357,19 @@ int TrebleBass_setParameter(TREBLEBASSContext *pContext, void *pParam, void *pVa
     case TREBLEBASS_PARAM_ENABLE:
         value = *(int32_t *)pValue;
         data->enable = value;
-
         ALOGD("%s: Set status -> %s", __FUNCTION__, TREBLEBASSStatusstr[value]);
+        break;
+    case PARAM_POST_EFFECT_ENABLE:
+        value = *(int32_t *)pValue;
+        ALOGD("[FADE_OUT_IN] %s: Set fade state %s -> %s", __FUNCTION__,
+                    FadeStatusstr[data->fade_state],
+                    FadeStatusstr[value]);
+        data->fade_state = value;
+        break;
+    case PARAM_POST_EFFECT_FADE_STATE:
+        value = *(int32_t *)pValue;
+        data->fade_state = (aml_fade_state_type)value;
+        ALOGD("[FADE_OUT_IN] %s: Set fade state -> %s", __FUNCTION__, FadeStatusstr[value]);
         break;
     default:
         ALOGE("%s: unknown param %08x", __FUNCTION__, param);
@@ -519,6 +546,7 @@ int TrebleBassLib_Create(const effect_uuid_t * uuid, int32_t sessionId __unused,
         pContext->gTreBassdata.enable = 1;
     }
 
+    pContext->gTreBassdata.fade_state = PARAM_FADE_STATE_BASE;
     pContext->itfe = &TrebleBassInterface;
     pContext->state = TREBLEBASS_STATE_UNINITIALIZED;
 

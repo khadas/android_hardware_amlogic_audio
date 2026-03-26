@@ -18,6 +18,11 @@
 #include <cstdint>
 #include <cutils/bitops.h>
 #include <system/audio-hal-enums.h>
+#include <time.h>
+#include <inttypes.h>
+#include <sys/queue.h>
+#include <string.h>
+#include <memory>
 
 extern "C" {
 #include "audio_eq_drc_parser.h"
@@ -32,6 +37,8 @@ extern "C" {
 #include "aml_volume_ease.h"
 #include "audio_hw_resource_def.h"
 #include "aml_audio_types_def.h"
+#include "aml_effect_fade_in_out.h"
+#include "aml_effect_param.h"
 }
 
 #include "AmlEffectInfo.hpp"
@@ -57,6 +64,7 @@ extern "C" {
 
 bool Check_VX_lib(void);
 static inline uint32_t get_aq_speaker_layout_channels_l(struct aml_native_postprocess *native_postprocess);
+static void update_effect_states_on_fade_out(void* context);
 
 static struct effect_insert_seq_desc Effect_Insert_Seq_List[] = {
     {
@@ -145,7 +153,7 @@ int aidl_command(struct aml_native_postprocess *native_postprocess,
     if (!native_postprocess->amlStreamOut || !native_postprocess->callbacks) {
         ALOGW("%s() Warning, AmlStream::process_callback is Null!", __func__);
         return -1;
-    }
+}
 
     int ret = 0;
     void *owner = native_postprocess->amlStreamOut;
@@ -634,6 +642,18 @@ int aml_audio_post_process(struct aml_native_postprocess *native_postprocess,
         size_t out_bytes =  basicInBufferInfo.frameSize * basicInBufferInfo.frameCount;
         aml_dump_audio_bitstreams("/data/vendor/audiohal/after_post_processed.raw", out_buf.raw, out_bytes);
     }
+
+    // Debug log to verify fade processing is called
+    if (native_postprocess->fade_in_out) {
+        // ALOGD("[FADE_OUT_IN] %s: calling aml_audio_fade_in_out_process with %d frames",
+        //       __func__, outBufferInfo->frameCount);
+        aml_audio_fade_in_out_process((aml_fade_handle_t*)native_postprocess->fade_in_out,
+                                     out_buf.raw, outBufferInfo->channels,
+                                     outBufferInfo->format, outBufferInfo->frameCount);
+    } else {
+        // ALOGW("[FADE_OUT_IN] %s: fade_in_out is NULL, skipping fade processing", __func__);
+    }
+
     //ALOGD("-%s: inCh:%d  outCh:%d", __func__, sourceBufferInfo->channels, outBufferInfo->channels);
     pthread_mutex_unlock(&native_postprocess->lock);
     return frame_count;
@@ -717,6 +737,21 @@ int init_vendor_post_process(struct aml_native_postprocess *native_postprocess, 
     native_postprocess->proc_format = EFFECT_PROCESSING_FORMAT;
     pthread_mutex_init(&native_postprocess->lock, NULL);
 
+    aml_audio_fade_io_config_t fade_io_config = {48000, 2, AUDIO_FORMAT_PCM_32_BIT};
+    native_postprocess->fade_in_out = aml_audio_fade_in_out_open(fade_io_config);
+
+    // Set effect state update function for fade-out completion
+    if (native_postprocess->fade_in_out != NULL) {
+        aml_fade_handle_t* fade_handle = (aml_fade_handle_t*)native_postprocess->fade_in_out;
+
+        // Set the effect state update function
+        aml_audio_fade_set_effect_update_func(fade_handle,
+                                             update_effect_states_on_fade_out,
+                                             native_postprocess);
+    } else {
+        ALOGW("%s() failed to create fade effect", __func__);
+    }
+
     ALOGI("%s() src_format:0x%x", __func__, src_format);
     return 0;
 }
@@ -728,5 +763,69 @@ void destroy_vendor_post_process(struct aml_native_postprocess *native_postproce
         return;
     }
 
+    if (native_postprocess->fade_in_out != NULL) {
+        aml_audio_fade_in_out_close((aml_fade_handle_t*)native_postprocess->fade_in_out);
+        native_postprocess->fade_in_out = NULL;
+    }
+
     pthread_mutex_destroy(&native_postprocess->lock);
+}
+
+/* Effect state update function for fade-out completion */
+static void update_effect_states_on_fade_out(void* context) {
+    struct aml_native_postprocess *native_postprocess = (struct aml_native_postprocess *)context;
+    if (!native_postprocess) {
+        return;
+    }
+
+    // This function is called by the fade effect module when fade-out completes.
+    // It updates effect enable states based on their fade state.
+    // Note: This should be called from the fade effect's context, not holding its mutex,
+    // to avoid deadlock with native_postprocess->lock.
+
+    ALOGD("[FADE_OUT_IN] %s: updating effect states after fade-out", __func__);
+
+    // We need to acquire the lock to safely access effect states
+    // But careful: This could cause deadlock if called while holding fade effect mutex
+    // The fade effect module ensures this is called without holding its mutex
+    pthread_mutex_lock(&native_postprocess->lock);
+    for (int j = 0; j < native_postprocess->num_postprocessors; j++) {
+        AmlPostEffect *effect = (AmlPostEffect *)native_postprocess->post_effects[j];
+        uint32_t fade_state = 0;
+        effect->getParam((uint32_t)PARAM_POST_EFFECT_FADE_STATE, fade_state);
+        if (fade_state == PARAM_FADE_STATE_IN) {
+            effect->setParam(PARAM_POST_EFFECT_ENABLE, 1);
+        } else if (fade_state == PARAM_FADE_STATE_OUT) {
+            effect->setParam(PARAM_POST_EFFECT_ENABLE, 0);
+        }
+    }
+    pthread_mutex_unlock(&native_postprocess->lock);
+}
+
+/* Helper function to trigger fade effect directly */
+int aml_audio_trigger_fade(struct aml_native_postprocess *native_postprocess, audio_msg_type_t type,
+                        int duration_ms) {
+    if (!native_postprocess || !native_postprocess->fade_in_out) {
+        return -EINVAL;
+    }
+
+    if (type != MSG_TYPE_FADE_OUT_IN) {
+        return -EINVAL;
+    }
+
+    // Directly trigger fade effect (no message queue)
+    aml_fade_handle_t* fade_handle = (aml_fade_handle_t*)native_postprocess->fade_in_out;
+
+    // Set user context so fade handle can access audio device for command worker
+    // Use native_postprocess->adev if available, which should be set during initialization
+    // If adev is not set, try to use amlStreamOut as fallback
+    void *user_context = NULL;
+    if (native_postprocess->adev) {
+        user_context = native_postprocess->adev;
+        ALOGD("[FADE_OUT_IN] %s: Setting user context to adev=%p", __func__, user_context);
+    } else {
+        ALOGW("[FADE_OUT_IN] %s: Cannot set user context for fade effect - command worker may not work", __func__);
+    }
+    aml_audio_fade_set_user_context(fade_handle, user_context);
+    return aml_audio_fade_in_out_trigger(fade_handle, duration_ms);
 }

@@ -18,6 +18,7 @@
  *
  */
 
+#include <cstdint>
 #define LOG_TAG "Balance_Effect"
 //#define LOG_NDEBUG 0
 
@@ -78,6 +79,7 @@ typedef struct Balancedata_s {
     float       RampVolumeL;
     float       RampVolumeR;
     int32_t     index_default;
+    int32_t     fade_state;
 } Balancedata;
 
 typedef struct BalanceContext_s{
@@ -325,11 +327,16 @@ int32_t Balance_getParameter(BalanceContext *pContext, void *pParam, size_t *pVa
         ALOGD("%s: Get Balance index_default %d -> %f", __FUNCTION__, value);
         break;
     case BALANCE_PARAM_ENABLE:
+    case PARAM_POST_EFFECT_ENABLE:
         if (*pValueSize < sizeof(int32_t)) {
             *pValueSize = 0;
             return -EINVAL;
         }
-        value = data->enable;
+        if (data->fade_state == PARAM_FADE_STATE_BASE) {
+            value = data->enable;
+        } else {
+            value = data->fade_state == PARAM_FADE_STATE_OUT ? 0 : 1;
+        }
         *(int32_t *) pValue = value;
         ALOGD("%s: Get status -> %s", __FUNCTION__, BalanceStatusstr[value]);
         break;
@@ -359,6 +366,15 @@ int32_t Balance_getParameter(BalanceContext *pContext, void *pParam, size_t *pVa
             ALOGD("%s: Get channelMask 0x%x", __FUNCTION__, pContext->channelMask);
         }
         break;
+    case PARAM_POST_EFFECT_FADE_STATE:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        value = data->fade_state;
+        *(int32_t *) pValue = value;
+        ALOGD("[FADE_OUT_IN] %s: Get fade state -> %s", __FUNCTION__, FadeStatusstr[value]);
+        break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
         return -EINVAL;
@@ -385,8 +401,15 @@ int32_t Balance_setParameter(BalanceContext *pContext, void *pParam, void *pValu
         ALOGD("%s: Set Balance Gain %d -> %f", __FUNCTION__, value, data->usr_cfg.level[value]);
         break;
     case BALANCE_PARAM_ENABLE:
+    case PARAM_POST_EFFECT_ENABLE:
         value = *(int32_t *)pValue;
         data->enable = value;
+        if (param == PARAM_POST_EFFECT_ENABLE) {
+            ALOGD("[FADE_OUT_IN] %s: Set fade state %s -> %s", __FUNCTION__,
+                        FadeStatusstr[data->fade_state],
+                        FadeStatusstr[PARAM_FADE_STATE_BASE]);
+            data->fade_state = PARAM_FADE_STATE_BASE;
+        }
         ALOGD("%s: Set status -> %s", __FUNCTION__, BalanceStatusstr[value]);
         break;
     case PARAM_POST_EFFECT_IN_CHANNEL_MASK:
@@ -397,6 +420,11 @@ int32_t Balance_setParameter(BalanceContext *pContext, void *pParam, void *pValu
             pContext->isChannelConfigUpdate = true;
             ALOGD("%s: update Balance channelMask 0x%x", __FUNCTION__, pContext->channelMask);
         }
+        break;
+    case PARAM_POST_EFFECT_FADE_STATE:
+        value = *(int32_t *)pValue;
+        ALOGD("[FADE_OUT_IN] %s: Set fade state -> %s", __FUNCTION__, FadeStatusstr[value]);
+        data->fade_state = (aml_fade_state_type)value;
         break;
     default:
         ALOGE("%s: unknown param %08x", __FUNCTION__, param);

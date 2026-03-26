@@ -13,10 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
-#include "log/log_main.h"
-#include "system/audio-hal-enums.h"
-#include <cstdint>
 #define LOG_TAG "audio_hw_process_effect_dpe"
 //#define LOG_NDEBUG 0
 

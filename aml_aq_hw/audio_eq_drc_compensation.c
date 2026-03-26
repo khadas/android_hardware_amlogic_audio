@@ -42,6 +42,7 @@
 #include "aml_audio_ai_core.h"
 #include "aml_audio_ai_config.h"
 #include "AmlEffectIniUtils.h"
+#include "aml_effect_fade_in_out.h"
 
 #undef  LOG_TAG
 #define LOG_TAG  "audio_hw_aq"
@@ -1300,7 +1301,6 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
             int record_enable = 0;
             int delay_in_ms = 0;
             sscanf(value,"%d,%d", &record_enable, &delay_in_ms);
-            aml_ai_audio_set_enable(AML_AI_TYPE_ALOOP, record_enable);
             if (false == aml_ai_audio_query_module(AML_AI_TYPE_ALOOP) && record_enable == 1) {
                 AmlAiConfig ai_config;
                 ai_config.samplerate = 48000;
@@ -1315,7 +1315,7 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
                 aml_ai_audio_open_module(ai_config, ai_config.channels, AML_AI_TYPE_ALOOP, NULL);
             }
             if (true == aml_ai_audio_query_module(AML_AI_TYPE_ALOOP)) {
-                aml_ai_audio_set_enable(AML_AI_TYPE_VOCAL_ISOLATE, val);
+                aml_ai_audio_set_enable(AML_AI_TYPE_ALOOP, record_enable);
                 delay_in_ms = (delay_in_ms > MAX_DELAY_TIME) ? MAX_DELAY_TIME : delay_in_ms;
                 delay_in_ms = (record_enable == 0) ? 0 : delay_in_ms;
                 AmlAiValues values;
@@ -1442,7 +1442,16 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
         }
         goto exit;
     }
+
+    ret = str_parms_get_int(parms, "hal_param_effect_fade_in_out_duration", &val);
+    if (ret >= 0) {
+        ALOGD("[FADE_OUT_IN] hal_param_effect_fade_in_out_duration: %d\n", val);
+        val = (val < 0 || val > 1000) ? 1000 : val;
+        // aml_audio_fade_in_out_trigger(adev->native_postprocess.fade_in_out, val);
+        aml_audio_trigger_fade(&adev->native_postprocess, MSG_TYPE_FADE_OUT_IN, val);
+        goto exit;
+    }
+
 exit:
     return ret;
 }
-
