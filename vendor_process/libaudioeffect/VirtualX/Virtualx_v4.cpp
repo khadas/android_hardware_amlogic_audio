@@ -38,6 +38,7 @@
 #include <hardware/audio_effect.h>
 
 #include "aml_android_hidl_utils.h"
+#include "aml_android_aidl_utils.h"
 #include "IniParser.h"
 #include "Virtualx_v4.h"
 #include "aml_dts_chmask_table.h"
@@ -246,6 +247,15 @@ typedef struct vxContext_s {
     SimpleFadeIn fadeInIns;
 } vxContext;
 
+static void setParamsToHal(const String8 &keyValuePairs){
+    if (__ANDROID_API__ >= AML_ANDROID_AIDL_START_VERSION) {
+        setVendorParameters(keyValuePairs);
+    }else{
+        setParameters(keyValuePairs);
+    }
+    return;
+}
+
 void start_pcm_fade_in(struct SimpleFadeIn *fadeIn, int muteCount, int frameCount)
 {
     fadeIn->enable = true;
@@ -301,7 +311,8 @@ enum vx_param_mode_t {
    do {\
         _cmd->mode = VX_INNER_MODE_0;\
         char *_dest = _cmd->value_store[_mode];\
-        strncpy(_dest, _value, MAX_PARAM_VALUE_LEN);\
+        strncpy(_dest, _value, MAX_PARAM_VALUE_LEN - 1);\
+        _dest[MAX_PARAM_VALUE_LEN - 1] = '\0'; \
         _cmd->value = _cmd->value_store[VX_INNER_MODE_0];\
         _cmd->count++;\
     } while(0);\
@@ -3300,10 +3311,10 @@ static int Virtualx_init(vxContext *pContext)
         /* set dts decoder output mode: */
         /* mode 0: auto output depending stream content */
         /* mode 2: force 2ch output */
-        setParameters(String8("VX_SET_DTS_Mode=0"));
-        setParameters(String8("Effect_enable=VX_ON"));
+        setParamsToHal(String8("VX_SET_DTS_Mode=0"));
+        setParamsToHal(String8("Effect_enable=VX_ON"));
     } else {
-        setParameters(String8("VX_SET_DTS_Mode=2"));
+        setParamsToHal(String8("VX_SET_DTS_Mode=2"));
     }
 
     ALOGD("%s() mode:%d successful", __FUNCTION__, data->mode);
@@ -3579,16 +3590,16 @@ static int Virtualx_setParameter(vxContext *pContext, void *pParam, void *pValue
                 /* set dts decoder output mode: */
                 /* mode 0: auto output depending stream content */
                 /* mode 2: force 2ch output */
-                setParameters(String8("VX_SET_DTS_Mode=0"));
+                setParamsToHal(String8("VX_SET_DTS_Mode=0"));
                 //Dual effect control CMD
                 if (paramIndex == VIRTUALX_PARAM_ENABLE || paramIndex == VIRTUALX_EFFECT_ENABLE) {
-                    setParameters(String8("Effect_enable=VX_ON"));
+                    setParamsToHal(String8("Effect_enable=VX_ON"));
                 }
             } else {
-                setParameters(String8("VX_SET_DTS_Mode=2"));
+                setParamsToHal(String8("VX_SET_DTS_Mode=2"));
                 //Dual effect control CMD
                 if (paramIndex == VIRTUALX_PARAM_ENABLE || paramIndex == VIRTUALX_EFFECT_ENABLE) {
-                    setParameters(String8("Effect_enable=VX_OFF"));
+                    setParamsToHal(String8("Effect_enable=VX_OFF"));
                 }
 
                 int inmode = 0; //inmode: 0 -- channelMask: AML_DTS_CHANNEL_MASK_2_0
@@ -4290,9 +4301,9 @@ int VirtualxLib_Release(effect_handle_t handle)
     unload_Virtualx_lib(pContext);
     pContext->state = VIRTUALX_STATE_UNINITIALIZED;
     pContext->vx_effect_enable = false;
-    setParameters(String8("Effect_enable=VX_OFF"));
+    setParamsToHal(String8("Effect_enable=VX_OFF"));
     //if virtualx exit then notify DCA switch to 2channel
-    setParameters(String8("VX_SET_DTS_Mode=2"));
+    setParamsToHal(String8("VX_SET_DTS_Mode=2"));
     delete pContext;
     ALOGD("VirtualxLib_Release");
     pthread_mutex_unlock(&virtualx_mutex);
