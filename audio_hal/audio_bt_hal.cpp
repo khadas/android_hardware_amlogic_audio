@@ -52,6 +52,11 @@ using android::bluetooth::audio::aidl::BluetoothAudioPortAidl;
 #define BT_TEST_AUDIO_CHECK_MUTE_PROP             "vendor.media.audiohal.bt.checkmute"
 #define BT_TEST_SINK_DEVICE_LATENCY_PROP          "vendor.media.audiohal.bt.test.sink.device.latency"
 #define BT_TEST_SINK_DEVICE_THRESHOLD_PROP        "vendor.media.audiohal.bt.test.sink.device.mic.threshold"
+// The 25ms is an empirical middle-ground value based on the BT stack FMQ size.
+// Reference: hardware/interfaces/bluetooth/audio/aidl/default/A2dpSoftwareAudioProvider.cpp
+// Calculation: kDataMqSize = 4 (byte/frame) * 96 (frame/rtp) * 10 (rtp/p) * 2 (buf) = 7680 bytes.
+// Total capacity is ~40ms @ 48kHz. 25ms is used as an empirical average watermark.
+#define BT_TEST_SINK_FMQ_DELAY_MS                 (25)
 
 static const char *btDev2Str(audio_devices_t device) {
     switch (device) {
@@ -102,7 +107,7 @@ private:
         const void *buffer, size_t inFrames, const void **outputBuffer);
     ssize_t write_l(audio_config_base_t *config, const void* buffer, size_t bytes);
 
-    bool checkNonSilentFrame(const void *buffer, size_t bytes, int threshold, int* maxParam = nullptr);
+    bool checkNonSilentFrame(const void *buffer, size_t bytes, int threshold, int* maxParam = nullptr, int* firstFrameIdx = nullptr);
     void checkMicBeepDataThread();
 
     struct aml_audio_device *adev;
@@ -245,10 +250,12 @@ void AmlBluetoothAudioHal::monitorThread() {
     AM_LOGI("%s Exit the monitor---", btDev2Str(mDevice));
 }
 
-bool AmlBluetoothAudioHal::checkNonSilentFrame(const void *buffer, size_t bytes, int threshold, int* maxParam) {
+bool AmlBluetoothAudioHal::checkNonSilentFrame(const void *buffer, size_t bytes, int threshold, int* maxParam, int* firstFrameIdx) {
     const int16_t *samples = (const int16_t *)buffer;
     size_t numSamples = bytes / sizeof(int16_t);
-    if (maxParam == nullptr) {
+    int channels = 2; // Assuming stereo for index calculation
+
+    if (maxParam == nullptr && firstFrameIdx == nullptr) {
         for (size_t i = 0; i < numSamples; i++) {
             if (abs(samples[i]) > threshold) {
                 return true;
@@ -259,16 +266,21 @@ bool AmlBluetoothAudioHal::checkNonSilentFrame(const void *buffer, size_t bytes,
 
     bool detected = false;
     int maxVal = 0;
+    int firstIdx = -1;
     for (size_t i = 0; i < numSamples; i++) {
         int val = abs(samples[i]);
         if (val > maxVal) {
              maxVal = val;
         }
         if (val > threshold) {
-            detected = true;
+            if (!detected) {
+                detected = true;
+                firstIdx = i / channels;
+            }
         }
     }
-    *maxParam = maxVal;
+    if (maxParam) *maxParam = maxVal;
+    if (firstFrameIdx) *firstFrameIdx = firstIdx;
     return detected;
 }
 
@@ -310,7 +322,8 @@ void AmlBluetoothAudioHal::checkMicBeepDataThread() {
         const int16_t *samples = (const int16_t *)buffer;
         int threshold = aml_getprop_int(BT_TEST_SINK_DEVICE_THRESHOLD_PROP) ;
         int maxVal = 0;
-        bool isBeep = checkNonSilentFrame(buffer, buffer_size, (threshold <= 0) ? 1000 : threshold, &maxVal); // Threshold > 0 for mic
+        int firstIdx = -1;
+        bool isBeep = checkNonSilentFrame(buffer, buffer_size, (threshold <= 0) ? 1000 : threshold, &maxVal, &firstIdx); // Threshold > 0 for mic
         if (!isBeep) {
             mTestStopIsBeepData = false;
             continue;
@@ -328,9 +341,11 @@ void AmlBluetoothAudioHal::checkMicBeepDataThread() {
             }
             // Calculate buffer duration: frames / sample_rate * 1000 (ms)
             bufferDurationMs = (uint64_t)frames * 1000 / config.rate;
-            uint64_t latencyMs = (currentTimeUs - mTestStartTimeUs) / 1000 - bufferDurationMs;
-            AM_LOGI("bt_sink_latency: %" PRIu64 " ms, mic:%" PRIu64 "ms, threshold:%d max:%d data_time:%d ms",
-                latencyMs, bufferDurationMs, threshold, maxVal, (config.period_size * 1000) / config.rate);
+            int offsetMs = firstIdx * 1000 / config.rate;
+            uint64_t arrivalTimeUs = currentTimeUs - bufferDurationMs * 1000 + offsetMs * 1000;
+            uint64_t latencyMs = (arrivalTimeUs - mTestStartTimeUs) / 1000 - BT_TEST_SINK_FMQ_DELAY_MS;
+            AM_LOGI("bt_sink_latency: %" PRIu64 " ms, mic_delay:%" PRIu64 "ms, offset:%d ms, fmq_delay:%dms, max:%d",
+                latencyMs, bufferDurationMs, offsetMs, BT_TEST_SINK_FMQ_DELAY_MS, maxVal);
         }
     }
 
@@ -641,14 +656,17 @@ ssize_t AmlBluetoothAudioHal::write_l(audio_config_base_t *config, const void* b
 
         if (getprop_bool(BT_TEST_SINK_DEVICE_LATENCY_PROP)) {
             int maxVal = 0;
-            // Latency check for output
-            bool isBeep = checkNonSilentFrame((char *)mpBuffConvert + bytesWritten, need_write, 0 /* threshold */, &maxVal);
+            int firstIdx = -1;
+            // Latency check for output. Threshold 0 as requested by user.
+            bool isBeep = checkNonSilentFrame((char *)mpBuffConvert + bytesWritten, need_write, 0 /* threshold */, &maxVal, &firstIdx);
             if (isBeep) {
                 if (!mTestStartIsBeepData) {
                     mTestStartIsBeepData = true;
-                    mTestStartTimeUs = aml_audio_get_systime();
+                    int offsetMs = firstIdx * 1000 / mBtCapabilityCfg.sample_rate;
+                    uint64_t now = aml_audio_get_systime();
+                    mTestStartTimeUs = now + offsetMs * 1000;
                     if (adev->debug_flag) {
-                        AM_LOGD("beep start, write_size:%zu,  maxVal:%d", need_write, maxVal);
+                        AM_LOGD("beep start, write_size:%zu, offset:%d ms, maxVal:%d", need_write, offsetMs, maxVal);
                     }
                 }
             } else {
