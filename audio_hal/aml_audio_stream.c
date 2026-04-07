@@ -72,6 +72,27 @@
 #define JITTER_PRINT_THRESHOLD (100) // milliseconds
 #define INFO_TIME_PRINT_THRESHOLD (100) // milliseconds
 
+// All front channels: FL / FR / FC / FLC / FRC
+#define AUDIO_CHANNEL_OUT_FRONT_ALL \
+    (AUDIO_CHANNEL_OUT_FRONT_LEFT | \
+     AUDIO_CHANNEL_OUT_FRONT_RIGHT | \
+     AUDIO_CHANNEL_OUT_FRONT_CENTER | \
+     AUDIO_CHANNEL_OUT_FRONT_LEFT_OF_CENTER | \
+     AUDIO_CHANNEL_OUT_FRONT_RIGHT_OF_CENTER)
+
+// All surround/rear channels: SL / SR / BL / BR / SDL / SDR
+#define AUDIO_CHANNEL_OUT_REAR_ALL \
+    (AUDIO_CHANNEL_OUT_BACK_LEFT | \
+     AUDIO_CHANNEL_OUT_BACK_RIGHT | \
+     AUDIO_CHANNEL_OUT_SIDE_LEFT | \
+     AUDIO_CHANNEL_OUT_SIDE_RIGHT)
+
+// Calculate the number of original front channels: front_ch_num_raw
+#define get_front_ch_num_raw(mask)  __builtin_popcount(mask & AUDIO_CHANNEL_OUT_FRONT_ALL)
+
+// Calculate the number of original rear channels: rear_ch_num_raw
+#define get_rear_ch_num_raw(mask)   __builtin_popcount(mask & AUDIO_CHANNEL_OUT_REAR_ALL)
+#define lfe_is_effect_raw(mask)  !!((mask) & AUDIO_CHANNEL_OUT_LOW_FREQUENCY)
 
 static audio_format_t ms12_max_support_output_format() {
 #ifndef MS12_V24_ENABLE
@@ -1971,6 +1992,7 @@ exit:
     return ret;
 }
 
+
 /*
  *@brief handle audio info change mask
  * OUTPUT_LATENCY_CHANGE   = 0x0001
@@ -1981,6 +2003,18 @@ exit:
 
 static void handle_audio_info_change_mask (struct aml_stream_out *aml_out, audio_metadata_t *metadata) {
     int digitCount = sizeof(aml_out->audio_info_change_mask) * 8;
+    struct aml_audio_device *adev = aml_out->dev;
+    int front_ch_num,rear_ch_num,front_ch_num_raw,rear_ch_num_num,rear_ch_num_num_raw;
+    bool Lfe_is_effect,lfe_is_effect_raw;
+    bool audio_signal_status = true;
+    bool audoi_signal_is_progressive = true;
+    bool audio_signal_unknown_data = true;
+    audio_channel_mask_t front_ch_map;
+    int ch = audio_channel_count_from_out_mask(aml_out->hal_channel_mask);
+    bool usecase_speaker = aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER);
+    bool usecase_multi_ch = (adev->board_config.default_alsa_ch > 2 && usecase_speaker) ||
+            ch > 2 || is_SBR_active(adev) ||
+            (is_PureOTT_active(adev) && !adev->board_config.sbr_spk_ott_hbr_same_tdm);
     for (int i = digitCount - 1; i >= 0; i--) {
         int digit = (aml_out->audio_info_change_mask >> (i)) & 0x1;
         if (digit == 0)
@@ -2005,7 +2039,32 @@ static void handle_audio_info_change_mask (struct aml_stream_out *aml_out, audio
             }
             /*handle FORMAT_CHANGE*/
             case 3:{
+                front_ch_num_raw = get_front_ch_num_raw(aml_out->hal_channel_mask);
+                rear_ch_num_num_raw = get_rear_ch_num_raw(aml_out->hal_channel_mask);
+                lfe_is_effect_raw = lfe_is_effect_raw(aml_out->hal_channel_mask);
+                if (usecase_multi_ch) {
+                    front_ch_num = front_ch_num_raw;
+                    rear_ch_num_num = rear_ch_num_num_raw;
+                    Lfe_is_effect = true;
+                    front_ch_map = ((aml_out->hal_channel_mask) & AUDIO_CHANNEL_OUT_FRONT_ALL);
+                } else {
+                    front_ch_num = 2;
+                    rear_ch_num_num = 2;
+                    front_ch_map = AUDIO_CHANNEL_OUT_FRONT_LEFT | AUDIO_CHANNEL_OUT_FRONT_RIGHT;
+                    Lfe_is_effect =false;
+                }
                 audio_metadata_put(metadata, KEY_AUDIO_ENCODING,(int32_t)(audioFormat2EncodingFormat(aml_out->hal_format)));
+                audio_metadata_put(metadata, KEY_AUDIO_HAS_ATMOS,(int32_t)(adev->audio_hal_info.is_dolby_atmos));
+                audio_metadata_put(metadata, KEY_AUDIO_FRONT_CH_NUM_MAP,(int32_t)(front_ch_map << 2));
+                audio_metadata_put(metadata, KEY_AUDIO_FRONT_CH_NUM,(int32_t)(front_ch_num));
+                audio_metadata_put(metadata, KEY_AUDIO_REAR_CH_NUM,(int32_t)(rear_ch_num_num));
+                audio_metadata_put(metadata, KEY_AUDIO_IS_LOW_FREQ_EFFECT,(int32_t)(Lfe_is_effect));
+                audio_metadata_put(metadata, KEY_AUDIO_SIGNAL_STATUS,(int32_t)(audio_signal_status));
+                audio_metadata_put(metadata, KEY_AUDIO_SIGNAL_IS_PROGRESSIVE,(int32_t)(audoi_signal_is_progressive));
+                audio_metadata_put(metadata, KEY_AUDIO_SIGNAL_UNKNOWN_DATA,(int32_t)(audio_signal_unknown_data));
+                audio_metadata_put(metadata, KEY_AUDIO_FRONT_CH_NUM_RAW,(int32_t)(front_ch_num_raw));
+                audio_metadata_put(metadata, KEY_AUDIO_REAR_CH_NUM_RAW,(int32_t)(rear_ch_num_num_raw));
+                audio_metadata_put(metadata, KEY_AUDIO_IS_LOW_FREQ_EFFECT_RAW,(int32_t)(lfe_is_effect_raw));
                 break;
             }
 

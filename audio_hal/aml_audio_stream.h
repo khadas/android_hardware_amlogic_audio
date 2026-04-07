@@ -37,7 +37,18 @@
 #define KEY_AUDIO_ENCODING  "audio-encoding"
 #define KEY_CHANNEL_MASK    "channel-mask"
 #define KEY_DTV_LATENCY    "audio-latency"
-
+#define KEY_AUDIO_HAS_ATMOS "has-atmos"
+#define KEY_AUDIO_FRONT_CH_NUM_MAP "front-channel-num-map"
+#define KEY_AUDIO_FRONT_CH_NUM  "front-channel-num"
+#define KEY_AUDIO_REAR_CH_NUM   "rear-channel-num"
+#define KEY_AUDIO_IS_LOW_FREQ_EFFECT "is-low-freq-effect"
+#define KEY_AUDIO_SIGNAL_STATUS      "signal-status"
+#define KEY_AUDIO_SIGNAL_IS_PROGRESSIVE "signal-is-progressive"
+#define KEY_AUDIO_SIGNAL_UNKNOWN_DATA "signal-unknown-data"
+#define KEY_AUDIO_FRONT_CH_NUM_RAW    "front-ch-num-raw"
+#define KEY_AUDIO_REAR_CH_NUM_RAW     "rear-ch-num-raw"
+#define KEY_AUDIO_IS_LOW_FREQ_EFFECT_RAW "is-low-freq-effect-raw"
+#define KEY_AUDIO_CH_INFO "channel-info"
 
 enum {
     DO_FADE_AT_HAL,
