@@ -7309,6 +7309,7 @@ int aml_dap_close(struct dolby_ms12_desc *ms12)
     ms12->dolby_ms12_init_flags = false;
     ms12->dtv_decoder_offset_base = 0;
     ms12->dap_only_enable = false;
+    ms12->config_channel_mask = 0;
 
     ring_buffer_release(&ms12->spdif_ring_buffer);
     ms12->ms12_scheduler_state = MS12_SCHEDULER_NONE;

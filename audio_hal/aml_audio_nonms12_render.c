@@ -528,6 +528,10 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     if ((dec_pcm_data->data_ch == 2) || (dec_pcm_data->data_ch == 6)) {
                         /* amlogic simple dap(stereo pcm input) init and process */
                         int pp_ret = 0;
+                        if (adev->ms12.dap_only_enable && adev->ms12.config_channel_mask != audio_channel_out_mask_from_count(dec_pcm_data->data_ch)) {
+                            AM_LOGI("DAP input configuration does not match the current decoder output");
+                            aml_dap_close(&(adev->ms12));
+                        }
                         if (!adev->ms12.dap_only_enable) {
                             if (dec_pcm_data->data_ch == 2) {
                                 pp_ret = aml_dap_open(aml_out, out_buf.format, AUDIO_CHANNEL_OUT_STEREO, OUTPUT_ALSA_SAMPLERATE);
