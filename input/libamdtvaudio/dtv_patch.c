@@ -1297,6 +1297,24 @@ void update_dtv_audio_decoder_runtime_params(struct aml_stream_out *aml_out, aml
 
             if (dtv_audio_info->ad_fade != aml_out->dec_config.ad_fade ||
                 dtv_audio_info->ad_pan != aml_out->dec_config.ad_pan) {
+               /*
+                * for pass {LS-30c}case3:
+                * Receiver will be playing a transport stream with HE-AAC main audio
+                * and HE-AAC audio description(fade value changes over the time)
+                */
+                bool is_aac_format = (dtv_audio_info->main_fmt == ACODEC_FMT_AAC || dtv_audio_info->main_fmt == ACODEC_FMT_AAC_LATM);
+                if (is_aac_format) {
+                    if (dtv_audio_info->ad_fade) {
+                        int offset = property_get_int32("vendor.media.audio.ad_fade.offset", 5);
+                        if (offset > 0) {
+                            int new_fade = dtv_audio_info->ad_fade + offset;
+                            if (new_fade > 255) {
+                                new_fade = 255;
+                            }
+                            dtv_audio_info->ad_fade = new_fade;
+                        }
+                    }
+                }
                 aml_out->dec_config.ad_fade = dtv_audio_info->ad_fade;
                 aml_out->dec_config.ad_pan = dtv_audio_info->ad_pan;
                 set_ms12_fade_pan(&aml_out->stream
