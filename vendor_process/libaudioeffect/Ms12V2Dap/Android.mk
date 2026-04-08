@@ -36,6 +36,7 @@ LOCAL_C_INCLUDES := \
 
 LOCAL_SRC_FILES := ms12v2_dap_wrapper.cpp
 
+LOCAL_STATIC_LIBRARIES := libamleffectiniutils
 
 LOCAL_CFLAGS += -O2
 
