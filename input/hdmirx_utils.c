@@ -642,13 +642,19 @@ int update_edid_after_edited_audio_sad(struct audio_hw_device *dev)
         const char *default_edid_str = get_default_edid_str(adev);
         memcpy(EDID_cur_array, default_edid_str, EDID_ARRAY_MAX_LEN);
         int available_edid_len = hdmi_desc->EDID_length;
+
         update_DTS_decoding_cap_for_dts_and_dtshd_sad(hdmi_desc->target_EDID_array, EDID_cur_array, &available_edid_len);
 
         if (is_load_edid_in_audio_hal(adev)) {
             if (hdmi_desc->EDID_length > 0) {
-                memmove((EDID_cur_array + TLV_HEADER_SIZE + SAD_SIZE), (EDID_cur_array + TLV_HEADER_SIZE), hdmi_desc->EDID_length);
-                memcpy((EDID_cur_array + TLV_HEADER_SIZE), &config->edid_array[EDID_PCM][0], config->edid_length[EDID_PCM]);
-                available_edid_len += config->edid_length[EDID_PCM];
+                memmove((EDID_cur_array + TLV_HEADER_SIZE + SAD_SIZE), (EDID_cur_array + TLV_HEADER_SIZE), available_edid_len);
+                if (adev->board_config.load_edid_from_json_file) {
+                    memcpy((EDID_cur_array + TLV_HEADER_SIZE), &config->edid_array[EDID_PCM][0], config->edid_length[EDID_PCM]);
+                    available_edid_len += config->edid_length[EDID_PCM];
+                } else {
+                    memcpy((EDID_cur_array + TLV_HEADER_SIZE), &edid_info_default[EDID_PCM][0], edid_info_size_of_license[EDID_PCM]);
+                    available_edid_len += edid_info_size_of_license[EDID_PCM];
+                }
 
                 /* update the AVR's EDID */
                 write_new_edid_to_hdmirx(dev, (void *)&EDID_cur_array[0], available_edid_len);
@@ -1030,6 +1036,12 @@ void update_edid_information(struct aml_audio_device *adev)
     sad = (char *)edid_array;
     int i = 0, j = 0, edid_length = 0, suitable_edid_len;
     struct audio_board_config *config = &adev->board_config;
+
+    if (!is_load_edid_in_audio_hal(adev)) {
+        write_default_edid_to_hdmirx(&adev->hw_device, 0);
+        ALOGI("%s Do not load edid from audio hal", __FUNCTION__);
+        return;
+    }
 
     memset(size_array, 0, MAX_EDID_LICENSE_TYPE);
     if (adev->board_config.load_edid_from_json_file) {
