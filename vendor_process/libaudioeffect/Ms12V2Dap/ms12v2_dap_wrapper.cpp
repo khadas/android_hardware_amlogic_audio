@@ -373,20 +373,6 @@ typedef struct DAPV2Context_s {
     int32_t                          fade_state;
 } DAPV2Context;
 
-static int DAPV2_get_ac4_de_amount(int de_enable, int de_amount) {
-    int ac4_de_amount = 0;
-    if (de_enable == 0) {
-        ac4_de_amount = 0;
-    } else {
-        if (de_amount <= AC4_DE_MAX) {
-            ac4_de_amount = de_amount;
-        } else {
-            ac4_de_amount = AC4_DE_MAX;
-        }
-    }
-    return ac4_de_amount;
-}
-
 int DAPV2_get_ini_file(char *ini_name, int size)
 {
     int result = -1;
@@ -1180,24 +1166,9 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
             return -EINVAL;
         }
         data->profile = value;
-        //Allow to set Speaker Virtualizer, only when ms12 is config_Z.
-        if (strcasestr(pContext->ms12_audio_config, "Z") != NULL) {
-            sprintf(tempbuffer1,"ms12_runtime=-dap_surround_decoder_enable %d -dap_surround_virtualizer %d,%d",
-                data->dolby_base_profile[value].dap_surround_param.surround_decoder_enable,
-                data->dolby_base_profile[value].dap_virtual_surround.mode, data->dolby_base_profile[value].dap_virtual_surround.boost);
-            setParamsToHal(String8(tempbuffer1));
-        } else {
-            //Set speaker virtualizer off, when ms12 is not config_Z
-            sprintf(tempbuffer1,"ms12_runtime=-dap_surround_decoder_enable %d -dap_surround_virtualizer %d,%d", 0, 0, 0);
-            setParamsToHal(String8(tempbuffer1));
-        }
-        data->dolby_base_profile[value].dap_dialog_enhance.ac4_de_amount = DAPV2_get_ac4_de_amount(data->dolby_base_profile[value].dap_dialog_enhance.de_enable,
-                                                                                                 data->dolby_base_profile[value].dap_dialog_enhance.de_amount);
-        sprintf(tempbuffer2,"ms12_runtime=-ac4_de %d", data->dolby_base_profile[value].dap_dialog_enhance.ac4_de_amount);
-        setParamsToHal(String8(tempbuffer2));
         if (pContext->gMs12data.ms12_dev_version == MS12_DEV_VERSION_V28) {
-            sprintf(tempbuf,"ms12_runtime=-dap_mi_steering %d,%d,%d,%d,%d -dap_bass_enhancer %d,%d,%d,%d -dap_dialogue_enhancer %d,%d"
-                " -dap_leveler %d,%d -dap_active_downmix %d -dap_center_spreading_enable %d -dap_modeler %d -dap_ieq %d,%d,%d",
+            sprintf(tempbuf,"ms12_runtime=-dap_mi_steering %d,%d,%d,%d,%d -dap_bass_enhancer %d,%d,%d,%d"
+                " -dap_active_downmix %d -dap_center_spreading_enable %d -dap_modeler %d -dap_ieq %d,%d,%d",
                 data->dolby_base_profile[value].dap_mi_param.mi_ieq_enable,
                 data->dolby_base_profile[value].dap_mi_param.mi_dv_enable,
                 data->dolby_base_profile[value].dap_mi_param.mi_de_enable,
@@ -1205,21 +1176,17 @@ int DAPV2_setParameter(DAPV2Context *pContext, void *pParam, void *pValue) {
                 data->dolby_base_profile[value].dap_mi_param.mi_virtualizer_enable,
                 data->dolby_base_profile[value].dap_bass_enhancer.enable, data->dolby_base_profile[value].dap_bass_enhancer.boost,
                 data->dolby_base_profile[value].dap_bass_enhancer.cutoff, data->dolby_base_profile[value].dap_bass_enhancer.width,
-                data->dolby_base_profile[value].dap_dialog_enhance.de_enable, data->dolby_base_profile[value].dap_dialog_enhance.de_amount,
-                data->dolby_base_profile[value].dap_vol_leveler.vl_enable, data->dolby_base_profile[value].dap_vol_leveler.vl_amount,
                 data->dolby_base_profile[value].dap_v28_param.active_downmix,
                 data->dolby_base_profile[value].dap_v28_param.center_spreading_enable,
                 data->dolby_base_profile[value].dap_v28_param.modeler,
                 data->dolby_base_profile[value].dap_ieq_param.ieq_enable,data->dolby_base_profile[value].dap_ieq_param.ieq_amount,
                 data->dolby_base_profile[value].dap_ieq_param.ieq_nb_bands);
         } else {
-            sprintf(tempbuf,"ms12_runtime=-dap_mi_steering %d -dap_bass_enhancer %d,%d,%d,%d -dap_dialogue_enhancer %d,%d"
-                " -dap_leveler %d,%d -dap_gains %d -dap_ieq %d,%d,%d",
+            sprintf(tempbuf,"ms12_runtime=-dap_mi_steering %d -dap_bass_enhancer %d,%d,%d,%d"
+                " -dap_gains %d -dap_ieq %d,%d,%d",
                 data->dolby_base_profile[value].dap_surround_param.misteering,
                 data->dolby_base_profile[value].dap_bass_enhancer.enable, data->dolby_base_profile[value].dap_bass_enhancer.boost,
                 data->dolby_base_profile[value].dap_bass_enhancer.cutoff, data->dolby_base_profile[value].dap_bass_enhancer.width,
-                data->dolby_base_profile[value].dap_dialog_enhance.de_enable, data->dolby_base_profile[value].dap_dialog_enhance.de_amount,
-                data->dolby_base_profile[value].dap_vol_leveler.vl_enable, data->dolby_base_profile[value].dap_vol_leveler.vl_amount,
                 data->dolby_base_profile[value].dap_surround_param.postgain,
                 data->dolby_base_profile[value].dap_ieq_param.ieq_enable,data->dolby_base_profile[value].dap_ieq_param.ieq_amount,
                 data->dolby_base_profile[value].dap_ieq_param.ieq_nb_bands);
