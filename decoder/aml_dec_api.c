@@ -445,13 +445,22 @@ int aml_decoder_process(aml_dec_t *aml_dec, unsigned char*buffer, int bytes, int
         if (aml_dec->fragment_left_size >= fragment_frames) {
             dec_pcm_data->data_len = fragment_frames * bytes_per_pcm_frame;
             dec_raw_data->data_len = fragment_frames * bytes_per_raw_frame;
-            if (dec_multich_pcm_data->buf)
+            if (dec_multich_pcm_data->buf) {
+                dec_multich_pcm_data->data_len = fragment_frames * bytes_per_multich_pcm_frame;
+            }
+            if (is_dtsx_spdif_pcm_fragment_out) {
+                spdif_pcm_data->data_len = fragment_frames * bytes_per_spdif_pcm_frame;
+            }
+            aml_dec->fragment_left_size -= fragment_frames;
+        } else {
+            dec_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_pcm_frame;
+            dec_raw_data->data_len = aml_dec->fragment_left_size * bytes_per_raw_frame;
+            if (dec_multich_pcm_data->buf) {
                 dec_multich_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_multich_pcm_frame;
-
+            }
             if (is_dtsx_spdif_pcm_fragment_out) {
                 spdif_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_spdif_pcm_frame;
             }
-
             aml_dec->fragment_left_size = 0;
         }
         *used_bytes = 0;
