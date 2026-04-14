@@ -9254,9 +9254,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
         adev->eq_drc_inited = true;
         /* read default dac vol for hp mute*/
-        int dac_unmute[2] = {251, 251};
-        aml_mixer_ctrl_get_array(&adev->alsa_mixer, AML_MIXER_ID_DAC_PLAYBACK_VOLUME, &dac_unmute, 2);
-        adev->dac_value = dac_unmute[0];
+        adev->dac_value = aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_DAC_PLAYBACK_VOLUME);
         ALOGI("%s() audio dac gain: %d",__func__, adev->dac_value);
     }
 
