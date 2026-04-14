@@ -428,6 +428,10 @@ AM_DmxErrorCode_t AmHwMultiDemuxWrapper::AmDemuxWrapperSetADAudioParam(int aid, 
         aparam.flags |= ((aud_format & 0xff) << DMX_AUDIO_FORMAT_BIT);
     }
 */
+    if (pesmode && mDemuxPara.security_mem_level) {
+        aud_format = MEDIA_PES_SUB;
+    }
+
     aparam.flags |= mDemuxPara.security_mem_level;
     aparam.flags |= ((aud_format & 0xff) << DMX_AUDIO_FORMAT_BIT);
     ALOGI("AM_DMX_SetPesFilter sec level %0x",mDemuxPara.security_mem_level);
