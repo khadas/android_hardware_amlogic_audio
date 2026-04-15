@@ -529,8 +529,9 @@ int aml_dtvsync_process_resample(struct audio_stream_out *stream,
     struct aml_audio_device *adev = aml_out->dev;
 
     if (!audio_is_linear_pcm(adev->sink_format) &&
+        !audio_is_linear_pcm(adev->optical_format) &&
         is_dolby_ddp_support_compression_format(aml_out->hal_internal_format)) {
-        ALOGW("sink_format %0x non ms12 raw output do not support raw speed output !!!",adev->sink_format);
+        ALOGW("sink_format %0x optical_format %0x  non ms12 raw output do not support raw speed output !!!",adev->sink_format,adev->optical_format);
         return 0;
     }
 
