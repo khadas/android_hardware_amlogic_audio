@@ -340,12 +340,13 @@ int aml_alsa_output_open(struct audio_stream_out *stream) {
                 device, show_alsa_device(device), alsa_port, show_alsa_port(alsa_port),
                 card, device_index, show_pcm_config(config, s, PCM_CONFIG_STR_LEN));
         pcm = pcm_open(card, device_index, PCM_OUT | PCM_MONOTONIC | PCM_MMAP, config);
-        if (!pcm || !pcm_is_ready(pcm)) {
-            if (pcm) {
-                ALOGE("%s, pcm %p open [ready %d] failed", __func__, pcm, pcm_is_ready(pcm));
-                pcm_close(pcm);
-                usleep(20000);
-            }
+        if (!pcm) {
+            ALOGE("%s, pcm %p open failed \n", __func__, pcm);
+            return -ENOENT;
+        } else if (!pcm_is_ready(pcm)){
+            ALOGE("%s, pcm %p open [ready %d] failed: %s", __func__, pcm, pcm_is_ready(pcm), pcm_get_error(pcm));
+            pcm_close(pcm);
+            usleep(20000);
             return -ENOENT;
         }
     }
@@ -560,8 +561,9 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
     if (if_hfp_running(aml_out, stream, bytes)) {
         return bytes;
     }
-
+    aml_audio_trace_int("alsa_pcm_write", bytes);
     ret = pcm_write(aml_out->pcm, buffer, bytes);
+    aml_audio_trace_int("alsa_pcm_write", 0);
     if (ret < 0) {
         const char *err_str = pcm_get_error(aml_out->pcm);
         ALOGE("%s write failed,pcm handle %p err=%s, stream %p, %s",
@@ -1008,8 +1010,12 @@ int aml_alsa_output_open_new(void **handle, aml_stream_config_t * stream_config,
           config->start_threshold, config->stop_threshold, config->silence_threshold, config->silence_size, config->avail_min);
 
     pcm = pcm_open(card, pcm_index, PCM_OUT | PCM_MONOTONIC | PCM_MMAP, config);
-    if (!pcm || !pcm_is_ready(pcm)) {
-        ALOGE("%s, pcm %p open [ready %d] failed \n", __func__, pcm, pcm_is_ready(pcm));
+    if (!pcm) {
+        ALOGE("%s, pcm %p open failed \n", __func__, pcm);
+        goto exit;
+    } else if (!pcm_is_ready(pcm)) {
+        ALOGE("%s, pcm %p open [ready %d] failed: %s \n", __func__, pcm, pcm_is_ready(pcm), pcm_get_error(pcm));
+        pcm_close(pcm);
         goto exit;
     }
 

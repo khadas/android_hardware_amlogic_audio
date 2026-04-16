@@ -825,8 +825,11 @@ static int output_port_start(output_port *port)
     ALOGI("%s(), open ALSA hw:%d,%d, channels:%d, format:%d",
             __func__, card, device, pcm_cfg.channels, pcm_cfg.format);
     pcm = pcm_open(card, device, PCM_OUT | PCM_MONOTONIC | PCM_MMAP, &pcm_cfg);
-    if ((pcm == NULL) || !pcm_is_ready(pcm)) {
-        ALOGE("cannot open pcm_out driver: %s", pcm_get_error(pcm));
+    if (!pcm) {
+        ALOGE("%s, pcm %p open failed \n", __func__, pcm);
+        return -EINVAL;
+    } else if (!pcm_is_ready(pcm)) {
+        ALOGE("%s, pcm %p open [ready %d] failed: %s", __func__, pcm, pcm_is_ready(pcm), pcm_get_error(pcm));
         pcm_close(pcm);
         return -EINVAL;
     }
