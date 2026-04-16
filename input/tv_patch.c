@@ -1000,8 +1000,8 @@ void *audio_patch_output_threadloop(void *data)
                     (is_same_patch_src(aml_dev, SRC_ATV) ||
                      is_same_patch_src(aml_dev, SRC_HDMIIN) ||
                      is_same_patch_src(aml_dev, SRC_LINEIN))) {
-
                 if (!is_game_mode(aml_dev, patch)) {
+                    clear_ringbuffer_for_avsync(aml_dev, patch);
                     aml_dev_try_avsync(patch);
                     if (patch->skip_frames) {
                         ALOGD("%s(), skip this period data for avsync!", __func__);

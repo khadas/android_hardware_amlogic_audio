@@ -822,3 +822,14 @@ int aml_dev_try_avsync(struct aml_audio_patch *patch)
     return 0;
 }
 
+void clear_ringbuffer_for_avsync(struct aml_audio_device *adev, struct aml_audio_patch *patch)
+{
+    if ((aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) &&
+         (((adev->dolby_lib_type == eDolbyMS12Lib) &&
+        (patch->aformat == AUDIO_FORMAT_AC3 ||
+         patch->aformat == AUDIO_FORMAT_E_AC3 ||
+         patch->aformat == AUDIO_FORMAT_MAT)) || is_dts_format(patch->aformat)))
+        ring_buffer_reset(&patch->aml_ringbuffer);
+    else
+        ring_buffer_clear(&patch->aml_ringbuffer);
+}
