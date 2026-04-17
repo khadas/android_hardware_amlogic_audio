@@ -1063,11 +1063,11 @@ static ssize_t output_port_stereo_post_process(output_port *port, void *buffer, 
 
     if (adev->enable_soundbar_mode) {
         float port_gain = 1.0;
-        aml_audio_delay_type_e enDelayType = AML_DELAY_OUTPORT_SPDIF;
+        aml_audio_delay_type_e enDelayType = AML_DELAY_OUTPORT_SPDIF_PCM;
 
         if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
             port_gain = adev->sink_gain[OUTPORT_HDMI];
-            enDelayType = AML_DELAY_OUTPORT_SPDIF;
+            enDelayType = AML_DELAY_OUTPORT_SPDIF_PCM;
         } else if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
             port_gain = adev->sink_gain[OUTPORT_SPEAKER];
             enDelayType = AML_DELAY_OUTPORT_SPEAKER;
@@ -1084,7 +1084,7 @@ static ssize_t output_port_stereo_post_process(output_port *port, void *buffer, 
         // For STB: it will exist stereo-pcm + multi-ch-pcm at the same.
         //          stereo-pcm use delay_port_speaker, multi-ch-pcm use delay_port_spdif
         const int speaker_delay_ms = aml_audio_delay_get_time_ms(AML_DELAY_OUTPORT_SPEAKER);
-        const int spdif_delay_ms = aml_audio_delay_get_time_ms(AML_DELAY_OUTPORT_SPDIF);
+        const int spdif_delay_ms = aml_audio_delay_get_time_ms(AML_DELAY_OUTPORT_SPDIF_PCM);
 
         if (speaker_delay_ms != spdif_delay_ms) {
             // Temporary, delay_port_speaker use delay_port_spdif setting.

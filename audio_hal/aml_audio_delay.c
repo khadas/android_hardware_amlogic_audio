@@ -20,17 +20,264 @@
 #include <cutils/log.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 #include "aml_audio_delay.h"
 #include "audio_hw_utils.h"
 
-static aml_audio_delay_st g_stAudioOutputDelay[AML_DELAY_OUTPORT_BUTT];
-static const int g_u32OutDelayMaxDefault[AML_DELAY_OUTPORT_BUTT] = {AUDIO_DELAY_MAX, AUDIO_DELAY_MAX, AUDIO_DELAY_MAX, AUDIO_DELAY_MAX, AUDIO_DELAY_MAX, AUDIO_DELAY_MAX};
 static bool g_bAudioDelayInit = false;
+
+/*
+ * PCM delay contexts (cross-fade engine).
+ * Keep legacy API surface, but replace old ringbuffer algorithm for PCM.
+ *
+ * RAW (AC3/EAC3/MAT) is intentionally NOT processed by cross-fade.
+ */
+#define AML_DELAY_FADE_TIME_MS (20)
+#define AML_DELAY_EXTRA_BUFFER_MS (10)
+
+static AudioDelay *g_delay_handle[AML_DELAY_OUTPORT_BUTT];
+static int g_delay_setting_ms[AML_DELAY_OUTPORT_BUTT];
+static const int g_delay_max_ms[AML_DELAY_OUTPORT_BUTT] = {
+    AUDIO_DELAY_MAX, AUDIO_DELAY_MAX, AUDIO_DELAY_MAX, AUDIO_DELAY_MAX, AUDIO_DELAY_MAX, AUDIO_DELAY_MAX,AUDIO_DELAY_MAX
+};
+
+static inline int aml_delay_get_read_idx(int wp, int delay_frames, int size_frames)
+{
+    int idx = wp - delay_frames;
+    if (idx < 0) idx += size_frames;
+    return idx;
+}
+
+static inline void aml_delay_update_fade_state(AudioDelay *delay_handle)
+{
+    if (!delay_handle || !delay_handle->is_fading) {
+        return;
+    }
+
+    delay_handle->fade_pos += delay_handle->fade_step;
+    if (delay_handle->fade_pos >= 1.0f) {
+        delay_handle->is_fading = 0;
+        delay_handle->fade_pos = 1.0f;
+        delay_handle->last_delay_frames = delay_handle->target_delay_frames;
+
+        if (delay_handle->pending_delay_frames != delay_handle->target_delay_frames) {
+            delay_handle->last_delay_frames = delay_handle->target_delay_frames;
+            delay_handle->target_delay_frames = delay_handle->pending_delay_frames;
+            delay_handle->is_fading = 1;
+            delay_handle->fade_pos = 0.0f;
+        }
+    }
+}
+
+static inline int aml_delay_bytes_per_sample(aml_delay_pcm_format_t fmt)
+{
+    return (fmt == AML_DELAY_FORMAT_32BIT_INT) ? 4 : 2;
+}
+
+static void aml_delay_free_handle(AudioDelay *delay_handle)
+{
+    if (!delay_handle) return;
+    if (delay_handle->buffer) free(delay_handle->buffer);
+    free(delay_handle);
+}
+
+static void aml_delay_clear_handle(AudioDelay *delay_handle)
+{
+    if (!delay_handle) return;
+    if (delay_handle->buffer && delay_handle->buffer_size_frames > 0 && delay_handle->channels > 0) {
+        const size_t bytes = (size_t)delay_handle->buffer_size_frames * (size_t)delay_handle->channels *
+                (size_t)aml_delay_bytes_per_sample(delay_handle->pcm_format);
+        memset(delay_handle->buffer, 0, bytes);
+    }
+    delay_handle->write_pos = 0;
+    delay_handle->last_delay_frames = 0;
+    delay_handle->target_delay_frames = 0;
+    delay_handle->pending_delay_frames = 0;
+    delay_handle->is_fading = 0;
+    delay_handle->fade_pos = 1.0f;
+}
+
+static AudioDelay *aml_delay_get_or_create_handle(aml_audio_delay_type_e type,
+        uint32_t sample_rate, uint32_t channels, aml_delay_pcm_format_t fmt, bool is_iec)
+{
+    if (channels == 0 || channels > 32 || sample_rate == 0) {
+        return NULL;
+    }
+
+    AudioDelay *delay_handle = g_delay_handle[type];
+    const int max_ms = g_delay_max_ms[type];
+
+    /* (Re)create if format/channels changed, or if not created yet. */
+    if (delay_handle && (delay_handle->channels != (int)channels || delay_handle->pcm_format != fmt)) {
+        aml_delay_free_handle(delay_handle);
+        delay_handle = NULL;
+        g_delay_handle[type] = NULL;
+    }
+
+    if (!delay_handle) {
+        delay_handle = (AudioDelay *)calloc(1, sizeof(AudioDelay));
+        if (!delay_handle) return NULL;
+
+        delay_handle->channels = (int)channels;
+        delay_handle->pcm_format = fmt;
+        delay_handle->is_iec = is_iec;
+        delay_handle->max_delay_ms = max_ms;
+        delay_handle->setting_delay_ms = g_delay_setting_ms[type];
+        delay_handle->sample_rate = (int)sample_rate;
+
+        delay_handle->buffer_size_frames = ((max_ms + AML_DELAY_EXTRA_BUFFER_MS) * (int)sample_rate) / 1000;
+        if (delay_handle->buffer_size_frames <= 0) {
+            aml_delay_free_handle(delay_handle);
+            return NULL;
+        }
+
+        const size_t bytes = (size_t)delay_handle->buffer_size_frames * (size_t)delay_handle->channels *
+                (size_t)aml_delay_bytes_per_sample(fmt);
+        delay_handle->buffer = calloc(1, bytes);
+        delay_handle->buf_size = bytes;
+        if (!delay_handle->buffer) {
+            aml_delay_free_handle(delay_handle);
+            return NULL;
+        }
+
+        delay_handle->fade_pos = 1.0f;
+        delay_handle->fade_step = 1.0f; /* will be updated below */
+
+        g_delay_handle[type] = delay_handle;
+    }
+
+    /* Update sample_rate dependent params if needed. */
+    if (delay_handle->sample_rate != (int)sample_rate) {
+        delay_handle->sample_rate = (int)sample_rate;
+    }
+    const float fade_frames = (float)sample_rate * ((float)AML_DELAY_FADE_TIME_MS / 1000.0f);
+    delay_handle->fade_step = (fade_frames > 1.0f) ? (1.0f / fade_frames) : 1.0f;
+
+    /* Clamp setting and sync target/pending if needed. */
+    if (delay_handle->setting_delay_ms < 0) delay_handle->setting_delay_ms = 0;
+    if (delay_handle->setting_delay_ms > delay_handle->max_delay_ms) delay_handle->setting_delay_ms = delay_handle->max_delay_ms;
+    return delay_handle;
+}
+
+static void aml_delay_set_ms(AudioDelay *delay_handle, int delay_ms)
+{
+    if (!delay_handle) return;
+    if (delay_ms < 0) delay_ms = 0;
+    if (delay_ms > delay_handle->max_delay_ms) delay_ms = delay_handle->max_delay_ms;
+    delay_handle->setting_delay_ms = delay_ms;
+
+    if (delay_handle->is_processing) {
+        ALOGI("%s delay is processing, update it later", __func__);
+        return;
+    }
+
+    const int new_delay_frames = (int)((int64_t)delay_ms * (int64_t)delay_handle->sample_rate / 1000);
+    delay_handle->pending_delay_frames = new_delay_frames;
+
+    /* for IEC case, when delay changes, need reset the buf
+     * for pcm case, use fade to change the delay
+     */
+    if (delay_handle->is_iec && delay_handle->pending_delay_frames != delay_handle->target_delay_frames) {
+        delay_handle->target_delay_frames = delay_handle->pending_delay_frames;
+        delay_handle->last_delay_frames = delay_handle->target_delay_frames;
+        memset(delay_handle->buffer, 0, delay_handle->buf_size);
+    } else if (!delay_handle->is_fading && delay_handle->pending_delay_frames != delay_handle->target_delay_frames) {
+        delay_handle->last_delay_frames = delay_handle->target_delay_frames;
+        delay_handle->target_delay_frames = delay_handle->pending_delay_frames;
+        delay_handle->is_fading = 1;
+        delay_handle->fade_pos = 0.0f;
+    }
+}
+
+static void aml_delay_process_pcm(AudioDelay *delay_handle, void *data, int frames)
+{
+    if (!delay_handle || !delay_handle->buffer || !data || frames <= 0) return;
+
+    const int chs = delay_handle->channels;
+    const int size = delay_handle->buffer_size_frames;
+    int wp = delay_handle->write_pos;
+    int last_delay_frames = delay_handle->last_delay_frames;
+    int target_delay_frames = delay_handle->target_delay_frames;
+    delay_handle->is_processing = true;
+    if (delay_handle->pcm_format == AML_DELAY_FORMAT_16BIT_INT) {
+        int16_t *buf = (int16_t *)delay_handle->buffer;
+        int16_t *io = (int16_t *)data;
+        for (int i = 0; i < frames; i++) {
+            const int idx_old = aml_delay_get_read_idx(wp, last_delay_frames, size);
+            const int idx_new = aml_delay_get_read_idx(wp, target_delay_frames, size);
+            for (int c = 0; c < chs; c++) {
+                buf[wp * chs + c] = io[i * chs + c];
+                const int16_t s_old = buf[idx_old * chs + c];
+                const int16_t s_new = buf[idx_new * chs + c];
+                if (delay_handle->is_fading) {
+                    io[i * chs + c] = (int16_t)((float)s_old * (1.0f - delay_handle->fade_pos) +
+                            (float)s_new * delay_handle->fade_pos);
+                } else {
+                    io[i * chs + c] = s_new;
+                }
+            }
+            aml_delay_update_fade_state(delay_handle);
+            wp = (wp + 1 == size) ? 0 : (wp + 1);
+        }
+    } else { /* 32bit */
+        int32_t *buf = (int32_t *)delay_handle->buffer;
+        int32_t *io = (int32_t *)data;
+        for (int i = 0; i < frames; i++) {
+            const int idx_old = aml_delay_get_read_idx(wp, last_delay_frames, size);
+            const int idx_new = aml_delay_get_read_idx(wp, target_delay_frames, size);
+            for (int c = 0; c < chs; c++) {
+                buf[wp * chs + c] = io[i * chs + c];
+                const int32_t s_old = buf[idx_old * chs + c];
+                const int32_t s_new = buf[idx_new * chs + c];
+                if (delay_handle->is_fading) {
+                    io[i * chs + c] = (int32_t)((float)s_old * (1.0f - delay_handle->fade_pos) +
+                            (float)s_new * delay_handle->fade_pos);
+                } else {
+                    io[i * chs + c] = s_new;
+                }
+            }
+            aml_delay_update_fade_state(delay_handle);
+            wp = (wp + 1 == size) ? 0 : (wp + 1);
+        }
+    }
+    delay_handle->is_processing = false;
+
+    delay_handle->write_pos = wp;
+}
+
+static void aml_delay_process_raw(AudioDelay *delay_handle, void *data, int frames)
+{
+    if (!delay_handle || !delay_handle->buffer || !data || frames <= 0) return;
+
+    const int chs = delay_handle->channels;
+    const int size = delay_handle->buffer_size_frames;
+    int wp = delay_handle->write_pos;
+    delay_handle->is_processing = true;
+
+    if (delay_handle->pcm_format == AML_DELAY_FORMAT_16BIT_INT) {
+        int16_t *buf = (int16_t *)delay_handle->buffer;
+        int16_t *io = (int16_t *)data;
+        for (int i = 0; i < frames; i++) {
+            const int idx_new = aml_delay_get_read_idx(wp, delay_handle->target_delay_frames, size);
+            for (int c = 0; c < chs; c++) {
+                buf[wp * chs + c] = io[i * chs + c];
+                const int16_t s_new = buf[idx_new * chs + c];
+                io[i * chs + c] = s_new;
+            }
+            wp = (wp + 1 == size) ? 0 : (wp + 1);
+        }
+    }
+    delay_handle->is_processing = false;
+
+    delay_handle->write_pos = wp;
+}
+
 
 int aml_audio_delay_init()
 {
-    memset(&g_stAudioOutputDelay, 0, sizeof(aml_audio_delay_st)*AML_DELAY_OUTPORT_BUTT);
+    memset(g_delay_handle, 0, sizeof(g_delay_handle));
+    memset(g_delay_setting_ms, 0, sizeof(g_delay_setting_ms));
     g_bAudioDelayInit = true;
     return 0;
 }
@@ -41,9 +288,10 @@ int aml_audio_delay_deinit()
         ALOGW("[%s:%d] audio delay not initialized", __func__, __LINE__);
         return -1;
     }
-    for (unsigned int i=0; i<AML_DELAY_OUTPORT_BUTT; i++) {
-        ring_buffer_release(&g_stAudioOutputDelay[i].stDelayRbuffer);
-        g_stAudioOutputDelay[i].is_init_buffer = false;
+    for (unsigned int i = 0; i < AML_DELAY_OUTPORT_BUTT; i++) {
+        aml_delay_free_handle(g_delay_handle[i]);
+        g_delay_handle[i] = NULL;
+        g_delay_setting_ms[i] = 0;
     }
     g_bAudioDelayInit = false;
     return 0;
@@ -65,94 +313,52 @@ int aml_audio_delay_set_time(aml_audio_delay_type_e enAudioDelayType, int s32Del
         return -1;
     }
 
-    if (s32DelayTimeMs < 0 || s32DelayTimeMs > g_u32OutDelayMaxDefault[enAudioDelayType]) {
+    if (s32DelayTimeMs < 0 || s32DelayTimeMs > g_delay_max_ms[enAudioDelayType]) {
         ALOGW("[%s:%d] unsupport delay time:%dms, min:%dms, max:%dms",
-            __func__, __LINE__, s32DelayTimeMs, 0, g_u32OutDelayMaxDefault[enAudioDelayType]);
+            __func__, __LINE__, s32DelayTimeMs, 0, g_delay_max_ms[enAudioDelayType]);
         return -1;
     }
 
-    if (s32DelayTimeMs > 0 && g_stAudioOutputDelay[enAudioDelayType].is_init_buffer == false)
-    {
-        int s32BufferSize = 0;
-        unsigned int u32ChannelCnt = 2;
-        int init_ret = 0;
-        if (AML_DELAY_OUTPORT_ALL == enAudioDelayType) {
-            // calculate the max size for 8ch
-            u32ChannelCnt = 8;
-            s32BufferSize = 48 * u32ChannelCnt * 4 * (g_u32OutDelayMaxDefault[enAudioDelayType] + AML_AUDIO_DELAY_BUFSIZE_EXPANDING); // use max buffer size
-            for (int i= 0;i < AML_DELAY_OUTPORT_BUTT;++i) {
-                init_ret = ring_buffer_init(&g_stAudioOutputDelay[i].stDelayRbuffer, s32BufferSize);
-                if (init_ret != 0) {
-                    ALOGE("[%s:%d] init is error", __func__, __LINE__);
-                    return -1;
-                }
-                g_stAudioOutputDelay[i].is_init_buffer = true;
-            }
-        } else {
-            s32BufferSize = 48 * u32ChannelCnt * 4 * (g_u32OutDelayMaxDefault[enAudioDelayType] + AML_AUDIO_DELAY_BUFSIZE_EXPANDING); // use max buffer size
-            init_ret = ring_buffer_init(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer, s32BufferSize);
-            if (init_ret != 0) {
-                ALOGE("[%s:%d] init is error", __func__, __LINE__);
-                return -1;
-            }
-            g_stAudioOutputDelay[enAudioDelayType].is_init_buffer = true;
-        }
-        if (enAudioDelayType == AML_DELAY_OUTPORT_SPDIF) {
-            s32BufferSize = 48 * 2 * 2 * (g_u32OutDelayMaxDefault[AML_DELAY_OUTPORT_SPDIF_RAW] + AML_AUDIO_DELAY_BUFSIZE_EXPANDING); // use max buffer size
-            init_ret = ring_buffer_init(&g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_RAW].stDelayRbuffer, s32BufferSize);
-            if (init_ret != 0) {
-                ALOGE("[%s:%d] init is error", __func__, __LINE__);
-                return -1;
-            }
-            g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_RAW].is_init_buffer = true;
-
-            s32BufferSize = 192 * 2 * 2 * 4 * (g_u32OutDelayMaxDefault[AML_DELAY_OUTPORT_SPDIF_B_RAW] + AML_AUDIO_DELAY_BUFSIZE_EXPANDING); // use max buffer size for AML_MAT
-            init_ret = ring_buffer_init(&g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_B_RAW].stDelayRbuffer, s32BufferSize);
-            if (init_ret != 0) {
-                ALOGE("[%s:%d] init is error", __func__, __LINE__);
-                return -1;
-            }
-            g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_B_RAW].is_init_buffer = true;
-        }
-    }
-
-    g_stAudioOutputDelay[enAudioDelayType].delay_time = s32DelayTimeMs;
+    g_delay_setting_ms[enAudioDelayType] = s32DelayTimeMs;
 
     /*if it is, we should set all the delay*/
     if (AML_DELAY_OUTPORT_ALL == enAudioDelayType) {
-        g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPEAKER].delay_time = s32DelayTimeMs;
-        g_stAudioOutputDelay[AML_DELAY_OUTPORT_HEADPHONE].delay_time = s32DelayTimeMs;
-        g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF].delay_time = s32DelayTimeMs;
-        g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_RAW].delay_time = s32DelayTimeMs;
-        g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_B_RAW].delay_time = s32DelayTimeMs;
+        g_delay_setting_ms[AML_DELAY_OUTPORT_SPEAKER] = s32DelayTimeMs;
+        g_delay_setting_ms[AML_DELAY_OUTPORT_HEADPHONE] = s32DelayTimeMs;
+        g_delay_setting_ms[AML_DELAY_OUTPORT_SPDIF] = s32DelayTimeMs;
+        g_delay_setting_ms[AML_DELAY_OUTPORT_SPDIF_RAW] = s32DelayTimeMs;
+        g_delay_setting_ms[AML_DELAY_OUTPORT_SPDIF_B_RAW] = s32DelayTimeMs;
+        g_delay_setting_ms[AML_DELAY_OUTPORT_SPDIF_PCM] = s32DelayTimeMs;
     }
 
 
     // spdif/spdif raw/spdif b raw use same delay value
     if (enAudioDelayType == AML_DELAY_OUTPORT_SPDIF ||
             enAudioDelayType == AML_DELAY_OUTPORT_SPDIF_RAW ||
-            enAudioDelayType == AML_DELAY_OUTPORT_SPDIF_B_RAW ) {
-        g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF].delay_time = s32DelayTimeMs;
-        g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_RAW].delay_time = s32DelayTimeMs;
-        g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_B_RAW].delay_time = s32DelayTimeMs;
+            enAudioDelayType == AML_DELAY_OUTPORT_SPDIF_B_RAW ||
+            enAudioDelayType == AML_DELAY_OUTPORT_SPDIF_PCM) {
+        g_delay_setting_ms[AML_DELAY_OUTPORT_SPDIF] = s32DelayTimeMs;
+        g_delay_setting_ms[AML_DELAY_OUTPORT_SPDIF_RAW] = s32DelayTimeMs;
+        g_delay_setting_ms[AML_DELAY_OUTPORT_SPDIF_B_RAW] = s32DelayTimeMs;
+        g_delay_setting_ms[AML_DELAY_OUTPORT_SPDIF_PCM] = s32DelayTimeMs;
     }
 
-    if (g_stAudioOutputDelay[enAudioDelayType].delay_time == 0) {
-        // drop all data in ring buffer
-        ring_buffer_release(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer);
-        g_stAudioOutputDelay[enAudioDelayType].is_init_buffer = false;
-
-        if (enAudioDelayType == AML_DELAY_OUTPORT_SPDIF) {
-            ring_buffer_release(&g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_RAW].stDelayRbuffer);
-            g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_RAW].is_init_buffer = false;
-
-            ring_buffer_release(&g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_B_RAW].stDelayRbuffer);
-            g_stAudioOutputDelay[AML_DELAY_OUTPORT_SPDIF_B_RAW].is_init_buffer = false;
+    /* Apply to existing PCM delay_handle immediately (if created). */
+    if (enAudioDelayType == AML_DELAY_OUTPORT_ALL) {
+        for (int i = AML_DELAY_OUTPORT_SPEAKER; i < AML_DELAY_OUTPORT_BUTT; i++) {
+            if (g_delay_handle[i]) {
+                aml_delay_set_ms(g_delay_handle[i], s32DelayTimeMs);
+                //if (s32DelayTimeMs == 0) aml_delay_clear_handle(g_delay_handle[i]);
+            }
+        }
+    } else {
+        if (g_delay_handle[enAudioDelayType]) {
+            aml_delay_set_ms(g_delay_handle[enAudioDelayType], s32DelayTimeMs);
+            //if (s32DelayTimeMs == 0) aml_delay_clear_handle(g_delay_handle[enAudioDelayType]);
         }
     }
 
-    ALOGI("set audio output type:%d, delay time: %dms, has init buffer: %d",
-            enAudioDelayType, s32DelayTimeMs, g_stAudioOutputDelay[enAudioDelayType].is_init_buffer);
+    ALOGI("set audio output type:%d, delay time: %dms", enAudioDelayType, s32DelayTimeMs);
     return 0;
 }
 
@@ -170,7 +376,7 @@ int aml_audio_delay_get_time_ms(aml_audio_delay_type_e enAudioDelayType)
             __func__, __LINE__, enAudioDelayType, AML_DELAY_OUTPORT_SPEAKER, AML_DELAY_OUTPORT_BUTT-1);
         return delay_time_ms;
     }
-    delay_time_ms = g_stAudioOutputDelay[enAudioDelayType].delay_time;
+    delay_time_ms = g_delay_setting_ms[enAudioDelayType];
     return delay_time_ms;
 }
 
@@ -186,13 +392,20 @@ int aml_audio_delay_clear(aml_audio_delay_type_e enAudioDelayType)
         return -1;
     }
 
-    ring_buffer_reset(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer);
+    if (enAudioDelayType == AML_DELAY_OUTPORT_ALL) {
+        for (int i = AML_DELAY_OUTPORT_SPEAKER; i < AML_DELAY_OUTPORT_BUTT; i++) {
+            if (g_delay_handle[i]) aml_delay_clear_handle(g_delay_handle[i]);
+        }
+    } else {
+        if (g_delay_handle[enAudioDelayType]) aml_delay_clear_handle(g_delay_handle[enAudioDelayType]);
+    }
     return 0;
 }
 
 int aml_audio_delay_process(aml_audio_delay_type_e enAudioDelayType, void *pData, const int s32Size,
         audio_format_t enFormat, uint32_t sample_rate, uint32_t pcm_ch_num)
 {
+    bool is_iec = false;
     if (!g_bAudioDelayInit) {
         //ALOGW("[%s:%d] audio delay not initialized", __func__, __LINE__);
         return -1;
@@ -204,12 +417,6 @@ int aml_audio_delay_process(aml_audio_delay_type_e enAudioDelayType, void *pData
         return -1;
     }
 
-    if (g_stAudioOutputDelay[enAudioDelayType].is_init_buffer == false ||
-            g_stAudioOutputDelay[enAudioDelayType].delay_time == 0) {
-        ALOGV("%s:%d delay type:%d, 0ms delay, do nothing", __func__, __LINE__, enAudioDelayType);
-        return 0;
-    }
-
     if (s32Size == 0) {
         ALOGV("%s:%d delay type:%d, 0byte size, do nothing", __func__, __LINE__, enAudioDelayType);
         return 0;
@@ -219,108 +426,28 @@ int aml_audio_delay_process(aml_audio_delay_type_e enAudioDelayType, void *pData
         return 0;
     }
 
-    unsigned int    u32OneMsSize = 48 * 2 * 2;
-    int             s32CurNeedDelaySize = 0;
-    int             s32AvailDataSize = 0;
-    int             s32DelayRbufferSize = 0;
-    int             s32NewDelayRbufferSize = 0;
-    struct ring_buffer *pstDelayRbuffer = NULL;
 
-    if (AML_DELAY_OUTPORT_ALL == enAudioDelayType) {
-        if (enFormat == AUDIO_FORMAT_E_AC3) {
-            u32OneMsSize = sample_rate * 2 * 2 * 4 / 1000; // sample_rate * 2ch * 2Byte * 4(high bit rate)
-        } else if (enFormat == AUDIO_FORMAT_AC3) {
-            u32OneMsSize = sample_rate * 2 * 2 / 1000; // sample_rate * 2ch * 2Byte
-        } else {
-            u32OneMsSize = sample_rate * 8 * 4 / 1000; // sample_rate * 8ch * 4Byte
-        }
-    } else if (AML_DELAY_OUTPORT_SPEAKER == enAudioDelayType) {
-        if (AUDIO_FORMAT_PCM_16_BIT == enFormat) {
-            u32OneMsSize = sample_rate * 2 * 2 / 1000;  // sample_rate * 2ch * 2Byte
-        } else if (AUDIO_FORMAT_PCM_32_BIT == enFormat) {
-            u32OneMsSize = sample_rate * 2 * 4 / 1000;  // sample_rate * 2ch * 4Byte
-        } else {
-            u32OneMsSize = sample_rate * 2 * 2 / 1000;  // sample_rate * 2ch * 2Byte
-        }
-    } else if (AML_DELAY_OUTPORT_SPDIF == enAudioDelayType) {
-        if (AUDIO_FORMAT_PCM_16_BIT == enFormat) {
-            u32OneMsSize = sample_rate * pcm_ch_num * 2 / 1000;  // sample_rate * 2ch * 2Byte
-        } else if (AUDIO_FORMAT_PCM_32_BIT == enFormat) {
-            u32OneMsSize = sample_rate * pcm_ch_num * 4 / 1000;  // sample_rate * 2ch * 4Byte [Notes: alsa only support 32bit(4Byte)]
-        } else {
-            u32OneMsSize = sample_rate * pcm_ch_num * 2 / 1000;  // sample_rate * 2ch * 2Byte
-        }
-    } else if (AML_DELAY_OUTPORT_SPDIF_RAW == enAudioDelayType || AML_DELAY_OUTPORT_SPDIF_B_RAW == enAudioDelayType) {
-        if (enFormat == AUDIO_FORMAT_AC3) {
-            u32OneMsSize = sample_rate * 2 * 2 / 1000; // sample_rate * 2ch * 2Byte
-        } else if (enFormat == AUDIO_FORMAT_E_AC3) {
-            u32OneMsSize = sample_rate * 2 * 2 * 4 / 1000; // sample_rate * 2ch * 2Byte * 4(high bit rate)
-        } else if (enFormat == AUDIO_FORMAT_MAT) {
-            if (sample_rate == 44100 || sample_rate == 88200 || sample_rate == 176400) {
-                u32OneMsSize = 176400 * 2 * 2 * 4 / 1000; // 176400 * 2ch * 2Byte * 4(high bit rate)
-            } else if (sample_rate == 48000 || sample_rate == 96000 || sample_rate == 192000) {
-                u32OneMsSize = 192000 * 2 * 2 * 4 / 1000; // 192000 * 2ch * 2Byte * 4(high bit rate)
-            } else {
-                u32OneMsSize = 192000 * 2 * 2 * 4 / 1000; // 192000 * 2ch * 2Byte * 4(high bit rate)
-            }
-        }
+    if (enFormat != AUDIO_FORMAT_PCM_16_BIT && enFormat != AUDIO_FORMAT_PCM_32_BIT) {
+        is_iec = true;
     }
+    /*raw format is IEC format, we can treat it as AUDIO_FORMAT_PCM_16_BIT*/
+    const aml_delay_pcm_format_t fmt = (enFormat == AUDIO_FORMAT_PCM_32_BIT) ? AML_DELAY_FORMAT_32BIT_INT : AML_DELAY_FORMAT_16BIT_INT;
+    AudioDelay *delay_handle = aml_delay_get_or_create_handle(enAudioDelayType, sample_rate, pcm_ch_num, fmt, is_iec);
+    if (!delay_handle) return 0;
 
-    // calculate need delay total size
-    s32CurNeedDelaySize = ALIGN(g_stAudioOutputDelay[enAudioDelayType].delay_time * u32OneMsSize, 16);
-    // get current ring buffer delay data size
-    s32AvailDataSize = ALIGN((get_buffer_read_space(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer) / u32OneMsSize) * u32OneMsSize, 16);
+    /* Apply current setting (may come from set_time before handle created). */
+    aml_delay_set_ms(delay_handle, g_delay_setting_ms[enAudioDelayType]);
 
-    // dynamic check delay buffer size;
-    pstDelayRbuffer = &g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer;
-    s32DelayRbufferSize = get_ring_buffer_size(pstDelayRbuffer);
-    s32NewDelayRbufferSize = s32CurNeedDelaySize + s32Size * 2; // Leave "s32Size * 2" writable space
-    if (s32DelayRbufferSize < s32NewDelayRbufferSize && s32NewDelayRbufferSize > 0) {
-        int ret = ring_buffer_reset_size(pstDelayRbuffer, s32NewDelayRbufferSize);
-        AM_LOGI("enAudioDelayType %d, delayRbuffer size change from %d to %d, ret %d", \
-            enAudioDelayType, s32DelayRbufferSize, s32NewDelayRbufferSize, ret);
-    }
+    const int bytes_per_frame = (int)(pcm_ch_num * (uint32_t)aml_delay_bytes_per_sample(fmt));
+    if (bytes_per_frame <= 0) return 0;
+    const int frames = s32Size / bytes_per_frame;
+    if (frames <= 0) return 0;
 
-    ring_buffer_write(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer, (unsigned char *)pData, s32Size, UNCOVER_WRITE);
-    ALOGV("%s:%d AvailDataSize:%d, enFormat:%#x, u32OneMsSize:%d", __func__, __LINE__, s32AvailDataSize, enFormat, u32OneMsSize);
-
-    // accumulate this delay data
-    if (s32CurNeedDelaySize > s32AvailDataSize) {
-        int s32NeedAddDelaySize = s32CurNeedDelaySize - s32AvailDataSize;
-        if (s32NeedAddDelaySize >= s32Size) {
-            memset(pData, 0, s32Size);
-            ALOGV("%s:%d type:%d,accumulate Data, CurNeedDelaySize:%d, need more DelaySize:%d, size:%d", __func__, __LINE__,
-                enAudioDelayType, s32CurNeedDelaySize, s32NeedAddDelaySize, s32Size);
-        } else {
-            // splicing this pData data
-            memset(pData, 0, s32NeedAddDelaySize);
-            ring_buffer_read(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer, (unsigned char *)pData+s32NeedAddDelaySize, s32Size-s32NeedAddDelaySize);
-            ALOGV("%s:%d type:%d accumulate part pData CurNeedDelaySize:%d, need more DelaySize:%d, size:%d", __func__, __LINE__,
-                enAudioDelayType, s32CurNeedDelaySize, s32NeedAddDelaySize, s32Size);
-        }
-    // decrease this delay data
-    } else if (s32CurNeedDelaySize < s32AvailDataSize) {
-        unsigned int u32NeedDecreaseDelaySize = s32AvailDataSize - s32CurNeedDelaySize;
-        // drop this delay data
-        unsigned int    u32ClearedSize = 0;
-        for (;u32ClearedSize < u32NeedDecreaseDelaySize; ) {
-            unsigned int u32ResidualClearSize = u32NeedDecreaseDelaySize - u32ClearedSize;
-            if (u32ResidualClearSize > (unsigned int)s32Size) {
-                ring_buffer_read(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer, (unsigned char *)pData, s32Size);
-                u32ClearedSize += s32Size;
-            } else {
-                ring_buffer_read(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer, (unsigned char *)pData, u32ResidualClearSize);
-                break;
-            }
-        }
-        ring_buffer_read(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer, (unsigned char *)pData, s32Size);
-        ALOGV("%s:%d type:%d drop delay data, CurNeedDelaySize:%d, NeedDecreaseDelaySize:%d, size:%d", __func__, __LINE__,
-            enAudioDelayType, s32CurNeedDelaySize, u32NeedDecreaseDelaySize, s32Size);
+    if (enFormat == AUDIO_FORMAT_PCM_16_BIT || enFormat == AUDIO_FORMAT_PCM_32_BIT) {
+        aml_delay_process_pcm(delay_handle, pData, frames);
     } else {
-        ring_buffer_read(&g_stAudioOutputDelay[enAudioDelayType].stDelayRbuffer, (unsigned char *)pData, s32Size);
-        ALOGV("%s:%d do nothing, CurNeedDelaySize:%d, size:%d", __func__, __LINE__, s32CurNeedDelaySize, s32Size);
+        aml_delay_process_raw(delay_handle, pData, frames);
     }
-
     return 0;
 }
 
@@ -332,7 +459,7 @@ aml_audio_delay_type_e out_dev_convert_to_delay_type(aml_audio_out_dev_type_e ty
         ret = AML_DELAY_OUTPORT_SPEAKER;
         break;
     case AML_AUDIO_OUT_DEV_TYPE_SPDIF:
-        ret = AML_DELAY_OUTPORT_SPDIF;
+        ret = AML_DELAY_OUTPORT_SPDIF_PCM;
         break;
     case AML_AUDIO_OUT_DEV_TYPE_HEADPHONE:
         ret = AML_DELAY_OUTPORT_HEADPHONE;

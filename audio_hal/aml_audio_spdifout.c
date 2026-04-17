@@ -656,10 +656,10 @@ int aml_audio_spdifout_process(void *phandle, void *buffer, size_t byte)
                 (void *) output_buffer, output_buffer_bytes, spdifout_phandle->audio_format, spdifout_phandle->sample_rate, 2);
     } else if (spdifout_phandle->audio_format == AUDIO_FORMAT_E_AC3) {
         aml_audio_delay_process(AML_DELAY_OUTPORT_SPDIF_B_RAW,
-                (void *) output_buffer, output_buffer_bytes, spdifout_phandle->audio_format, spdifout_phandle->sample_rate, 2);
+                (void *) output_buffer, output_buffer_bytes, spdifout_phandle->audio_format, spdifout_phandle->sample_rate * 4, 2);
     } else if (spdifout_phandle->audio_format == AUDIO_FORMAT_MAT) {
         aml_audio_delay_process(AML_DELAY_OUTPORT_SPDIF_B_RAW,
-                (void *) output_buffer, output_buffer_bytes, spdifout_phandle->audio_format, spdifout_phandle->sample_rate, 2);
+                (void *) output_buffer, output_buffer_bytes, spdifout_phandle->audio_format, spdifout_phandle->sample_rate, 8);
     } else if (audio_is_linear_pcm(spdifout_phandle->audio_format)) {
         aml_audio_delay_process(AML_DELAY_OUTPORT_SPDIF,
                 (void *) output_buffer, output_buffer_bytes, spdifout_phandle->audio_format, spdifout_phandle->sample_rate, spdifout_phandle->in_data_ch);

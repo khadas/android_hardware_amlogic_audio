@@ -230,6 +230,7 @@ void update_tv_stream_info(struct aml_audio_device *adev, struct audio_stream_ou
         aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF);
         aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_RAW);
         aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_B_RAW);
+        aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_PCM);
         aml_audio_delay_clear(AML_DELAY_OUTPORT_ALL);
 #endif
         // HDMI input && HDMI ARC output case, when input format change, output format need also change
