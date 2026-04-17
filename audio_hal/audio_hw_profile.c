@@ -1033,6 +1033,9 @@ char*  get_hdmi_sink_cap_new(const char *keys, audio_format_t format, struct aml
                 format == AUDIO_FORMAT_E_AC3_JOC) {
                 if (audio_cap_item && audio_cap_item->max_channels == 2) {
                     audio_cap_item->max_channels = 6;
+                    if (p_hdmi_descs->ddp_fmt.atmos_supported) {
+                        audio_cap_item->max_channels = 8;
+                    }
                 }
             }
             if (audio_cap_item) {
