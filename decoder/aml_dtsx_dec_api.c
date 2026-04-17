@@ -742,9 +742,9 @@ static int _dtsx_pcm_output(dtsx_dec_t *dtsx_dec)
         memset(dec_pcm_data->buf, 0, dtsx_dec->a_dtsx_pp_output_size[cur_dtsx_output_type]);
     }
 
-    #if 0   ///< With TDMA 4-Lane samesource enabled, the following logic is no longer needed.
+
     int read_space = get_buffer_read_space(&dtsx_dec->spdif_ring_buffer);
-    if (dtsx_dec->device_type == TV && dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] > 0) {
+    if (!dtsx_dec->is_support_multi_ch_speaker && dtsx_dec->device_type == TV && dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] > 0) {
         if (get_buffer_write_space(&dtsx_dec->spdif_ring_buffer) < dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] && read_space > 0) {
             ALOGE("spdif ringbuffer has not enough, drop %d bytes, reset size to %d",
                 get_buffer_read_space(&dtsx_dec->spdif_ring_buffer),
@@ -756,7 +756,7 @@ static int _dtsx_pcm_output(dtsx_dec_t *dtsx_dec)
                         dtsx_dec->a_dtsx_pp_output[DTSX_OUTPUT_HP],
                         dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP], 0);
     }
-    #endif
+
 
     if (_dtsx_debug.fp_spk_pcm) {
         fwrite(dec_pcm_data->buf, 1, dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_SPK], _dtsx_debug.fp_spk_pcm);
@@ -1264,6 +1264,7 @@ int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_config)
     dtsx_dec->is_t1cc = false;
     dtsx_dec->init_argc = 0;
     dtsx_dec->sink_support_multich_pcm = dtsx_config->sink_support_multich_pcm;
+    dtsx_dec->is_support_multi_ch_speaker = dtsx_config->is_support_multi_ch_speaker;
     _dtsx_config_params.loudness_enable[DTSX_OUTPUT_SPK] = adev->dts_x.dtsxHandle.config_params.loudness_enable[DTSX_OUTPUT_SPK];
     _dtsx_config_params.drc_enable[DTSX_OUTPUT_SPK] = adev->dts_x.dtsxHandle.config_params.drc_enable[DTSX_OUTPUT_SPK];
     dtsx_dec->sbr_channel_masks = _convert_channel_masks_from_android_to_dtsx(dtsx_config->sbr_channel_masks, &dtsx_dec->sbr_channel);

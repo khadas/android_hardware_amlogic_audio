@@ -208,6 +208,7 @@ typedef struct dtsx_dec_s {
     int device_type;
     dtsx_decoder_func_t dtsxHandle;
     bool sink_support_multich_pcm;
+    bool is_support_multi_ch_speaker;
     int sbr_channel_masks;
     int sbr_channel;
 } dtsx_dec_t;

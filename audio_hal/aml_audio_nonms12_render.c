@@ -1109,14 +1109,16 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
                 ALOGI("%s sink support multi-ch pcm, and dtsx decoder bus0 output multi-ch pcm when stream channel != 2", __func__);
                 dtsx_config->sink_support_multich_pcm = true;
             }
-        } else
+        } else {
             dtsx_config->device_type = TV;
+            dtsx_config->is_support_multi_ch_speaker = adev->board_config.default_alsa_ch > 2;
+        }
 
-        ALOGI("[%s:%d] digital_raw:%d, dual_output_flag:%d, is_iec61937:%d, is_dtscd:%d, passthroug:%d, is_hdmi_output:%d, sink_dev_type:%d output_bw:%d sink_support_multich_pcm %d",
-            __func__, __LINE__,
+        ALOGI("[%s:%d] digital_raw:%d, dual_output_flag:%d, is_iec61937:%d, is_dtscd:%d, passthroug:%d, is_hdmi_output:%d, sink_dev_type:%d, output_bw:%d, \
+            sink_support_multich_pcm:%d, is_support_multi_ch_speaker:%d", __func__, __LINE__,
             dtsx_config->digital_raw, aml_out->dual_output_flag, dtsx_config->is_iec61937,
             dtsx_config->is_dtscd, dtsx_config->passthroug_enable, dtsx_config->is_hdmi_output,
-            dtsx_config->sink_dev_type, dtsx_config->output_bw, dtsx_config->sink_support_multich_pcm);
+            dtsx_config->sink_dev_type, dtsx_config->output_bw, dtsx_config->sink_support_multich_pcm, dtsx_config->is_support_multi_ch_speaker);
     } else if (adev->dts_lib_type == eDTSHDLib) {
         aml_dca_config_t * dts_config = &dec_config->dca_config;
         dts_config->digital_raw = AML_DEC_CONTROL_CONVERT;
