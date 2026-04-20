@@ -295,6 +295,10 @@ const char* aml_audio_device_to_string(void* pHandle, char* strBuf) {
 
 
 void aml_audio_output_routing(struct aml_audio_device* adev, void* output_device) {
+    if (adev->is_arc_updating_sad) {
+        AM_LOGI("updating arc SAD, no routing required.");
+        return;
+    }
     char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     char str2Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     AM_LOGI("routing: %s -> %s", aml_audio_device_to_string(adev->cur_out_devices, str1Buf),

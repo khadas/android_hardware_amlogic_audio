@@ -4579,7 +4579,13 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
 
     ret = str_parms_get_str (parms, "set_ARC_hdmi", value, sizeof (value) );
     if (ret >= 0) {
-        set_arc_hdmi(dev, value, AUDIO_HAL_CHAR_MAX_LEN);
+        if (strncmp(value, "updating_sad", 12) == 0) {
+            adev->is_arc_updating_sad = true;
+        } else if (strncmp(value, "updated_sad", 11) == 0) {
+            adev->is_arc_updating_sad = false;
+        } else {
+            set_arc_hdmi(dev, value, AUDIO_HAL_CHAR_MAX_LEN);
+        }
         goto exit;
     }
 
@@ -8959,6 +8965,10 @@ static int adev_set_device_connected_state_v7(struct audio_hw_device *dev,
         }
         if (port->ext.device.type & AUDIO_DEVICE_OUT_HDMI_ARC) {
             read_hdmi_arc_info(dev, port->extra_audio_descriptors, port->num_extra_audio_descriptors, connected);
+            if (connected) {
+                // we also that updating SAD is over when the ARC is connected.
+                aml_dev->is_arc_updating_sad = false;
+            }
 
             //TODO: volume easing
             if (aml_dev->useAudioMixer)
