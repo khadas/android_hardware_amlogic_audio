@@ -444,6 +444,7 @@ void *audio_patch_input_threadloop(void *data)
     unsigned char *buffer = NULL;
     patch->game_mode_param.s32PostMixPortId = -1;
     patch->game_mode_param.use_hw_mixer = false;
+    patch->param_config.pcpd_fmt_hw = 0;
 
     ALOGI("++%s", __FUNCTION__);
 
@@ -484,6 +485,8 @@ void *audio_patch_input_threadloop(void *data)
         ring_buffer_size = ringbuffer->size;
         patch->ringbuffer_size = ring_buffer_size;
     }
+
+    check_status_of_pcpd_monitor(aml_dev, patch);
 
     while (!patch->input_thread_exit) {
         int bytes_avail = 0;

@@ -571,7 +571,7 @@ int audio_type_parse(audio_type_parse_t *status, void *buffer, size_t bytes, int
             int value = aml_mixer_ctrl_get_int(status->mixer_handle, AML_MIXER_ID_HDMIIN_NONAUDIO);
             int stable = aml_mixer_ctrl_get_int (status->mixer_handle, AML_MIXER_ID_HDMI_IN_AUDIO_STABLE);
             if (stable && (value == 1) && (status->audio_samplerate == status->pre_audio_samplerate)) {
-                AudioType = status->cur_audio_type;
+                AudioType = status->audio_type;
             }
             status->pre_audio_samplerate = status->audio_samplerate;
         }

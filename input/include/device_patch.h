@@ -89,10 +89,13 @@ struct tv_param_config
     int data_type;
     /* HW parser audio format */
     int spdif_fmt_hw;
+    /* PcPd hardware detect format */
+    int pcpd_fmt_hw;
     /* Sample rate change for mute process */
     int hdmi_in_samplerate;
     bool change_to_HBR;
     bool change_to_none_HBR;
+    bool is_pcpd_monitor_enabled;
     /* Temporary variable to save packet type. */
     hdmiin_audio_packet_t audio_packet_type_tmp;
 };

@@ -95,5 +95,7 @@ int hdmiin_gamemode_audio_stream_init(struct aml_stream_in *stream_in, struct am
 int hdmiin_gamemode_audio_stream_write(struct aml_audio_patch *patch, void *buffer, int bytes);
 void hdmiin_gamemode_audio_set_stream_state(struct aml_audio_patch *patch, bool enable);
 int hdmiin_gamemode_audio_stream_deinit(struct aml_audio_device *adev, struct aml_audio_patch *patch);
+bool is_pcpd_monitor_format_change(struct audio_stream_in *stream, struct aml_audio_patch *audio_patch);
+void check_status_of_pcpd_monitor(struct aml_audio_device *adev, struct aml_audio_patch *patch);
 #endif /* _TV_PATCH_CTRL_H_ */
 

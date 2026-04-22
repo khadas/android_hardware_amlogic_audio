@@ -292,8 +292,10 @@ bool signal_status_check(audio_devices_t in_device, int *mute_time,
         bool hw_stable = is_hdmi_in_stable_hw(stream);
         bool hw_format_change = is_hdmi_in_hw_format_change(stream, patch);
         bool hw_sample_rate_change = is_hdmi_in_sample_rate_changed(stream, patch);
+        bool pcpd_monitor_format_change = is_pcpd_monitor_format_change(stream, patch);
 
-        if ((!hw_stable) || is_audio_packet_changed || hw_format_change || hw_sample_rate_change || is_data_changed || adev->reset_hpd) {
+        if ((!hw_stable) || is_audio_packet_changed || hw_format_change || hw_sample_rate_change ||
+             is_data_changed || adev->reset_hpd || pcpd_monitor_format_change) {
             /* HBR audio is stable about 1s */
             /* increase this mute time for fixing noise,
              * switch resolution in game mode for SWPL-207750.
@@ -995,6 +997,38 @@ bool is_hdmi_in_hw_format_change(struct audio_stream_in *stream, struct aml_audi
     return ret;
 }
 
+static int audio_pcpd_monitor_format_detect(struct aml_mixer_handle *mixer_handle)
+{
+    int type = -1;
+
+    type = aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_AUDIO_PCPD_MONITOR_DATA_TYPE);
+
+    if (type >= LPCM && type <= PAUSE) {
+        return type;
+    } else {
+        return LPCM;
+    }
+}
+
+bool is_pcpd_monitor_format_change(struct audio_stream_in *stream, struct aml_audio_patch *audio_patch)
+{
+    struct aml_stream_in *in = (struct aml_stream_in *) stream;
+    struct aml_audio_device *aml_dev = in->dev;
+    int type = 0;
+    bool ret = false;
+
+    if (audio_patch->param_config.is_pcpd_monitor_enabled) {
+        type = audio_pcpd_monitor_format_detect(&aml_dev->alsa_mixer);
+        if ((type != INVALID_TYPE) && (type != audio_patch->param_config.pcpd_fmt_hw)) {
+            ALOGD ("%s(), PcPd detect type changed from %d to %d", __func__, audio_patch->param_config.pcpd_fmt_hw, type);
+            ret = true;
+        }
+        audio_patch->param_config.pcpd_fmt_hw = type;
+    }
+
+    return ret;
+}
+
 bool is_earcrx_support_hw_multi_ch_resample(struct aml_mixer_handle *alsa_mixer)
 {
     return aml_mixer_ctrl_get_int(alsa_mixer, AML_MIXER_ID_AML_CHIP_ID) >= 0x36;
@@ -1217,3 +1251,17 @@ int hdmiin_gamemode_audio_stream_deinit(struct aml_audio_device *adev, struct am
 
     return 0;
 }
+
+void check_status_of_pcpd_monitor(struct aml_audio_device *adev, struct aml_audio_patch *patch)
+{
+    /* check whether pcpd monitor module is enable */
+    int is_pcpd_monitor_on = aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_PCPD_MONITOR_ENABLE);
+
+    if (is_pcpd_monitor_on > 0) {
+        patch->param_config.is_pcpd_monitor_enabled = true;
+    } else {
+        patch->param_config.is_pcpd_monitor_enabled = false;
+    }
+
+}
+
