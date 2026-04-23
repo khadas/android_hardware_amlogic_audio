@@ -106,6 +106,9 @@ struct low_latency_param
     bool is_mixer_inited;
     bool none_pcm_stream;
     bool use_hw_mixer;
+    int hdmi_in_samplerate;
+    bool need_mute;
+    int mute_count;
     pthread_mutex_t game_mode_mutex;
     void *stPostMixer;
     struct pcm *pcm;

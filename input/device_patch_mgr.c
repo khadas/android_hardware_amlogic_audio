@@ -961,8 +961,11 @@ int init_patch_manager(struct aml_audio_device *adev)
     patch_mgr->patch_is_active_status = false;
     patch_mgr->valid = false;
     patch_mgr->is_game_mode = false;
-    patch_mgr->game_mode_param.is_mixer_inited =  false;
+    patch_mgr->game_mode_param.is_mixer_inited = false;
     patch_mgr->game_mode_param.s32PostMixPortId = -1;
+    patch_mgr->game_mode_param.hdmi_in_samplerate = 0;
+    patch_mgr->game_mode_param.need_mute = false;
+    patch_mgr->game_mode_param.mute_count = 0;
     patch_mgr->create_patch = create_patch_internal;
     patch_mgr->release_patch = release_patch_internal;
     pthread_mutex_init(&patch_mgr->lock, NULL);

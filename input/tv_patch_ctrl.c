@@ -64,6 +64,7 @@
 #define AUDIO_CHANNEL_OUT_MASK         0x3u
 #define PERIOD_SIZE_OF_HW_MIXER        128
 #define PLAYBACK_PERIOD_COUNT_OF_HW_MIXER          6
+#define MUTE_COUNT_MAX 20  /* The time cost for every loop of ms12 continuous thread is 5ms. The 20 loops represent 100ms. */
 
 typedef enum AML_INPUT_STREAM_CONFIG_TYPE {
     AML_INPUT_STREAM_CONFIG_TYPE_CHANNELS   = 0,
@@ -1041,14 +1042,37 @@ void enable_tv_avsync(struct aml_stream_out *out, bool do_avsync)
     patch->need_do_avsync = do_avsync;
 }
 
-#define WAIT_COUNT_MAX 5  /* max 50ms timeout for PCM stream */
-int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* buffer, int bytes)
+bool gamemode_hdmi_in_stable_check(struct aml_audio_device *adev)
 {
-    struct aml_audio_device *adev = (struct aml_audio_device *) callback_data;
+    int stable = 0;
+
+    stable = aml_mixer_ctrl_get_int (&adev->alsa_mixer, AML_MIXER_ID_HDMI_IN_AUDIO_STABLE);
+    if (!stable) {
+        ALOGV("%s() amixer %s get %d\n", __func__, "HDMIIN audio stable", stable);
+        return false;
+    }
+    return true;
+}
+
+bool gamemode_sample_rate_check(struct aml_audio_device *adev)
+{
     struct low_latency_param *game_mode_param = get_game_mode_param(adev);
-    int frame_size = 0;
-    int ret = 0;
+    int last_hdmi_in_samplerate = game_mode_param->hdmi_in_samplerate;
+
+    int samplerate = aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_HDMI_IN_SAMPLERATE);
+    if (last_hdmi_in_samplerate != samplerate) {
+        ALOGD("%s samplerate changes from %d to %d", __FUNCTION__, last_hdmi_in_samplerate, samplerate);
+        game_mode_param->hdmi_in_samplerate = samplerate;
+        return true;
+    }
+    return false;
+}
+
+#define WAIT_COUNT_MAX 5  /* max 50ms timeout for PCM stream */
+size_t gamemode_data_read(struct aml_audio_device *adev, struct low_latency_param *game_mode_param, void* buffer, int bytes)
+{
     size_t read_bytes = 0;
+    int frame_size = 0;
     audio_format_t OutFormat = get_primary_out_format(adev);
 
     if (OutFormat == AUDIO_FORMAT_PCM_16_BIT)
@@ -1056,29 +1080,11 @@ int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* bu
     else if (OutFormat == AUDIO_FORMAT_PCM_32_BIT)
         frame_size = 8;
 
-    pthread_mutex_lock(&game_mode_param->game_mode_mutex);
-    int cur_data_type = aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_HDMIIN_NONAUDIO);
-    if (game_mode_param->none_pcm_stream || cur_data_type) {
-        ALOGE("game mode stream change to raw");
-        pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
-        return 0;
-    }
-
-    if (game_mode_param->pcm && (is_tv_mute(adev) || drop_enable)) {
-        ret = pcm_ioctl(game_mode_param->pcm, SNDRV_PCM_IOCTL_RESET, 0);
-        if (ret < 0) {
-            ALOGE("cannot reset pcm!");
-        }
-        pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
-        return 0;
-    }
-
     if ((game_mode_param->s32PostMixPortId >= 0) && is_tv_game_mode(adev)) {
 
         if (game_mode_param->is_mixer_inited) {
             game_mode_param->is_mixer_inited = false;
             ALOGI("%s The first time of read data", __FUNCTION__);
-            pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
             return 0;
         }
 
@@ -1092,7 +1098,6 @@ int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* bu
             while (read_bytes < bytes) {
 
                 if (pcm_handle == NULL) {
-                    pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
                     ALOGE("%s pcm_handle is NULL", __FUNCTION__);
                     return 0;
                 }
@@ -1109,7 +1114,6 @@ int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* bu
                     ALOGV("pcm_handle:%p, ret:%d read_bytes:%zu, bytes:%zu ",
                     pcm_handle, ret_bytes, read_bytes, bytes);
                 } else if (errno != EAGAIN) {
-                    pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
                     ALOGD("%s:%d, pcm_read fail, ret:%#x, error info:%s",
                         __func__, __LINE__, ret, strerror(errno));
                     memset((void*)buffer,0,bytes);
@@ -1122,7 +1126,6 @@ int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* bu
 
                     nodata_count++;
                     if (nodata_count >= WAIT_COUNT_MAX) {
-                        pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
                         //AM_LOGW("read timeout, in:%p read_bytes:%zu need:%zu", in, read_bytes, bytes);
                         memset((void*)buffer, 0, bytes);
                         return 0;
@@ -1136,9 +1139,79 @@ int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* bu
         }
     }else {
         memset((void*)buffer, 0, bytes);
+        return 0;
+    }
+
+    return read_bytes;
+}
+
+bool gamemode_signal_status_check(struct aml_audio_device *adev, struct low_latency_param *game_mode_param)
+{
+    bool sample_rate_change_flag = gamemode_sample_rate_check(adev);
+    bool hw_stable = gamemode_hdmi_in_stable_check(adev);
+
+    if (!hw_stable || sample_rate_change_flag) {
+        ALOGI("%s game mode mute hw_stable %d sample_rate_change_flag %d", __FUNCTION__, hw_stable, sample_rate_change_flag);
+        game_mode_param->need_mute = true;
+        game_mode_param->mute_count = 0;
+    }
+
+    if (game_mode_param->need_mute) {
+        game_mode_param->mute_count++;
+        if (game_mode_param->mute_count == MUTE_COUNT_MAX) {
+            game_mode_param->need_mute = false;
+            game_mode_param->mute_count = 0;
+            ALOGI("%s game mode unmute", __FUNCTION__);
+            if (game_mode_param->pcm)
+                pcm_stop(game_mode_param->pcm);
+
+            return true;
+        }
+        return false;
+    }
+
+    return true;
+}
+
+int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* buffer, int bytes)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *) callback_data;
+    struct low_latency_param *game_mode_param = get_game_mode_param(adev);
+    int ret = 0;
+    size_t read_bytes = 0;
+    bool stable = false;
+
+
+    pthread_mutex_lock(&game_mode_param->game_mode_mutex);
+    stable = gamemode_signal_status_check(adev, game_mode_param);
+    if (!stable) {
+        memset((void*)buffer, 0, bytes);
         pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
         return 0;
     }
+
+    int cur_data_type = aml_mixer_ctrl_get_int(&adev->alsa_mixer, AML_MIXER_ID_HDMIIN_NONAUDIO);
+    if (game_mode_param->none_pcm_stream || cur_data_type) {
+        if (game_mode_param->pcm)
+            pcm_stop(game_mode_param->pcm);
+        ALOGI("game mode stream change to raw");
+        pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
+        return 0;
+    }
+
+    if (game_mode_param->pcm && (is_tv_mute(adev) || drop_enable)) {
+        pcm_stop(game_mode_param->pcm);
+        pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
+        return 0;
+    }
+
+    read_bytes = gamemode_data_read(adev, game_mode_param, buffer, bytes);
+
+    if (!gamemode_signal_status_check(adev, game_mode_param)) {
+        ALOGI("%s mute process after data read", __FUNCTION__);
+        memset((void*)buffer, 0, bytes);
+    }
+
     pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
 
     return read_bytes;
