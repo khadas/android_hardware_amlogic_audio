@@ -2104,7 +2104,14 @@ int dolby_ms12_main_process(
                 update_audio_format(adev, ms12_hal_format);
 
             }
-        } else {
+        }
+        else if (aml_out->is_tv_src_stream && !audio_is_linear_pcm(ms12_hal_format)) {
+            /*for hdmi input, need to convert the endian to fix issue TV-217774*/
+            if (main_frame_size && main_frame_buffer) {
+                endian16_convert(main_frame_buffer, main_frame_size);
+            }
+        }
+        else {
             ms12_update_decoded_info_process(stream, input_buffer, input_bytes, &ddp_1st_main_frame_size, &ddp_1st_numblks);
         }
 
