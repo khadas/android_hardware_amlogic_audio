@@ -41,6 +41,7 @@
 #include "audio_hw_resource_mgr.h"
 #include "aml_audio_device_manager.h"
 #include "aml_hwmixer_manager.h"
+#include "audio_hw_resource_mgr.h"
 
 #define AML_ZERO_ADD_MIN_SIZE 1024
 
@@ -562,6 +563,25 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
         return bytes;
     }
     aml_audio_trace_int("alsa_pcm_write", bytes);
+
+    /* Mute about 500ms after system wake up */
+    if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
+        if (adev->alsa_cnt == 0) {
+            ALOGD("%s mute speaker!", __func__);
+            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_CLIP_THD, 0);
+            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_TDMOUT_B_MUTE, 1);
+            adev->boot_mute = true;
+        }
+        adev->alsa_cnt++;
+        if (adev->boot_mute && adev->alsa_cnt == 100) {
+            adev->boot_mute = false;
+            do_output_device_routing(adev, AUDIO_DEVICE_OUT_SPEAKER, true);
+            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_CLIP_THD, 0x7fffff);
+            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_TDMOUT_B_MUTE, 0);
+            ALOGD("%s unmute speaker!", __func__);
+        }
+    }
+
     ret = pcm_write(aml_out->pcm, buffer, bytes);
     aml_audio_trace_int("alsa_pcm_write", 0);
     if (ret < 0) {

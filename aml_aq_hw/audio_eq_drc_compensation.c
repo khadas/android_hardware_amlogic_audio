@@ -133,11 +133,15 @@ ERROR:
     return value;
 }
 
-static int eq_status_set(struct audio_eq_drc_info_s *p_attr, int card)
+static int eq_status_set(struct audio_eq_drc_info_s *p_attr, int card, bool force_disable)
 {
     int ret;
 
-    ret = eq_drc_ctl_value_set(card, p_attr->eq.enable, p_attr->eq.eq_enable_name);
+    if (force_disable)
+        ret = eq_drc_ctl_value_set(card, 0, p_attr->eq.eq_enable_name);
+    else
+        ret = eq_drc_ctl_value_set(card, p_attr->eq.enable, p_attr->eq.eq_enable_name);
+
     if (ret < 0) {
         ALOGE("%s: set EQ status failed", __FUNCTION__);
     }
@@ -146,16 +150,24 @@ static int eq_status_set(struct audio_eq_drc_info_s *p_attr, int card)
 }
 
 
-static int drc_status_set(struct audio_eq_drc_info_s *p_attr, int card)
+static int drc_status_set(struct audio_eq_drc_info_s *p_attr, int card, bool force_disable)
 {
     int ret;
 
-    ret = eq_drc_ctl_value_set(card, p_attr->fdrc.enable, p_attr->fdrc.fdrc_enable_name);
+    if (force_disable)
+        ret = eq_drc_ctl_value_set(card, 0, p_attr->fdrc.fdrc_enable_name);
+    else
+        ret = eq_drc_ctl_value_set(card, p_attr->fdrc.enable, p_attr->fdrc.fdrc_enable_name);
+
     if (ret < 0) {
         ALOGE("%s: set DRC status failed", __FUNCTION__);
     };
 
-    ret = eq_drc_ctl_value_set(card, p_attr->mdrc.enable, p_attr->mdrc.mdrc_enable_name);
+    if (force_disable)
+        ret = eq_drc_ctl_value_set(card, 0, p_attr->mdrc.mdrc_enable_name);
+    else
+        ret = eq_drc_ctl_value_set(card, p_attr->mdrc.enable, p_attr->mdrc.mdrc_enable_name);
+
     if (ret < 0) {
         ALOGE("%s: set MDRC status failed", __FUNCTION__);
     };
@@ -474,11 +486,13 @@ int eq_drc_init(struct eq_drc_data *pdata)
 
         parse_audio_eq_drc_status(dev_cfg[ini_file_index].ini_file, pdata->aml_attr);
         volume_set(pdata->aml_attr, pdata->card);
-        eq_status_set(pdata->aml_attr, pdata->card);
-        drc_status_set(pdata->aml_attr, pdata->card);
         parse_audio_eq_drc_table(dev_cfg[ini_file_index].ini_file, pdata->aml_attr);
+        eq_status_set(pdata->aml_attr, pdata->card, true);
+        drc_status_set(pdata->aml_attr, pdata->card, true);
         eq_mode_set(pdata, 0);
         drc_set(pdata);
+        eq_status_set(pdata->aml_attr, pdata->card, false);
+        drc_status_set(pdata->aml_attr, pdata->card, false);
         parse_user_setting(dev_cfg[ini_file_index].ini_file, &pdata->user_setting);
     }
     codec_index =  output_get_codec_config();
@@ -505,13 +519,13 @@ int eq_drc_init(struct eq_drc_data *pdata)
             pdata->ext_attr[i]->id = i;
             parse_audio_eq_drc_status(dev_cfg[ini_file_index].ini_file, pdata->ext_attr[i]);
             volume_set(pdata->ext_attr[i], pdata->card);
-            eq_status_set(pdata->ext_attr[i], pdata->card);
-            drc_status_set(pdata->ext_attr[i], pdata->card);
             reg_setting_status_set(pdata->ext_attr[i], pdata->card);
             parse_audio_eq_drc_table(dev_cfg[ini_file_index].ini_file, pdata->ext_attr[i]);
             ext_eq_mode_set(pdata, 0, i);
             ext_drc_set(pdata, i);
             ext_req_val_set(pdata, i);
+            eq_status_set(pdata->ext_attr[i], pdata->card, false);
+            drc_status_set(pdata->ext_attr[i], pdata->card, false);
         }
     }
 

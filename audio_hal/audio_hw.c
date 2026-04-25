@@ -4074,6 +4074,10 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
     case AUDIO_DEVICE_OUT_FM:
         break;
     case AUDIO_DEVICE_OUT_SPEAKER:
+        if (adev->boot_mute && enable) {
+            ALOGI("%s during boot mute", __func__);
+            break;
+        }
         if (enable && aml_get_bootvideo_exit_flag()) {
             /*mute delay unmute invoke speaker_fadeout/speaker_fadein to depop*/
             int delay_time = adev->board_config.spk_delay_unmute_duration;
@@ -4339,6 +4343,9 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         int continuous_audio_mode = 0;
         if (strcmp (value, AUDIO_PARAMETER_VALUE_ON) == 0) {
             set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPEAKER, false, true/*use fade*/);
+            if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
+                adev->alsa_cnt = 0;
+            }
             adev->low_power = false;
             continuous_audio_mode = adev->continuous_audio_mode_backup;
             pthread_cond_broadcast(&adev->wake_cond);
@@ -4346,6 +4353,9 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         } else {
             /* mute speaker when suspend */
             set_output_device_mute(adev, AUDIO_DEVICE_OUT_SPEAKER, true, true/*use fade*/);
+            if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER) && eDolbyMS12Lib == adev->dolby_lib_type) {
+                do_output_device_routing(adev, AUDIO_DEVICE_OUT_SPEAKER, false);
+            }
             //need time to fadeout
             aml_audio_sleep(15000);
             adev->low_power = true;
@@ -9353,6 +9363,9 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->sink_device_capability = 0;
     adev->first_data = false;
     adev->avsync_compensate_delay_ms = 0;
+
+    /* skip first drc setting */
+    adev->speaker_aq_init = true;
     adev->eq_data.card = adev->card;
     if (eq_drc_init(&adev->eq_data) == 0) {
         ALOGI("%s() audio source gain: atv:%f, dtv:%f, hdmiin:%f, av:%f, media:%f", __func__,

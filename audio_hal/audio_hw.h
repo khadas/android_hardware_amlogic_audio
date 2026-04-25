@@ -710,6 +710,10 @@ struct aml_audio_device {
     /* Speaker multi-channel remap info */
     struct ch_remap_info remap_info;
     bool is_ms12_continuous_init;       /*this flag indicates the ms12 is init by non dts case*/
+    uint64_t alsa_cnt;
+    bool boot_mute;
+    bool speaker_aq_init;
+    bool headphone_aq_init;
 };
 
 struct meta_data {

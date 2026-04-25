@@ -426,6 +426,7 @@ int do_drc_device_switch(struct aml_audio_device *adev, audio_devices_t out_devi
             goto routing_done;
     }
 
+    aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_CLIP_THD, 0);
     ret = eq_drc_ctl_value_set(0, false, "AED Full-band DRC enable");
     if (ret < 0) {
         AM_LOGW("eq_drc_ctl_value_set close DRC fail, ret = %d\n", ret);
@@ -466,7 +467,7 @@ int do_drc_device_switch(struct aml_audio_device *adev, audio_devices_t out_devi
             goto routing_done;
         }
     }
-
+    aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_CLIP_THD, 0x7fffff);
 routing_done:
     return ret;
 }
@@ -646,7 +647,11 @@ int do_output_device_routing(struct aml_audio_device *adev, audio_devices_t out_
     case AUDIO_DEVICE_OUT_WIRED_HEADPHONE:
         if (enable) {
             audio_route_apply_path(mgr->ar, "headphone");
-            do_drc_device_switch(adev, AUDIO_DEVICE_OUT_WIRED_HEADPHONE);
+            if (!adev->headphone_aq_init) {
+                do_drc_device_switch(adev, AUDIO_DEVICE_OUT_WIRED_HEADPHONE);
+                adev->headphone_aq_init = true;
+                adev->speaker_aq_init = false;
+            }
         } else{
             audio_route_apply_path(mgr->ar, "headphone_off");
         }
@@ -656,7 +661,11 @@ int do_output_device_routing(struct aml_audio_device *adev, audio_devices_t out_
     case AUDIO_DEVICE_OUT_EARPIECE:
         if (enable) {
             audio_route_apply_path(mgr->ar, "speaker");
-            do_drc_device_switch(adev, AUDIO_DEVICE_OUT_SPEAKER);
+            if (!adev->speaker_aq_init) {
+                do_drc_device_switch(adev, AUDIO_DEVICE_OUT_SPEAKER);
+                adev->speaker_aq_init = true;
+                adev->headphone_aq_init = false;
+            }
         } else {
             audio_route_apply_path(mgr->ar, "speaker_off");
         }
