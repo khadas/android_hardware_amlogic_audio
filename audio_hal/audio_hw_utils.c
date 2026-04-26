@@ -104,7 +104,7 @@ static const char* aml_chip_name[]= {
     "c1", NULL, "sc2", "c2", "t5", "t5d", "t7", "s4",
     "t3", "p1", "s4d","t5w", "a5", "c3", "s5", "gxlx3",
     "a4", "t5m", "t3x", "t6w", "txhd2", "s1a", "s7", "s7d",
-    "s6", "t6d"
+    "s6", "t6d", NULL, "t6x", "c4", "a9"
 };
 
 // add array of dd/ddp mute frame for mute function
