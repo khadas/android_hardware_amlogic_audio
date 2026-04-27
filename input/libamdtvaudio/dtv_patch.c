@@ -1454,7 +1454,7 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
         (data_pts_jitter_ms >= AUDIO_PTS_DISCONTINUE_THRESHOLD / 90))) {
         if (eDolbyMS12Lib == aml_dev->dolby_lib_type_last) {
             if (!instance->dtv_stream_out.stream_out->is_decoder_muted) {
-                set_ms12_decoder_mute(&instance->dtv_stream_out.stream_out->stream, true, 0);
+                set_ms12_decoder_mute(&instance->dtv_stream_out.stream_out->stream, true, 32);
             }
         } else {
             set_stream_out_mute(instance->dtv_stream_out.stream_out, true);
