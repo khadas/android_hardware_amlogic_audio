@@ -177,7 +177,6 @@ static int out_get_presentation_position(const struct audio_stream_out *stream,
                                uint64_t *frames, struct timespec *timestamp)
 {
     struct dummy_stream_out *out = (struct dummy_stream_out *) stream;
-    struct aml_audio_device *adev = out->adev;
     *timestamp = out->last_write_ts;
     *frames = out->total_write_frames;
     return 0;
@@ -189,8 +188,6 @@ static int out_get_render_position(const struct audio_stream_out *stream,
     int ret = 0;
     uint64_t  dsp_frame_uint64 = 0;
     struct timespec timestamp = {0};
-    struct aml_stream_out *out = (struct aml_stream_out *) stream;
-    struct aml_audio_device *adev = out->dev;
     *dsp_frames = 0;
 
     //unified this position interface.
@@ -203,9 +200,6 @@ static int out_get_render_position(const struct audio_stream_out *stream,
         ret = -ENOSYS;
     }
 
-    if (adev->debug_flag) {
-        ALOGD("io %d: out:%p pos %d ret: %d", out->io_handle, out, *dsp_frames, ret);
-    }
     return ret;
 }
 
