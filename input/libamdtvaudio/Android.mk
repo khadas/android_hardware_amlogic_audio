@@ -25,6 +25,29 @@ ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
     ifeq ($(shell test $(PLATFORM_SDK_VERSION) -ge 26 && echo OK),OK)
         LOCAL_PROPRIETARY_MODULE := true
     endif
+    ifeq ($(BOARD_ENABLE_DSP_FFV), true)
+        LOCAL_CFLAGS += -DLOWPOWER_DSP_FFV
+    endif
+    #For android v aidl enable
+    ifeq ($(AUDIOHAL_ENABLE_AIDL), true)
+        LOCAL_CFLAGS += -DAUDIOHAL_ENABLE_AIDL
+    endif
+    ifeq ($(TARGET_BUILD_TYPE_SOUNDBAR), true)
+        $(info "--- build product type soundbar ---")
+        LOCAL_CFLAGS += -DPRODUCT_SOUNDBAR
+    endif  #end TARGET_BUILD_TYPE_SOUNDBAR
+    #For audio content recognize
+    LOCAL_CFLAGS += -DENABLE_AML_ACR
+    #For DTS VX version selected
+    ifeq ($(BOARD_AUDIO_EFFECT_DTS_VX_VERSION), v2)
+    else
+    LOCAL_CFLAGS += -DDTS_VX_V4_ENABLE
+    endif
+
+    ### Automotive audio hal impl ###
+    ifeq ($(PRODUCT_TYPE), car)
+    LOCAL_CFLAGS += -DENABLE_AUTOMOTIVE_AUDIO_FUNCTION
+    endif
 
     LOCAL_CFLAGS += -DENABLE_DVB_PATCH
     LOCAL_CFLAGS += -DDOLBY_MS12_ENABLE
@@ -56,6 +79,7 @@ ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
             hardware/amlogic/audio/input/libamdtvaudio/dtv_audio_utils/audio_read_api \
             hardware/amlogic/audio/utils/channel_map/include \
             hardware/amlogic/audio/vendor_process/libaudioeffect/Utility \
+            hardware/amlogic/audio/utils/mixer/include
 
     LOCAL_SHARED_LIBRARIES := \
         libcutils liblog libutils\
@@ -85,6 +109,23 @@ ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
     #LOCAL_CFLAGS += -Wall -Wunknown-pragmas
     LOCAL_LDLIBS  +=  -llog
     LOCAL_CFLAGS += -DANDROID_PLATFORM_SDK_VERSION=$(PLATFORM_SDK_VERSION)
+    ifdef PLATFORM_SDK_EXTENSION_VERSION
+        LOCAL_CFLAGS += -DANDROID_PLATFORM_SDK_EXTENSION_VERSION=$(PLATFORM_SDK_EXTENSION_VERSION)
+    else
+        LOCAL_CFLAGS += -DANDROID_PLATFORM_SDK_EXTENSION_VERSION=1
+    endif
+
+    ifneq ($(TARGET_BUILD_VARIANT),user)
+        LOCAL_CFLAGS += -DDEBUG_VOLUME_CONTROL
+    endif
+
+    ifeq ($(strip $(TARGET_WITH_TV_AUDIO_MODE)),true)
+        LOCAL_CFLAGS += -DTV_AUDIO_OUTPUT
+    else
+        $(info "---------ott audio mode, compiler configure 2 channels output by default--------")
+    endif
+
+    LOCAL_CFLAGS += -DSUPPORT_KARAOKE
     LOCAL_LICENSE_KINDS := SPDX-license-identifier-Apache-2.0 SPDX-license-identifier-BSD
     LOCAL_LICENSE_CONDITIONS := notice
     include $(BUILD_SHARED_LIBRARY)
