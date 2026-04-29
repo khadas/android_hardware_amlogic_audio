@@ -351,9 +351,8 @@ void aml_hwsync_wrap_wait_video_drop(audio_hwsync_t *p_hwsync, uint64_t cur_pts,
 {
     bool ret = false;
     int count = 0;
-    int64_t nowUs;
-    int64_t outRealMediaUs = 0;
-    int64_t outMediaPts;
+    int64_t outMediaUs = -1;
+    int64_t outMediaPts = 0;
     int64_t audio_cur_pts = 0;
     sync_mode mode = MEDIA_SYNC_MODE_MAX;
 
@@ -368,13 +367,11 @@ void aml_hwsync_wrap_wait_video_drop(audio_hwsync_t *p_hwsync, uint64_t cur_pts,
         AM_LOGE("not support mode %d", mode);
         return;
     }
-    nowUs = systemTime(SYSTEM_TIME_MONOTONIC) / 1000LL;
-    ret = mediasync_wrap_getMediaTime(p_hwsync->mediasync, nowUs,
-                                    &outRealMediaUs, false);
+    ret = mediasync_wrap_getTrackMediaTime(p_hwsync->mediasync, &outMediaUs);
     if (!ret) {
         return;
     }
-    outMediaPts = outRealMediaUs / 1000LL * 90;
+    outMediaPts = outMediaUs / 1000LL * 90;
     audio_cur_pts = (int64_t)cur_pts;
     ALOGI("====================, now audio pts %" PRId64 " vpts  %" PRId64 " ", audio_cur_pts, outMediaPts);
     if ((audio_cur_pts - outMediaPts) > SYSTIME_CORRECTION_THRESHOLD) {
@@ -385,13 +382,11 @@ void aml_hwsync_wrap_wait_video_drop(audio_hwsync_t *p_hwsync, uint64_t cur_pts,
         }
         count = 0;
         while (count < wait_count) {
-            int64_t nowUs = systemTime(SYSTEM_TIME_MONOTONIC) / 1000LL;
-            ret = mediasync_wrap_getMediaTime(p_hwsync->mediasync, nowUs,
-                                    &outRealMediaUs, false);
+            ret = mediasync_wrap_getTrackMediaTime(p_hwsync->mediasync, &outMediaUs);
             if (!ret) {
                 return;
             }
-            outMediaPts = outRealMediaUs / 1000LL * 90;
+            outMediaPts = outMediaUs / 1000LL * 90;
             if ((audio_cur_pts - outMediaPts) <= SYSTIME_CORRECTION_THRESHOLD)
                 break;
             usleep(20000);
