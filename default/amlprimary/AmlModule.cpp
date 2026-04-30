@@ -34,6 +34,11 @@
 #include <android/binder_manager.h>
 
 #include <aml_android_utils.h>
+extern "C" {
+#include <alsa_device_parser.h>
+}
+#include <chrono>
+#include <unistd.h>
 #include "SystemControlClient.h"
 
 using aidl::android::hardware::audio::common::SinkMetadata;
@@ -499,6 +504,35 @@ void AmlModule::loadAmlAudiohal (){
         mHWDevice = halDevice;
     }else{
         LOG(ERROR) << __func__ << "loadAudioInterface audio.primary.amlogic.so fail halStatus:" <<  std::to_string(halStatus);
+    }
+}
+
+bool AmlModule::waitForAlsaDevice() {
+    if (alsa_device_get_card_index() >= 0) {
+        LOG(DEBUG) << "ALSA card already ready, skip polling";
+        return true;
+    }
+
+    LOG(DEBUG) << "ALSA card not ready, polling /proc/asound/cards for up to 5s...";
+
+    auto start = std::chrono::steady_clock::now();
+    const int totalTimeoutMs = 5000;
+    const int checkIntervalMs = 200;
+
+    while (true) {
+        if (alsa_device_get_card_index() >= 0) {
+            LOG(DEBUG) << "ALSA card found after polling";
+            return true;
+        }
+
+        auto now = std::chrono::steady_clock::now();
+        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
+        if (elapsed >= totalTimeoutMs) {
+            LOG(ERROR) << "Timeout waiting for ALSA card after 5s";
+            return false;
+        }
+
+        usleep(checkIntervalMs * 1000);
     }
 }
 

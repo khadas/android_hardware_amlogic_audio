@@ -33,6 +33,7 @@ class AmlModule final : public Module  {
   public:
     AmlModule(std::unique_ptr<Configuration>&& config)
         : Module(Type::DEFAULT, std::move(config)), mIsPrimaryOutputExists(false) {
+                waitForAlsaDevice();
                 loadAmlAudiohal();
                 loadConfigService();
                 loadModuleConfigInfo();}
@@ -123,7 +124,7 @@ class AmlModule final : public Module  {
     std::mutex mOpenInputMutex;
     ChildInterface<ITelephony> mTelephony;
     ChildInterface<IBluetooth> mBluetooth;
-    audio_hw_device_t* mHWDevice;
+    audio_hw_device_t* mHWDevice = nullptr;
     std::multimap<int, audio_stream_out_t*> mAmlOutStreams;
     std::multimap<int, audio_stream_in_t*> mAmlInStreams;
     std::set<int32_t> mRetryportIds;
@@ -151,6 +152,7 @@ class AmlModule final : public Module  {
     size_t getInputBufferSizeFrames(audio_config_t config);
 
     void loadModuleConfigInfo();
+    static bool waitForAlsaDevice();
     int mHdmiTunnelDirectOutputPortid = -1;
     int mHdmiDirectOutputPortid = -1;
     int mBuiltInMicMixPortid = -1;

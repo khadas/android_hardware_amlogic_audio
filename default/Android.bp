@@ -204,6 +204,7 @@ cc_binary {
         "libmedia_helper",
         "libstagefright_foundation",
         "libhardware",
+        "libamaudioutils",
     ],
     srcs: [
         "main.cpp",
