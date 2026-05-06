@@ -21,11 +21,11 @@
 #include <stdlib.h>
 #include <stdbool.h>
 
-
 #include <dlfcn.h>
 #include "audio_hw_dsp.h"
 #include "audio_hw_ffv.h"
 #include "audio_hw_utils.h"
+#include <cutils/properties.h>
 
 #if defined(__LP64__)
 #define SOUND_TRIGGER_HAL_LIBRARY_PATH  "/vendor/lib64/hw/sound_trigger.primary.amlogic.so"
@@ -33,6 +33,8 @@
 #define SOUND_TRIGGER_HAL_LIBRARY_PATH    "/vendor/lib/hw/sound_trigger.primary.amlogic.so"
 #endif
 
+#define SYS_SHUTDOWN_REQUESTED  "sys.shutdown.requested"
+#define SHUTDOWN_TRUE           "0userrequested"
 int sound_trigger_open(struct aml_stream_in *in, unsigned int port, unsigned int card)
 {
     struct aml_audio_device *adev = in->dev;
@@ -71,18 +73,70 @@ int sound_trigger_close(struct aml_stream_in *in)
     return 0;
 }
 
+/**
+ * @brief Set suspend_mode node
+ * @param adev Pointer to aml audio device context
+ * @param val Suspend mode value: 0 = resume, 1 = suspend
+ */
+static void set_suspend_mode(struct aml_audio_device *adev, int val)
+{
+    char val_char;
+
+    if (adev && adev->dsp_ffv->suspend_mode_fd < 0) {
+        ALOGE("%s: suspend_mode file not opened", __func__);
+        return;
+    }
+
+    val_char = (val == 0) ? '0' : '1';
+    adev->dsp_ffv->suspend_mode_size = write(adev->dsp_ffv->suspend_mode_fd, &val_char, sizeof(val_char));
+
+    if (adev->dsp_ffv->suspend_mode_size != sizeof(val_char)) {
+        ALOGE("%s: suspend_mode write failed, expected %zu bytes, got %d",
+              __func__, sizeof(val_char), adev->dsp_ffv->suspend_mode_size);
+    }
+}
+
+/**
+ * @brief Read system shutdown property status
+ * @return 1 = sys.shutdown.requested, 0 = not requested, negative = read error
+ */
+static int get_shut_down_property(void)
+{
+    char buf[PROPERTY_VALUE_MAX] = {'\0'};
+    int ret = -1;
+
+    ret = property_get(SYS_SHUTDOWN_REQUESTED, buf, NULL);
+    if (ret > 0) {
+        if (strcmp(buf, SHUTDOWN_TRUE) == 0) {
+            ALOGI("%s: shutdown requested", __func__);
+            return 1;
+        }
+        return 0;
+    }
+
+    return ret;
+}
+
 int sound_trigger_to_suspend(struct aml_stream_in *in)
 {
     struct aml_audio_device *adev = in->dev;
+    int ret;
+
+    ret = get_shut_down_property();
+    if (ret == 1)
+        set_sound_trigger_cmd(SOUND_TRIGGER_CLOSE_DEVICE);
 
     ALOGI("%s cmd=%d", __func__, get_sound_trigger_cmd());
     if ((get_sound_trigger_cmd() == SOUND_TRIGGER_CLOSE_DEVICE) && (in->device & AUDIO_DEVICE_IN_BUILTIN_MIC)) {
-        int ret = sound_trigger_close(in);
+        ret = sound_trigger_close(in);
         if (ret != 0)
             return ret;
+
+        set_suspend_mode(in->dev, 0);
         return 0;
     }
     if ((in->dsp_ffv_in_t->sound_trigger_handle > 0) && (in->device & AUDIO_DEVICE_IN_BUILTIN_MIC)) {
+        set_suspend_mode(in->dev, 1);
         send_ffv_suspend_status(in->dsp_ffv_in_t->sound_trigger_handle, true);
         set_sound_trigger_cmd(SOUND_TRIGGER_DEFAULT);
     }
@@ -164,11 +218,7 @@ void dsp_ffv_dev_init(struct aml_audio_device *adev)
         ALOGE("%s suspend_mode open failed fd = %d", __func__, adev->dsp_ffv->suspend_mode_fd);
         return;
     }
-    adev->dsp_ffv->suspend_mode_size = write(adev->dsp_ffv->suspend_mode_fd, "1\n", 1);
-    if (adev->dsp_ffv->suspend_mode_size != 1) {
-        ALOGE("%s suspend_mode write failed size = %d", __func__, adev->dsp_ffv->suspend_mode_size);
-        return;
-    }
+
     if (access(SOUND_TRIGGER_HAL_LIBRARY_PATH, R_OK) == 0) {
         adev->dsp_ffv->sound_trigger_lib = dlopen(SOUND_TRIGGER_HAL_LIBRARY_PATH,
                                          RTLD_NOW);
@@ -220,5 +270,4 @@ void get_vwe_wakeup_event(void)
     callback_wakeup_event();
     set_sound_trigger_cmd(SOUND_TRIGGER_WAKEUP_KEYWORD);
 }
-
 
