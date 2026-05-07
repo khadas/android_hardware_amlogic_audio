@@ -269,6 +269,18 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 check_audio_level("dec pcm", dec_pcm_data->buf, dec_pcm_data->data_len);
             }
 
+            /*when it is in TV src, drop other active streaming data*/
+            if (!aml_out->is_dtv_src_stream && !aml_out->is_tv_src_stream &&
+                (is_same_patch_src(adev, SRC_HDMIIN) || is_same_patch_src(adev, SRC_DTV) || is_same_patch_src(adev, SRC_ATV))) {
+                AM_LOGI("There is another active tv stream, drop streaming decoded data size =(%zu)", bytes);
+                if (adev->ms12.dap_only_enable && adev->ms12.dap_audio_stream == aml_out) {
+                    AM_LOGI("need close dap for this stream = %p", aml_out);
+                    aml_dap_close(&(adev->ms12));
+                }
+                break;
+            }
+
+
             pcmDataFormat.channelCount = dec_pcm_data->data_ch;
             pcmDataFormat.channelMask = audio_channel_out_mask_from_count(dec_pcm_data->data_ch);
             pcmDataFormat.format = dec_pcm_data->data_format;

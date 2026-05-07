@@ -1725,6 +1725,7 @@ int get_the_dolby_ms12_prepared(
     ms12->scheduler_run_count = 0;
     hdmi_descs = get_arc_hdmi_cap(adev);
     aml_out->trace_last_write_time_ms = 0;
+    adev->is_ms12_continuous_init = true;
 
     /* only enable mc output when it supports multi channel */
     // For netflix apk, DDP/MAT and mc-pcm will not exist at the same time.
@@ -2713,7 +2714,11 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
             adev->continuous_audio_mode = 0;
             ALOGI("%s set ms12 to non continuous mode", __func__);
         }
-        goto exit;
+        if (!adev->is_ms12_continuous_init)
+            goto exit;
+        else
+            ALOGE("force get_dolby_ms12_cleanup");
+
     }
 
     ALOGI("++%s(), locked", __FUNCTION__);
@@ -2770,6 +2775,7 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
     ms12->mat_stream_profile = 0;
     ms12->focus_is_bypass_ms12 = 0;
     ms12->last_focus_is_bypass_ms12 = 0;
+    adev->is_ms12_continuous_init = false;
     audio_continuous_standby_close(&ms12->continuous_standby_handle);
 
     audio_virtual_buf_close(&ms12->system_virtual_buf_handle);
@@ -7178,6 +7184,20 @@ int aml_dap_open(
     ALOGI("\n+%s()", __FUNCTION__);
     pthread_mutex_lock(&ms12->lock);
     ALOGI("++%s(), locked", __FUNCTION__);
+    if ((eDolbyMS12Lib == adev->dolby_lib_type)) {
+        ALOGE("%s switch to ms12 now", __func__);
+        pthread_mutex_unlock(&ms12->lock);
+        return -1;
+    }
+    if (ms12->dap_only_enable) {
+        if (ms12->dap_audio_stream != NULL &&
+            ms12->dap_audio_stream != aml_out) {
+            ALOGI("%s dap is oppend by %p drop stream %p", __func__, ms12->dap_audio_stream, aml_out);
+            pthread_mutex_unlock(&ms12->lock);
+            return -1;
+        }
+    }
+
     ms12->optical_format = adev->optical_format;
     ms12->sink_format    = adev->sink_format;
     sink_max_channels    = adev->sink_max_channels;
@@ -7236,6 +7256,7 @@ int aml_dap_open(
     ms12->is_muted = false;
     ms12->b_legacy_ddpout = dolby_ms12_get_ddp_5_1_out();
     ms12->dap_only_enable = true;
+    ms12->dap_audio_stream = aml_out;
     ALOGI("%s line %d set ms12 main volume as 1.0\n", __func__, __LINE__);
     ms12->dtv_decoder_offset_base = 0;
     ALOGI("set ms12 sys pos =%" PRId64 "", ms12->sys_audio_base_pos);
@@ -7317,6 +7338,7 @@ int aml_dap_close(struct dolby_ms12_desc *ms12)
     ms12->dtv_decoder_offset_base = 0;
     ms12->dap_only_enable = false;
     ms12->config_channel_mask = 0;
+    ms12->dap_audio_stream = NULL;
 
     ring_buffer_release(&ms12->spdif_ring_buffer);
     ms12->ms12_scheduler_state = MS12_SCHEDULER_NONE;
@@ -7370,6 +7392,13 @@ int aml_dap_process(
     pthread_mutex_lock(&ms12->lock);
 
     if (ms12->dap_only_enable) {
+
+        if (stream != ms12->dap_audio_stream) {
+            pthread_mutex_unlock(&ms12->lock);
+            ALOGI("%s dap is processed by %p drop stream %p", __func__, ms12->dap_audio_stream, aml_out);
+            return -1;
+        }
+
         //ms12 input main
         int dual_input_ret = 0;
 

@@ -315,7 +315,7 @@ int aml_alsa_output_open(struct audio_stream_out *stream) {
 
     // close former and open with configs
     // TODO: check pcm configs and if no changes, do nothing
-    if (pcm && device != DIGITAL_DEVICE && device != I2S_DEVICE) {
+    if (pcm) {
         ALOGI("pcm device already opened,re-use pcm handle %p device=%d/%s",
               pcm, device, show_alsa_device(device));
     } else {

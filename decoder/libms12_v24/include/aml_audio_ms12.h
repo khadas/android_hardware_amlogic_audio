@@ -387,6 +387,7 @@ struct dolby_ms12_desc {
     bool mch_output_enable;
     pthread_mutex_t bypass_lock;
     bool is_mc_active;//is multi ch stream active.
+    void *dap_audio_stream;
 };
 
 struct dolby_ms12_dec_desc {

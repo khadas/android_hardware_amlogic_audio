@@ -693,6 +693,7 @@ struct aml_audio_device {
     int drc_rf_stream_cnt;
     /* Speaker multi-channel remap info */
     struct ch_remap_info remap_info;
+    bool is_ms12_continuous_init;       /*this flag indicates the ms12 is init by non dts case*/
 };
 
 struct meta_data {
@@ -1185,6 +1186,23 @@ static inline int dts_stream_active(struct aml_audio_device *adev)
         if (out && (out->hal_internal_format == AUDIO_FORMAT_DTS
             || out->hal_internal_format == AUDIO_FORMAT_DTS_HD
             || out->hal_internal_format == AUDIO_FORMAT_DTS_UHD_P2)) {
+            is_dts = 1;
+            break;
+        }
+    }
+    return is_dts;
+}
+
+static inline int exist_other_dts_stream_active(struct aml_audio_device *adev, struct aml_stream_out *aml_stream)
+{
+    int i = 0;
+    int is_dts = 0;
+    struct aml_stream_out *out = NULL;
+    for (i = 0 ; i < STREAM_TYPE_MAX; i++) {
+        out = adev->active_outputs[i];
+        if (out && (out->hal_internal_format == AUDIO_FORMAT_DTS
+            || out->hal_internal_format == AUDIO_FORMAT_DTS_HD
+            || out->hal_internal_format == AUDIO_FORMAT_DTS_UHD_P2) && out != aml_stream) {
             is_dts = 1;
             break;
         }

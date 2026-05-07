@@ -6449,6 +6449,12 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
             }
         }
     } else {
+        /*add patch to cleanup ms12*/
+        if (adev->is_ms12_continuous_init) {
+            adev_ms12_cleanup((struct audio_hw_device *)adev);
+        }
+
+
         bool is_compatible = false;
         if (aml_out->aml_dec) {
             is_compatible = aml_decoder_output_compatible(stream, adev->sink_format, adev->optical_format);
@@ -7413,13 +7419,15 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
         int system_latency = 0;
 #ifndef AUDIO_HAL_DISABLE_MS12
         pthread_mutex_lock(&ms12->lock);
-        if (is_deep_buf) {
-            system_latency = dolby_ms12_get_deep_buffer_avail_frames(NULL);
-        } else {
-            if (adev->dev_ms12_version == eDolbyMS12_V282) {
-                system_latency = dolby_ms12_get_system_buffer_avail(NULL);
+        if (ms12->dolby_ms12_enable) {
+            if (is_deep_buf) {
+                system_latency = dolby_ms12_get_deep_buffer_avail_frames(NULL);
             } else {
-                system_latency = dolby_ms12_get_system_buffer_avail(NULL) / frame_size;
+                if (adev->dev_ms12_version == eDolbyMS12_V282) {
+                    system_latency = dolby_ms12_get_system_buffer_avail(NULL);
+                } else {
+                    system_latency = dolby_ms12_get_system_buffer_avail(NULL) / frame_size;
+                }
             }
         }
         pthread_mutex_unlock(&ms12->lock);
@@ -7725,6 +7733,20 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     /*current dts and dolby can't be co-exist. To be fixed*/
     if (aml_out->is_preempted) {
         ALOGI("%s drop data size =(%zu)", __func__, bytes);
+        usleep(32*1000);
+        return bytes;
+    }
+
+    //can't exist 2 dts stream
+    if (is_dts_stream(aml_out) && exist_other_dts_stream_active(adev, aml_out)) {
+        AM_LOGI("There is another active dts stream, drop data size =(%zu)", bytes);
+        usleep(32*1000);
+        return bytes;
+    }
+
+    if (is_dts_stream(aml_out) && !aml_out->is_tv_src_stream &&
+        (is_same_patch_src(adev, SRC_HDMIIN) || is_same_patch_src(adev, SRC_DTV) || is_same_patch_src(adev, SRC_ATV))) {
+        AM_LOGI("There is another active tv stream, drop dts data size =(%zu)", bytes);
         usleep(32*1000);
         return bytes;
     }
@@ -8558,10 +8580,23 @@ int adev_ms12_prepare(struct audio_hw_device *dev) {
     }
 
     if (adev->ms12_out) {
-        ALOGD("%s: ms12 stream exist", __func__);
-        pthread_mutex_unlock(&adev->ms12_init_lock);
-        return 0;
+        ALOGI("%s: ms12 stream exist: %p ms12 enable=%d", __func__, adev->ms12_out, ms12->dolby_ms12_enable);
+        aml_out = adev->ms12_out;
+        stream_out = (struct audio_stream_out *)adev->ms12_out;
+        if (ms12->dolby_ms12_enable) {
+            pthread_mutex_unlock(&adev->ms12_init_lock);
+            return 0;
+        } else {
+            get_dolby_ms12_cleanup(&adev->ms12, false);
+            ALOGI("%s close ms12 stream", __func__);
+            aml_out->hwsync = NULL;
+            adev_close_output_stream_new(dev, stream_out);
+            adev->ms12_out = NULL;
+            aml_out = NULL;
+            stream_out = NULL;
+        }
     }
+
 
     ALOGD("%s: enter", __func__);
     stream_config.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
@@ -9342,6 +9377,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->enable_soundbar_mode = false;
     adev->is_alsa_device_conflict = false;
     adev->arc_delay_ms = property_get_int32("ro.vendor.platform.arc.delay", 100);
+    adev->is_ms12_continuous_init = false;
 
     /* to get the DTG case at UK. */
     adev->is_dtg_case = is_locale_at_United_Kingdom_device();
