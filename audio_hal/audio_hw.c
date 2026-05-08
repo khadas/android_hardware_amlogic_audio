@@ -1329,12 +1329,6 @@ static int out_pause_new (struct audio_stream_out *stream)
     pthread_mutex_lock (&aml_dev->lock);
     pthread_mutex_lock (&aml_out->lock);
 
-    if (!is_tv_stream_out(aml_out) && (aml_out->flags & AUDIO_OUTPUT_FLAG_DIRECT) && is_dev_patch_exist(aml_dev)) {
-        ALOGW("%s tv path exists, %p can not execute pause !!!", __func__, aml_out);
-        ret = OK;
-        goto exit;
-    }
-
     /* a stream should fail to pause if not previously started */
     if (aml_out->pause_status == true) {
         // If output stream is standby or paused,
