@@ -1119,6 +1119,7 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
     bool need_ease = false;
     enum OUT_PORT output_port = OUTPORT_SPEAKER;
     float speaker_vol = 1.0;
+    bool is_dtsx_with_ai = false;
 
     if (adev->active_outputs[STREAM_RAW_DIRECT]) {
         dts_active_stream = adev->active_outputs[STREAM_RAW_DIRECT];
@@ -1139,6 +1140,9 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
         if (ret < 0) {
             AM_LOGE("aml_ai_audio_process failed");
         }
+        is_dtsx_with_ai = aml_ai_audio_get_enable(AML_AI_TYPE_LOUDNESS) ||
+                          aml_ai_audio_get_enable(AML_AI_TYPE_ENHANCEMENT) ||
+                          aml_ai_audio_get_enable(AML_AI_TYPE_VOCAL_ISOLATE);
     }
 
     for (int dev = AML_AUDIO_OUT_DEV_TYPE_SPEAKER; dev < AML_AUDIO_OUT_DEV_TYPE_BUTT; dev++) {
@@ -1154,7 +1158,7 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
          * it is necessary to use data that has not been processed by DTS:X LnD.
          * FIXME: The data here is not mixed with data from other ports, such as system sound.
          */
-        if (adev->dts_x.status && adev->dts_lib_type == eDTSXLib && dts_active_stream && dev == AML_AUDIO_OUT_DEV_TYPE_SPDIF) {
+        if (adev->dts_x.status && adev->dts_lib_type == eDTSXLib && dts_active_stream && dev == AML_AUDIO_OUT_DEV_TYPE_SPDIF && is_dtsx_with_ai == false) {
             dtsx_dec_t *p_dtsx = (dtsx_dec_t *)(dts_active_stream->aml_dec);
             if (p_dtsx && get_buffer_read_space(&p_dtsx->spdif_ring_buffer) >= (int)bytes) {
                 ring_buffer_read(&p_dtsx->spdif_ring_buffer, vol_buf, bytes);
