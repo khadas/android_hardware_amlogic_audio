@@ -16,6 +16,7 @@
 #define LOG_TAG "[FADE_OUT_IN]"
 
 #include "aml_effect_fade_in_out.h"
+#include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -95,7 +96,7 @@ struct aml_fade_handle {
 static int64_t ms_to_frames(uint32_t sample_rate, int ms) {
     if (ms <= 0 || sample_rate == 0) return 0;
     int64_t frames = (int64_t)sample_rate * ms / 1000;
-    ALOGD("%s: sample_rate=%u, ms=%d, frames=%lld", __func__, sample_rate, ms, frames);
+    ALOGD("%s: sample_rate=%u, ms=%d, frames=%" PRId64 "", __func__, sample_rate, ms, frames);
     return frames;
 }
 
@@ -302,7 +303,7 @@ int aml_audio_fade_in_out_trigger_ex(aml_fade_handle_t* handle, int silence_dura
     handle->silence_total_samples = silence_frames * handle->config.channels;
     handle->fade_in_total_samples = fade_in_frames * handle->config.channels;
 
-    ALOGD("%s: fade_out: %dms -> %lld frames -> %lld samples (channels=%u)",
+    ALOGD("%s: fade_out: %dms -> %" PRId64 " frames -> %" PRId64 " samples (channels=%u)",
           __func__, fade_out_duration_ms, fade_out_frames, handle->fade_out_total_samples, handle->config.channels);
 
     // Core modification: reset counter and state by current phase
@@ -409,7 +410,7 @@ int aml_audio_fade_in_out_process(aml_fade_handle_t* handle, void* data,
     initial_state = handle->state;
     unlock_mutex(&handle->mutex);
 
-    // ALOGD("%s: starting processing with state=%d, total_samples_processed=%lld, frames=%d",
+    // ALOGD("%s: starting processing with state=%d, total_samples_processed=%" PRId64 ", frames=%d",
     //       __func__, initial_state, handle->total_samples_processed, frames);
 
     // Process sample by sample (read latest state each time to support re-trigger)
@@ -444,19 +445,19 @@ int aml_audio_fade_in_out_process(aml_fade_handle_t* handle, void* data,
                     gain = 1.0f - (float)current_sample / fade_out_total;
                     // Log key milestones during fade-out
                     // if (current_sample == 0) {
-                    //     ALOGD("%s: FADE_OUT started: processing %dms fade-out (%lld samples)",
+                    //     ALOGD("%s: FADE_OUT started: processing %dms fade-out (%" PRId64 " samples)",
                     //           __func__, handle->fade_out_ms, fade_out_total);
                     // } else if (current_sample == fade_out_total / 4) {
-                    //     ALOGD("%s: FADE_OUT 25%% complete: %lld/%lld samples, gain=%.3f",
+                    //     ALOGD("%s: FADE_OUT 25%% complete: %" PRId64 "/%" PRId64 " samples, gain=%.3f",
                     //           __func__, current_sample, fade_out_total, gain);
                     // } else if (current_sample == fade_out_total / 2) {
-                    //     ALOGD("%s: FADE_OUT 50%% complete: %lld/%lld samples, gain=%.3f",
+                    //     ALOGD("%s: FADE_OUT 50%% complete: %" PRId64 "/%" PRId64 " samples, gain=%.3f",
                     //           __func__, current_sample, fade_out_total, gain);
                     // } else if (current_sample == (fade_out_total * 3) / 4) {
-                    //     ALOGD("%s: FADE_OUT 75%% complete: %lld/%lld samples, gain=%.3f",
+                    //     ALOGD("%s: FADE_OUT 75%% complete: %" PRId64 "/%" PRId64 " samples, gain=%.3f",
                     //           __func__, current_sample, fade_out_total, gain);
                     // } else if (current_sample >= fade_out_total - 1) {
-                    //     ALOGD("%s: FADE_OUT nearing completion: %lld/%lld samples, gain=%.3f",
+                    //     ALOGD("%s: FADE_OUT nearing completion: %" PRId64 "/%" PRId64 " samples, gain=%.3f",
                     //           __func__, current_sample, fade_out_total, gain);
                     // }
                 } else {
@@ -466,7 +467,7 @@ int aml_audio_fade_in_out_process(aml_fade_handle_t* handle, void* data,
                     bool should_transition = false;
                     lock_mutex(&handle->mutex);
                     if (handle->state == FADE_STATE_OUT) {
-                        ALOGD("%s: FADE_OUT completed: %lld samples processed in %dms phase",
+                        ALOGD("%s: FADE_OUT completed: %" PRId64 " samples processed in %dms phase",
                               __func__, current_sample, handle->fade_out_ms);
                         // ALOGD("%s: Transitioning to SILENCE phase for %dms",
                         //       __func__, handle->silence_ms);
@@ -500,7 +501,7 @@ int aml_audio_fade_in_out_process(aml_fade_handle_t* handle, void* data,
                     int64_t silence_progress = current_sample - silence_start;
                     int64_t silence_progress_ms = (silence_progress * 1000) / (handle->config.channels * handle->config.sample_rate);
                     // if (silence_progress % (silence_total / 4) == 0) {
-                    //     ALOGD("%s: SILENCE phase: %lldms/%dms (sample %lld/%lld)",
+                    //     ALOGD("%s: SILENCE phase: %" PRId64 "ms/%dms (sample %" PRId64 "/%" PRId64 ")",
                     //           __func__, silence_progress_ms, handle->silence_ms,
                     //           silence_progress, silence_total);
                     // }
@@ -517,16 +518,16 @@ int aml_audio_fade_in_out_process(aml_fade_handle_t* handle, void* data,
                     // Log key milestones during fade-in
                     // int64_t fade_in_progress = current_sample - fade_in_start;
                     // if (fade_in_progress == 0) {
-                    //     ALOGD("%s: FADE_IN started: processing %dms fade-in (%lld samples)",
+                    //     ALOGD("%s: FADE_IN started: processing %dms fade-in (%" PRId64 " samples)",
                     //           __func__, handle->fade_in_ms, fade_in_total);
                     // } else if (fade_in_progress == fade_in_total / 4) {
-                    //     ALOGD("%s: FADE_IN 25%% complete: %lld/%lld samples, gain=%.3f",
+                    //     ALOGD("%s: FADE_IN 25%% complete: %" PRId64 "/%" PRId64 " samples, gain=%.3f",
                     //           __func__, fade_in_progress, fade_in_total, gain);
                     // } else if (fade_in_progress == fade_in_total / 2) {
-                    //     ALOGD("%s: FADE_IN 50%% complete: %lld/%lld samples, gain=%.3f",
+                    //     ALOGD("%s: FADE_IN 50%% complete: %" PRId64 "/%" PRId64 " samples, gain=%.3f",
                     //           __func__, fade_in_progress, fade_in_total, gain);
                     // } else if (fade_in_progress == (fade_in_total * 3) / 4) {
-                    //     ALOGD("%s: FADE_IN 75%% complete: %lld/%lld samples, gain=%.3f",
+                    //     ALOGD("%s: FADE_IN 75%% complete: %" PRId64 "/%" PRId64 " samples, gain=%.3f",
                     //           __func__, fade_in_progress, fade_in_total, gain);
                     // }
                 } else {
