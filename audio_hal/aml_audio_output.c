@@ -232,6 +232,9 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
     //struct aml_audio_patch *patch = adev->audio_patch;
     struct audio_board_config *bd_config = &adev->board_config;
     int alsa_ch = (bd_config->default_alsa_ch == 2) ? 8 : bd_config->default_alsa_ch;
+    if (adev->board_config.config_alsa_output_ch > 0) {
+        alsa_ch = adev->board_config.config_alsa_output_ch;
+    }
     aml_audio_out_dev_type_e num_dev = alsa_ch / 2;
     int32_t *processing_buffer = NULL;
     size_t frames = bytes / audio_bytes_per_sample(format) / 2/*channels*/;

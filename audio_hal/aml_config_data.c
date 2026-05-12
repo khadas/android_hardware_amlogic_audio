@@ -94,6 +94,7 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         config->hdmitx_multi_ch_src = aml_get_jason_int_value("HDMITX_Multi_CH_Src_Select", -1);
         config->hdmitx_hbr_src = aml_get_jason_int_value("HDMITX_HBR_Src_Select", -1);
         config->default_alsa_ch = aml_get_jason_int_value("ALSA_Speaker_Channels", 2);
+        config->config_alsa_output_ch = aml_get_jason_int_value("Config_ALSA_Speaker_Channels", 0);
         config->ms12_output_mask = aml_get_jason_int_value("MS12_Output_Masks", 0);
         config->DTS_output_ch = aml_get_jason_int_value("DTS_Output_Channels", 0);
         config->cpux_affinity_support = aml_get_jason_int_value("CPUX_Affinity_Support", -1);

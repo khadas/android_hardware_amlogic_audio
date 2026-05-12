@@ -57,6 +57,7 @@ struct audio_board_config {
     int cpux_affinity_support;
     int audio_process_bitwidth;   /*this control the bidwidth of audio hal processing*/
     int audio_hw_samesource_enable; /*this variable indicates samesource enable or disable in driver, default is enable*/
+    int config_alsa_output_ch;/*similar to default_alsa_ch,use for speaker output channels*/
 #ifdef SUPPORT_KARAOKE
     struct karaoke_config usb_kara_config; /* usb karaoke config */
     struct karaoke_config linein_kara_config; /* linein karaoke config */

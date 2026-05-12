@@ -800,7 +800,11 @@ static int output_port_start(output_port *port)
 
     memset(&pcm_cfg, 0, sizeof(struct pcm_config));
     if (cfg.is_tv) {
-        cfg.channelCnt = 8;
+        if (adev->board_config.config_alsa_output_ch > 0) {
+            cfg.channelCnt = adev->board_config.config_alsa_output_ch;
+        } else {
+            cfg.channelCnt = 8;
+        }
         cfg.format = AUDIO_FORMAT_PCM_32_BIT;
     }
     pcm_cfg.channels = cfg.channelCnt;
@@ -1334,10 +1338,14 @@ int output_get_default_config(struct audioCfg *cfg, bool is_tv)
 {
     int card = alsa_device_get_card_index();
     int device = alsa_device_update_pcm_index(PORT_I2S, PLAYBACK);
+    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
 
     R_CHECK_POINTER_LEGAL(-1, cfg, "");
     cfg->card = card;
     cfg->device = device;
+    if (is_tv && adev->board_config.config_alsa_output_ch > 0) {
+        is_tv = false;
+    }
     cfg->is_tv = is_tv;
     cfg->is_automotive = false;
     cfg->channelCnt = 2;

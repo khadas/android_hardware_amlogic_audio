@@ -212,9 +212,13 @@ static void get_pcm_hardware_config_parameters(
         /* TV stereo speakers expand to 8 channels(2 speaker + 2 headphone + 2 spdif + 2 padding)
          * And other >2 channels just config as it is.
          */
-        if (channels == 2)
-            hardware_config->channels = 8;
-        else
+        if (channels == 2) {
+            if (adev->board_config.config_alsa_output_ch > 0) {
+                hardware_config->channels = adev->board_config.config_alsa_output_ch;
+            } else {
+                hardware_config->channels = 8;
+            }
+        } else
             hardware_config->channels = channels;
     }
 
