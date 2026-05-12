@@ -4130,15 +4130,15 @@ static int Virtualx_process(effect_handle_t self, audio_buffer_t *inBuffer, audi
         ALOGV("%s: in_ch_num=%d, out_ch_num=%d in_frameCount=%zu, out_frameCount=%zu, left_bytes=%d", __FUNCTION__,
             pContext->effect_ch_in, pContext->effect_ch_out, inBuffer->frameCount, outBuffer->frameCount, pContext->left_bytes);
     }
-
+    int32_t temp_frameCount = inBuffer->frameCount;
     if (pContext->left_bytes > 0) {
         memmove((int8_t *)inBuffer->raw + pContext->left_bytes, inBuffer->raw ,byte_counter);
         memcpy((int8_t *)inBuffer->raw, pContext->left_pBuffer ,pContext->left_bytes);
-        inBuffer->frameCount += pContext->left_bytes / (sizeof(int32_t) * pContext->effect_ch_in);
-        byte_counter =  inBuffer->frameCount * sizeof(int32_t) * pContext->effect_ch_in;
+        temp_frameCount += pContext->left_bytes / (sizeof(int32_t) * pContext->effect_ch_in);
+        byte_counter =  temp_frameCount * sizeof(int32_t) * pContext->effect_ch_in;
     }
     int32_t blockSize = VIRTUALX_FRAME_SIZE;
-    int32_t blockCount = inBuffer->frameCount / blockSize;
+    int32_t blockCount = temp_frameCount / blockSize;
     pContext->left_bytes = byte_counter - sizeof(int32_t) * pContext->effect_ch_in *  blockCount * blockSize;
     if (pContext->left_bytes > 0) {
         memcpy(pContext->left_pBuffer, (int8_t *)inBuffer->raw + (byte_counter - pContext->left_bytes), pContext->left_bytes);

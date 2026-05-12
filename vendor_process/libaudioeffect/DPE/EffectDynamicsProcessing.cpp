@@ -640,6 +640,7 @@ int DP_process(effect_handle_t self, audio_buffer_t *inBuffer,
     int32_t  *out  = (int32_t *)outBuffer->raw;
     int32_t  byte_counter;
     int dpe_frameCount = inBuffer->frameCount;
+    int in_dpe_frameCount = inBuffer->frameCount;
 
     int32_t channelCount = (int32_t)audio_channel_count_from_out_mask(pContext->channelMask);
     //if dynamics exist...
@@ -648,11 +649,11 @@ int DP_process(effect_handle_t self, audio_buffer_t *inBuffer,
         if (pContext->left_bytes > 0) {
             memmove((int8_t *)inBuffer->raw + pContext->left_bytes, inBuffer->raw ,byte_counter);
             memcpy((int8_t *)inBuffer->raw, pContext->left_pBuffer ,pContext->left_bytes);
-            inBuffer->frameCount += pContext->left_bytes / (sizeof(int32_t) * channelCount);
-            byte_counter =  inBuffer->frameCount * sizeof(int32_t) * channelCount;
+            in_dpe_frameCount += pContext->left_bytes / (sizeof(int32_t) * channelCount);
+            byte_counter =  in_dpe_frameCount * sizeof(int32_t) * channelCount;
         }
         int32_t blockSize = DPE_FRAME_SIZE;
-        int32_t blockCount = inBuffer->frameCount / blockSize;
+        int32_t blockCount = in_dpe_frameCount / blockSize;
         pContext->left_bytes = byte_counter - sizeof(int32_t) * channelCount *  blockCount * blockSize;
         if (pContext->left_bytes > 0) {
             memcpy(pContext->left_pBuffer, (int8_t *)inBuffer->raw + (byte_counter - pContext->left_bytes), pContext->left_bytes);
@@ -702,7 +703,7 @@ int DP_process(effect_handle_t self, audio_buffer_t *inBuffer,
         }
 
         if (pContext->left_process_bytes > 0) {
-            memmove((int8_t *)out + pContext->left_process_bytes, out, inBuffer->frameCount * sizeof(int32_t) * channelCount);
+            memmove((int8_t *)out + pContext->left_process_bytes, out, in_dpe_frameCount * sizeof(int32_t) * channelCount);
             memcpy((int8_t *)out, pContext->left_process_pBuffer ,pContext->left_process_bytes);
             outBuffer->frameCount += pContext->left_process_bytes / (sizeof(int32_t) * channelCount);
         }
