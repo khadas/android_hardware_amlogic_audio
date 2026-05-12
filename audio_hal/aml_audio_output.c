@@ -410,7 +410,7 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
     if (usecase_multi_ch) {
         const void *processingBuffer = buffer;
         int processingBytes = bytes;
-        if (is_TV(adev)) {
+        if (is_TV(adev) || (adev->enable_soundbar_mode && is_SBR(adev))) {
             AmlEffectBufferInfo sourceBufferInfo = {
                 .format = in_data_info->audio_format,
                 .channels = audio_channel_count_from_out_mask(in_data_info->channel_mask),
