@@ -2643,7 +2643,8 @@ int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
         ALOGD("%s[%d] aml_out->stream_status %d", __func__, __LINE__, aml_out->stream_status);
         return ret;
     }
-    dtv_package_list_flush(dtv_audio_instance->dtv_package_list);
+    if (dtv_audio_instance && dtv_audio_instance->dtv_package_list)
+        dtv_package_list_flush(dtv_audio_instance->dtv_package_list);
     if (dmx_info->dual_decoder_support) {
         Stop_Dmx_AD_Audio(demux_handle);
         Start_Dmx_AD_Audio(demux_handle);

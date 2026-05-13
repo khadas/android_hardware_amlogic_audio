@@ -221,6 +221,7 @@ static int ms12_update_decoded_info_process(struct audio_stream_out *stream, voi
 static int ms12_decoder_volume_process(struct aml_stream_out *aml_out, Aml_MS12_ProcessInfo_t *pstProcessInfo);
 static int ms12_decoder_sound_mode_process(struct aml_stream_out *aml_out, Aml_MS12_ProcessInfo_t *pstProcessInfo);
 static void ms12_stream_config_apts_gap_easing(struct aml_stream_out *aml_out);
+static int acmod_convert_to_channel_mask(AML_DOLBY_ACMOD acmod, int lfeon);
 
 
 static const unsigned int ms12_muted_dd_raw[] = {
@@ -1146,25 +1147,23 @@ int get_ms12_codec_format_info(struct audio_stream_out *stream, struct codec_for
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    Aml_MS12_DecInfo_t dec_info;
+    memset(&dec_info, 0x00, sizeof(dec_info));
 
     if (!ms12 || !codec_format) {
         ALOGE("-%s() pointer error ms12 %p codec_format %p", __FUNCTION__, ms12, codec_format);
         return -EINVAL;
     }
     codec_format->encoding_format = aml_out->hal_internal_format;
-    codec_format->channel_mask = aml_out->hal_channel_mask;
     codec_format->sampe_rate = aml_out->hal_rate;
     bool is_aac_format = ((codec_format->encoding_format == AUDIO_FORMAT_AAC) || \
                             (codec_format->encoding_format == AUDIO_FORMAT_AAC_LATM) || \
                             (codec_format->encoding_format == AUDIO_FORMAT_HE_AAC_V1) || \
                             (codec_format->encoding_format == AUDIO_FORMAT_HE_AAC_V2));
-    if (is_aac_format) {
-        //int aac_profile = dolby_ms12_get_aac_profile();
-        Aml_MS12_DecInfo_t dec_info;
-        memset(&dec_info, 0x00, sizeof(dec_info));
-        if (0 != get_ms12_main_dec_info(stream, &dec_info)) {
-            ALOGE("get_ms12_main_dec_info fail");
-        } else {
+    if (0 != get_ms12_main_dec_info(stream, &dec_info)) {
+        ALOGE("get_ms12_main_dec_info fail");
+    } else {
+        if (is_aac_format) {
             int aac_profile = dec_info.s32AacProfile;
             if (adev->debug_flag)
                 ALOGI("aac_profile %d",aac_profile);
@@ -1176,6 +1175,7 @@ int get_ms12_codec_format_info(struct audio_stream_out *stream, struct codec_for
                 codec_format->encoding_format = AUDIO_FORMAT_AAC_HE_V2;
             }
         }
+        codec_format->channel_mask = acmod_convert_to_channel_mask(dec_info.s32ChannelAcmod,dec_info.s32LfePresent);
     }
     if (adev->debug_flag)
         ALOGD("encoding_format %0x channel_mask %0x codec_format->sampe_rate %d",
