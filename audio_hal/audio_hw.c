@@ -5449,8 +5449,8 @@ static char *adev_get_parameters(const struct audio_hw_device *dev,
         ALOGD("temp_buf %s", temp_buf);
         return strdup(temp_buf);
     } else if (strstr (keys, "hal_param_get_sink_format")) {
-        sprintf(temp_buf, "hal_param_get_sink_format=%#x", adev->sink_format);
-        ALOGI("temp_buf %s sink_format=%#x", temp_buf, adev->sink_format);
+        sprintf(temp_buf, "hal_param_get_sink_format=%#x", adev->sink_device_capability);
+        ALOGI("temp_buf %s sink_device_capability=%#x", temp_buf, adev->sink_device_capability);
         return strdup(temp_buf);
     } else if (strstr (keys, "hal_param_get_atmos_supported")) {
         struct aml_arc_hdmi_desc *hdmi_descs = get_arc_hdmi_cap(adev);
@@ -9264,7 +9264,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     aml_audio_device_add(adev->out_device, AUDIO_DEVICE_OUT_SPDIF);
     adev->in_device = AUDIO_DEVICE_IN_BUILTIN_MIC & ~AUDIO_DEVICE_BIT_IN;
     adev->hi_pcm_mode = false;
-    adev->last_sink_capability = 0;
+    adev->sink_device_capability = 0;
     adev->first_data = false;
     adev->avsync_compensate_delay_ms = 0;
     adev->eq_data.card = adev->card;

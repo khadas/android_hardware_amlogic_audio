@@ -436,7 +436,7 @@ struct aml_audio_device {
     unsigned int sink_max_channels;
     audio_format_t optical_format;
     audio_format_t sink_capability;
-    audio_format_t last_sink_capability;
+    audio_format_t sink_device_capability; //add for ASDK16 to get the capability of sink device
     /* Dynamical config sink dolby/dts capability by hal_param cmd. */
     bool auto_test_debug_flag;
     audio_format_t sink_configured_dolby_capability; /* Option: mat/ddp/dd/pcm  */

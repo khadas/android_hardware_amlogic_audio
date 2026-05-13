@@ -470,6 +470,7 @@ void get_sink_format(struct audio_stream_out *stream)
     audio_format_t optical_audio_format = AUDIO_FORMAT_PCM_16_BIT;
     get_sink_pcm_capability(adev);
     audio_format_t sink_capability = get_sink_capability(adev);
+    adev->sink_device_capability = sink_capability;
     if (adev->auto_test_debug_flag) {
         sink_capability = MIN(sink_capability , adev->sink_configured_dolby_capability);
     }
