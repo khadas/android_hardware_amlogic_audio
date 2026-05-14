@@ -828,12 +828,18 @@ static void set_dtv_output_devices_ad_param(struct aml_audio_device *aml_dev,aml
             if (dtv_audio_info->main_fmt != ACODEC_FMT_AC4) {
                 dtv_audio_info->advol_level = 0;
                 dtv_audio_info->mixing_level = -32;
+            } else {
+                //When switching between AC4 audio tracks with AD and non-AC4 audio tracks without AD, the update timing of main_format will be
+                //inconsistent, resulting in incorrect mixing_level configuration.
+                dtv_audio_info->advol_level = dtv_audio_context->ext_product_dtv_ad_param.ext_product_ad_volume;
+                dtv_audio_info->mixing_level = dtv_audio_context->ext_product_dtv_ad_param.ext_product_ad_mixing_level;
             }
         }
     } else {
         dtv_audio_info->advol_level = 0;
         dtv_audio_info->mixing_level = -32;
     }
+
 }
 
 void *audio_dtv_patch_input_threadloop(void *data)
