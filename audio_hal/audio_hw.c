@@ -4068,7 +4068,8 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
     case AUDIO_DEVICE_OUT_SPEAKER:
         if (enable && aml_get_bootvideo_exit_flag()) {
             /*mute delay unmute invoke speaker_fadeout/speaker_fadein to depop*/
-            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPEAKER, 1900 /*ms*/);
+            int delay_time = adev->board_config.spk_delay_unmute_duration;
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPEAKER, delay_time);
             aml_audio_sleep(10*1000);//sleep 10ms to keep mute_delay_unmute done.
         }
         do_output_device_routing(adev, AUDIO_DEVICE_OUT_SPEAKER, enable);

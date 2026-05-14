@@ -247,6 +247,12 @@ struct audio_board_config {
        1: audio data keep original
     */
     int fixed_digital_output_volume;
+
+    /*
+      it is used to config spk delay unmute duration.
+      default is 800ms.
+    */
+    int spk_delay_unmute_duration;
 };
 
 void aml_audio_board_config_init(struct audio_board_config *config);

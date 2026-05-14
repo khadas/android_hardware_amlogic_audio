@@ -162,6 +162,7 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         config->aaudio_hwmixer_enable = aml_get_jason_int_value("AAudio_Hwmixer_Enable", 0);
         config->audio_single_spk_reset_enable = aml_get_jason_int_value("Audio_Single_SPK_Reset_Enable", 0);
         config->fixed_digital_output_volume = aml_get_jason_int_value("Fixed_Digital_Audio_Volume", 1);
+        config->spk_delay_unmute_duration = aml_get_jason_int_value("Audio_Switching_SPK_Delay_Unmute_Duration", 1900);
     } else {
         ALOGW("%s() Fail!", __func__);
     }
