@@ -3983,7 +3983,7 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         adev->dolby_lib_type = adev->dolby_lib_type_last;
         pthread_mutex_unlock(&adev->ms12.lock);
         if (adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP &&
-            is_dts_format(out->hal_internal_format)) {
+            (is_dts_format(out->hal_internal_format) || is_high_rate_pcm(stream))) {
             if (adev->ms12.dap_only_enable) {
                 aml_dap_close(&adev->ms12);
             }
@@ -8823,6 +8823,7 @@ static int adev_close(hw_device_t *device)
     aml_audio_cmd_worker_thread_destroy(adev);
     aml_audio_timer_lock_deinit();
     pthread_mutex_destroy(&adev->cmd_ease_lock);
+    pthread_mutex_destroy(&adev->dts_x.dtsx_lock);
 
     //Releasing the shared buffer should be after releasing other modules.
     if (adev->out_16_buf) {
@@ -9498,6 +9499,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     memset(&adev->dts_hd, 0, sizeof(struct dca_dts_dec));
     memset(&adev->dts_x, 0, sizeof(dtsx_dec_t));
     adev->sound_track_mode = 0;
+    pthread_mutex_init(&adev->dts_x.dtsx_lock, NULL);
 
     if (is_STB(adev)) {
         adev->dts_x.dtsxHandle.config_params.drc_enable[DTSX_OUTPUT_SPK] = 0;

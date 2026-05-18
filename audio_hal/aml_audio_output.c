@@ -1217,8 +1217,9 @@ ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
 
             /* same as raw to pcm flag to restart HW same source */
             if (adev->proxy_restart_flag) {
-                alsa_proxy_stop(&out_data_info);
-                adev->proxy_restart_flag = false;
+                ret = alsa_proxy_stop(&out_data_info);
+                if (ret == 0)
+                    adev->proxy_restart_flag = false;
             }
             sink_device_volume_config(adev, &out_data_info);
             alsa_proxy_write(output_buffer, output_buffer_bytes, &out_data_info);

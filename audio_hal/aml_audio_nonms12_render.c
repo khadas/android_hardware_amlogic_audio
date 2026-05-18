@@ -1231,7 +1231,7 @@ static void pcm_decoder_config_prepare(struct audio_stream_out *stream, aml_pcm_
      * so for mono case, we need keep its output channel as input
      */
     if (adev->dolby_lib_type_last == eDolbyMS12Lib &&
-        adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS &&
+        (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_BYPASS || pcm_config->samplerate > 48000) &&
         (aml_out->hal_ch > 2)) {
         pcm_config->output_channel = 2;
     }

@@ -431,7 +431,7 @@ bool is_ddp_contain_six_block(const void *in_buffer, int32_t numBytes)
                                    &ac3_info.sample_rate,
                                    &ac3_info.nIsEc3);
 
-    if ((ret == 0) && (ac3_info.frame_size > 0)) {
+    if ((ret == 0) && (ac3_info.frame_size > 0 && ac3_info.frame_size <= 2048)) {
         ALOGI("%s frame_offset %d frame_size %d channel_num %d numblks %d\n",
               __FUNCTION__, frame_offset, ac3_info.frame_size, ac3_info.channel_num, ac3_info.numblks);
         return ac3_info.nIsEc3 && (ac3_info.numblks == 6);

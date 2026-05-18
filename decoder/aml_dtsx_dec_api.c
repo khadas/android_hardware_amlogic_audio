@@ -1510,6 +1510,8 @@ int dtsx_decoder_release_patch(aml_dec_t *aml_dec)
         return -1;
     dtsx_dec_t *dtsx_dec = (dtsx_dec_t *)aml_dec;
     struct aml_audio_device *adev = NULL;
+    adev = (struct aml_audio_device *)(aml_dec->dev);
+    pthread_mutex_lock(&adev->dts_x.dtsx_lock);
     dec_data_info_t *dec_pcm_data = &aml_dec->dec_pcm_data;
     dec_data_info_t *dec_raw_data = &aml_dec->dec_raw_data;
     dec_data_info_t *dec_multich_pcm_data  = &aml_dec->dec_multich_pcm_data;
@@ -1610,7 +1612,7 @@ int dtsx_decoder_release_patch(aml_dec_t *aml_dec)
     }
     aml_audio_free(dtsx_dec);
     dtsx_dec = NULL;
-
+    pthread_mutex_unlock(&adev->dts_x.dtsx_lock);
     return 1;
 }
 
@@ -1975,10 +1977,14 @@ static int _dtsx_set_postprocess_dynamic_parameter(dtsx_dec_t *dtsx_dec, char *c
 
     if (dtsx_dec && cmd) {
         init_argv[0] = cmd;
-        ret = (dtsx_dec->dtsxHandle.postprocess_dynamic_parameter_set)(dtsx_dec->p_dtsx_pp_inst, 1, (const char **)init_argv);
-        if (ret != 0) {
-            ALOGW("[%s:%d] DTSX dynamic set parameter failed", __func__, __LINE__);
+        pthread_mutex_lock(&dtsx_dec->dtsx_lock);
+        if (dtsx_dec->p_dtsx_pp_inst && dtsx_dec->dtsxHandle.postprocess_dynamic_parameter_set) {
+            ret = (dtsx_dec->dtsxHandle.postprocess_dynamic_parameter_set)(dtsx_dec->p_dtsx_pp_inst, 1, (const char **)init_argv);
+            if (ret != 0) {
+                ALOGW("[%s:%d] DTSX dynamic set parameter failed", __func__, __LINE__);
+            }
         }
+        pthread_mutex_unlock(&dtsx_dec->dtsx_lock);
     } else {
         ALOGE("[%s:%d] DTSX is uninitialized, cmd:%s", __func__, __LINE__, cmd);
     }
