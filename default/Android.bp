@@ -188,8 +188,6 @@ cc_binary {
     required: [
         "libiamf-ahal",
         "audio.primary.amlogic",
-        "libfaad",
-        "libmad",
         "libaudioparameterparseramlogic",
     ],
     static_libs: [
