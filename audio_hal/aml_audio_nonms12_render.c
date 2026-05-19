@@ -667,6 +667,17 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         }
                     }
                 }
+
+                /*write 2ch pcm(not from dts decoder) to spdif/headphone*/
+                if (!dts_pcm_direct_output && audio_is_linear_pcm(aml_dec->format) && (adev->dolby_lib_type_last == eDolbyMS12Lib)) {
+                    if (out_buf.bytes > 0) {
+                        data_info.audio_format = out_buf.format;
+                        data_info.channel_mask = audio_channel_out_mask_from_count(dec_pcm_data->data_ch);
+                        data_info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
+                        //ALOGD("%s() spdif 2ch pcm bytes:%d channels:%d channel_mask:0x%x",__func__, pcm_len, dec_pcm_data->data_ch, data_info.channel_mask);
+                        ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, out_buf.data, out_buf.bytes, &data_info);
+                    }
+                }
             }
 
             //wrap this out Raw Buffer
