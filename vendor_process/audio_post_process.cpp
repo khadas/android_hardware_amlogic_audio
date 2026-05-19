@@ -578,7 +578,7 @@ int aml_audio_post_process(struct aml_native_postprocess *native_postprocess,
     //basic AQ processing
     for (j = 0; j < native_postprocess->num_postprocessors; j++) {
         AmlPostEffect *effect =(AmlPostEffect *) native_postprocess->post_effects[j];
-        if (effect->isDTSVx() || effect->isHpeq()) {
+        if (effect->isDTSVx() || effect->isHpeq() || effect->isDap()) {
             continue;
         }
 
