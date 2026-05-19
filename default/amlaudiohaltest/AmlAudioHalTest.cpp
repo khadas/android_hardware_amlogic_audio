@@ -23,6 +23,8 @@
 #include <media/audiohal/StreamHalInterface.h>
 #include "AmlAudioHwDevice.h"
 #include "AmlAudioStreamOut.h"
+#include <stdlib.h>
+#include <time.h>
 
 using namespace android;
 #define DEFAULT_READ_SIZE 1024
@@ -233,6 +235,7 @@ int CreateAudioPatch(){
 }
 
 int main(int argc, char** argv) {
+    srand(time(nullptr));
 
     if (argc == 1) {
         printf("Usage: android_halplay -f <format> -c <channel number> -r <sample rate> <filename>\n");
@@ -270,7 +273,7 @@ int main(int argc, char** argv) {
 
     AmlAudioHwDevice *audioDevice = new AmlAudioHwDevice(AUDIO_HARDWARE_MODULE_ID_PRIMARY, mPrimaryHardwareDev);
 
-    audio_io_handle_t handle = 0;
+    audio_io_handle_t handle = (audio_io_handle_t)(800 + rand() % 201);
     uint32_t sampleRate = 0;
     audio_channel_mask_t channelMask = AUDIO_CHANNEL_OUT_STEREO;
     audio_format_t audio_format = AUDIO_FORMAT_PCM_16_BIT;

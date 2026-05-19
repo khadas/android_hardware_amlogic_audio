@@ -30,9 +30,17 @@ AmlAudioStreamOut::AmlAudioStreamOut(AmlAudioHwDevice *dev)
           : audioHwDev(dev){}
 
 AmlAudioStreamOut::~AmlAudioStreamOut() {
-        ALOGI("%s %p", __FUNCTION__, this);
+    ALOGI("%s %p", __FUNCTION__, this);
+    if (stream != nullptr) {
+#ifdef AML_BOARD_COMPILE_AOSP_TYPE
+        // Ask HAL stream to release its resources explicitly.
+        // Most StreamOutHalInterface implementations provide a close() method.
+        stream->exit();
+        stream->close();
+#endif
+        stream.clear();
+    }
 }
-
 sp<DeviceHalInterface> AmlAudioStreamOut::hwDev() const
 {
      return audioHwDev->hwDevice();
@@ -63,10 +71,15 @@ sp<DeviceHalInterface> AmlAudioStreamOut::hwDev() const
           stream = outStream;
           mHalFormatHasProportionalFrames = audio_has_proportional_frames(config->format);
           status = stream->getFrameSize(&mHalFrameSize);
-          LOG_ALWAYS_FATAL_IF(status != OK, "Error retrieving frame size from HAL: %d", status);
-          LOG_ALWAYS_FATAL_IF(mHalFrameSize == 0, "Error frame size was %zu but must be greater than"
-                  " zero", mHalFrameSize);
-
+          if (status != OK || mHalFrameSize == 0) {
+              ALOGE("Error: status=%d, mHalFrameSize=%zu", status, mHalFrameSize);
+#ifdef AML_BOARD_COMPILE_AOSP_TYPE
+              stream->exit();
+              stream->close();
+#endif
+              stream.clear();
+              return (status != OK) ? status : BAD_VALUE;
+          }
     }
     return status;
 }

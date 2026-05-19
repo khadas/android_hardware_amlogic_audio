@@ -23,8 +23,12 @@ package {
     default_applicable_licenses: ["hardware_amlogic_license"],
 }
 
-cc_test {
+cc_binary {
     name: "Aml_AudioHal_Test",
+    vendor: true,
+    defaults: [
+        "amlaudiohaltest_go_defaults",
+    ],
     srcs: [
         "AmlAudioHalTest.cpp",
         "AmlAudioHwDevice.cpp",
@@ -48,4 +52,24 @@ cc_test {
         "-Wno-error=deprecated-declarations",
         "-Wall",
     ],
+}
+
+bootstrap_go_package {
+    name: "soong-amlaudiohaltest",
+    pkgPath: "android/soong/hardware/amlogic/audio/default/amlaudiohaltest",
+    deps: [
+        "blueprint",
+        "blueprint-pathtools",
+        "soong",
+        "soong-android",
+        "soong-cc",
+    ],
+    srcs: [
+        "amlaudiohaltest.go",
+    ],
+    pluginFor: ["soong_build"],
+}
+
+amlaudiohaltest_go_defaults {
+    name: "amlaudiohaltest_go_defaults",
 }
