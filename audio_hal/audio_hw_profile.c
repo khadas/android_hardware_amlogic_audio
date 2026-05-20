@@ -859,6 +859,7 @@ char*  get_hdmi_sink_cap_new(const char *keys, audio_format_t format, struct aml
         p_hdmi_descs->dts_fmt.is_support = 0;
         p_hdmi_descs->dtshd_fmt.is_support = 0;
         p_hdmi_descs->mat_fmt.is_support = 0;
+        p_hdmi_descs->mat_fmt.mat_truehd_only = 0;
         p_hdmi_descs->pcm_fmt.max_channels = 2;
         p_hdmi_descs->mpegh_fmt.is_support = 0;
 
