@@ -470,7 +470,9 @@ static void clear_arc_format_info(struct audio_hw_device *dev)
     for (int i = 0; i < sizeof(sad_str_default)/sizeof(sad_str_default[0]); i++) {
         int sad_buffer[5] = {0};
         char temp_sad_str[128] = {0};
-        memcpy(sad_buffer, sad_str_default[i], 5);
+        for (int j = 0; j < 5; j++) {
+            sad_buffer[j] = sad_str_default[i][j];
+        }
         snprintf(temp_sad_str, 128, "[%d, %d, %d, %d, %d]", sad_buffer[0],
                 sad_buffer[1], sad_buffer[2], sad_buffer[3], sad_buffer[4]);
         AM_LOGD("set arc format: %s", temp_sad_str);
@@ -919,6 +921,8 @@ void read_hdmi_arc_info(struct audio_hw_device *dev,
     int spec_length = 0;
 
     if (connected) {
+        //clear last sad, as tcl may send twice connect and sad msg.
+        clear_arc_format_info(dev);
         edid_buf[0] = length;
         spec_length = length + 2;
     } else { //use default EDID

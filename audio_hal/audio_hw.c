@@ -4448,8 +4448,13 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
 
     ret = str_parms_get_int(parms, "hal_param_earctx_earc_mode", &val);
     if (ret >= 0) {
-        aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_EARC_TX_EARC_MODE, val);
-        ALOGI("eARC_TX eARC Mode: %d\n", val);
+        /* when switch arc to earc, and arc patch is active, so do not rounting */
+        if (aml_audio_device_contains_out_arc(adev->cur_out_devices) && val == 1)
+            adev->is_arc_updating_sad = true;
+
+        /* do it in earc aidl */
+        //aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_EARC_TX_EARC_MODE, val);
+        ALOGI("eARC_TX eARC Mode: %d, is_arc_updating_sad %d\n", val, adev->is_arc_updating_sad);
         goto exit;
     }
 

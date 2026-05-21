@@ -60,6 +60,8 @@ typedef struct vad_wakeup_t {
     bool is_suspend;
     struct pcm *pcm;
     struct aml_mixer_handle *mixer;
+    /* main thread ready to exit */
+    bool ready_exit;
 } VAD_WAKEUP_T;
 static VAD_WAKEUP_T *g_pst_vad_wakeup = NULL;
 
@@ -73,6 +75,25 @@ static VAD_WAKEUP_T *g_pst_vad_wakeup = NULL;
     _IO(ASR_IOC_TYPE, ASR_IOC_TYPE_RESET_ASR_DATA)
 
 static bool g_is_dumping_data = false;
+
+/* wait for "ready_exit" flag to exit */
+static int wait_for_exit(VAD_WAKEUP_T* vad) {
+    if (!vad) {
+        return -1;
+    }
+    int try_count = 0;
+    int max_count = 100;
+    int sleep_us = 20000; //20ms * 100 = 2s
+    while (!vad->ready_exit) {
+        try_count++;
+        if (try_count > max_count) {
+            AM_LOGW("timeout to exit");
+            return -1;
+        }
+        usleep(sleep_us);
+    }
+    return 0;
+}
 
 static void aml_vad_thread(VAD_WAKEUP_T* vad) {
     if (vad == NULL) {
@@ -104,6 +125,7 @@ static void aml_vad_thread(VAD_WAKEUP_T* vad) {
     }
     if (!vad->pcm || !pcm_is_ready(vad->pcm)) {
         AM_LOGE("Unable to open PCM device (%s)", pcm_get_error(vad->pcm));
+        vad->ready_exit = true;
         return;
     }
 
@@ -112,12 +134,14 @@ static void aml_vad_thread(VAD_WAKEUP_T* vad) {
     if (!buffer) {
         AM_LOGE("Unable to allocate %u bytes", size);
         pcm_close(vad->pcm);
+        vad->ready_exit = true;
         return;
     }
     AM_LOGD("Capturing ch:%d rate:%d bit:%d, read_size:%d", config.channels, config.rate,
            pcm_format_to_bits(config.format), size);
     while (true) {
         int ret = pcm_read(vad->pcm, buffer, size);
+        vad->ready_exit = true;
         if (ret != 0) {
             AM_LOGD("pcm_read fail need:%d, ret:%d", size, ret);
         }
@@ -146,7 +170,6 @@ static void aml_vad_thread(VAD_WAKEUP_T* vad) {
 }
 
 int32_t aml_vad_suspend(struct aml_mixer_handle *mixer) {
-    int ret = 0;
     int source = 4;
     AM_LOGD("+++");
     if (g_pst_vad_wakeup) {
@@ -164,12 +187,17 @@ int32_t aml_vad_suspend(struct aml_mixer_handle *mixer) {
 
     g_pst_vad_wakeup->exit_run = false;
     g_pst_vad_wakeup->mixer = mixer;
+    g_pst_vad_wakeup->ready_exit = false;
     aml_mixer_ctrl_set_int(mixer, AML_MIXER_ID_VAD_ENABLE, 1);
     source = property_get_int32(AML_AUDIO_VAD_SOURCE_PROP, 4);
     aml_mixer_ctrl_set_int(mixer, AML_MIXER_ID_VAD_SOURCE_SEL, source);
     g_pst_vad_wakeup->p_thread = new thread(aml_vad_thread, g_pst_vad_wakeup);
-    if (ret) {
-        AM_LOGE("vad wake error creating thread: %s", strerror(ret));
+    if (!g_pst_vad_wakeup->p_thread) {
+        AM_LOGE("vad wake error creating thread");
+        return false;
+    }
+    // waiting for pcm_read done
+    if (wait_for_exit(g_pst_vad_wakeup)) {
         return false;
     }
     return true;
