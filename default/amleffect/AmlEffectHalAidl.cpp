@@ -225,7 +225,7 @@ status_t AmlEffectHalAidl::createAidlConversion(std::shared_ptr<IEffect> effect,
     size_t outBytes = 0;
     uint8_t *sourceData = static_cast<uint8_t*>(data);
     uint8_t *destData = static_cast<uint8_t*>(data);
-    if (isChannelChanged) ALOGI("+%s() inBytes:%d channelConvertRatio:%d",__func__, bytes, channelConvertRatio);
+    if (isChannelChanged) ALOGI("+%s() inBytes:%zu channelConvertRatio:%zu",__func__, bytes, channelConvertRatio);
     do {
         consumedBytes = std::min(maxSendBytes, leftBytes);
         consumedFrames = consumedBytes / (2 * sizeof(int32_t));
@@ -243,7 +243,7 @@ status_t AmlEffectHalAidl::createAidlConversion(std::shared_ptr<IEffect> effect,
         destData += producedBytes;
         outBytes += producedBytes;
     } while ( leftBytes > 0 );
-    if (isChannelChanged) ALOGI("-%s() leftBytes:%d channelConvertRatio:%d",__func__, bytes, channelConvertRatio);
+    if (isChannelChanged) ALOGI("-%s() leftBytes:%zu channelConvertRatio:%zu",__func__, bytes, channelConvertRatio);
     return 0;
 }
 

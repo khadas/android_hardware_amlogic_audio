@@ -45,7 +45,7 @@ static void *ms12_sys_expand_open(void *priv_data)
 
     expand_handle = (ms12_sys_expand_handle_t *)aml_audio_calloc(1, sizeof(ms12_sys_expand_handle_t));
     if (expand_handle == NULL) {
-        AM_LOGE("calloc %d bytes fail !", sizeof(ms12_sys_expand_handle_t));
+        AM_LOGE("calloc %zu bytes fail !", sizeof(ms12_sys_expand_handle_t));
         return NULL;
     }
     expand_handle->fast_mixer = fast_mixer;
@@ -300,7 +300,7 @@ static void *ms12_post_expand_open(void *priv_data)
 
     expand_handle = (ms12_post_expand_handle_t *)aml_audio_calloc(1, sizeof(ms12_post_expand_handle_t));
     if (expand_handle == NULL) {
-        AM_LOGE("calloc %d bytes fail !", sizeof(ms12_post_expand_handle_t));
+        AM_LOGE("calloc %zu bytes fail !", sizeof(ms12_post_expand_handle_t));
         return NULL;
     }
     expand_handle->fast_mixer = fast_mixer;

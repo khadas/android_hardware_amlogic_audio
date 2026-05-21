@@ -364,7 +364,7 @@ static int check_pcm_buf_ampl(const void *in_data, size_t nframes, int nchannels
         p_data = p_data + (handle_samples * audio_bytes_per_sample(format) * nchannels);
 
         if (j >= buflen) {
-            ALOGE("%s : buffer is too small(j %d, buflen %d)", __func__, j, buflen);
+            ALOGE("%s : buffer is too small(j %d, buflen %zu)", __func__, j, buflen);
             return -1;
         } else {
             buffer[j] = amplitude;

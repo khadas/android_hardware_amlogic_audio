@@ -1508,7 +1508,7 @@ static int _mixer_inport_process(aml_fast_mixer_st *p_mixer, int port_id, int re
             size_t req_buf_size = read_samples * audio_bytes_per_sample(p_mix_cfg->format);
             ret = aml_audio_check_and_realloc(&p_format_buf->buf_ptr, &p_format_buf->buf_size, req_buf_size);
             if ((ret != 0) || (p_format_buf->buf_ptr == NULL)) {
-                AM_LOGW("allocate format_buf(%d bytes) failed", req_buf_size);
+                AM_LOGW("allocate format_buf(%zu bytes) failed", req_buf_size);
             } else {
                 memcpy_by_audio_format(p_format_buf->buf_ptr, p_mix_cfg->format, out_buffer, out_cfg.format, read_samples);
                 out_buffer = p_format_buf->buf_ptr;

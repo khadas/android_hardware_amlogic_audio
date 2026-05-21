@@ -1111,7 +1111,7 @@ size_t gamemode_data_read(struct aml_audio_device *adev, struct low_latency_para
                     /* Return 0 when all data are captured */
                     if (read_bytes == bytes)
                         ret = 0;
-                    ALOGV("pcm_handle:%p, ret:%d read_bytes:%zu, bytes:%zu ",
+                    ALOGV("pcm_handle:%p, ret:%d read_bytes:%zu, bytes:%d ",
                     pcm_handle, ret_bytes, read_bytes, bytes);
                 } else if (errno != EAGAIN) {
                     ALOGD("%s:%d, pcm_read fail, ret:%#x, error info:%s",

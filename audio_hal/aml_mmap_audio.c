@@ -1114,7 +1114,7 @@ static void mmap_audio_update_buffer_empty_ns(aml_mmap_audio_client_st *pstMmapC
             pstParam->s64BufferEmptyNs = pstParam->time_nanoseconds + 15 * 1000 * 1000;
         }
         ALOGD("%s : client_id %d, delay time_us %"PRId64"", __func__, \
-            client_id, (pstParam->s64BufferEmptyNs - curr_time_ns) /  1000LL);
+            client_id, (int64_t)((pstParam->s64BufferEmptyNs - curr_time_ns) /  1000LL));
     } else {
         pstParam->s64BufferEmptyNs = 0;
     }
@@ -1456,7 +1456,7 @@ static int mmap_audio_process_client_data(aml_mmap_audio_manager_st *pstMmapMana
             }
         }
         if (written_byte != u32BurstSizeByte) {
-            AM_LOGW("written %zu, input %d, low latency %d", written_byte, u32BurstSizeByte, pstMmapClient->bLowLatency);
+            AM_LOGW("written %d, input %d, low latency %d", written_byte, u32BurstSizeByte, pstMmapClient->bLowLatency);
         }
 
         pstMmapClient->u32BytesAvail = 0;

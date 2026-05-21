@@ -125,7 +125,7 @@ void dumpEffectConfig(const effect_config_t* config, const char* tag = "effect_c
         return;
     }
 
-    ALOGI("[%s] inputCfg:  sampRate=%u, channels=0x%x, format=%d, bufFrames=%u, accessMode=%d",
+    ALOGI("[%s] inputCfg:  sampRate=%u, channels=0x%x, format=%d, bufFrames=%zu, accessMode=%d",
         tag,
         config->inputCfg.samplingRate,
         config->inputCfg.channels,
@@ -133,7 +133,7 @@ void dumpEffectConfig(const effect_config_t* config, const char* tag = "effect_c
         config->inputCfg.buffer.frameCount,
         config->inputCfg.accessMode);
 
-    ALOGI("[%s] outputCfg: sampRate=%u, channels=0x%x, format=%d, bufFrames=%u, accessMode=%d",
+    ALOGI("[%s] outputCfg: sampRate=%u, channels=0x%x, format=%d, bufFrames=%zu, accessMode=%d",
         tag,
         config->outputCfg.samplingRate,
         config->outputCfg.channels,

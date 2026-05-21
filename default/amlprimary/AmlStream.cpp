@@ -403,7 +403,7 @@ ndk::ScopedAStatus AmlStream::setVendorParameters(
 ::android::status_t AmlStream::postProcess(void *buffer, size_t bytes)
 {
     if (!buffer || (bytes == 0)) {
-        ALOGW("%s() Invalid buffer:%p bytes:%d", __func__, buffer, bytes);
+        ALOGW("%s() Invalid buffer:%p bytes:%zu", __func__, buffer, bytes);
         return 0;
     }
 
@@ -426,7 +426,7 @@ ndk::ScopedAStatus AmlStream::setVendorParameters(
 
 ::android::status_t AmlStream::vxExtProcess(void *buffer, size_t bytes) {
     if (!buffer || (bytes == 0)) {
-        ALOGW("%s() Invalid buffer:%p bytes:%d", __func__, buffer, bytes);
+        ALOGW("%s() Invalid buffer:%p bytes:%zu", __func__, buffer, bytes);
         return 0;
     }
 
@@ -464,7 +464,7 @@ ndk::ScopedAStatus AmlStream::setVendorParameters(
         case CMD_TO_AIDL_STREAM: {
             constexpr size_t kMinCmdSize = sizeof(effect_param_t) + 2 * sizeof(int32_t);
             if (cmdSize < kMinCmdSize) {
-                ALOGE("%s: Invalid cmdSize: %zu", __func__, cmdSize);
+                ALOGE("%s: Invalid cmdSize: %u", __func__, cmdSize);
                 return -EINVAL;
             }
             auto* pLcParam = static_cast<effect_param_t*>(pCmdData);
