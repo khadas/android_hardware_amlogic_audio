@@ -455,6 +455,10 @@ int eq_drc_init(struct eq_drc_data *pdata)
     pdata->aed_master_volume = -1;
     pdata->eq_enable_setting = true;
 
+    //parser default value for sound effect stored in INI file
+    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
+    ret = parse_default_effect_setting(&adev->aq_default_setting);
+
     /* parse amlogic ini file with default value : ini_file_index */
     ret = parse_audio_sum(NULL/*model_file*/, NULL/*model_name*/, &dev_cfg[ini_file_index]);
     if (ret == 0) {
@@ -528,10 +532,6 @@ int eq_drc_init(struct eq_drc_data *pdata)
             drc_status_set(pdata->ext_attr[i], pdata->card, false);
         }
     }
-
-    //parser default value for sound effect stored in INI file
-    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
-    ret = parse_default_effect_setting(&adev->aq_default_setting);
 
 func_exit:
     //get default volume for aed module in init function.
