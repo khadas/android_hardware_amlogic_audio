@@ -49,6 +49,7 @@
 #include "aml_audio_command_worker.h"
 #include "aml_audio_ai_core.h"
 #include "aml_audio_types_def.h"
+#include "audio_hw_ms12_expand_app.h"
 
 static bool aml_nonms12_stream_speed_process(struct aml_stream_out *aml_out,
     void *in_buffer, int in_bytes,
@@ -281,6 +282,143 @@ static inline bool check_sink_pcm_sr_cap(struct aml_audio_device *adev, int samp
     return false;
 }
 
+static int aml_nonms12_continues_audio_reset_mixer(struct aml_stream_out *aml_out, aml_fast_mixer_pcm_t pcm_type, dec_data_info_t *dec_info) {
+    if (!aml_out->ms12_expand_dts_handle) {
+        AM_LOGE("format 0x%x, ms12_expand_dts_handle is NULL!", aml_out->hal_internal_format);
+        return -1;
+    }
+
+    bool res = !ms12_expand_dts_mix_inport_compatible(aml_out->ms12_expand_dts_handle, pcm_type, dec_info->data_ch);
+    if (res) {
+        AM_LOGI("need reinit mixer input port, pcm_type:%d", pcm_type);
+    }
+    return res;
+}
+static int aml_nonms12_continuous_audio_init_mixer(struct aml_stream_out *aml_out, aml_fast_mixer_pcm_t pcm_type, dec_data_info_t *dec_info) {
+    int port_id = -1;
+    aml_fast_mixer_inport_param_st mixer_param;
+    if (!aml_out->ms12_expand_dts_handle) {
+        AM_LOGE("format 0x%x, ms12_expand_dts_handle is NULL!", aml_out->hal_internal_format);
+        return -1;
+    }
+
+    /* init inport parameters */
+    memset(&mixer_param, 0, sizeof(mixer_param));
+    mixer_param.config.sampleRate = aml_out->config.rate;
+    mixer_param.config.channelCnt = dec_info->data_ch;
+    mixer_param.config.channelMask = audio_channel_out_mask_from_count(dec_info->data_ch);
+    mixer_param.config.format = dec_info->data_format;
+    mixer_param.config.frame_size = audio_bytes_per_frame(dec_info->data_ch, dec_info->data_format);
+
+    mixer_param.mixer_type = AML_FAST_MIX_TYPE_SW;
+    mixer_param.start_threshold_frame = 30 * 48;  // 30 ms
+    mixer_param.buffer_frame_count = 96 * 48;  // 96 ms
+    mixer_param.estimate_buffer_level = false;
+    mixer_param.disable_fading = true;
+    snprintf(mixer_param.desc_info, FAST_MIXER_INPORT_DESC_MAX_LEN-1, "dts audio %p", aml_out);
+
+    port_id = ms12_expand_dts_mix_inport_add(aml_out->ms12_expand_dts_handle, pcm_type, &mixer_param);
+    if (port_id < 0) {
+        AM_LOGE("pcm_type = %d, expand_dts_mix_inport_add fail !", pcm_type);
+        return -1;
+    }
+    AM_LOGI("pcm_type = %d, expand_dts_mix_inport_add ok %d", pcm_type, port_id);
+    return 0;
+}
+
+static int aml_nonms12_continuous_write_data(struct aml_stream_out *aml_out, dec_data_info_t *input_info, aml_fast_mixer_pcm_t pcm_type) {
+    if (!input_info || (pcm_type >= AML_FAST_MIXER_PCM_MAX) || !input_info->buf || input_info->data_len <= 0) {
+        AM_LOGE("param invalid");
+        return -1;
+    }
+
+    AM_LOGV("pcm_type %d, data_len %d", pcm_type, input_info->data_len);
+    unsigned char *input = input_info->buf;
+    int data_len = input_info->data_len;
+    uint32_t input_size = 0;
+    uint16_t write_cnt = 0;
+    int ret = -1;
+    while (data_len > input_size) {
+        write_cnt++;
+        ret = ms12_expand_dts_mix_inport_write(aml_out->ms12_expand_dts_handle, pcm_type, input + input_size, data_len - input_size);
+        if (ret < 0) {
+            return -1;
+        } else if (ret == 0) {
+            int remain_frames = (data_len - input_size) / (input_info->data_ch * audio_bytes_per_sample(input_info->data_format));
+            AM_LOGI("no space, sleep a moment: %d ms, remain_frames %d", remain_frames / 48, remain_frames);
+            usleep(remain_frames * 1000 / 48);
+        }
+        input_size += ret;
+        if (write_cnt > 2000) {
+            AM_LOGE("pcm_type %d, data_len %d, input_size %d, data write timeout", pcm_type, data_len, input_size);
+            break;
+        }
+    }
+    return 0;
+}
+
+static int aml_nonms12_continuous_process(struct aml_stream_out *aml_out) {
+    int ret = 0;
+    struct aml_audio_device *adev = aml_out->dev;
+    aml_dec_t *aml_dec = aml_out->aml_dec;
+    bool dts_format = is_dts_format(aml_out->hal_internal_format);
+    dec_data_info_t *dec_pcm_data  = &aml_dec->dec_pcm_data;
+    dec_data_info_t *spdif_pcm_data  = &aml_dec->spdif_pcm_data;
+    dec_data_info_t *dec_multich_pcm_data  = &aml_dec->dec_multich_pcm_data;
+    dec_data_info_t *multich_info = dec_pcm_data;
+    void *multich_buf = dec_pcm_data->buf;
+    int multich_data_len = dec_pcm_data->data_len;
+    if (dts_format && dec_multich_pcm_data->data_len > 0) {
+        multich_info = dec_multich_pcm_data;
+        multich_buf = dec_multich_pcm_data->buf;
+        multich_data_len = dec_multich_pcm_data->data_len;
+    }
+
+    if (aml_out->ms12_expand_dts_mixer_status < 0) {
+        //fast mixer init & add input port
+        AM_LOGI("%s mixer init", dts_format ? "dts" : "mpegh");
+        if (aml_nonms12_continuous_audio_init_mixer(aml_out, AML_FAST_MIXER_PCM_STEREO, spdif_pcm_data) < 0)
+            return -1;
+        if (aml_nonms12_continuous_audio_init_mixer(aml_out, AML_FAST_MIXER_PCM_EFFECT, multich_info) < 0)
+            return -1;
+        if (aml_nonms12_continuous_audio_init_mixer(aml_out, AML_FAST_MIXER_PCM_MULTI_CH, multich_info) < 0)
+            return -1;
+    }
+    if (aml_nonms12_continues_audio_reset_mixer(aml_out, AML_FAST_MIXER_PCM_EFFECT, multich_info)) {
+        ms12_expand_dts_mix_inport_send_msg(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_MSG_PAUSE);
+        aml_out->ms12_expand_dts_mixer_status = AML_FAST_MIXER_MSG_PAUSE;
+        if (aml_nonms12_continuous_audio_init_mixer(aml_out, AML_FAST_MIXER_PCM_EFFECT, multich_info) < 0)
+            return -1;
+        if (aml_nonms12_continuous_audio_init_mixer(aml_out, AML_FAST_MIXER_PCM_MULTI_CH, multich_info) < 0)
+            return -1;
+    }
+    if (aml_out->ms12_expand_dts_mixer_status != AML_FAST_MIXER_MSG_RESUME) {
+        //send resume msg
+        ms12_expand_dts_mix_inport_send_msg(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_MSG_RESUME);
+        aml_out->ms12_expand_dts_mixer_status = AML_FAST_MIXER_MSG_RESUME;
+    }
+    if (aml_out->ms12_expand_dts_mixer_status == AML_FAST_MIXER_MSG_RESUME) {
+        //write data to input port
+        aml_nonms12_continuous_write_data(aml_out, spdif_pcm_data, AML_FAST_MIXER_PCM_STEREO);
+        aml_nonms12_continuous_write_data(aml_out, multich_info, AML_FAST_MIXER_PCM_EFFECT);
+        aml_nonms12_continuous_write_data(aml_out, multich_info, AML_FAST_MIXER_PCM_MULTI_CH);
+        if (continuous_mode(adev)) {
+            uint64_t total_frame = 0;
+            ret = ms12_expand_dts_mix_inport_get_position(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_PCM_STEREO, &total_frame, &aml_out->lasttimestamp);
+            pthread_mutex_lock(&aml_out->apts_update_lock);
+            uint32_t latency_frames = out_get_latency_frames((struct audio_stream_out *)adev->ms12_out);
+            if (total_frame < latency_frames)
+                aml_out->last_frames_position = 0;
+            else
+                aml_out->last_frames_position = total_frame - latency_frames;
+            pthread_mutex_unlock(&aml_out->apts_update_lock);
+        }
+    }
+    aml_out->alsa_running_status = adev->ms12_out->alsa_running_status;
+    aml_out->alsa_status_changed = adev->ms12_out->alsa_status_changed;
+    return 0;
+}
+
 ssize_t aml_audio_digital_output(struct audio_stream_out *stream, void **spdifout_handle, dec_data_info_t *data_info, aml_audio_flag_t output_flag)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
@@ -388,7 +526,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
     struct aml_native_postprocess *VX_postprocess = &adev->native_postprocess;
     struct aml_mixer_handle *mixer_handle = &(adev->alsa_mixer);
     audio_type_parse_t *audio_type_status = NULL;
-
+    bool dts_mpegh_continuous = (eDolbyMS12Lib == adev->dolby_lib_type_last) && (is_dts_format(aml_out->hal_internal_format) || is_mpegh_format(aml_out->hal_internal_format)) ;
     int return_bytes = bytes;
     int out_frames = 0;
     void *input_buffer = (void *)buffer;
@@ -586,8 +724,14 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         aml_audio_stream_volume_process(stream, dec_data, audio_bytes_per_sample(output_format), dec_pcm_data->data_ch, pcm_len);
                     }
                 }
+                if (dts_mpegh_continuous) {
+                    aml_audio_stream_volume_process(stream, spdif_pcm_data->buf, audio_bytes_per_sample(output_format), spdif_pcm_data->data_ch, spdif_pcm_data->data_len);
+                    if (dec_multich_pcm_data->data_len > 0) {
+                        aml_audio_stream_volume_process(stream, dec_multich_pcm_data->buf, audio_bytes_per_sample(dec_multich_pcm_data->data_format), dec_multich_pcm_data->data_ch, dec_multich_pcm_data->data_len);
+                    }
+                }
 
-                if ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF)) {
+                if (!dts_mpegh_continuous && ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF))) {
                     ///< VX will do donwmix 2ch after audio_VX_post_process(), otherwise other sound effects should be 2ch pcm.
                     ///< TODO: Need to cover soundbar case.
                     if (is_TV(adev) && (dec_pcm_data->data_ch != 2) && (dec_pcm_data->data_ch != 6)  && is_dts_format(aml_out->hal_internal_format)) {
@@ -599,7 +743,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         pcmDataFormat.channelMask = audio_channel_out_mask_from_count(pcmDataFormat.channelCount);
                     }
                 } else {
-                    if (is_dts_format(aml_out->hal_internal_format) && (dec_pcm_data->data_ch == 6 || dec_pcm_data->data_ch == 8)) {
+                    if (adev->effect_ctrl.effect_mode == EFFECT_MODE_VX && is_dts_format(aml_out->hal_internal_format) && (dec_pcm_data->data_ch == 6 || dec_pcm_data->data_ch == 8)) {
                         //the output_format follow dts decoder output format
                         //ret = audio_VX_post_process(VX_postprocess, (int16_t *)dec_data, pcm_len, output_format);
                         ret = pcm_len;
@@ -624,6 +768,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                                 dec_pcm_data->data_ch = outBufferInfo.channels;
                                 pcmDataFormat.channelCount = outBufferInfo.channels;
                                 pcmDataFormat.channelMask = audio_channel_out_mask_from_count(outBufferInfo.channels);
+                                dec_pcm_data->data_len = pcm_len;
                             }
                         } else {
                             if (is_TV(adev)) {
@@ -727,7 +872,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 //using primary output format as hw mixer output format
                 out_buf.format = get_primary_out_format(adev);
                 aml_hw_mixer_mixing_by_format(&adev->hw_mixer, &in_buf, &out_buf);
-                if (adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP && eDolbyMS12Lib == adev->dolby_lib_type_last) {
+                if (adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP && eDolbyMS12Lib == adev->dolby_lib_type_last && !dts_mpegh_continuous) {
                     if ((dec_pcm_data->data_ch == 2) || (dec_pcm_data->data_ch == 6)) {
                         /* amlogic simple dap(stereo pcm input) init and process */
                         int pp_ret = 0;
@@ -769,7 +914,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         }
                     }
                 } else {
-                    if (adev->ms12.dap_only_enable)
+                    if (!dts_mpegh_continuous && adev->ms12.dap_only_enable)
                         aml_dap_close(&(adev->ms12));
                 }
 
@@ -807,8 +952,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     }
                 }
 
-                if (adev->ms12.dap_only_enable) {
-                    ; ///< PCM is output via the MS12 thread.
+                if (dts_mpegh_continuous) {
+                    aml_nonms12_continuous_process(aml_out); ///< PCM is output via the MS12 thread.
                 }
                 else {
                     if (adev->useAudioMixer) {
@@ -974,8 +1119,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_raw_data, output_flag);
             }
 
-            /*dtsx multi ch pcm output for STB*/
-            if (dec_multich_pcm_data->data_len > 0 && is_dts_format(aml_out->hal_internal_format) && (dec_multich_pcm_data->data_format == AUDIO_FORMAT_PCM_16_BIT ||
+            /*without ms12, dtsx multi ch pcm output for STB*/
+            if (!dts_mpegh_continuous && dec_multich_pcm_data->data_len > 0 && is_dts_format(aml_out->hal_internal_format) && (dec_multich_pcm_data->data_format == AUDIO_FORMAT_PCM_16_BIT ||
                 dec_multich_pcm_data->data_format ==AUDIO_FORMAT_PCM_32_BIT)) {
                 aml_audio_stream_volume_process(stream, dec_multich_pcm_data->buf, audio_bytes_per_sample(dec_multich_pcm_data->data_format), dec_multich_pcm_data->data_ch, dec_multich_pcm_data->data_len);
                 aml_audio_digital_output(stream, &aml_out->spdifout2_handle, dec_multich_pcm_data, output_flag);
@@ -1424,6 +1569,11 @@ static void mpegh_decoder_config_prepare(struct audio_stream_out *stream, aml_mp
     }
     mpegh_config->samplerate = aml_out->hal_rate;
     mpegh_config->format = aml_out->hal_internal_format;
+    if (adev->sink_format == AUDIO_FORMAT_MPEGH || adev->optical_format == AUDIO_FORMAT_MPEGH) {
+        mpegh_config->mpegh_raw_output_switch = true;
+        AM_LOGI("sink support mpegh, and enable mpegh output");
+    }
+    AM_LOGI("set mpegh output %dch pcm, mpegh_raw_output_switch %d", mpegh_config->channel, mpegh_config->mpegh_raw_output_switch);
     return;
 }
 

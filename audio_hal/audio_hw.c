@@ -1389,6 +1389,31 @@ static int out_pause_new (struct audio_stream_out *stream)
         } else {
             ALOGI("%s do nothing\n", __func__);
         }
+        if (aml_out->ms12_expand_dts_mixer_status >= 0) {
+            ms12_expand_dts_mix_inport_send_msg(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_MSG_PAUSE);
+            aml_out->ms12_expand_dts_mixer_status = AML_FAST_MIXER_MSG_PAUSE;
+
+            if (aml_out->spdifout_handle) {
+                aml_audio_spdifout_pause(aml_out->spdifout_handle);
+            }
+
+            if (aml_out->spdifout2_handle) {
+                aml_audio_spdifout_pause(aml_out->spdifout2_handle);
+            }
+
+            if (aml_out->hw_sync_mode && aml_out->hwsync) {
+                ALOGI("%s set AUDIO_PAUSE when tunnel mode\n",__func__);
+                aml_hwsync_wrap_set_pause(aml_out->hwsync);
+                aml_out->tsync_status = TSYNC_STATUS_PAUSED;
+                aml_out->hwsync->first_apts_flag = false;
+                aml_out->hwsync->wait_video_done = false;
+                // prepare for the next wait_video_drop function
+                if (aml_out->restore_vmaster) {
+                    aml_hwsync_wrap_set_amaster(aml_out->hwsync, false);
+                    aml_out->restore_vmaster = false;
+                }
+            }
+        }
     } else if (eDolbyDcvLib == aml_dev->dolby_lib_type) {
         if (aml_dev->useAudioMixer) {
             struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
@@ -1502,7 +1527,26 @@ static int out_resume_new (struct audio_stream_out *stream)
             if (aml_dev->ms12.dolby_ms12_enable == true) {
                 dolby_ms12_main_resume(stream);
             }
-       }
+        }
+        if (aml_out->ms12_expand_dts_mixer_status >= 0) {
+            ms12_expand_dts_mix_inport_send_msg(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_MSG_RESUME);
+            aml_out->ms12_expand_dts_mixer_status = AML_FAST_MIXER_MSG_RESUME;
+
+            if (aml_out->spdifout_handle) {
+                aml_audio_spdifout_resume(aml_out->spdifout_handle);
+            }
+
+            if (aml_out->spdifout2_handle) {
+                aml_audio_spdifout_resume(aml_out->spdifout2_handle);
+            }
+
+            if (aml_out->hw_sync_mode) {
+                ALOGI ("init hal mixer when hwsync resume\n");
+                aml_dev->hwsync_output = aml_out;
+                aml_hwsync_wrap_set_resume(aml_out->hwsync);
+                aml_out->tsync_status = TSYNC_STATUS_RUNNING;
+            }
+        }
     } else if (eDolbyDcvLib == aml_dev->dolby_lib_type) {
         if (aml_dev->useAudioMixer) {
             struct amlAudioMixer *audio_mixer = aml_dev->mixerData;
@@ -1569,6 +1613,7 @@ static int out_flush_new (struct audio_stream_out *stream)
     out->last_dec_out_frame = 0;
     out->last_dec_out_frame_prev = 0;
     out->last_dec_generate_frame = 0;
+    int ret = 0;
 
     aml_audio_trace_int("out_flush_new", 1);
     out->write_count = 0;
@@ -1613,8 +1658,27 @@ static int out_flush_new (struct audio_stream_out *stream)
                 dolby_ms12_main_resume(stream);
             }
         }
+        if (out->ms12_expand_dts_mixer_status >= 0) {
+            ms12_expand_dts_mix_inport_send_msg(out->ms12_expand_dts_handle, AML_FAST_MIXER_MSG_FLUSH);
+            out->ms12_expand_dts_mixer_status = AML_FAST_MIXER_MSG_FLUSH;
+            if (out->pause_status == true) {
+            // when pause status, set status prepare to avoid static pop sound
+                if (out->spdifout_handle) {
+                    ret = aml_audio_spdifout_stop(out->spdifout_handle);
+                    if (ret < 0) {
+                        ALOGE("aml_audio_spdifout_stop error =%d", ret);
+                    }
+                }
+
+                if (out->spdifout2_handle) {
+                    ret = aml_audio_spdifout_stop(out->spdifout2_handle);
+                    if (ret < 0) {
+                        ALOGE("aml_audio_spdifout_stop error =%d", ret);
+                    }
+                }
+            }
+        }
     } else if (eDolbyDcvLib == adev->dolby_lib_type) {
-        int ret = 0;
         if (out->pause_status == true) {
             // when pause status, set status prepare to avoid static pop sound
             ret = aml_alsa_output_stop(stream);
@@ -1973,7 +2037,7 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
         return ret;
     }
 
-    if (eDolbyMS12Lib == adev->dolby_lib_type) {
+    if (eDolbyMS12Lib == adev->dolby_lib_type && !is_dts_format(out->hal_internal_format) && !is_mpegh_format(out->hal_internal_format)) {
         ret = aml_audio_get_ms12_presentation_position(stream, frames, timestamp);
     } else {
         timems_latency = aml_audio_get_latency_offset(adev->cur_out_devices,
@@ -3605,6 +3669,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->stream.get_playback_rate_parameters = out_get_playback_rate_parameters;
     //fake stream callback for register post processing callback
     out->stream.set_callback = out_set_callback;
+    out->ms12_expand_dts_mixer_status = -1;
 
     aml_audio_device_add(out->out_device, devices);
     out->flags = flags;
@@ -3749,7 +3814,9 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     if (!b_dummy_stream) {
         aml_avsync_sampler_add_stream(out, out->streamType);
     }
-
+    if ((is_dts_format(out->hal_internal_format) || is_mpegh_format(out->hal_internal_format)) && eDolbyMS12Lib == adev->dolby_lib_type_last) {
+        out->ms12_expand_dts_handle = ms12_open_expand_dts_handle(ms12->ms12_expand_handle);
+    }
     AM_LOGI("result profile ch_mask:%#x rate:%d format:%s(%#x) streamType:%s callback:%p", config->channel_mask,
         config->sample_rate, audioFormat2Str(config->format), config->format, streamType2Str(out->streamType),  out->stream.set_callback);
     return 0;
@@ -3930,7 +3997,10 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
             aml_audiohal_sch_state_2_submix(audio_mixer, SUBMIX_SCHEDULER_STANDBY);
         }
     }
-
+    if (ms12->ms12_expand_handle && out->ms12_expand_dts_handle) {
+        ms12_close_expand_dts_handle(ms12->ms12_expand_handle, out->ms12_expand_dts_handle);
+        out->ms12_expand_dts_handle = NULL;
+    }
     if (out->hal_format == AUDIO_FORMAT_AC4) {
         aml_ac4_parser_close(out->ac4_parser_handle);
         out->ac4_parser_handle = NULL;
@@ -3983,6 +4053,9 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         pthread_mutex_lock(&out->dec_MutexLock);
         aml_decoder_release(out->aml_dec);
         out->aml_dec = NULL;
+        if (is_mpegh_format(out->hal_internal_format) && adev->mpegh_decoder_active_count > 0) {
+            adev->mpegh_decoder_active_count --;
+        }
         pthread_mutex_unlock(&out->dec_MutexLock);
     }
 
@@ -6328,6 +6401,12 @@ int out_standby_new(struct audio_stream *stream)
     if (eDolbyMS12Lib == aml_dev->dolby_lib_type && expand_mixer != NULL && mixer_port_id >= 0) {
         ms12_expand_sys_mix_inport_send_msg(expand_mixer, mixer_port_id, AML_FAST_MIXER_MSG_STANDBY);
     }
+
+    if (eDolbyMS12Lib == aml_dev->dolby_lib_type && aml_out->ms12_expand_dts_handle &&
+        (is_dts_format(aml_out->hal_internal_format) || is_mpegh_format(aml_out->hal_internal_format))) {
+        ms12_expand_dts_mix_inport_send_msg(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_MSG_STANDBY);
+    }
+
     aml_out->trace_last_write_time_ms = 0;
     if (aml_out->stream_status == STREAM_STANDBY) {
         ALOGI("already standby, do nothing");
@@ -6493,11 +6572,25 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
             }
 
             if (reset_decoder) {
+                if (is_dts_format(aml_out->hal_internal_format)) {
+                    if (aml_out->spdifout_handle) {
+                        aml_audio_spdifout_close(aml_out->spdifout_handle);
+                        aml_out->spdifout_handle = NULL;
+                        aml_out->dual_output_flag = 0;
+                    }
+                    if (aml_out->spdifout2_handle) {
+                        aml_audio_spdifout_close(aml_out->spdifout2_handle);
+                        aml_out->spdifout2_handle = NULL;
+                    }
+                }
                 /*if decoder is init, we close it first*/
                 pthread_mutex_lock(&aml_out->dec_MutexLock);
                 if (aml_out->aml_dec) {
                     aml_decoder_release(aml_out->aml_dec);
                     aml_out->aml_dec = NULL;
+                    if (is_mpegh_format(aml_out->hal_internal_format) && adev->mpegh_decoder_active_count > 0) {
+                        adev->mpegh_decoder_active_count --;
+                    }
                 }
                 pthread_mutex_unlock(&aml_out->dec_MutexLock);
 
@@ -6513,11 +6606,12 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
 
                 pthread_mutex_lock(&aml_out->dec_MutexLock);
                 ret = aml_decoder_init(&aml_out->aml_dec, aml_out->hal_internal_format, (aml_dec_config_t *)&aml_out->dec_config);
-                pthread_mutex_unlock(&aml_out->dec_MutexLock);
-
                 if (ret < 0) {
                     ALOGE("aml_decoder_init failed");
+                } else if (is_mpegh_format(aml_out->hal_internal_format)) {
+                    adev->mpegh_decoder_active_count ++;
                 }
+                pthread_mutex_unlock(&aml_out->dec_MutexLock);
 
             }
 
@@ -6987,7 +7081,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         ALOGI("%s(), digital audio mode updated, need reconfig output. %s",
             __func__, digitalAudioModeType2Str(adev->digital_audio_mode));
         need_reconfig_output = true;
-        if (eDolbyMS12Lib == adev->dolby_lib_type) {
+        if (eDolbyMS12Lib == adev->dolby_lib_type && !is_dts_format(aml_out->hal_internal_format)) {
             need_reset_decoder = false;
         } else {
             need_reset_decoder = true;
@@ -7168,7 +7262,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
         }
     }
 
-    if (eDolbyMS12Lib == adev->dolby_lib_type) {
+    if (eDolbyMS12Lib == adev->dolby_lib_type && !is_dts_format(aml_out->hal_internal_format)  && !is_mpegh_format(aml_out->hal_internal_format)) {
         ret = aml_audio_ms12_render(stream, abuffer);
     } else {
         ret = aml_audio_nonms12_render(stream, abuffer);
@@ -7185,7 +7279,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     }
 
 exit:
-    if (eDolbyMS12Lib == adev->dolby_lib_type) {
+    if (eDolbyMS12Lib == adev->dolby_lib_type && !is_dts_format(aml_out->hal_internal_format) && !is_mpegh_format(aml_out->hal_internal_format)) {
         if (continuous_mode(adev) && aml_out->ms12_dec_handle) {
             aml_out->timestamp = aml_out->ms12_dec_handle->timestamp;
             aml_out->lasttimestamp = aml_out->ms12_dec_handle->timestamp;
@@ -8438,7 +8532,13 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
     if (aml_out->streamType == STREAM_RAW_DIRECT && is_dts_format(aml_out->hal_internal_format)) {
         adev->stream_bitrate = -1;
     }
-
+    if (aml_out->ms12_expand_dts_handle && (is_dts_format(aml_out->hal_internal_format) || is_mpegh_format(aml_out->hal_internal_format)) && adev->dolby_lib_type == eDolbyMS12Lib) {
+        AM_LOGI("remove dts or mpegh mixer inport");
+        ms12_expand_dts_mix_inport_remove(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_PCM_STEREO);
+        ms12_expand_dts_mix_inport_remove(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_PCM_EFFECT);
+        ms12_expand_dts_mix_inport_remove(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_PCM_MULTI_CH);
+        aml_out->ms12_expand_dts_mixer_status = -1;
+    }
     adev_close_output_stream(dev, stream);
 
     //adev->dual_decoder_support = false;

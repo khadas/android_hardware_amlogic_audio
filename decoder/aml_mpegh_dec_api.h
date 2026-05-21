@@ -28,6 +28,7 @@
 /* two extra channels in case of additional stereo downmix output */
 /*!< Size of decoder output buffer (maxCh * maxFrameSize * "PCM data size"). */
 #define MPEGH_MAX_LENGTH ( (OUT_MAX_CH + 2) * (1024*3) * 4 )
+#define MPEGH_STEREO_LENGTH ( 2 * (1024*3) * 4 )
 
 typedef struct mpegh_decoder_operations {
     const char *name;
@@ -49,6 +50,8 @@ typedef struct mpegh_decoder_operations {
     char extradata[4096];
     int NchOriginal;
     int lfepresent;
+    int enable_additional_stereo_dmx;
+    int reserved_padding[20];
 }mpegh_decoder_operations_t;
 
 typedef struct mpegh_dec {

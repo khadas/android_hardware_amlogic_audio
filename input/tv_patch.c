@@ -217,13 +217,6 @@ void update_tv_stream_info(struct aml_audio_device *adev, struct audio_stream_ou
         aml_out->tv_param.need_reconfig_output = true;
         aml_out->tv_param.need_reset_decoder = true;
         need_reconfig_samplerate = true;
-        if (is_dts_format(aml_out->hal_internal_format)) {
-            /*when switch from ms12 to dts, we should clean ms12 first*/
-            if (adev->dolby_lib_type == eDolbyMS12Lib) {
-                switch_to_nonms12_case(adev);
-                aml_out->restore_dolby_lib_type = true;
-            }
-        }
 
         // HDMI input && HDMI ARC output case, when input format change, output format need also change
         // for example: hdmi input DD+ => DD,  HDMI ARC DD +=> DD

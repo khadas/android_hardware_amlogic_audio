@@ -596,7 +596,7 @@ void get_sink_format(struct audio_stream_out *stream)
              * when sink-device supports up to DDP, MS12 prefers to DDP-out.
              * when sink-device support DD+DDP+MAT, MS12 prefers to MAT-out.
              */
-            if (eDolbyMS12Lib == adev->dolby_lib_type && !is_dts_format(source_format)) {
+            if (eDolbyMS12Lib == adev->dolby_lib_type && !is_dts_format(source_format) && !is_mpegh_format(source_format)) {
                 sink_audio_format = MIN(ms12_max_support_output_format(), sink_capability);
             }
             optical_audio_format = sink_audio_format;
@@ -617,7 +617,6 @@ void get_sink_format(struct audio_stream_out *stream)
                     }
                 }
             }
-
             optical_audio_format = reconfig_optical_audio_format(aml_out, optical_audio_format);
             break;
         case AML_DIGITAL_AUDIO_MODE_BYPASS:

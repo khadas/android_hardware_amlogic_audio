@@ -48,7 +48,8 @@
 typedef struct mpegh_debug_s {
     bool debug_flag;
     FILE* fp_input_raw;
-    FILE* fp_decode_pcm;
+    FILE* fp_decode_multich_pcm;
+    FILE* fp_decode_stereo_pcm;
 } mpegh_debug_t;
 
 static mpegh_debug_t _mpegh_debug = {0};
@@ -169,6 +170,7 @@ static int mpegh_decoder_release(aml_dec_t *aml_dec) {
     dec_data_info_t *dec_pcm_data = NULL;
     dec_data_info_t *ad_dec_pcm_data = NULL;
     dec_data_info_t *dec_raw_data = NULL;
+    dec_data_info_t *spdif_pcm_data = NULL;
     if (!aml_dec) {
         return 0;
     }
@@ -193,6 +195,12 @@ static int mpegh_decoder_release(aml_dec_t *aml_dec) {
         dec_raw_data->buf = NULL;
     }
 
+    spdif_pcm_data = &aml_dec->spdif_pcm_data;
+    if (spdif_pcm_data->buf) {
+        aml_audio_free(spdif_pcm_data->buf);
+        spdif_pcm_data->buf = NULL;
+    }
+
     if (mpegh_dec->encoder_handle) {
       iec61937_encode_close(mpegh_dec->encoder_handle);
       mpegh_dec->encoder_handle = NULL;
@@ -202,9 +210,13 @@ static int mpegh_decoder_release(aml_dec_t *aml_dec) {
         fclose(_mpegh_debug.fp_input_raw);
         _mpegh_debug.fp_input_raw = NULL;
     }
-    if (_mpegh_debug.fp_decode_pcm) {
-        fclose(_mpegh_debug.fp_decode_pcm);
-        _mpegh_debug.fp_decode_pcm = NULL;
+    if (_mpegh_debug.fp_decode_multich_pcm) {
+        fclose(_mpegh_debug.fp_decode_multich_pcm);
+        _mpegh_debug.fp_decode_multich_pcm = NULL;
+    }
+    if (_mpegh_debug.fp_decode_stereo_pcm) {
+        fclose(_mpegh_debug.fp_decode_stereo_pcm);
+        _mpegh_debug.fp_decode_stereo_pcm = NULL;
     }
 
     mpegh_op->release((void *)mpegh_op);
@@ -218,6 +230,7 @@ static int mpegh_decoder_init(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_confi
     mpegh_dec_t *mpegh_dec           = NULL;
     dec_data_info_t *dec_pcm_data    = NULL;
     dec_data_info_t *dec_raw_data    = NULL;
+    dec_data_info_t *spdif_pcm_data    = NULL;
     aml_mpegh_config_t *mpegh_config = NULL;
 
     if ((!dec_config) || (!ppaml_dec)) {
@@ -231,12 +244,13 @@ static int mpegh_decoder_init(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_confi
         goto fail;
     }
 
+    mpegh_config = &dec_config->mpegh_config;
     aml_dec = &mpegh_dec->aml_dec;
     dec_pcm_data = &aml_dec->dec_pcm_data;
     dec_pcm_data->buf_size = MPEGH_MAX_LENGTH;
     dec_pcm_data->buf = (unsigned char*) aml_audio_calloc(1, dec_pcm_data->buf_size);
     if (dec_pcm_data->buf == NULL) {
-        AM_LOGE("malloc dec_mpegh_data->buf size:%d, failed!", dec_pcm_data->buf_size);
+        AM_LOGE("malloc dec_pcm_data->buf size:%d, failed!", dec_pcm_data->buf_size);
         goto fail;
     }
 
@@ -247,13 +261,24 @@ static int mpegh_decoder_init(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_confi
         AM_LOGE("malloc dec_raw_data size:%d, failed!", dec_raw_data->buf_size);
         goto fail;
     }
+    spdif_pcm_data = &aml_dec->spdif_pcm_data;
+    spdif_pcm_data->buf_size = MPEGH_STEREO_LENGTH;
+    spdif_pcm_data->buf = (unsigned char*) aml_audio_calloc(1, spdif_pcm_data->buf_size);
+    if (spdif_pcm_data->buf == NULL) {
+        AM_LOGE("malloc spdif_pcm_data->buf size:%d, failed!", spdif_pcm_data->buf_size);
+        goto fail;
+    }
 
     mpegh_dec->rate_factor = 4;//samplerate factor: 4 or 16, Refer to IEC 61937-13-4.5:IEC 61937-13 latency
     //From my test results, if the factor is 4, the size of IEC is 16384; If the factor is 16, the size of IEC is 65536
-    mpegh_dec->encoder_handle = iec61937_encode_open(mpegh_dec->rate_factor);
-    if (!mpegh_dec->encoder_handle) {
-      AM_LOGE("iec61937_encode_open failed!");
-      goto fail;
+    if (mpegh_config->mpegh_raw_output_switch) {
+        mpegh_dec->encoder_handle = iec61937_encode_open(mpegh_dec->rate_factor);
+        if (!mpegh_dec->encoder_handle) {
+            AM_LOGE("iec61937_encode_open failed!");
+            goto fail;
+        }
+    } else {
+        AM_LOGI("sink don't support mpegh, disable encode process");
     }
 
     if (load_mpegh_decoder_lib(mpegh_dec)) {
@@ -263,10 +288,11 @@ static int mpegh_decoder_init(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_confi
     if (mpegh_dec->set_mpegh_debug_level) {
         mpegh_dec->set_mpegh_debug_level(get_debug_value(AML_DEBUG_AUDIOHAL_DEBUG));
     }
-    mpegh_config = &dec_config->mpegh_config;
+
     memcpy(&mpegh_dec->mpegh_config, mpegh_config, sizeof(aml_mpegh_config_t));
-    AM_LOGI("MPEGH samplerate:%d ch:%d\n", mpegh_config->samplerate, mpegh_config->channel);
     mpegh_dec->mpegh_op.channels = mpegh_channel_mapping(mpegh_config->channel);
+    mpegh_dec->mpegh_op.enable_additional_stereo_dmx = mpegh_config->channel == 6 ? 1 : 0;
+    AM_LOGI("MPEGH samplerate:%d, ch:%d, enable_additional_stereo_dmx:%d\n", mpegh_config->samplerate, mpegh_config->channel, mpegh_dec->mpegh_op.enable_additional_stereo_dmx);
 
     //Indicates that the audio stream is transmitted in the form of data packets
     mpegh_dec->mpegh_op.nAudioDecoderType = TT_MHAS_PACKETIZED;
@@ -278,9 +304,16 @@ static int mpegh_decoder_init(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_confi
     }
     if (get_debug_value(AML_DUMP_AUDIOHAL_DECODER)) {
         char name[64] = {0};
-        snprintf(name, 64, "%smpegh_decode_pcm.pcm", AML_MPEGH_DUMP_FILE_DIR);
-        _mpegh_debug.fp_decode_pcm = fopen(name, "a+");
-        if (!_mpegh_debug.fp_decode_pcm) {
+        snprintf(name, 64, "%smpegh_decode_multich.pcm", AML_MPEGH_DUMP_FILE_DIR);
+        _mpegh_debug.fp_decode_multich_pcm = fopen(name, "a+");
+        if (!_mpegh_debug.fp_decode_multich_pcm) {
+            ALOGW("[Error] Can't write to %s", name);
+        }
+
+        memset(name, 0x00, sizeof(name));
+        snprintf(name, 64, "%smpegh_decode_stereo.pcm", AML_MPEGH_DUMP_FILE_DIR);
+        _mpegh_debug.fp_decode_stereo_pcm = fopen(name, "a+");
+        if (!_mpegh_debug.fp_decode_stereo_pcm) {
             ALOGW("[Error] Can't write to %s", name);
         }
 
@@ -303,7 +336,6 @@ static int mpegh_decoder_init(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_confi
     mpegh_dec->total_pcm_size  = 0;
     mpegh_dec->total_raw_size  = 0;
     mpegh_dec->total_time      = 0;
-
     return 0;
 
 fail:
@@ -325,59 +357,76 @@ static int mpegh_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int 
     mpegh_dec_t *mpegh_dec = (mpegh_dec_t *)aml_dec;
     mpegh_decoder_operations_t *mpegh_op = &mpegh_dec->mpegh_op;
     dec_data_info_t * dec_pcm_data = &aml_dec->dec_pcm_data;
+    dec_data_info_t * spdif_pcm_data = &aml_dec->spdif_pcm_data;
     dec_data_info_t * dec_raw_data = &aml_dec->dec_raw_data;
-    int pcm_len = 0;
     uint32_t duration = 1024;     //Recommend setting: 1024 samples. Refer to IEC 61937-13-4.5:IEC 61937-13 latency
     bool b_read_more_data = false;
 
     uint32_t iec_out_size = dec_raw_data->buf_size;
     // Encode into iec61937-13 format
-    IECENC_RESULT returnValue = iec61937_encode_process(mpegh_dec->encoder_handle, buffer, bytes,\
-        &b_read_more_data, duration, dec_raw_data->buf, &iec_out_size);
-    if (returnValue != IECENC_OK) {
-        AM_LOGE("ERROR: Internal buffer too small or rate factor too small or duration exceeds maximum.");
-        dec_raw_data->data_len = 0;
-    } else {
-        dec_raw_data->data_len = iec_out_size;
-        //Since pc pd monitor can only use little endian data to recognize audo format,
-        //we convert big endian data to little endian here
-        mpegh_decoder_endian16_convert((void*)dec_raw_data->buf, dec_raw_data->data_len);
-        if (get_debug_value(AML_DUMP_AUDIOHAL_DECODER)) {
-            aml_dump_audio_bitstreams("/data/vendor/audiohal/iec_mpegh_encoder_output.raw", dec_raw_data->buf, iec_out_size);
+    if (mpegh_dec->encoder_handle) {
+        IECENC_RESULT returnValue = iec61937_encode_process(mpegh_dec->encoder_handle, buffer, bytes,\
+            &b_read_more_data, duration, dec_raw_data->buf, &iec_out_size);
+        if (returnValue != IECENC_OK) {
+            AM_LOGE("ERROR: Internal buffer too small or rate factor too small or duration exceeds maximum.");
+            dec_raw_data->data_len = 0;
+        } else {
+            dec_raw_data->data_len = iec_out_size;
+            //Since pc pd monitor can only use little endian data to recognize audo format,
+            //we convert big endian data to little endian here
+            mpegh_decoder_endian16_convert((void*)dec_raw_data->buf, dec_raw_data->data_len);
+            if (get_debug_value(AML_DUMP_AUDIOHAL_DECODER)) {
+                aml_dump_audio_bitstreams("/data/vendor/audiohal/iec_mpegh_encoder_output.raw", dec_raw_data->buf, iec_out_size);
+            }
         }
+        dec_raw_data->data_format = AUDIO_FORMAT_IEC61937;
+        dec_raw_data->sub_format = AUDIO_FORMAT_MPEGH;
+        dec_raw_data->data_sr = 192000;
+        if (mpegh_dec->rate_factor == 16) {
+            dec_raw_data->data_ch = 8;
+        } else {
+            dec_raw_data->data_ch = 2;
+        }
+        AM_LOGD("iec_size:%d", dec_raw_data->data_len);
     }
-    dec_raw_data->data_format = AUDIO_FORMAT_IEC61937;
-    dec_raw_data->sub_format = AUDIO_FORMAT_MPEGH;
-    dec_raw_data->data_sr = 192000;
-    if (mpegh_dec->rate_factor == 16) {
-        dec_raw_data->data_ch = 8;
-    } else {
-        dec_raw_data->data_ch = 2;
-    }
-    AM_LOGD("iec_size:%d", dec_raw_data->data_len);
 
     if (_mpegh_debug.fp_input_raw) {
         fwrite(buffer, 1, bytes, _mpegh_debug.fp_input_raw);
     }
 
-    int decode_len = mpegh_op->decode(mpegh_op, (char *)dec_pcm_data->buf, &pcm_len, (char *)buffer, bytes);
+    int decode_len = mpegh_op->decode(mpegh_op, (char *)dec_pcm_data->buf, &dec_pcm_data->data_len, (char *)buffer, bytes);
     if (decode_len < 0) {
         ALOGW("[%s:%d] mpegh decode fail!",__func__, __LINE__);
         return AML_DEC_RETURN_TYPE_FAIL;
     }
-    if (pcm_len > 0) {
+    if (dec_pcm_data->data_len > 0) {
         AudioInfo audioinfo;
         mpegh_op->getinfo(mpegh_op, &audioinfo);
         dec_pcm_data->data_ch = audioinfo.channels;
         dec_pcm_data->data_sr = audioinfo.samplerate;
-        dec_pcm_data->data_len = pcm_len;
         dec_pcm_data->data_format = AUDIO_FORMAT_PCM_32_BIT;
-        if (_mpegh_debug.fp_decode_pcm) {
-            fwrite(dec_pcm_data->buf, 1, pcm_len, _mpegh_debug.fp_decode_pcm);
+        spdif_pcm_data->data_ch = 2;
+        spdif_pcm_data->data_sr = audioinfo.samplerate;
+        spdif_pcm_data->data_format = AUDIO_FORMAT_PCM_32_BIT;
+        if (mpegh_op->enable_additional_stereo_dmx && dec_pcm_data->data_ch > 2) {//The current max output is 6ch pcm
+            memcpy(spdif_pcm_data->buf, dec_pcm_data->buf + dec_pcm_data->data_len, (dec_pcm_data->data_len / dec_pcm_data->data_ch) * 2); //get stereo pcm
+            spdif_pcm_data->data_len = (dec_pcm_data->data_len / dec_pcm_data->data_ch) * 2;
+        } else if (dec_pcm_data->data_ch == 2) {
+            memcpy(spdif_pcm_data->buf, dec_pcm_data->buf, dec_pcm_data->data_len);
+            spdif_pcm_data->data_len = dec_pcm_data->data_len;
+        } else {
+            spdif_pcm_data->data_len = 0;
+        }
+
+        if (_mpegh_debug.fp_decode_multich_pcm) {
+            fwrite(dec_pcm_data->buf, 1, dec_pcm_data->data_len, _mpegh_debug.fp_decode_multich_pcm);
+        }
+        if (_mpegh_debug.fp_decode_stereo_pcm) {
+            fwrite(spdif_pcm_data->buf, 1, spdif_pcm_data->data_len, _mpegh_debug.fp_decode_stereo_pcm);
         }
     }
     if (_mpegh_debug.debug_flag)
-        AM_LOGI("decode bytes:%d, pcm_len:%d, data_ch:%d, data_sr:%d", bytes, pcm_len, dec_pcm_data->data_ch, dec_pcm_data->data_sr);
+        AM_LOGI("decode bytes:%d, multich pcm (len:%d, ch:%d, sr:%d)", bytes, dec_pcm_data->data_len, dec_pcm_data->data_ch, dec_pcm_data->data_sr);
 
     return bytes;
 }

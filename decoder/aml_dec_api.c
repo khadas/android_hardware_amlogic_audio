@@ -51,6 +51,7 @@
 
 #define AML_DEC_FRAGMENT_FRAMES     (1024)
 #define AML_DEC_MAX_FRAMES          (AML_DEC_FRAGMENT_FRAMES * 2)
+#define OUTPUT_ALSA_SAMPLERATE      (48000)
 
 typedef enum eDTSLibType {
     eDTSNull  = 0,
@@ -394,6 +395,10 @@ int aml_decoder_process(aml_dec_t *aml_dec, unsigned char*buffer, int bytes, int
     dec_data_info_t * raw_in_data  = &aml_dec->raw_in_data;
     dec_data_info_t * dec_multich_pcm_data  = &aml_dec->dec_multich_pcm_data;
     dec_data_info_t * spdif_pcm_data  = &aml_dec->spdif_pcm_data;
+    size_t pcm_sr_mul = dec_pcm_data->data_sr / OUTPUT_ALSA_SAMPLERATE;
+    size_t raw_sr_mul = dec_raw_data->data_sr / OUTPUT_ALSA_SAMPLERATE;
+    size_t multich_pcm_sr_mul = dec_multich_pcm_data->data_sr / OUTPUT_ALSA_SAMPLERATE;
+    size_t spdif_pcm_sr_mul = spdif_pcm_data->data_sr / OUTPUT_ALSA_SAMPLERATE;
 
     if (is_dts_format(aml_dec->format) && aml_dec->dts_lib_type == eDTSXLib) {
         is_dtsx_spdif_pcm_fragment_out = 1;
@@ -425,41 +430,41 @@ int aml_decoder_process(aml_dec_t *aml_dec, unsigned char*buffer, int bytes, int
         fragment_frames = AML_DEC_FRAGMENT_FRAMES;
 
         memmove(dec_pcm_data->buf,
-            (unsigned char *)dec_pcm_data->buf + fragment_frames * bytes_per_pcm_frame,
-            aml_dec->fragment_left_size * bytes_per_pcm_frame);
+            (unsigned char *)dec_pcm_data->buf + fragment_frames * bytes_per_pcm_frame * pcm_sr_mul,
+            aml_dec->fragment_left_size * bytes_per_pcm_frame * pcm_sr_mul);
         memmove(dec_raw_data->buf,
-                (unsigned char *)dec_raw_data->buf + fragment_frames * bytes_per_raw_frame,
-                aml_dec->fragment_left_size * bytes_per_raw_frame);
+                (unsigned char *)dec_raw_data->buf + fragment_frames * bytes_per_raw_frame * raw_sr_mul,
+                aml_dec->fragment_left_size * bytes_per_raw_frame * raw_sr_mul);
 
         if (dec_multich_pcm_data->buf) {
             memmove(dec_multich_pcm_data->buf,
-                    (unsigned char *)dec_multich_pcm_data->buf + fragment_frames * bytes_per_multich_pcm_frame,
-                    aml_dec->fragment_left_size * bytes_per_multich_pcm_frame);
+                    (unsigned char *)dec_multich_pcm_data->buf + fragment_frames * bytes_per_multich_pcm_frame * multich_pcm_sr_mul,
+                    aml_dec->fragment_left_size * bytes_per_multich_pcm_frame * multich_pcm_sr_mul);
         }
         if (is_dtsx_spdif_pcm_fragment_out) {
             memmove(spdif_pcm_data->buf,
-                (unsigned char *)spdif_pcm_data->buf + fragment_frames * bytes_per_spdif_pcm_frame,
-                aml_dec->fragment_left_size * bytes_per_spdif_pcm_frame);
+                (unsigned char *)spdif_pcm_data->buf + fragment_frames * bytes_per_spdif_pcm_frame * spdif_pcm_sr_mul,
+                aml_dec->fragment_left_size * bytes_per_spdif_pcm_frame * spdif_pcm_sr_mul);
         }
 
         if (aml_dec->fragment_left_size >= fragment_frames) {
-            dec_pcm_data->data_len = fragment_frames * bytes_per_pcm_frame;
-            dec_raw_data->data_len = fragment_frames * bytes_per_raw_frame;
+            dec_pcm_data->data_len = fragment_frames * bytes_per_pcm_frame * pcm_sr_mul;
+            dec_raw_data->data_len = fragment_frames * bytes_per_raw_frame * raw_sr_mul;
             if (dec_multich_pcm_data->buf) {
-                dec_multich_pcm_data->data_len = fragment_frames * bytes_per_multich_pcm_frame;
+                dec_multich_pcm_data->data_len = fragment_frames * bytes_per_multich_pcm_frame * multich_pcm_sr_mul;
             }
             if (is_dtsx_spdif_pcm_fragment_out) {
-                spdif_pcm_data->data_len = fragment_frames * bytes_per_spdif_pcm_frame;
+                spdif_pcm_data->data_len = fragment_frames * bytes_per_spdif_pcm_frame * spdif_pcm_sr_mul;
             }
-            aml_dec->fragment_left_size -= fragment_frames;
+            aml_dec->fragment_left_size -= fragment_frames * pcm_sr_mul;
         } else {
-            dec_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_pcm_frame;
-            dec_raw_data->data_len = aml_dec->fragment_left_size * bytes_per_raw_frame;
+            dec_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_pcm_frame * pcm_sr_mul;
+            dec_raw_data->data_len = aml_dec->fragment_left_size * bytes_per_raw_frame * raw_sr_mul;
             if (dec_multich_pcm_data->buf) {
-                dec_multich_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_multich_pcm_frame;
+                dec_multich_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_multich_pcm_frame * multich_pcm_sr_mul;
             }
             if (is_dtsx_spdif_pcm_fragment_out) {
-                spdif_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_spdif_pcm_frame;
+                spdif_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_spdif_pcm_frame * spdif_pcm_sr_mul;
             }
             aml_dec->fragment_left_size = 0;
         }
@@ -504,16 +509,16 @@ int aml_decoder_process(aml_dec_t *aml_dec, unsigned char*buffer, int bytes, int
     /*one decoded frame length is too big, we need separate it*/
     if ((pcm_frames >= AML_DEC_MAX_FRAMES) &&
         (dec_raw_data->data_format == AUDIO_FORMAT_IEC61937) &&
-        (pcm_frames == raw_frames)) {
+        (pcm_frames * dec_raw_data->data_sr == raw_frames * dec_pcm_data->data_sr)) {
         fragment_frames = AML_DEC_FRAGMENT_FRAMES;
-        aml_dec->fragment_left_size = pcm_frames - fragment_frames;
-        dec_pcm_data->data_len = fragment_frames * bytes_per_pcm_frame;
-        dec_raw_data->data_len = fragment_frames * bytes_per_raw_frame;
+        aml_dec->fragment_left_size = pcm_frames - fragment_frames * pcm_sr_mul;
+        dec_pcm_data->data_len = fragment_frames * bytes_per_pcm_frame * pcm_sr_mul;
+        dec_raw_data->data_len = fragment_frames * bytes_per_raw_frame * raw_sr_mul;
         if (dec_multich_pcm_data->buf) {
-            dec_multich_pcm_data->data_len = fragment_frames * bytes_per_multich_pcm_frame;
+            dec_multich_pcm_data->data_len = fragment_frames * bytes_per_multich_pcm_frame * multich_pcm_sr_mul;
         }
         if (is_dtsx_spdif_pcm_fragment_out) {
-            spdif_pcm_data->data_len = fragment_frames * bytes_per_spdif_pcm_frame;
+            spdif_pcm_data->data_len = fragment_frames * bytes_per_spdif_pcm_frame * spdif_pcm_sr_mul;
         }
     }
 

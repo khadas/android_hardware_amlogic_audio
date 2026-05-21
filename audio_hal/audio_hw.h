@@ -428,7 +428,7 @@ struct aml_audio_device {
     int dts_decode_enable;
     int dev_ms12_version;
     int mpegh_decode_enable;
-
+    int mpegh_decoder_active_count;//mainly used for disable ms12 encoder
     /*used for dtshd decoder*/
     struct dca_dts_dec dts_hd;
     /*used for dtsx decoder*/
@@ -775,6 +775,7 @@ struct aml_stream_out {
     bool standby;
     bool flush_first_write;
     struct aml_audio_device *dev;
+    void *ms12_expand_dts_handle; //dts/mpegh expand mixer handle.
     int write_threshold;
     bool low_power;
     unsigned multich;
@@ -1038,6 +1039,7 @@ struct aml_stream_out {
     bool is_ms12_stream;
     void *ms12_expand_mixer;
     int ms12_expand_mixer_port_id;
+    int ms12_expand_dts_mixer_status;//Record the status of dts/mpegh expand mixer
 };
 
 #ifdef LOWPOWER_DSP_FFV

@@ -4558,6 +4558,7 @@ int mc_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_
     int data_ch = 2;
     bool is_earc = is_earc_connected(adev);
     bool netflix_llp_mode = (adev->is_netflix && adev->aaudio_low_latency);
+    struct aml_arc_hdmi_desc *hdmi_descs = get_arc_hdmi_cap(adev);
 
     if (adev->debug_flag > 1) {
         ALOGI("+%s() size %zu,dual_output = %d, optical_format = 0x%x, sink_format = 0x%x out total=%d main in=%d",
@@ -4571,8 +4572,13 @@ int mc_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_
 
     bitstream_out = &ms12->bitstream_out[bitstream_id];
 
-    // mc_pcm_output conflict with dolby sdk certification(request stereo pcm output)
-    if (!adev->is_netflix && !is_earc) {
+    if (adev->dts_x.status && hdmi_descs->pcm_fmt.max_channels >= 8 && adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_PCM && \
+        is_STB(adev) && adev->dts_x.core2_pcm_out_info.channel_num != 2) {
+        //do nothing;
+        AM_LOGV("for stb dts certification, enable mc output");
+        ch_mask = AUDIO_CHANNEL_OUT_7POINT1;
+    } else if (!adev->is_netflix && !is_earc) {
+        // mc_pcm_output conflict with dolby sdk certification(request stereo pcm output)
         if (bitstream_out->spdifout_handle) {
             ALOGI("%s close mc spdif handle =%p", __func__, bitstream_out->spdifout_handle);
             aml_audio_spdifout_close(bitstream_out->spdifout_handle);
@@ -6850,8 +6856,18 @@ int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12) {
     adev = ms12_to_adev(ms12);
     hdmi_descs = get_arc_hdmi_cap(adev);
 
-    /*pcm only output, disable encoder*/
-    if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_PCM) {
+    if (adev->dts_x.status || adev->mpegh_decoder_active_count) {
+        if (b_encoder_enable != 0) {
+            /*
+            1.for dts stream, only enable the pcm output
+            2.for mpegh stream, only enable the pcm output
+            */
+            output_config = MS12_OUTPUT_MASK_STEREO;
+            b_reset = 1;
+            AM_LOGI("current play dts or mpegh stream, disable ms12 encoder");
+        }
+    } else if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_PCM) {
+        /*pcm only output, disable encoder*/
         if (adev->sink_format == AUDIO_FORMAT_PCM_16_BIT &&
             b_encoder_enable != 0) {
             /*only enable the pcm output*/
@@ -7061,13 +7077,9 @@ bool is_bypass_dolbyms12(struct audio_stream_out *stream)
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
     audio_format_t hal_internal_format = ms12_get_audio_hal_format(aml_out->hal_internal_format);
-    bool is_dts = is_dts_format(hal_internal_format);
     bool is_dolby_audio = is_dolby_format(hal_internal_format);
-    bool is_mpegh = is_mpegh_format(hal_internal_format);
 
-    return (is_dts
-            || is_mpegh
-            || is_high_rate_pcm(stream)
+    return (is_high_rate_pcm(stream)
             || (is_iec61937_format(stream) && !aml_out->is_tv_src_stream)
             || (is_multi_channel_pcm(stream) && (aml_out->current_digital_audio_format == AML_DIGITAL_AUDIO_MODE_BYPASS)));
 }

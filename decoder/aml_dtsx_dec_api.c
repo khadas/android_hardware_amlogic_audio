@@ -756,7 +756,7 @@ static int _dtsx_pcm_output(dtsx_dec_t *dtsx_dec)
 
 
     if (_dtsx_debug.fp_spk_pcm) {
-        fwrite(dec_pcm_data->buf, 1, dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_SPK], _dtsx_debug.fp_spk_pcm);
+        fwrite(dec_pcm_data->buf, 1, dtsx_dec->a_dtsx_pp_output_size[cur_dtsx_output_type], _dtsx_debug.fp_spk_pcm);
     }
 
     if (dtsx_dec->core1_pcm_out_info.bytes_per_sample == 3)

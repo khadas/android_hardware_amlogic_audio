@@ -416,6 +416,10 @@ int ms12_expand_mixer_callback(void *priv_data, Aml_MS12_MixerInfo_t *pstMixerIn
         expand_mch_mixer_process(expand_handle, &mixer_info);
         third_handle = &expand_handle->third_handle_list[MIXER_BUFFER_MCH];
         ms12_expand_limit_process(third_handle, &mixer_info);
+
+        // sometimes dts request lpcm71(while ms12v28 max support lpcm51), should override acmod and lfe
+        pstMixerInfo->buffer_acmod[MIXER_BUFFER_MCH] = mixer_info.acmod[0];
+        pstMixerInfo->buffer_lfe[MIXER_BUFFER_MCH] = mixer_info.acmod[1];
     }
 
     if (pstMixerInfo->buffer[MIXER_BUFFER_ENC]) {
