@@ -6489,6 +6489,11 @@ int dolby_ms12_main_close(struct audio_stream_out *stream) {
 
         if (adev->focus_ms12_stream == aml_out) {
             adev->focus_ms12_stream = NULL;
+            if (ms12_dec->is_dolby_atmos && adev->ms12.focus_is_dolby_atmos) {
+                ms12_dec->is_dolby_atmos = false;
+                adev->ms12.focus_is_dolby_atmos = false;
+                ALOGI("%s re-def focus_is_dolby_atmos %d", __func__, adev->ms12.focus_is_dolby_atmos);
+            }
         }
 
         /*the main stream is closed, we should update the sink format now*/
