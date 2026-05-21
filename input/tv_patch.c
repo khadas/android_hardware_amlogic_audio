@@ -225,14 +225,6 @@ void update_tv_stream_info(struct aml_audio_device *adev, struct audio_stream_ou
             }
         }
 
-#ifdef ADD_AUDIO_DELAY_INTERFACE
-        // fixed switch between RAW and PCM noise, drop delay residual data
-        aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF);
-        aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_RAW);
-        aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_B_RAW);
-        aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_PCM);
-        aml_audio_delay_clear(AML_DELAY_OUTPORT_ALL);
-#endif
         // HDMI input && HDMI ARC output case, when input format change, output format need also change
         // for example: hdmi input DD+ => DD,  HDMI ARC DD +=> DD
         // so we need to notify to reset spdif output format here.

@@ -6988,6 +6988,18 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
             aml_out->tv_param.need_reset_decoder = false;
             aml_out->digital_input_fmt_change = false;
         }
+        if (is_dts_format(aml_out->hal_internal_format)) {
+#ifdef ADD_AUDIO_DELAY_INTERFACE
+            // fixed switch between RAW and PCM noise, drop delay residual data
+            aml_audio_delay_clear(AML_DELAY_OUTPORT_SPEAKER);
+            aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF);
+            aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_RAW);
+            aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_B_RAW);
+            aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_PCM);
+            aml_audio_delay_clear(AML_DELAY_OUTPORT_ALL);
+#endif
+        }
+
     } else if (aml_out->hal_format == AUDIO_FORMAT_IEC61937 && !aml_out->iec_check) {
         /* parsing sub format in IEC61937 for local MM playback case */
         audio_channel_mask_t cur_ch_mask;

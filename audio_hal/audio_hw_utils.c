@@ -3264,6 +3264,11 @@ int get_media_video_delay(struct aml_mixer_handle *mixer_handle)
     int delay = 0;
 
     delay = aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_MEDIA_VIDEO_DELAY);
+#define VIDEO_DELAY_MAX_VALUE (200) //ms
+        if (delay >= VIDEO_DELAY_MAX_VALUE) {
+            ALOGI("%s line %d delay %d(ms) already exceed video delay max value(%d ms)\n",
+                __func__, __LINE__, delay, VIDEO_DELAY_MAX_VALUE);
+        }
 
     return (delay > 0) ? delay : 0;
 }
