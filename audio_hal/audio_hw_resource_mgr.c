@@ -645,6 +645,7 @@ int do_output_device_routing(struct aml_audio_device *adev, audio_devices_t out_
             audio_route_apply_path(mgr->ar, "hdmi_off");
         }
         break;
+    case AUDIO_DEVICE_OUT_WIRED_HEADSET:
     case AUDIO_DEVICE_OUT_WIRED_HEADPHONE:
         if (enable) {
             audio_route_apply_path(mgr->ar, "headphone");
@@ -818,6 +819,7 @@ int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device
         }
         audio_route_update_mixer(mgr->ar);
         break;
+    case AUDIO_DEVICE_OUT_WIRED_HEADSET:
     case AUDIO_DEVICE_OUT_WIRED_HEADPHONE:
         if (!use_fade) { //mute/un-mute speaker by routing
             if (enable) {

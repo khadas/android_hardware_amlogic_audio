@@ -2517,6 +2517,7 @@ int android_dev_convert_to_hal_dev(audio_devices_t android_dev, int *hal_dev_por
         *hal_dev_port = OUTPORT_BUS;
         break;
     case AUDIO_DEVICE_OUT_WIRED_HEADPHONE:
+    case AUDIO_DEVICE_OUT_WIRED_HEADSET:
         *hal_dev_port = OUTPORT_HEADPHONE;
         break;
     case AUDIO_DEVICE_OUT_REMOTE_SUBMIX:

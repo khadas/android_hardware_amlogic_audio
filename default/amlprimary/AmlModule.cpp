@@ -1121,6 +1121,11 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
         return ndk::ScopedAStatus::ok();
     }
 
+    if (!hasDynamicProfilesOnly(audioPort->profiles)) {
+        LOG(DEBUG) << __func__ << ": not hasDynamicProfilesOnly, do nothing and return ok";
+        return ndk::ScopedAStatus::ok();
+    }
+
     bool isInDevice = isInDevicePort(*audioPort);
     audio_stream_out_t* halStreamOut;
     audio_stream_in_t* halStreamIn;

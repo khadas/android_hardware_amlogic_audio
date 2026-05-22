@@ -2251,6 +2251,8 @@ static unsigned int select_port_by_device(struct aml_stream_in *in)
             inport = PORT_I2S2HDMI;
         else
             inport = PORT_I2S;
+    } else if (in_device & AUDIO_DEVICE_IN_WIRED_HEADSET) {
+        inport = PORT_I2S;
     } else {
         /* fix auge tv input, hdmirx, tuner */
         if (alsa_device_is_auge()
@@ -2264,6 +2266,11 @@ static unsigned int select_port_by_device(struct aml_stream_in *in)
     if (in->source == AUDIO_SOURCE_KARAOKE_SPEAKER)
         inport = PORT_LOOPBACK;
 #endif
+
+    /* do input device routing for specific device */
+    if (in_device & AUDIO_DEVICE_IN_WIRED_HEADSET) {
+        do_input_device_routing(adev, AUDIO_DEVICE_IN_WIRED_HEADSET, true);
+    }
 
     return inport;
 }
@@ -4044,7 +4051,7 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
     case AUDIO_DEVICE_OUT_WIRED_HEADSET:
     case AUDIO_DEVICE_OUT_WIRED_HEADPHONE:
         if (enable) {
-            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, 600 /*ms*/);
+            aml_audio_command_mute_delay_unmute(adev->aml_command_worker, device, 600 /*ms*/);
             aml_audio_sleep(10 * 1000);//sleep  10ms to keep cmd msg done and hp playback volume ease done.
         } else {
             if (adev->board_config.is_multi_channel_spk) {
@@ -4054,7 +4061,7 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
                 alsa_proxy_close(&info);
             }
         }
-        do_output_device_routing(adev, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, enable);
+        do_output_device_routing(adev, device, enable);
         break;
     case AUDIO_DEVICE_OUT_SPDIF:
         /* If Spdif Coexist is closed in quick ui setting, the spdif is normal device.
