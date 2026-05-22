@@ -764,6 +764,7 @@ void set_ms12_drc_parameters_for_multi_and_dap_output(struct dolby_ms12_desc *ms
 void dynamic_get_dolby_ms12_drc_parameters(struct audio_stream_out *stream, struct dolby_ms12_desc *ms12, audio_format_t format)
 {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
+    struct aml_audio_device *adev = aml_out->dev;
     int drc_mode = 0;
     int drc_cut = 0;
     int drc_boost = 0;
@@ -796,6 +797,9 @@ void dynamic_get_dolby_ms12_drc_parameters(struct audio_stream_out *stream, stru
             dolby_ms12_dap_drc_mode = DOLBY_DRC_LINE_MODE;
         }
 
+        if (aml_audio_device_contains_out_arc(adev->cur_out_devices) && adev->sink_format == AUDIO_FORMAT_PCM_16_BIT) {
+            dolby_ms12_dap_drc_mode = DOLBY_DRC_LINE_MODE;
+        }
         ms12->multi_dap_drc.boost = drc_boost;
         ms12->multi_dap_drc.cut = drc_cut;
         ms12->multi_dap_drc.mode = dolby_ms12_dap_drc_mode;
