@@ -1530,7 +1530,7 @@ int aml_audio_get_latency_offset(void* devices, audio_format_t source_format,
     int latency_ms = 0;
     struct aml_audio_device *adev = adev_get_handle();
     struct aml_stream_out *out = (struct aml_stream_out *) stream;
-    bool is_show_tuning_info = out->audio_dbg_trigger & TUNE_AVSYNC_FILTER;
+    bool is_show_tuning_info = (out->audio_dbg_trigger & TUNE_AVSYNC_FILTER) && !(out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC);
     int external_latency_ms = 0;
 
     if (adev && adev->native_postprocess.external_audio_latency > 0) {

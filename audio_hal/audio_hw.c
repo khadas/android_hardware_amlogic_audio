@@ -2157,20 +2157,6 @@ static int out_get_presentation_position (const struct audio_stream_out *stream,
         out->last_frame_reported = *frames;
         out->last_timestamp_reported = *timestamp;
     }
-
-    if (out->audio_dbg_trigger && out->flag_print_done) {
-        /* Set property value to "done" to prevent debug information from continuously flooding the logs */
-        int ret = property_set("vendor.media.audio.debug.trigger", "done");
-
-        if (ret < 0) {
-            ALOGE("Failed to set vendor.media.audio.debug.trigger to 'done': %d", ret);
-            return ret;
-        }
-        out->audio_dbg_trigger = false;
-
-        ALOGI("Successfully set vendor.media.audio.debug.trigger to 'done'");
-    }
-
     return ret;
 }
 static int get_next_buffer (struct resampler_buffer_provider *buffer_provider,
@@ -8118,6 +8104,19 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         AM_LOGI("--- write_count:%d, ret %zd, %p total_write_size:%"PRIu64", hwsync_parsed_frames_sum:%"PRIu64"",
             aml_out->write_count, ret, stream, aml_out->total_write_size, aml_out->hwsync_parsed_frames_sum);
     }
+    if (aml_out->audio_dbg_trigger && aml_out->flag_print_done) {
+        /* Set property value to "done" to prevent debug information from continuously flooding the logs */
+        int ret = property_set("vendor.media.audio.debug.trigger", "done");
+
+        if (ret < 0) {
+            ALOGE("Failed to set vendor.media.audio.debug.trigger to 'done': %d", ret);
+            return ret;
+        }
+        aml_out->audio_dbg_trigger = false;
+
+        ALOGI("Successfully set vendor.media.audio.debug.trigger to 'done'");
+    }
+
     if (get_debug_value(AML_DUMP_AUDIOHAL_IN)) {
         if (buffer && (bytes > 0)) {
             aml_dump_audio_bitstreams(aml_out->stream_dump_file, buffer, ret);
