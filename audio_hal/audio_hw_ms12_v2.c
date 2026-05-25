@@ -6270,6 +6270,10 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     if (hal_internal_format == AUDIO_FORMAT_AC4) {
         media_presentation_id = aml_out->ac4_pres_group_idx;
         short_program_identifier = aml_out->ac4_short_prog_id;
+        associate_audio_mixing_enable = 1;//use the default AD(ON)
+        strncpy(first_preferred_lang, adev->first_preferred_lang, sizeof(first_preferred_lang));
+        strncpy(second_preferred_lang2, adev->second_preferred_lang2, sizeof(second_preferred_lang2));
+        ac4_pat = 0;
     }
 #endif
 
