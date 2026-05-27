@@ -74,6 +74,18 @@ int sound_trigger_close(struct aml_stream_in *in)
 }
 
 /**
+ * @brief Open suspend_mode node
+ * @param adev Pointer to aml audio device context
+ */
+static void open_suspend_mode(struct aml_audio_device *adev)
+{
+    adev->dsp_ffv->suspend_mode_fd = open("/sys/class/meson_pm/suspend_mode", O_RDWR);
+    if (adev->dsp_ffv->suspend_mode_fd < 0) {
+        ALOGE("%s suspend_mode open failed fd = %d", __func__, adev->dsp_ffv->suspend_mode_fd);
+    }
+}
+
+/**
  * @brief Set suspend_mode node
  * @param adev Pointer to aml audio device context
  * @param val Suspend mode value: 0 = resume, 1 = suspend
@@ -198,6 +210,8 @@ int sound_trigger_read(struct aml_stream_in *in, void* buffer, size_t bytes)
 void dsp_ffv_stream_init(struct aml_stream_in *in)
 {
     struct aml_audio_device *adev = in->dev;
+    if (adev->dsp_ffv->suspend_mode_fd < 0)
+        open_suspend_mode(adev);
 
     in->dsp_ffv_in_t = aml_audio_calloc(1, sizeof(struct dsp_ffv_in));
     in->dsp_ffv_in_t->fetch_buffer = NULL;
@@ -215,8 +229,7 @@ void dsp_ffv_dev_init(struct aml_audio_device *adev)
     adev->dsp_ffv = aml_audio_calloc(1, sizeof(struct dsp_ffv_dev));
     adev->dsp_ffv->suspend_mode_fd = open("/sys/class/meson_pm/suspend_mode", O_RDWR);
     if (adev->dsp_ffv->suspend_mode_fd < 0) {
-        ALOGE("%s suspend_mode open failed fd = %d", __func__, adev->dsp_ffv->suspend_mode_fd);
-        return;
+        ALOGW("%s suspend_mode open failed fd = %d, try later", __func__, adev->dsp_ffv->suspend_mode_fd);
     }
 
     if (access(SOUND_TRIGGER_HAL_LIBRARY_PATH, R_OK) == 0) {
@@ -257,11 +270,17 @@ void dsp_ffv_dev_init(struct aml_audio_device *adev)
 
 void dsp_ffv_dev_deinit(struct aml_audio_device *adev)
 {
-    if (adev->dsp_ffv->suspend_mode_size == 1)
+    if (adev->dsp_ffv->suspend_mode_fd >= 0)
         close(adev->dsp_ffv->suspend_mode_fd);
-    adev->dsp_ffv->suspend_mode_size = 0;
+    adev->dsp_ffv->suspend_mode_fd = -1;
+
+    if (adev->dsp_ffv->sound_trigger_lib != NULL)
+        dlclose(adev->dsp_ffv->sound_trigger_lib);
+    adev->dsp_ffv->sound_trigger_lib = NULL;
+
     if (adev->dsp_ffv)
         aml_audio_free(adev->dsp_ffv);
+    adev->dsp_ffv = NULL;
 }
 
 void get_vwe_wakeup_event(void)
