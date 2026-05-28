@@ -1247,6 +1247,7 @@ static int update_audio_hal_info(struct aml_audio_device *adev, audio_format_t f
     cur_aml_dap_surround_virtualizer = dolby_ms12_get_dap_surround_virtualizer();
 #endif
     bool is_headphone_x = 0;
+    bool is_dtsx_t1cc = 0;
     bool is_dolby_atmos_off = 0;
     struct aml_stream_out * stream = NULL;
 
@@ -1335,17 +1336,19 @@ static int update_audio_hal_info(struct aml_audio_device *adev, audio_format_t f
     if (adev->audio_hal_info.update_cnt == update_threshold) {
         if (adev->dts_lib_type == eDTSXLib) {
             is_headphone_x = adev->dts_x.is_headphone_x;
+            is_dtsx_t1cc = adev->dts_x.is_t1cc;
         } else {
             is_headphone_x = adev->dts_hd.is_headphone_x;
+            is_dtsx_t1cc = 0;
         }
 
         if (is_dts_format(format) && is_headphone_x) {
             aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, TYPE_DTS_HP);
         }
         aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AUDIO_HAL_FORMAT, update_type);
-        ALOGI("%s() audio hal format change to %x, atmos flag = %d, is_dolby_atmos = %d, dts_hp_x = %d, update_type = %d is_dolby_atmos_off = %d virtual_bass_enable %d\n",
+        ALOGI("%s() audio hal format change to %x, atmos flag = %d, is_dolby_atmos = %d, dts_hp_x = %d, dtsx_t1cc = %d, update_type = %d is_dolby_atmos_off = %d virtual_bass_enable %d\n",
             __FUNCTION__, adev->audio_hal_info.format, adev->audio_hal_info.is_dolby_atmos, adev->ms12.focus_is_dolby_atmos,
-            is_headphone_x, adev->audio_hal_info.update_type, is_dolby_atmos_off, get_ms12_dap_virtual_bass_enable());
+            is_headphone_x, is_dtsx_t1cc, adev->audio_hal_info.update_type, is_dolby_atmos_off, get_ms12_dap_virtual_bass_enable());
 
         char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
         ALOGI("%s() cur_out_devices %s, dap_bypass_enable = %d, is_ms12_tuning_dat = %d, dolby_ms12_enable = %d, output_config = %#x\n",

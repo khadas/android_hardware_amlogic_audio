@@ -118,6 +118,8 @@
 #define DTSX_LOUDNESS_TARGET_VALUE_MAX      -10 // Unit: in dB in steps of 1
 #define DTSX_LOUDNESS_TARGET_VALUE_MIN      -60 // Unit: in dB in steps of 1
 
+#define DTSX_FADE_IN_FRAMES (4096)  //< Units: frames (85.33ms @48K)
+
 enum
 {
     EXITING_STATUS = -1001,
@@ -737,11 +739,6 @@ static int _dtsx_pcm_output(dtsx_dec_t *dtsx_dec)
         dec_pcm_data->buf_size = dtsx_dec->a_dtsx_pp_output_size[cur_dtsx_output_type];
     }
     memcpy(dec_pcm_data->buf, dtsx_dec->a_dtsx_pp_output[cur_dtsx_output_type], dtsx_dec->a_dtsx_pp_output_size[cur_dtsx_output_type]);
-    if (cur_dtsx_output_type == DTSX_OUTPUT_SPK && nChannel > 2 && aml_dec->frame_cnt == 0) {
-        ALOGI("mute the first frame");
-        memset(dec_pcm_data->buf, 0, dtsx_dec->a_dtsx_pp_output_size[cur_dtsx_output_type]);
-    }
-
 
     int read_space = get_buffer_read_space(&dtsx_dec->spdif_ring_buffer);
     if (!dtsx_dec->is_support_multi_ch_speaker && dtsx_dec->device_type == TV && dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] > 0) {
@@ -1448,6 +1445,7 @@ int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_config)
     *ppaml_dec = aml_dec;
     adev->dts_x.p_dtsx_dec_inst = dtsx_dec->p_dtsx_dec_inst;
     adev->dts_x.p_dtsx_pp_inst = dtsx_dec->p_dtsx_pp_inst;
+    dtsx_dec->dtsx_fade_in_processed_frames = 0;
     memcpy(&adev->dts_x.dtsxHandle, &dtsx_dec->dtsxHandle, sizeof(dtsx_decoder_func_t));
     DCA_ADD_STATUS(adev->dts_x.status, DCA_INITED);
 
@@ -1602,6 +1600,7 @@ int dtsx_decoder_release_patch(aml_dec_t *aml_dec)
     adev->dts_x.stream_type = DTSXDECSTRMTYPE_UNKNOWN;
     adev->dts_x.is_headphone_x = 0;
     adev->dts_x.is_t1cc = 0;
+    dtsx_dec->dtsx_fade_in_processed_frames = 0;
 
     ring_buffer_reset(&adev->dts_x.spdif_ring_buffer);
     aml_dec->frame_cnt = 0;
@@ -1629,6 +1628,54 @@ static inline void _update_foreground_dtsx_instance(dtsx_dec_t *global_dtsx_inst
     DCA_ADD_STATUS(global_dtsx_inst->status, DCA_INITED);
 }
 
+/**
+ * Applies a linear fade-in effect specifically to the first 100ms of a long audio stream.
+ * * @param data: Pointer to the current audio chunk buffer.
+ * @param bit_depth: Bits per sample (supports 16 or 32).
+ * @param channels: Number of audio channels.
+ * @param sample_rate: Audio sample rate (e.g., 44100, 48000).
+ * @param current_buffer_frames: Number of frames in the current provided buffer.
+ * @param offset_frames: The starting frame position of this buffer relative to the beginning of the 10-second stream.
+ */
+static void _dtsx_pcm_fade_in_stream(void* data, int bit_depth, int channels, int sample_rate,
+                        int current_buffer_frames, int offset_frames) {
+
+    // Calculate the threshold for milliseconds in DTSX_FADE_IN_FRAMES.
+    int fade_threshold_frames = DTSX_FADE_IN_FRAMES;
+
+    // If the offset has already passed the 100ms mark, no processing is needed.
+    if (offset_frames >= fade_threshold_frames) {
+        return;
+    }
+
+    // Determine how many frames in the CURRENT buffer fall within the 100ms window.
+    int frames_to_process = current_buffer_frames;
+    if (offset_frames + current_buffer_frames > fade_threshold_frames) {
+        frames_to_process = fade_threshold_frames - offset_frames;
+    }
+
+    for (int f = 0; f < frames_to_process; f++) {
+        // Calculate the absolute frame index relative to the start of the 10s stream.
+        int global_frame_index = offset_frames + f;
+
+        // Calculate gain (0.0 at the very start of the stream, 1.0 at the 100ms mark).
+        float gain = (float)global_frame_index / (float)fade_threshold_frames;
+
+        for (int c = 0; c < channels; c++) {
+            // Index for interleaved PCM data within the current buffer.
+            int index = f * channels + c;
+
+            if (bit_depth == 16) {
+                int16_t* p = (int16_t*)data;
+                p[index] = (int16_t)(p[index] * gain);
+            } else if (bit_depth == 32) {
+                int32_t* p = (int32_t*)data;
+                p[index] = (int32_t)(p[index] * gain);
+            }
+        }
+    }
+}
+
 int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int bytes)
 {
     dtsx_dec_t *dtsx_dec = NULL;
@@ -1641,6 +1688,7 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
     int ret = 0, bits_per_sample = 0;
     unsigned char *dec_pcm_out = NULL;
     uint32_t u32PredictionSize = 0;
+    uint32_t core1_frame_count = 0;
 
     if (!aml_dec || !buffer) {
         ALOGE("[%s:%d] Invalid parameter: %s %s", __func__, __LINE__, DCA_CHECK_NULL_STR(aml_dec), DCA_CHECK_NULL_STR(buffer));
@@ -1774,14 +1822,14 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
         if (dtsx_dec->core1_pcm_out_info.bytes_per_sample == 3) {  // 24bit pcm packed.
             uint32_t src_frame_size = audio_bytes_per_sample(AUDIO_FORMAT_PCM_24_BIT_PACKED) * \
                                 dtsx_dec->core1_pcm_out_info.channel_num;
-            uint32_t frame_count = dtsx_dec->outlen_pcm / src_frame_size;
+            core1_frame_count  = dtsx_dec->outlen_pcm / src_frame_size;
 
             memcpy(dtsx_dec->sample_convert_buf, dec_pcm_data->buf, dtsx_dec->outlen_pcm);
             memcpy_by_audio_format(dec_pcm_data->buf, AUDIO_FORMAT_PCM_32_BIT,
                 (const void *)dtsx_dec->sample_convert_buf, AUDIO_FORMAT_PCM_24_BIT_PACKED,
-                frame_count * dtsx_dec->core1_pcm_out_info.channel_num);
+                core1_frame_count  * dtsx_dec->core1_pcm_out_info.channel_num);
 
-            dtsx_dec->outlen_pcm = frame_count * audio_bytes_per_sample(AUDIO_FORMAT_PCM_32_BIT) * \
+            dtsx_dec->outlen_pcm = core1_frame_count  * audio_bytes_per_sample(AUDIO_FORMAT_PCM_32_BIT) * \
                                 dtsx_dec->core1_pcm_out_info.channel_num;
             dec_pcm_data->data_format = AUDIO_FORMAT_PCM_32_BIT;
         } else {
@@ -1809,11 +1857,24 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
             } else {
                 dec_data = dtsx_dec->resample_handle->resample_buffer;
                 core1_pcm_len = dtsx_dec->resample_handle->resample_size;
+                core1_frame_count = core1_pcm_len / (audio_bytes_per_sample(cfg.aformat) * cfg.channels);
             }
         }
 
         // TODO: We should mix UI_Sound/TTS in @dtsx_dec->a_dtsx_pp_output[DTSX_OUTPUT_SPK].
         // IMPORTANT: We must mix UI_Sound/TTS before Virtual:X.
+
+        ///< Do dtsx core1 fade-in.
+        if (dtsx_dec->dtsx_fade_in_processed_frames < DTSX_FADE_IN_FRAMES) {
+            if (dtsx_dec->core1_pcm_out_info.bytes_per_sample == 3) {
+                _dtsx_pcm_fade_in_stream(dec_data, 32, dtsx_dec->core1_pcm_out_info.channel_num, 48000, core1_frame_count, dtsx_dec->dtsx_fade_in_processed_frames);
+                dtsx_dec->dtsx_fade_in_processed_frames += core1_frame_count;
+            } else {
+                _dtsx_pcm_fade_in_stream(dec_data, 16, dtsx_dec->core1_pcm_out_info.channel_num, 48000, core1_frame_count, dtsx_dec->dtsx_fade_in_processed_frames);
+                dtsx_dec->dtsx_fade_in_processed_frames += core1_frame_count;
+            }
+            ALOGI("dtsx core1 fade in frames:%u", dtsx_dec->dtsx_fade_in_processed_frames);
+        }
 
         /*32 convert to 24*/
         if (dtsx_dec->core1_pcm_out_info.bytes_per_sample == 3) {
@@ -1840,11 +1901,6 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
 
         if (_dtsx_debug.fp_decode_pcm) {
             fwrite(dec_data, 1, core1_pcm_len, _dtsx_debug.fp_decode_pcm);
-        }
-
-        if (aml_dec->frame_cnt == 0) {
-            ALOGI("[%s:%d] mute the first frame", __func__, __LINE__);
-            memset(dec_pcm_data->buf, 0, dtsx_dec->outlen_pcm);
         }
 
         ret = (dtsx_dec->dtsxHandle.postprocess_proc)(dtsx_dec->p_dtsx_pp_inst,
@@ -1903,8 +1959,8 @@ int dtsx_decoder_process_patch(aml_dec_t *aml_dec, unsigned char *buffer, int by
                     dtsx_dec->is_t1cc = false;
                 }
                 if (_dtsx_debug.debug_flag) {
-                    ALOGD("[%s:%d] stream_type:(%d)(0x%x) is_headphone_x:(%d)", __func__, __LINE__,
-                        dtsx_dec->stream_type, stream_info.stream_type, dtsx_dec->is_headphone_x);
+                    ALOGD("[%s:%d] stream_type:(%d)(0x%x) is_headphone_x:(%d) is_t1cc:(%d)", __func__, __LINE__,
+                        dtsx_dec->stream_type, stream_info.stream_type, dtsx_dec->is_headphone_x, dtsx_dec->is_t1cc);
                 }
             }
 
@@ -2768,6 +2824,7 @@ int dtsx_decoder_flush(aml_dec_t *aml_dec) {
     dtsx_dec->frame_info.is_little_endian = false;
     dtsx_dec->frame_info.iec61937_data_type = 0;
     dtsx_dec->frame_info.size = 0;
+    dtsx_dec->dtsx_fade_in_processed_frames = 0;
     ALOGI("%s finish", __func__);
     return 0;
 }

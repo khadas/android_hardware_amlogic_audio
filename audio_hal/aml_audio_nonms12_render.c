@@ -662,7 +662,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                                     AM_LOGE("aml_ai_audio_process failed, ret=%d", ret);
                                 }
                             }
-                            data_info.srcFrom = AUDIO_SOURCE_DTS;
+                            // data_info.srcFrom = AUDIO_SOURCE_DTS;
+                            data_info.target_audio_device_out = AUDIO_DEVICE_OUT_SPEAKER;
                             ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, out_buf.data, out_buf.bytes, &data_info);
                         }
                     }
