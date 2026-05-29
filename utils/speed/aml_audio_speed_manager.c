@@ -198,7 +198,8 @@ int aml_audio_speed_process(aml_audio_speed_t * aml_audio_speed, void * in_data,
         return -1;
     }
 
-    memset(aml_audio_speed->speed_buffer, 0, aml_audio_speed->speed_buffer_size);
+    // reduce cpu loading
+    //memset(aml_audio_speed->speed_buffer, 0, aml_audio_speed->speed_buffer_size);
 
     ret = speed_func->speed_process(aml_audio_speed->speed_handle, in_data, size, \
                                     &aml_audio_speed->speed_buffer, &aml_audio_speed->speed_buffer_size, &out_size);
@@ -323,6 +324,7 @@ static bool aml_audio_speed_prepare_bypass(aml_audio_speed_t *aml_speed, void *i
     aml_speed->last_speed_rate = 1.0f;
     aml_speed->last_latency_frames = 0;
     aml_speed->bypass_mode = true;
+    aml_speed->speed_buffer_wait_clear = true;
     return true;
 }
 
@@ -372,10 +374,18 @@ int aml_audio_speed_process_wrapper(aml_audio_speed_t **speed_handle,
         }
 
         if (speed_handle && (*speed_handle)->bypass_mode) {
+            aml_audio_speed_t *aml_speed = *speed_handle;
             if (get_debug_value(AML_DEBUG_AUDIOHAL_SPEED) && ((*speed_handle)->debug_count % 10 == 0)) {
                 ALOGD("%s bypass mode", __func__);
             }
             aml_audio_speed_dump_data(*ptr_out_buffer, *ptr_out_bytes, speed_config->aformat, speed_config->channels, false);
+
+            if (aml_speed->speed_buffer_wait_clear) {
+                if (aml_speed->speed_buffer && aml_speed->speed_buffer_size > 0) {
+                    memset(aml_speed->speed_buffer, 0, aml_speed->speed_buffer_size);
+                }
+                aml_speed->speed_buffer_wait_clear = false;
+            }
             return 0;
         }
     }
@@ -383,7 +393,7 @@ int aml_audio_speed_process_wrapper(aml_audio_speed_t **speed_handle,
     if (*speed_handle == NULL) {
         ALOGI("init speed to %f \n", speed);
         ret = aml_audio_speed_init((aml_audio_speed_t **)speed_handle, AML_AUDIO_SONIC_SPEED, speed_config);
-        if (ret < 0) {
+        if (ret < 0 || *speed_handle == NULL) {
             ALOGE("resample init error\n");
             return -1;
         }

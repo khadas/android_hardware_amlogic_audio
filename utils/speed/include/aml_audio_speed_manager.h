@@ -72,6 +72,7 @@ typedef struct aml_audio_speed {
     float last_speed_rate;
     int last_latency_frames; // base on speed 1.0f
     bool bypass_mode;        // active when speed changes to 1.0f, clear all latency info
+    bool speed_buffer_wait_clear;
     int debug_count;
 } aml_audio_speed_t;
 

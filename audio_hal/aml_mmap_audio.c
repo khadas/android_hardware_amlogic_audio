@@ -1415,7 +1415,9 @@ static int mmap_audio_process_client_data(aml_mmap_audio_manager_st *pstMmapMana
         aml_dump_audio_bitstreams(filepath, pu8TempBufferAddr, u32BurstSizeByte);
     }
 
-    apply_volume(out->volume_l, pu8TempBufferAddr, 2, u32BurstSizeByte);
+    if (!is_float_equal(out->volume_l, 1.0f)) {
+        aml_apply_volume(out->volume_l, pu8TempBufferAddr, out->hal_format, frames * out->hal_ch, false);
+    }
     pstMmapClient->u32BytesAvail = u32BurstSizeByte;
     pstMmapClient->u32FramesAvail = frames;
     ret_frames = frames;
@@ -1871,7 +1873,7 @@ static int enable_post_mix(aml_mmap_audio_manager_st *pstMmapManager,
             mixer_param.callback_data = pstMmapClient;
             AM_LOGI("use fast mixer callback");
         } else {
-            mixer_param.start_threshold_frame = MMAP_MS12_WRITE_SIZE_FRAME * 2;
+            mixer_param.start_threshold_frame = MMAP_MS12_WRITE_SIZE_FRAME * 2 - 48; // minus 1ms
             mixer_param.buffer_frame_count = MMAP_POST_MIX_BUFFER_NUM * MMAP_WRITE_SIZE_FRAME;
             mixer_param.estimate_buffer_level = true;
             AM_LOGI("use fast mixer ringbuffer");

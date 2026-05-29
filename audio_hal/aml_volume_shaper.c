@@ -315,6 +315,17 @@ int aml_volume_shaper_add(aml_volume_shaper_t *p_vol_shaper, float vol, uint64_t
     list_init(&vol_item->list_node);
 
     pthread_mutex_lock(&p_vol_shaper->lock);
+    // The first volume should update immediately
+    if (p_vol_shaper->bRestart) {
+        if (aml_volume_shaper_empty(p_vol_shaper)) {
+            if (aml_volume_shaper_check_sanity(p_vol_shaper->fFinalVolume)) {
+                AM_LOGI("update final_volume %f -> %f", p_vol_shaper->fFinalVolume, vol);
+                p_vol_shaper->fFinalVolume = vol;
+            }
+        }
+        p_vol_shaper->bRestart = false;
+    }
+
     list_add_tail(&p_vol_shaper->list_head, &vol_item->list_node);
     pthread_mutex_unlock(&p_vol_shaper->lock);
     if (aml_volume_shaper_check_sanity(p_vol_shaper->fLastUsedVolume)) {
@@ -398,6 +409,7 @@ int aml_volume_shaper_init(aml_volume_shaper_t *p_vol_shaper, int delay_samples)
     p_vol_shaper->last_used_node = NULL;
     p_vol_shaper->bInitialized = true;
     p_vol_shaper->bEnable= false;
+    p_vol_shaper->bRestart = false;
     p_vol_shaper->s32DelayFrames = delay_samples;
     p_vol_shaper->u64CurrentEaseFrames = 0;
     p_vol_shaper->fLastUsedVolume = AML_AUDIO_GAIN_FLOAT_INVALID;
@@ -584,3 +596,13 @@ bool aml_volume_shaper_get_enable(aml_volume_shaper_t *p_vol_shaper)
     }
     return p_vol_shaper->bEnable;
 }
+
+void aml_volume_shaper_set_restart(aml_volume_shaper_t *p_vol_shaper, bool restart)
+{
+    if (p_vol_shaper == NULL) {
+        AM_LOGV("p_vol_shaper is NULL");
+        return;
+    }
+    p_vol_shaper->bRestart = restart;
+}
+

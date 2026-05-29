@@ -2015,6 +2015,13 @@ void aml_memcpy_to_i16_from_i32(int16_t *dst, const int32_t *src, size_t count)
     }
 }
 
+void aml_memcpy_to_i16_from_float(int16_t *dst, const float *src, size_t count)
+{
+    for (; count > 0; --count) {
+        *dst++ = clamp16_from_float(*src++);
+    }
+}
+
 
 /*****************************************************************************
 *   Function Name:  aml_audio_data_handle
@@ -2029,7 +2036,6 @@ int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, s
 {
 // 8ms audio data
 #define DETECT_AUDIO_TIME_UNIT (8)
-#define DETECT_AUDIO_DATA_UNIT (DETECT_AUDIO_TIME_UNIT * out->hal_frame_size * out->hal_rate / 1000)
 /* value 2000 for filter noise data,
 ** this value is confirmed according logs.
 */
@@ -2055,6 +2061,7 @@ int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, s
     if (out->is_normal_pcm) {
         // primary output format, may be changed from float to int32; should use hal_internal_format
         hal_format = out->hal_internal_format;
+        hal_frame_size = audio_bytes_per_frame(hal_ch, hal_format);
     }
 
     if (!audio_is_linear_pcm(hal_format)) {
@@ -2074,7 +2081,7 @@ int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, s
         }
     }
 
-    if (hal_format != AUDIO_FORMAT_PCM_16_BIT && hal_format != AUDIO_FORMAT_PCM_32_BIT) {
+    if (hal_format != AUDIO_FORMAT_PCM_16_BIT && hal_format != AUDIO_FORMAT_PCM_32_BIT && hal_format != AUDIO_FORMAT_PCM_FLOAT) {
         AM_LOGE("not support pcm format 0x%x", hal_format);
         return -1;
     }
@@ -2102,14 +2109,18 @@ int aml_audio_data_handle(struct audio_stream_out *stream, const void* buffer, s
                     }
                     curr_detect_ptr = ((int8_t *)buffer + detected_size);
 
-                    if (hal_format == AUDIO_FORMAT_PCM_32_BIT) {
+                    if (hal_format == AUDIO_FORMAT_PCM_32_BIT || hal_format == AUDIO_FORMAT_PCM_FLOAT) {
                         int req_buf_size = unit_size/2;
                         ret = aml_audio_check_and_realloc((void **)&p_handle_info->pcm16_buf, &p_handle_info->pcm16_buf_size, req_buf_size);
                         if ((ret != 0) || (p_handle_info->pcm16_buf == NULL)) {
                             AM_LOGE("allocate format_buf(%d bytes) failed", req_buf_size);
                             break;
                         }
-                        aml_memcpy_to_i16_from_i32(p_handle_info->pcm16_buf, (int32_t *)curr_detect_ptr, unit_size/4);
+                        if (hal_format == AUDIO_FORMAT_PCM_FLOAT) {
+                            aml_memcpy_to_i16_from_float(p_handle_info->pcm16_buf, (float *)curr_detect_ptr, unit_size/4);
+                        } else {
+                            aml_memcpy_to_i16_from_i32(p_handle_info->pcm16_buf, (int32_t *)curr_detect_ptr, unit_size/4);
+                        }
                         ret = aml_audio_data_detect(p_handle_info->pcm16_buf, req_buf_size , AML_DETECT_VALUE);
                     } else {
                         ret = aml_audio_data_detect((int16_t *)curr_detect_ptr, unit_size , AML_DETECT_VALUE);
@@ -3258,7 +3269,13 @@ void check_audio_level(const char *name, const void *buffer, size_t bytes) {
 int get_media_video_delay(struct aml_mixer_handle *mixer_handle)
 {
     int delay = 0;
+    struct aml_audio_device *adev = aml_adev_get_handle();
 
+    // reduce cpu loading
+    if (is_STB(adev)) {
+        ALOGV("%s : is_STB without video delay", __func__);
+        return 0;
+    }
     delay = aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_MEDIA_VIDEO_DELAY);
 #define VIDEO_DELAY_MAX_VALUE (200) //ms
         if (delay >= VIDEO_DELAY_MAX_VALUE) {
@@ -4344,7 +4361,7 @@ void aml_check_buffer_zero_data(const char *name, const void *buffer, size_t byt
     if (max < 10) {
         silence = 1;
     }
-    ALOGI("%-10s data detect min=%4d max=%4d silence=%d silence_cnt=%4d frames=%4d", name, min, max, silence, silence_cnt, num_frame);
+    //ALOGI("%-10s data detect min=%4d max=%4d silence=%d silence_cnt=%4d frames=%4d", name, min, max, silence, silence_cnt, num_frame);
 
     p_item = aml_find_zero_detect_item(p_list, name);
     if (p_item == NULL) {

@@ -1101,6 +1101,7 @@ static uint32_t audiohal_get_latency (const struct audio_stream_out *stream)
     struct aml_audio_device *adev = out->dev;
     uint32_t a2dp_delay = 0, alsa_latency = 0, whole_latency = 0;
     int hdmi_delay = 0;
+    snd_pcm_sframes_t frames = 0;
 
     audio_devices_t bt_device = aml_audio_device_get_one_bt_device(out->out_device);
     if (aml_audio_device_contains(out->out_device, AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ||
@@ -1125,12 +1126,30 @@ static uint32_t audiohal_get_latency (const struct audio_stream_out *stream)
             hdmi_delay += abs(adev->arc_delay_ms);
         }
     }
-    pthread_mutex_lock(&adev->alsa_pcm_lock);
-    snd_pcm_sframes_t frames = out_get_latency_frames (stream);
-    if ((eDolbyMS12Lib == adev->dolby_lib_type) && (adev->ms12_out != NULL)) {
-        frames = aml_alsa_output_get_delayframe((struct audio_stream_out*)adev->ms12_out);
+
+    if (adev->is_netflix) {
+        // Reduce cpu loading, use dummy value.
+        // Netflix APK will use a large audiotrak buffer size, not need to worry.
+        if (eDolbyMS12Lib == adev->dolby_lib_type) {
+            frames = adev->ms12.alsa_limit_frame;
+        } else {
+            frames = 32 * 48;
+        }
+    } else {
+        pthread_mutex_lock(&adev->alsa_pcm_lock);
+        frames = out_get_latency_frames (stream);
+        if ((eDolbyMS12Lib == adev->dolby_lib_type) && (adev->ms12_out != NULL)) {
+            frames = aml_alsa_output_get_delayframe((struct audio_stream_out*)adev->ms12_out);
+        }
+        pthread_mutex_unlock(&adev->alsa_pcm_lock);
     }
-    pthread_mutex_unlock(&adev->alsa_pcm_lock);
+
+    // Fix : some apk will use one getMinFrameCount as audiotrack frameCount,
+    // if latency value is small, then getMinFrameCount will be small.
+    // finally audiotrack frameCount is too small and underrun sometimes.
+    if (out->is_normal_pcm && out->hal_ch == 2 && out->hal_rate == 48000) {
+        frames += (NORMAL_MIXER_MIN_BUFFER_FRAMES * 2);
+    }
 
     // In the first pcm_open, and no data has been written, the latency of alsa is 0
     // at this time. When AudioFlinger::PlaybackThread::createTrack_l, it is detected
@@ -1402,6 +1421,7 @@ exit:
             aml_out->hwsync->last_output_pts = 0;
         }
     }
+    aml_volume_shaper_set_restart(&aml_out->volume_shaper, true);
     pthread_mutex_unlock(&aml_out->lock);
     pthread_mutex_unlock(&aml_dev->lock);
     aml_audio_trace_int("out_pause_new", 0);
@@ -1680,6 +1700,7 @@ static int out_flush_new (struct audio_stream_out *stream)
             out->hwsync->last_output_pts = 0;
         }
     }
+    aml_volume_shaper_set_restart(&out->volume_shaper, true);
 
     out->pause_status = false;
     AM_LOGI("io %d: out:%p exit", out->io_handle, stream);
@@ -3383,13 +3404,7 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         out->hal_channel_mask = config->channel_mask;
         out->hal_rate = config->sample_rate;
         out->hal_format = config->format;
-
-        if (out->hal_format == AUDIO_FORMAT_PCM_FLOAT) {
-            AM_LOGI("later hal will convert float_pcm to int32_pcm");
-            out->hal_internal_format = AUDIO_FORMAT_PCM_32_BIT;
-        } else {
-            out->hal_internal_format = out->hal_format;
-        }
+        out->hal_internal_format = out->hal_format;
 
         out->config = pcm_config_out;
         out->config.channels = audio_channel_count_from_out_mask(config->channel_mask);
@@ -7190,9 +7205,17 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
             bytes, adev->dolby_lib_type, frame_size, is_deep_buf, aml_out->limiter ? "enable" : "disable");
     }
 
-    if (aml_out->limiter) {
-        aml_audio_limiter_process(aml_out->limiter, buffer, aml_out->hal_internal_format, \
-                    buffer, aml_out->hal_format, aml_out->hal_ch, in_frames);
+    if (get_ms12_expand_sys_mixer_enable()) {
+        // expand callback mixer will handle float pcm and do limiter process.
+        aml_out->hal_internal_format = aml_out->hal_format;
+    } else {
+        if (aml_out->hal_format == AUDIO_FORMAT_PCM_FLOAT) {
+            aml_out->hal_internal_format = AUDIO_FORMAT_PCM_32_BIT;
+        }
+        if (aml_out->limiter) {
+            aml_audio_limiter_process(aml_out->limiter, buffer, aml_out->hal_internal_format, \
+                        buffer, aml_out->hal_format, aml_out->hal_ch, in_frames);
+        }
     }
 
     if ((aml_out->stream_status == STREAM_HW_WRITING) && hw_mix) {
@@ -7370,7 +7393,8 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
                 , is_local_out_pcm /*pcm out will do "pre-attenuation", bitstream out do not "pre-attenuation"*/
                 , (adev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE)
                 , adev->ms12.system_sound_target
-                , audio_bytes_per_sample(aml_out->hal_internal_format)
+                , aml_out->hal_internal_format
+                , (aml_out->hal_internal_format == AUDIO_FORMAT_PCM_FLOAT ? true : false)
                 );
 
             //only system, the dolby_ms12_main_open is not ready
@@ -7568,75 +7592,6 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
         }
     }
     /*coverity[missing_unlock]*/
-    return bytes;
-}
-
-//this interface has been discarded, no other function invoke it.
-ssize_t mixer_app_buffer_write(struct audio_stream_out *stream, const void *buffer, size_t bytes)
-{
-    struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
-    struct aml_audio_device *adev = aml_out->dev;
-    struct dolby_ms12_desc *ms12 = &(adev->ms12);
-    int ret = 0;
-    size_t frame_size = audio_stream_out_frame_size(stream);
-    size_t bytes_remaining = bytes;
-    size_t bytes_written = 0;
-    int retry = 20;
-
-    if (adev->debug_flag) {
-        AM_LOGD("io %d: out:%p size:%zu, frame_size:%zu", aml_out->io_handle, aml_out, bytes, frame_size);
-    }
-
-    if (eDolbyMS12Lib != adev->dolby_lib_type) {
-        ALOGW("[%s:%d] dolby_lib_type:%d, is not ms12, not support app write", __func__, __LINE__, adev->dolby_lib_type);
-        return -1;
-    }
-
-    if (is_bypass_dolbyms12(stream)) {
-        ALOGW("[%s:%d] is_bypass_dolbyms12, not support app write", __func__, __LINE__);
-        return -1;
-    }
-
-    /*for ms12 continuous mode, we need update status here, instead of in hw_write*/
-    if (aml_out->stream_status == STREAM_STANDBY && continuous_mode(adev)) {
-        aml_out->stream_status = STREAM_HW_WRITING;
-
-#ifndef AUDIO_HAL_DISABLE_MS12
-        if (eDolbyMS12Lib == adev->dolby_lib_type) {
-            set_ms12_app_pcm_acmod_lfe(ms12, aml_out->hal_channel_mask);
-            // NTS PCM mode: volume-tunel-nontunel/audio-lat-heaac testcase.
-            if (adev->is_netflix && !dolby_stream_active(adev)) {
-                ALOGI("%s : without dolby_stream, netflix pcm drc use line mode", __func__);
-                set_ms12_drc_params_for_stereo_and_dap_multi_pcm_output(
-                    stream
-                    , ms12
-                    , AUDIO_FORMAT_PCM_16_BIT //treat as PCM format when stream is end.
-                    );
-            }
-        }
-#endif
-    }
-
-    while (bytes_remaining && adev->ms12.dolby_ms12_enable && retry > 0) {
-        size_t used_size = 0;
-        ret = dolby_ms12_app_process(stream, (char *)buffer + bytes_written, bytes_remaining, &used_size);
-        if (!ret) {
-            bytes_remaining -= used_size;
-            bytes_written += used_size;
-        }
-        retry--;
-        if (bytes_remaining) {
-            aml_audio_sleep(1000);
-        }
-    }
-    if (retry <= 10) {
-        ALOGE("[%s:%d] write retry=%d ", __func__, __LINE__, retry);
-    }
-    if (retry == 0 && bytes_remaining != 0) {
-        ALOGE("[%s:%d] write timeout 10 ms ", __func__, __LINE__);
-        bytes -= bytes_remaining;
-    }
-
     return bytes;
 }
 
@@ -8014,9 +7969,12 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     }
 
     char trace_tag[32];
-    memset(trace_tag, 0, sizeof(trace_tag));
-    snprintf(trace_tag, sizeof(trace_tag)-1, "out_write_new.%d", aml_out->io_handle);
-    aml_audio_trace_int(trace_tag, bytes);
+    if (get_debug_value(AML_DEBUG_AUDIOHAL_TRACE)) {
+        memset(trace_tag, 0, sizeof(trace_tag));
+        snprintf(trace_tag, sizeof(trace_tag)-1, "out_write_new.%d", aml_out->io_handle);
+        aml_audio_trace_int(trace_tag, bytes);
+    }
+
     /**
      * deal with the device output changes
      * pthread_mutex_lock(&aml_out->lock);
@@ -8097,7 +8055,9 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         }
     }
 
-    aml_audio_trace_int(trace_tag, 0);
+    if (get_debug_value(AML_DEBUG_AUDIOHAL_TRACE)) {
+        aml_audio_trace_int(trace_tag, 0);
+    }
 
     if (ret > 0) {
         aml_out->total_write_size += ret;

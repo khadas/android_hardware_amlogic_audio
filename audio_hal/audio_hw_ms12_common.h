@@ -158,14 +158,14 @@ int get_ms12_syss_mixgain_target(void);
 
 int get_ms12_out_tv_target(void);
 
-void pcm_data_do_pre_attenuation(
-    const void *buffer
+void pcm_data_do_pre_attenuation(const void *buffer
     , size_t bytes
     , bool dolby_ms12_enable
     , bool is_valid_patch
     , bool is_drc_rf_mode
     , int syss_target
-    , int bytes_per_sample
+    , audio_format_t format
+    , bool unlimited_float
     );
 
 /*

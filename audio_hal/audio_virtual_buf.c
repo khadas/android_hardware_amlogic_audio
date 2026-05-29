@@ -124,6 +124,7 @@ int audio_virtual_buf_process(void *phandle, uint64_t frame_ns)
     audio_virtual_buf_t *virtual_handle = NULL;
     float t;
     char vname[32];
+    bool trace_enable = get_debug_value(AML_DEBUG_AUDIOHAL_TRACE);
 
 
     if (phandle == NULL) {
@@ -217,17 +218,21 @@ int audio_virtual_buf_process(void *phandle, uint64_t frame_ns)
     virtual_handle->buf_read_ns = read_ns;
     virtual_handle->buf_write_ns = write_ns;
 
-    memset(vname, 0, sizeof(vname));
-    snprintf(vname, sizeof(vname)-1, "%s_vsleep", virtual_handle->buf_name);
+    if (trace_enable) {
+        uint64_t sleep_us = sleep_ns / 1000;
+        memset(vname, 0, sizeof(vname));
+        snprintf(vname, sizeof(vname)-1, "%s_vsleep", virtual_handle->buf_name);
+        aml_audio_trace_int(vname, sleep_us >= 100 ? sleep_us : 100);
+    }
 
     if (sleep_ns / 1000 >= 100) {
-        aml_audio_trace_int(vname, sleep_ns / 1000);
         aml_audio_sleep(sleep_ns / 1000);
     } else {
-        aml_audio_trace_int(vname, 100);
         aml_audio_sleep(100);
     }
-    aml_audio_trace_int(vname, 0);
+    if (trace_enable) {
+        aml_audio_trace_int(vname, 0);
+    }
 
     return 0;
 }

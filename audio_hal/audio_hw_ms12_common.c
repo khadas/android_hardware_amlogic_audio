@@ -906,7 +906,8 @@ void pcm_data_do_pre_attenuation(const void *buffer
     , bool is_valid_patch
     , bool is_drc_rf_mode
     , int syss_target
-    , int bytes_per_sample
+    , audio_format_t format
+    , bool unlimited_float
     )
 {
     struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
@@ -915,8 +916,10 @@ void pcm_data_do_pre_attenuation(const void *buffer
     }
 
     if (dolby_ms12_enable && is_valid_patch && is_drc_rf_mode) {
+        int samples = bytes / audio_bytes_per_sample(format);
         float pre_attenuation = DbToAmpl((float)syss_target);
-        apply_volume(pre_attenuation, (void *)buffer, bytes_per_sample, bytes);
+        //apply_volume(pre_attenuation, (void *)buffer, bytes_per_sample, bytes);
+        aml_apply_volume(pre_attenuation, (void *)buffer, format, samples, unlimited_float);
         ALOGV("%s() pre_attenuation(%f) about %d dB for system sound\n", __FUNCTION__, pre_attenuation, syss_target);
     }
 }

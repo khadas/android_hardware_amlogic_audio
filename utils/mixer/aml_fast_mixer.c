@@ -1023,6 +1023,7 @@ static inline void _mixer_inport_invalid(aml_fast_mixer_inport_st *input_port)
     input_port->data_frames = 0;
     input_port->data_valid = false;
     input_port->data_planar_buf.data_valid = false;
+    input_port->data_planar_buf.format = AUDIO_FORMAT_INVALID;
 }
 
 static int _aml_fast_mixer_inport_reset(aml_fast_mixer_inport_st *input_port)
@@ -1502,18 +1503,22 @@ static int _mixer_inport_process(aml_fast_mixer_st *p_mixer, int port_id, int re
     // Do format convert at here, reduce multi output mixer loading.
     p_format_buf = &mix_buffer->format_buf;
     read_samples = read_frames * out_cfg.channelCnt;
-    if (out_cfg.format != p_mix_cfg->format && \
-        (p_format_buf->format != p_mix_cfg->format || p_format_buf->valid_samples != read_samples)) {
-        size_t req_buf_size = read_samples * audio_bytes_per_sample(p_mix_cfg->format);
-        ret = aml_audio_check_and_realloc(&p_format_buf->buf_ptr, &p_format_buf->buf_size, req_buf_size);
-        if ((ret != 0) || (p_format_buf->buf_ptr == NULL)) {
-            AM_LOGW("allocate format_buf(%d bytes) failed", req_buf_size);
+    if (out_cfg.format != p_mix_cfg->format) {
+        if (p_format_buf->format != p_mix_cfg->format || p_format_buf->valid_samples != read_samples) {
+            size_t req_buf_size = read_samples * audio_bytes_per_sample(p_mix_cfg->format);
+            ret = aml_audio_check_and_realloc(&p_format_buf->buf_ptr, &p_format_buf->buf_size, req_buf_size);
+            if ((ret != 0) || (p_format_buf->buf_ptr == NULL)) {
+                AM_LOGW("allocate format_buf(%d bytes) failed", req_buf_size);
+            } else {
+                memcpy_by_audio_format(p_format_buf->buf_ptr, p_mix_cfg->format, out_buffer, out_cfg.format, read_samples);
+                out_buffer = p_format_buf->buf_ptr;
+                out_cfg.format = p_mix_cfg->format;
+                p_format_buf->format = p_mix_cfg->format;
+                p_format_buf->valid_samples = read_samples;
+            }
         } else {
-            memcpy_by_audio_format(p_format_buf->buf_ptr, p_mix_cfg->format, out_buffer, out_cfg.format, read_samples);
             out_buffer = p_format_buf->buf_ptr;
-            out_cfg.format = p_mix_cfg->format;
-            p_format_buf->format = p_mix_cfg->format;
-            p_format_buf->valid_samples = read_samples;
+            out_cfg.format = p_format_buf->format;
         }
     }
 

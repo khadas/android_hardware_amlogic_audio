@@ -847,7 +847,9 @@ static ssize_t hw_write (struct audio_stream_out *stream
             //ALOGW("aml_audio_delay_process skip, ret:%#x", ret);
         }
 #endif
-        alsa_delay_frame = aml_alsa_output_get_delayframe((struct audio_stream_out *)aml_out);
+        if (get_debug_value(AML_DEBUG_AUDIOHAL_AVSYNC_SAMPLER)) {
+            alsa_delay_frame = aml_alsa_output_get_delayframe((struct audio_stream_out *)aml_out);
+        }
 
         if (adjust_ms) {
             int adjust_bytes = 0;

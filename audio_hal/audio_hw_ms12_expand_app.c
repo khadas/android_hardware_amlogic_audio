@@ -128,6 +128,11 @@ static int ms12_sys_expand_mix_process(void *handle, void *priv_data __unused, m
 
     aml_fast_mixer_planar_mix(fast_mixer, ppdata, frames, ch_num, sample_rate, format, true, pcm_type);
 
+    if (dump_enable && ch_num > 0 && mixer_info->type == MIXER_BUFFER_ENC) {
+        const char *filepath = "/data/vendor/audiohal/sys_exp_enc_af_mix.pcm";
+        aml_dump_audio_bitstreams(filepath, ppdata[0], frames*4);
+    }
+
     return 0;
 }
 

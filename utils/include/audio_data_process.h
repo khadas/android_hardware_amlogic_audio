@@ -32,6 +32,7 @@
 #define AML_FAST_MIXER_PROC_FRAMES          64
 #define AML_FAST_MIXER_RELEASE_TIME_MS      100
 
+#define AML_AUDIO_ARM_NEON                  1
 
 struct audioCfg {
     int card;
@@ -281,5 +282,9 @@ int aml_planar_malloc_buf(aml_planar_buf_st *p_buffer,
  * @*p_buffer       : planar_pcm buffer pointer
 */
 void aml_planar_free_buf(aml_planar_buf_st *p_buffer);
+
+void aml_endian16_convert(void *buf, int size);
+
+void aml_apply_volume(float volume, void *buf, audio_format_t format, int samples, bool unlimited_float);
 
 #endif

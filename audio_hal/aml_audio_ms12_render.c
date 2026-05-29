@@ -380,7 +380,8 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                             , dtv_stream_flag
                             , (adev->ms12.stereo_drc.mode == DOLBY_DRC_RF_MODE)
                             , adev->ms12.system_sound_target
-                            , audio_bytes_per_sample(dec_pcm_data->data_format) //decoded pcm's bps
+                            , dec_pcm_data->data_format //decoded pcm's bps
+                            , false
                             );
                     }
                     aml_out->hal_dec_pcm_format = dec_pcm_data->data_format;

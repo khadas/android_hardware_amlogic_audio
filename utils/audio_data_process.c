@@ -20,6 +20,10 @@ Description:
 #include "audio_data_process.h"
 #include "aml_audio_limiter.h"
 
+#ifdef AML_AUDIO_ARM_NEON
+#include <arm_neon.h>
+#endif
+
 
 #ifndef AM_LOGV
 #define AM_LOGV(fmt, ...)  ALOGV("[%s:%d] " fmt, __func__,__LINE__, ##__VA_ARGS__)
@@ -39,6 +43,9 @@ Description:
 
 #define MINUS_3_DB_IN_FLOAT 0.70710678f // -3dB = 0.70710678f
 #define MINUS_6_DB_IN_FLOAT 0.5f        // -6dB = 0.5f
+
+
+static void _interleaved_to_planar_2ch_float(aml_planar_buf_st *dst_buf, const float *src_buf, int src_frames);
 
 
 static inline float clamp_float(float value) {
@@ -1593,9 +1600,13 @@ int aml_interleaved_to_planar_pcm(const void *p_src_buf, int src_ch_num, int src
             }
             break;
         case AUDIO_FORMAT_PCM_FLOAT:
-            for (j = 0; j < src_frames; j++) {
-                for (i = 0; i < src_ch_num; i++) {
-                    ((float *)p_dst_buf->ch_data[i])[j] = ((float *)p_src_buf)[k++];
+            if (src_ch_num == 2) {
+                _interleaved_to_planar_2ch_float(p_dst_buf, p_src_buf, src_frames);
+            } else {
+                for (j = 0; j < src_frames; j++) {
+                    for (i = 0; i < src_ch_num; i++) {
+                        ((float *)p_dst_buf->ch_data[i])[j] = ((float *)p_src_buf)[k++];
+                    }
                 }
             }
             break;
@@ -1804,3 +1815,222 @@ void aml_planar_free_buf(aml_planar_buf_st *p_buffer)
     p_buffer->format = AUDIO_FORMAT_INVALID;
     p_buffer->data_valid = false;
 }
+
+#ifdef AML_AUDIO_ARM_NEON
+void aml_endian16_convert(void *buf, int size)
+{
+    if (!buf || size < 2) {
+        return;
+    }
+    int num_elements = size / 2;
+
+    // NEON : Utilizes a 128-bit register to process eight 16-bit elements (16 bytes in total) at a time.
+    int limit = num_elements & ~7;
+    int i = 0;
+    uint8_t *p8 = (uint8_t *)buf;
+
+    for (; i < limit; i += 8) {
+        // Load 16 bytes of contiguous memory at once
+        uint8x16_t v_data = vld1q_u8(p8);
+
+        // Hardware-level byte swapping: Within each 16-bit block, reverse the order of 8 bits.
+        // Effect: [A, B, C, D, E, F...] instantly transforms into [B, A, D, C, F, E...]
+        v_data = vrev16q_u8(v_data);
+
+        // Write the swapped 16 bytes back to memory
+        vst1q_u8(p8, v_data);
+
+        p8 += 16;
+    }
+
+    // Processing remaining data with fewer than 8 elements at the end
+    unsigned short *p16 = (unsigned short *)p8;
+    for (; i < num_elements; i++, p16++) {
+        *p16 = ((*p16 & 0xff) << 8) | ((*p16) >> 8);
+    }
+}
+
+static void _interleaved_to_planar_2ch_float(aml_planar_buf_st *dst_buf, const float *src_buf, int src_frames)
+{
+    int j = 0;
+    int neon_frames = src_frames & ~3;
+    float *dst_ch0 = (float *)dst_buf->ch_data[0];
+    float *dst_ch1 = (float *)dst_buf->ch_data[1];
+
+    for (j = 0; j < neon_frames; j += 4) {
+        // 1. Automatic deinterleaving loadingï¼?        // v_src.val[0] = {L0, L1, L2, L3}
+        // v_src.val[1] = {R0, R1, R2, R3}
+        float32x4x2_t v_src = vld2q_f32(src_buf);
+
+        // 2. Continuous writing to the non-interleaved left and right channel buffers
+        vst1q_f32(dst_ch0 + j, v_src.val[0]);
+        vst1q_f32(dst_ch1 + j, v_src.val[1]);
+
+        // 3. Move source pointer (4 frames * 2 channels = 8 floats)
+        src_buf += 8;
+    }
+
+    for (; j < src_frames; j++) {
+        dst_ch0[j] = src_buf[0];
+        dst_ch1[j] = src_buf[1];
+        src_buf += 2;
+    }
+}
+
+void aml_apply_volume(float volume, void *buf, audio_format_t format, int samples, bool unlimited_float)
+{
+    int i = 0;
+    int16_t *input_16 = (int16_t *)buf;
+    int32_t *input_32 = (int32_t *)buf;
+    float   *input_float = (float *)buf;
+
+    float32x4_t v_vol = vdupq_n_f32(volume);
+
+    switch (format) {
+        case AUDIO_FORMAT_PCM_FLOAT: {
+            if (unlimited_float) {
+                for (i = 0; i <= samples - 4; i += 4) {
+                    float32x4_t v_in = vld1q_f32(&input_float[i]);
+                    float32x4_t v_out = vmulq_f32(v_in, v_vol);
+                    vst1q_f32(&input_float[i], v_out);
+                }
+                for (; i < samples; i++) {
+                    input_float[i] *= volume;
+                }
+            } else {
+                float32x4_t v_min = vdupq_n_f32(-1.0f);
+                float32x4_t v_max = vdupq_n_f32(1.0f);
+                for (i = 0; i <= samples - 4; i += 4) {
+                    float32x4_t v_in = vld1q_f32(&input_float[i]);
+                    float32x4_t v_out = vmulq_f32(v_in, v_vol);
+                    // Implement efficient clamping using NEON's larger/smaller commands.
+                    v_out = vmaxq_f32(v_out, v_min);
+                    v_out = vminq_f32(v_out, v_max);
+                    vst1q_f32(&input_float[i], v_out);
+                }
+                for (; i < samples; i++) {
+                    input_float[i] = clamp_float(volume * input_float[i]);
+                }
+            }
+            break;
+        }
+        case AUDIO_FORMAT_PCM_32_BIT: {
+            for (i = 0; i <= samples - 4; i += 4) {
+                int32x4_t v_in = vld1q_s32(&input_32[i]);
+                // Convert the 32-bit integer to a 32-bit floating-point number, that it can be multiplied by volume.
+                float32x4_t v_f = vcvtq_f32_s32(v_in);
+                v_f = vmulq_f32(v_f, v_vol);
+
+                // Convert floating-point numbers back to 32-bit integers
+                // The default vcvtq_s32_f32 instruction has a zero-truncation feature
+                // and automatically saturates to the int32 boundary when a floating-point number overflows.
+                int32x4_t v_out = vcvtq_s32_f32(v_f);
+                vst1q_s32(&input_32[i], v_out);
+            }
+            for (; i < samples; i++) {
+                int64_t samp = (int64_t)(input_32[i]);
+                input_32[i] = clamp32((int64_t)(volume * samp));
+            }
+            break;
+        }
+        case AUDIO_FORMAT_PCM_16_BIT: {
+            for (i = 0; i <= samples - 8; i += 8) {
+                int16x8_t v_in = vld1q_s16(&input_16[i]);
+
+                // 16-bit integers have a small data range, so multiplication conversion
+                // requires first widening the range to 32-bit integers.
+                int32x4_t v_in_l = vmovl_s16(vget_low_s16(v_in));
+                int32x4_t v_in_h = vmovl_s16(vget_high_s16(v_in));
+
+                // Convert to float and multiply by volume
+                float32x4_t v_f_l = vcvtq_f32_s32(v_in_l);
+                float32x4_t v_f_h = vcvtq_f32_s32(v_in_h);
+                v_f_l = vmulq_f32(v_f_l, v_vol);
+                v_f_h = vmulq_f32(v_f_h, v_vol);
+
+                // Convert back to 32-bit integer
+                int32x4_t v_out_l = vcvtq_s32_f32(v_f_l);
+                int32x4_t v_out_h = vcvtq_s32_f32(v_f_h);
+
+                // The original clamp16 was directly replaced with vqmovn_s32
+                // (an efficient narrowing instruction with saturation).
+                int16x4_t v_narrow_l = vqmovn_s32(v_out_l);
+                int16x4_t v_narrow_h = vqmovn_s32(v_out_h);
+
+                // Reassemble into 8 int16 and write back to memory.
+                int16x8_t v_out = vcombine_s16(v_narrow_l, v_narrow_h);
+                vst1q_s16(&input_16[i], v_out);
+            }
+            for (; i < samples; i++) {
+                int32_t samp = (int32_t)(input_16[i]);
+                input_16[i] = clamp16((int32_t)(volume * samp));
+            }
+            break;
+        }
+        default:
+            ALOGE("%s, unsupported audio format: %d!\n", __FUNCTION__, format);
+            break;
+    }
+}
+
+#else
+void aml_endian16_convert(void *buf, int size)
+{
+    int i;
+    unsigned short *p = (unsigned short *)buf;
+    for (i = 0; i < size / 2; i++, p++) {
+        *p = ((*p & 0xff) << 8) | ((*p) >> 8);
+    }
+}
+
+static void _interleaved_to_planar_2ch_float(aml_planar_buf_st *dst_buf, const float *src_buf, int src_frames)
+{
+    int j = 0;
+    float *dst_ch0 = (float *)dst_buf->ch_data[0];
+    float *dst_ch1 = (float *)dst_buf->ch_data[1];
+
+    for (j = 0; j < src_frames; j++) {
+        dst_ch0[j] = src_buf[0];
+        dst_ch1[j] = src_buf[1];
+        src_buf += 2;
+    }
+}
+
+void aml_apply_volume(float volume, void *buf, audio_format_t format, int samples, bool unlimited_float)
+{
+    int i = 0;
+    int16_t *input_16 = (int16_t *)buf;
+    int32_t *input_32 = (int32_t *)buf;
+    float   *input_float = (float *)buf;
+
+    switch (format) {
+        case AUDIO_FORMAT_PCM_FLOAT:
+            if (unlimited_float) {
+                for (i = 0; i < samples; i++) {
+                    input_float[i] *= volume;
+                }
+            } else {
+                for (i = 0; i < samples; i++) {
+                    input_float[i] = clamp_float(volume * input_float[i]);
+                }
+            }
+            break;
+        case AUDIO_FORMAT_PCM_32_BIT:
+            for (i = 0; i < samples; i++) {
+                int64_t samp = (int64_t)(input_32[i]);
+                input_32[i] = clamp32((int64_t)(volume * samp));
+            }
+            break;
+        case AUDIO_FORMAT_PCM_16_BIT:
+            for (i = 0; i < samples; i++) {
+                int32_t samp = (int32_t)(input_16[i]);
+                input_16[i] = clamp16((int32_t)(volume * samp));
+            }
+            break;
+        default:
+            ALOGE("%s, unsupported audio format: %d!\n", __FUNCTION__, format);
+            break;
+    }
+}
+
+#endif

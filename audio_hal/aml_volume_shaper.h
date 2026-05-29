@@ -28,6 +28,7 @@ typedef struct aml_volume_shaper {
     bool              bInitialized;
     bool              bUseStartFrames;
     bool              bEnable;
+    bool              bRestart;
 
     float             fLastUsedVolume;
     float             fFinalVolume;
@@ -69,6 +70,7 @@ int aml_volume_shaper_add(aml_volume_shaper_t *p_vol_shaper, float vol, uint64_t
 int aml_volume_shaper_get(aml_volume_shaper_t *p_vol_shaper, int move_frames, float *p_volume, int *p_write_ms);
 void aml_volume_shaper_set_enable(aml_volume_shaper_t *p_vol_shaper, bool enable);
 bool aml_volume_shaper_get_enable(aml_volume_shaper_t *p_vol_shaper);
+void aml_volume_shaper_set_restart(aml_volume_shaper_t *p_vol_shaper, bool restart);
 
 void aml_volume_shaper_enable_debug(aml_volume_shaper_t *p_vol_shaper, bool debug_enable) ;
 

@@ -28,7 +28,9 @@
 #include "audio_data_process.h"
 #include "aml_audio_limiter.h"
 #include "aml_volume_utils.h"
-
+#ifdef AML_AUDIO_ARM_NEON
+#include <arm_neon.h>
+#endif
 
 // NTS AUDIO-LIMITER-HEAAC-HEAAC :
 // will detect sample max vule, left small room to avoid reach clipping detect range.
@@ -263,6 +265,7 @@ static float limiter_planar_find_sample_max_float(
         }
     }
 
+#ifndef AML_AUDIO_ARM_NEON
     for (i = 0; i < ch_num; i++) {
         pch = ppdata[i] + frame_offset;
         for (j = 0; j < proc_frames; j++) {
@@ -272,6 +275,42 @@ static float limiter_planar_find_sample_max_float(
             }
         }
     }
+#else
+    float32x4_t vmax_vec = vdupq_n_f32(0.0f);
+    int limit = proc_frames & ~3;
+
+    for (i = 0; i < ch_num; i++) {
+        pch = ppdata[i] + frame_offset;
+        for (j = 0; j < limit; j += 4) {
+            float32x4_t vdata = vld1q_f32(pch + j);
+            float32x4_t vabs = vabsq_f32(vdata);
+            vmax_vec = vmaxq_f32(vmax_vec, vabs);
+        }
+
+        for (; j < proc_frames; j++) {
+            float sample_abs = (pch[j] < 0.0f ? -(pch[j]) : pch[j]);
+            if (sample_max < sample_abs) {
+                sample_max = sample_abs;
+            }
+        }
+    }
+
+    float vec_max = 0.0f;
+#if defined(__aarch64__)
+    vec_max = vmaxvq_f32(vmax_vec);
+#else
+    float temp[4];
+    vst1q_f32(temp, vmax_vec);
+    vec_max = temp[0];
+    for (int k = 1; k < 4; k++) {
+        if (vec_max < temp[k]) {
+            vec_max = temp[k];
+        }
+    }
+#endif
+    sample_max = ((sample_max > vec_max) ? sample_max : vec_max);
+#endif
+
     return sample_max;
 }
 
@@ -281,12 +320,45 @@ static int32_t limiter_find_sample_max_int32(const int32_t *buffer, const int co
     int32_t sample_max = 0;
     int32_t sample_abs = 0;
 
+#ifndef AML_AUDIO_ARM_NEON
     for (i = 0; i < count; i++) {
         sample_abs = (buffer[i] < 0 ? -(buffer[i]) : buffer[i]);
         if (sample_max < sample_abs) {
             sample_max = sample_abs;
         }
     }
+#else
+    int32x4_t vmax_vec = vdupq_n_s32(0);
+    int limit = count & ~3;
+
+    for (i = 0; i < limit; i += 4) {
+        int32x4_t vdata = vld1q_s32(buffer + i);
+        int32x4_t vabs = vabsq_s32(vdata);
+        vmax_vec = vmaxq_s32(vmax_vec, vabs);
+    }
+
+    int32_t vec_max = 0;
+    #if defined(__aarch64__)
+    vec_max = vmaxvq_s32(vmax_vec);
+    #else
+    int32x2_t vsum_high = vget_high_s32(vmax_vec);
+    int32x2_t vsum_low = vget_low_s32(vmax_vec);
+    int32x2_t vmax_2 = vmax_s32(vsum_high, vsum_low);
+    int32x2_t vmax_p = vpmax_s32(vmax_2, vmax_2);
+    vec_max = vget_lane_s32(vmax_p, 0);
+    #endif
+
+    if (vec_max > sample_max) {
+        sample_max = vec_max;
+    }
+    for (; i < count; i++) {
+        int32_t sample_abs = (buffer[i] < 0 ? -(buffer[i]) : buffer[i]);
+        if (sample_max < sample_abs) {
+            sample_max = sample_abs;
+        }
+    }
+#endif
+
     return sample_max;
 }
 
@@ -659,37 +731,30 @@ static inline float * get_curver_data(aml_audio_limiter_st *lim, limiter_ease_ty
     return p_curve_data;
 }
 
-
-static void limiter_apply_gain_fade(aml_audio_limiter_st *lim,
-            float last_gain, float curr_gain, void *buf, int frame_num, int channels, int format)
+static void limiter_apply_fixed_gain(void *buf, float gain_val, int total_samples, int format)
 {
+    int i = 0;
     int32_t *input32 = (int32_t *)buf;
     float *input_float = (float *)buf;
-    unsigned int i = 0, j= 0;
-    int sample_size = 4;
-    float gain_step = 0.0f;
-    float next_gain = 1.0f;
-    float diff_gain = 0.0f;
-    float *p_fade_curve = NULL;
-    int debug_value = get_debug_value(AML_DEBUG_AUDIOHAL_LIMITER);
 
-    if (buf == NULL || channels == 0 || frame_num == 0) {
-        return;
-    }
-    p_fade_curve = get_curver_data(lim, LimEase_InOutQuad, frame_num);
-    if (p_fade_curve == NULL) {
-        ALOGE("%s p_fade_curve is NULL", __func__);
-        return;
-    }
-
-    if (!is_float_equal(last_gain, curr_gain)) {
-        gain_step = (curr_gain - last_gain)/frame_num;
-        diff_gain = curr_gain - last_gain;
-    } else {
-        if (is_float_equal(curr_gain, 1.0f)) {
-            goto exit;
+    if (format == AUDIO_FORMAT_PCM_32_BIT) {
+        for (i = 0; i < total_samples; i++) {
+            input32[i] = clamp32((int64_t)(gain_val * input32[i]));
+        }
+    } else if (format == AUDIO_FORMAT_PCM_FLOAT) {
+        for (i = 0; i < total_samples; i++) {
+            input_float[i] = clamp_float(gain_val * input_float[i]);
         }
     }
+}
+
+static void limiter_apply_diff_gain(void *buf, float last_gain, float diff_gain, float *p_fade_curve,
+    int frame_num, int channels, int format)
+{
+    int i = 0, j = 0;
+    int32_t *input32 = (int32_t *)buf;
+    float *input_float = (float *)buf;
+    float next_gain = 1.0f;
 
     if (format == AUDIO_FORMAT_PCM_32_BIT) {
         for (i = 0; i < frame_num; i++) {
@@ -708,6 +773,205 @@ static void limiter_apply_gain_fade(aml_audio_limiter_st *lim,
             }
         }
     }
+}
+
+#ifdef AML_AUDIO_ARM_NEON
+static void limiter_apply_fixed_gain_neon(void *buf, float gain_val, int total_samples, int format)
+{
+    int i = 0;
+    int32_t *input32 = (int32_t *)buf;
+    float *input_float = (float *)buf;
+
+    if (format == AUDIO_FORMAT_PCM_32_BIT) {
+        float32x4_t vgain = vdupq_n_f32(gain_val);
+        int limit = total_samples & ~3;
+
+        for (i = 0; i < limit; i += 4) {
+            int32x4_t vdata = vld1q_s32(input32 + i);
+            float32x4_t vdata_f = vcvtq_f32_s32(vdata);
+            float32x4_t vres_f = vmulq_f32(vdata_f, vgain);
+            // Hardware-level conversion and saturation cutoff
+            int32x4_t vres = vcvtq_s32_f32(vres_f);
+            vst1q_s32(input32 + i, vres);
+        }
+        for (; i < total_samples; i++) {
+            input32[i] = clamp32((int64_t)(gain_val * input32[i]));
+        }
+    } else if (format == AUDIO_FORMAT_PCM_FLOAT) {
+        float32x4_t vgain = vdupq_n_f32(gain_val);
+        float32x4_t vmin_val = vdupq_n_f32(-1.0f);
+        float32x4_t vmax_val = vdupq_n_f32(1.0f);
+        int limit = total_samples & ~3;
+
+        for (i = 0; i < limit; i += 4) {
+            float32x4_t vdata = vld1q_f32(input_float + i);
+            float32x4_t vres = vmulq_f32(vdata, vgain);
+            // Hardware-level Clamp for smoothing out branches
+            vres = vmaxq_f32(vres, vmin_val);
+            vres = vminq_f32(vres, vmax_val);
+            vst1q_f32(input_float + i, vres);
+        }
+        for (; i < total_samples; i++) {
+            input_float[i] = clamp_float(gain_val * input_float[i]);
+        }
+    }
+}
+
+static void limiter_apply_diff_gain_neon(void *buf, float last_gain, float diff_gain, float *p_fade_curve,
+    int frame_num, int channels, int format)
+{
+    int i = 0, j = 0;
+    int32_t *input32 = (int32_t *)buf;
+    float *input_float = (float *)buf;
+    float next_gain = 1.0f;
+
+    if (format == AUDIO_FORMAT_PCM_32_BIT) {
+        if (channels == 2) {
+            for (i = 0; i < frame_num; i++) {
+                next_gain = last_gain + diff_gain * p_fade_curve[i];
+                float32x2_t vgain = vdup_n_f32(next_gain);
+
+                int32x2_t vdata = vld1_s32(input32 + i * 2);
+                float32x2_t vdata_f = vcvt_f32_s32(vdata);
+                float32x2_t vres_f = vmul_f32(vdata_f, vgain);
+                int32x2_t vres = vcvt_s32_f32(vres_f);
+                vst1_s32(input32 + i * 2, vres);
+            }
+        } else if (channels == 1) {
+            int limit = frame_num & ~3;
+            float32x4_t vlast = vdupq_n_f32(last_gain);
+
+            for (i = 0; i < limit; i += 4) {
+                float32x4_t vcurve = vld1q_f32(p_fade_curve + i);
+                // vgain = vlast + vcurve * diff_gain
+                float32x4_t vgain = vmlaq_n_f32(vlast, vcurve, diff_gain);
+
+                int32x4_t vdata = vld1q_s32(input32 + i);
+                float32x4_t vdata_f = vcvtq_f32_s32(vdata);
+                float32x4_t vres_f = vmulq_f32(vdata_f, vgain);
+                int32x4_t vres = vcvtq_s32_f32(vres_f);
+                vst1q_s32(input32 + i, vres);
+            }
+            for (; i < frame_num; i++) {
+                next_gain = last_gain + diff_gain * p_fade_curve[i];
+                input32[i] = clamp32((int64_t)(next_gain * input32[i]));
+            }
+        } else {
+            for (i = 0; i < frame_num; i++) {
+                next_gain = last_gain + diff_gain * p_fade_curve[i];
+                float32x4_t vgain = vdupq_n_f32(next_gain);
+
+                int ch_limit = channels & ~3;
+                int32_t *p_in = input32 + i * channels;
+
+                for (j = 0; j < ch_limit; j += 4) {
+                    int32x4_t vdata = vld1q_s32(p_in + j);
+                    float32x4_t vdata_f = vcvtq_f32_s32(vdata);
+                    float32x4_t vres_f = vmulq_f32(vdata_f, vgain);
+                    int32x4_t vres = vcvtq_s32_f32(vres_f);
+                    vst1q_s32(p_in + j, vres);
+                }
+                for (; j < channels; j++) {
+                    p_in[j] = clamp32((int64_t)(next_gain * p_in[j]));
+                }
+            }
+        }
+    } else if (format == AUDIO_FORMAT_PCM_FLOAT) {
+        float32x4_t vmin_val = vdupq_n_f32(-1.0f);
+        float32x4_t vmax_val = vdupq_n_f32(1.0f);
+        float32x2_t vmin_val2 = vdup_n_f32(-1.0f);
+        float32x2_t vmax_val2 = vdup_n_f32(1.0f);
+
+        if (channels == 2) {
+            for (i = 0; i < frame_num; i++) {
+                next_gain = last_gain + diff_gain * p_fade_curve[i];
+                float32x2_t vgain = vdup_n_f32(next_gain);
+
+                float32x2_t vdata = vld1_f32(input_float + i * 2);
+                float32x2_t vres = vmul_f32(vdata, vgain);
+                vres = vmax_f32(vres, vmin_val2);
+                vres = vmin_f32(vres, vmax_val2);
+                vst1_f32(input_float + i * 2, vres);
+            }
+        } else if (channels == 1) {
+            int limit = frame_num & ~3;
+            float32x4_t vlast = vdupq_n_f32(last_gain);
+
+            for (i = 0; i < limit; i += 4) {
+                float32x4_t vcurve = vld1q_f32(p_fade_curve + i);
+                float32x4_t vgain = vmlaq_n_f32(vlast, vcurve, diff_gain);
+                float32x4_t vdata = vld1q_f32(input_float + i);
+                float32x4_t vres = vmulq_f32(vdata, vgain);
+
+                vres = vmaxq_f32(vres, vmin_val);
+                vres = vminq_f32(vres, vmax_val);
+                vst1q_f32(input_float + i, vres);
+            }
+            for (; i < frame_num; i++) {
+                next_gain = last_gain + diff_gain * p_fade_curve[i];
+                input_float[i] = clamp_float(next_gain * input_float[i]);
+            }
+        } else {
+            for (i = 0; i < frame_num; i++) {
+                next_gain = last_gain + diff_gain * p_fade_curve[i];
+                float32x4_t vgain = vdupq_n_f32(next_gain);
+
+                int ch_limit = channels & ~3;
+                float *p_in = input_float + i * channels;
+
+                for (j = 0; j < ch_limit; j += 4) {
+                    float32x4_t vdata = vld1q_f32(p_in + j);
+                    float32x4_t vres = vmulq_f32(vdata, vgain);
+                    vres = vmaxq_f32(vres, vmin_val);
+                    vres = vminq_f32(vres, vmax_val);
+                    vst1q_f32(p_in + j, vres);
+                }
+                for (; j < channels; j++) {
+                    p_in[j] = clamp_float(next_gain * p_in[j]);
+                }
+            }
+        }
+    }
+}
+#endif
+
+static void limiter_apply_gain_fade(aml_audio_limiter_st *lim,
+        float last_gain, float curr_gain, void *buf, int frame_num, int channels, int format)
+{
+    float diff_gain = 0.0f;
+    float *p_fade_curve = NULL;
+    int debug_value = get_debug_value(AML_DEBUG_AUDIOHAL_LIMITER);
+
+    if (buf == NULL || channels == 0 || frame_num == 0) {
+        return;
+    }
+    p_fade_curve = get_curver_data(lim, LimEase_InOutQuad, frame_num);
+    if (p_fade_curve == NULL) {
+        ALOGE("%s p_fade_curve is NULL", __func__);
+        return;
+    }
+
+    if (!is_float_equal(last_gain, curr_gain)) {
+        diff_gain = curr_gain - last_gain;
+    } else {
+        if (is_float_equal(curr_gain, 1.0f)) {
+            goto exit;
+        }
+    }
+
+#ifndef AML_AUDIO_ARM_NEON
+    if (is_float_equal(diff_gain, 0.0f)) {
+        limiter_apply_fixed_gain(buf, last_gain, frame_num * channels, format);
+    } else {
+        limiter_apply_diff_gain(buf, last_gain, diff_gain, p_fade_curve, frame_num, channels, format);
+    }
+#else
+    if (is_float_equal(diff_gain, 0.0f)) {
+        limiter_apply_fixed_gain_neon(buf, last_gain, frame_num * channels, format);
+    } else {
+        limiter_apply_diff_gain_neon(buf, last_gain, diff_gain, p_fade_curve, frame_num, channels, format);
+    }
+#endif
 
 exit:
     if (debug_value) {
