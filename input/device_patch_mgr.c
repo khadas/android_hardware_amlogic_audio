@@ -1680,11 +1680,25 @@ void set_game_mode_param(struct aml_audio_device *adev, struct aml_audio_patch *
     if (flag) {
         patch_manager->game_mode_param.is_mixer_inited = patch->game_mode_param.is_mixer_inited;
         patch_manager->game_mode_param.s32PostMixPortId = patch->game_mode_param.s32PostMixPortId;
+        patch_manager->game_mode_param.stream_ch = patch->game_mode_param.stream_ch;
         if (patch->game_mode_param.pcm)
             patch_manager->game_mode_param.pcm = patch->game_mode_param.pcm;
+        if (patch->game_mode_param.stream_ch > 2) {
+            memcpy(&patch_manager->game_mode_param.multi_ch_param, &patch->game_mode_param.multi_ch_param, sizeof(struct multi_ch_pcm_param));
+            patch_manager->game_mode_param.input_buffer = patch->game_mode_param.input_buffer;
+            patch_manager->game_mode_param.input_buffer_size = patch->game_mode_param.input_buffer_size;
+        }
     } else {
         patch_manager->game_mode_param.s32PostMixPortId = patch->game_mode_param.s32PostMixPortId;
         patch_manager->game_mode_param.pcm = NULL;
+        if (patch->game_mode_param.input_buffer) {
+            aml_audio_free(patch->game_mode_param.input_buffer);
+            patch->game_mode_param.input_buffer = NULL;
+            patch_manager->game_mode_param.input_buffer = NULL;
+            patch->game_mode_param.input_buffer_size = 0;
+            patch_manager->game_mode_param.input_buffer_size = 0;
+        }
+        patch_manager->game_mode_param.multi_ch_param.stream_ch_cnt = 0;
     }
     patch_manager->game_mode_param.none_pcm_stream = patch->game_mode_param.none_pcm_stream;
 }

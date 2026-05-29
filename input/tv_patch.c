@@ -88,7 +88,7 @@ void audio_digital_input_format_check(struct aml_audio_patch *patch)
             aml_out->digital_input_fmt_change = true;
             patch->mode_reconfig_flag = true;
             aml_out->hal_internal_format = cur_aformat;
-            aml_out->hal_channel_mask = audio_parse_get_audio_channel_mask (patch->audio_parse_para);
+            aml_out->hal_channel_mask = audio_parse_get_audio_out_channel_mask(patch->audio_parse_para);
             ALOGI ("%s hal_channel_mask %#x, mode_reconfig_flag %d\n", __FUNCTION__, aml_out->hal_channel_mask, patch->mode_reconfig_flag);
             /* reset audio patch ringbuffer */
             ring_buffer_reset(&patch->aml_ringbuffer);
@@ -113,6 +113,7 @@ static bool reconfig_stream_param(struct aml_stream_in *stream_in, struct aml_au
     int ring_buffer_size;
     ring_buffer_t *ringbuffer = NULL;
     int read_bytes = 0, ret = 0;
+    int channel_count = audio_channel_count_from_in_mask(stream_in->hal_channel_mask);
 
     if (patch) {
         ring_buffer_size = patch->ringbuffer_size;
@@ -120,7 +121,7 @@ static bool reconfig_stream_param(struct aml_stream_in *stream_in, struct aml_au
         ringbuffer = & (patch->aml_ringbuffer);
     }
 
-    patch->in_buf_size = read_bytes = stream_in->config.period_size * audio_stream_in_frame_size(&stream_in->stream);
+    read_bytes = stream_in->config.period_size * audio_stream_in_frame_size(&stream_in->stream);
     ret = aml_audio_check_and_realloc((void **)&patch->in_buf, &patch->in_buf_size, read_bytes);
     R_CHECK_RET(ret, "alloc patch->in_buf size:%d fail", read_bytes);
 
@@ -142,6 +143,14 @@ static bool reconfig_stream_param(struct aml_stream_in *stream_in, struct aml_au
                 stream_in->tv_param.is_HBR_stream = true;
                 patch->param_config.change_to_HBR = false;
             }
+        } else if (audio_is_linear_pcm(stream_in->hal_format) && channel_count > 2) {
+            //do 8 times in_buf_size for ringbuffer_size, this is for multi ch pcm.
+            period_size = DEFAULT_CAPTURE_PERIOD_SIZE;
+            //ring_buffer_size = patch->in_buf_size * 8;
+            buf_size = patch->in_buf_size * 8;
+            channel = audio_parse_get_audio_in_channel_count(patch->audio_parse_para);
+            patch->chann_allocation = audio_parse_get_audio_channel_allocation(patch->audio_parse_para);
+            AM_LOGI(" channel_count:%d, update ring_buffer_size to %d", channel_count, buf_size);
         } else {
             period_size = DEFAULT_CAPTURE_PERIOD_SIZE;
             // reset to original one
@@ -324,7 +333,7 @@ int teardown_input_format_change(struct aml_audio_patch *patch, struct audio_str
 
     if (audio_is_linear_pcm(patch->aformat)) {
         stream_config.sample_rate = patch->in_sample_rate;
-        stream_config.channel_mask = patch->in_chanmask;
+        stream_config.channel_mask = audio_parse_get_audio_in_channel_mask(patch->audio_parse_para);
         stream_config.format = patch->aformat;
         AM_LOGI("old_format:%x new_format:%x chmask %#x samplerat %d for PCM", old_aml_in->hal_format,
                 stream_config.format, stream_config.channel_mask, stream_config.sample_rate);
@@ -332,7 +341,7 @@ int teardown_input_format_change(struct aml_audio_patch *patch, struct audio_str
         stream_config.sample_rate = patch->in_sample_rate;
         stream_config.channel_mask = patch->in_chanmask;
         stream_config.format = AUDIO_FORMAT_PCM_16_BIT;
-        AM_LOGI("old_format:%x new_format:%x for RAW", old_aml_in->hal_format, stream_config.format);
+        AM_LOGI("old_format:%x new_format:%x channel_mask:0x%x for RAW", old_aml_in->hal_format, stream_config.format, stream_config.channel_mask);
     }
 
     if (patch->input_src == AUDIO_DEVICE_IN_HDMI) {
@@ -397,7 +406,16 @@ int teardown_input_format_change(struct aml_audio_patch *patch, struct audio_str
     new_aml_in = (struct aml_stream_in *)stream_in;
 
     reconfig_stream_param(new_aml_in, patch);
+    if (is_game_mode(aml_dev, patch) && audio_is_linear_pcm(new_aml_in->hal_format) && (new_aml_in->config.channels > 2)) {
+        struct low_latency_param *game_mode_param = get_game_mode_param(aml_dev);
 
+        pthread_mutex_lock(&game_mode_param->game_mode_mutex);
+        patch->game_mode_param.none_pcm_stream = true;
+        update_game_mode_stream_info(aml_dev, patch);
+        patch->switch_to_multi_ch_pcm = true;
+        pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
+        AM_LOGI("%s: Change to multi-channel pcm", __func__);
+    }
     *new_stream = stream_in;
     return 0;
 }
@@ -431,6 +449,7 @@ void *audio_patch_input_threadloop(void *data)
     patch->game_mode_param.s32PostMixPortId = -1;
     patch->game_mode_param.use_hw_mixer = false;
     patch->param_config.pcpd_fmt_hw = 0;
+    patch->switch_to_multi_ch_pcm = false;
 
     ALOGI("++%s", __FUNCTION__);
 
@@ -462,6 +481,7 @@ void *audio_patch_input_threadloop(void *data)
         return (void *)0;
     }
     in->tv_param.patch = patch;
+    AM_LOGI(" calloc in_buf:%p  size:%zu  period_size:%u, framesize:%zu", patch->in_buf, patch->in_buf_size, in->config.period_size, audio_stream_in_frame_size(&in->stream));
 
     prctl(PR_SET_NAME, (unsigned long)"audio_input_patch");
     aml_set_thread_sched_priority("audio_input_patch", patch->audio_input_threadID, AUDIO_FIFO_THREAD_DEFAULT_PRIORITY - 2);
@@ -582,9 +602,17 @@ void *audio_patch_input_threadloop(void *data)
             ring_buffer_clear(ringbuffer);
         } else {
             if (is_same_patch_src(aml_dev, SRC_HDMIIN) && in->tv_param.audio_packet_type == AUDIO_PACKET_AUDS && in->config.channels != 2) {
+                if (is_tv_mute(aml_dev)) {
+                    clear_buffer_for_avsync();
+                    enable_tv_mute(aml_dev, false);
+                }
                 /* we now don't downmix multich pcm of input */
-                input_stream_channels_adjust(&in->stream, patch, read_bytes, false);
-            } else if ((in->device & AUDIO_DEVICE_IN_HDMI_ARC) && (patch->arc_layout_b || in->config.channels > 2)) {
+                if (is_game_mode(aml_dev, patch)) {
+                    usleep(LOW_LATENCY_CAPTURE_PERIOD_SIZE / 48 * 1000);
+                } else {
+                    input_stream_channels_adjust(&in->stream, patch, read_bytes, false);
+                }
+            } else if (is_same_patch_src(aml_dev, SRC_ARCIN) && (patch->arc_layout_b || in->config.channels > 2)) {
                 input_stream_channels_adjust(&in->stream, patch, read_bytes, false);
                 buffer = input_stream_do_resample(&in->stream, patch->in_buf, &bytes_avail);
             }else {
@@ -648,9 +676,10 @@ void *audio_patch_input_threadloop(void *data)
             //    (ng_status == NG_MUTE) ? "mute" : "unmute", sample_size, bytes_avail/sample_size);
         }
 
-        ALOGV("++%s in read over read_bytes = %d, in_read returns = %d, threshold %d",
-              __FUNCTION__, read_bytes, bytes_avail, read_threshold);
-
+        if (aml_dev->debug_flag) {
+            ALOGI("++%s in read over read_bytes = %d, in_read returns = %d, threshold %d",
+                     __FUNCTION__, read_bytes, bytes_avail, read_threshold);
+        }
         if (bytes_avail > 0) {
             do {
                 if (patch->input_src == AUDIO_DEVICE_IN_HDMI)
@@ -680,6 +709,8 @@ void *audio_patch_input_threadloop(void *data)
                     retry = 0;
                     aml_audio_trace_int("input_thread_write2buf", bytes_avail);
                     ret = ring_buffer_write(ringbuffer, buffer, bytes_avail, UNCOVER_WRITE);
+                    if (is_game_mode(aml_dev, patch))
+                        ring_buffer_clear(ringbuffer);
                     if (ret != bytes_avail) {
                         ALOGE("%s(), write buffer fails!", __func__);
                     } else {
@@ -769,15 +800,15 @@ int teardown_output_format_change(struct aml_audio_patch *patch, struct audio_st
 
     if (audio_is_linear_pcm(patch->aformat)) {
         stream_config.sample_rate = patch->out_sample_rate;
-        stream_config.channel_mask = patch->out_chanmask;
+        stream_config.channel_mask = audio_parse_get_audio_out_channel_mask(patch->audio_parse_para);
         stream_config.format = patch->aformat;
-        AM_LOGI("old_format:%x new_format:%x for PCM", old_aml_out->hal_format, stream_config.format);
+        AM_LOGI("old_format:%x new_format:%x chmask: %#xfor PCM", old_aml_out->hal_format, stream_config.format, stream_config.channel_mask);
     } else {
         audio_format_t new_aformat = patch->aformat;
         stream_config.sample_rate = patch->out_sample_rate;
         stream_config.channel_mask = patch->out_chanmask;
         stream_config.format = new_aformat;
-        stream_config.channel_mask = audio_parse_get_audio_channel_mask (patch->audio_parse_para);
+        stream_config.channel_mask = audio_parse_get_audio_out_channel_mask(patch->audio_parse_para);
         AM_LOGI("old_format:%x new_format:%x for RAW", old_aml_out->hal_format, stream_config.format);
     }
 

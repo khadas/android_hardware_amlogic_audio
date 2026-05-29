@@ -90,6 +90,13 @@ struct tv_param_config
     hdmiin_audio_packet_t audio_packet_type_tmp;
 };
 
+struct multi_ch_pcm_param
+{
+    int stream_ch_cnt;
+    enum pcm_format format;
+    audio_channel_mask_t ch_mask;
+};
+
 struct low_latency_param
 {
     int s32PostMixPortId;
@@ -99,9 +106,13 @@ struct low_latency_param
     int hdmi_in_samplerate;
     bool need_mute;
     int mute_count;
+    int stream_ch;
+    struct multi_ch_pcm_param multi_ch_param;
     pthread_mutex_t game_mode_mutex;
     void *stPostMixer;
     struct pcm *pcm;
+    void *input_buffer;
+    size_t input_buffer_size;
 };
 
 struct aml_audio_patch
@@ -141,7 +152,7 @@ struct aml_audio_patch
     bool arc_layout_b;
     bool last_layout_b;
     int channel_count;
-    int ca;
+    int chann_allocation;//Channel Allocation
     enum earc_audio_type earcin_audio_type;
     bool cs_mute;
     bool need_reconfig_mediasync;
@@ -197,6 +208,7 @@ struct aml_audio_patch
     /* And this data hasn't been sent to the ringbuffer yet. It has been saved in the temp buffer.*/
     int data_read_from_alsa;
     struct low_latency_param game_mode_param;
+    bool switch_to_multi_ch_pcm;
 };
 
 void create_tvin_buffer(struct aml_audio_patch *patch);

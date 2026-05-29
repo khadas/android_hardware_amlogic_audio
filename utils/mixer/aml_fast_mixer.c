@@ -1301,8 +1301,8 @@ static int _mixer_inport_read(aml_fast_mixer_st *mixer, int port_id, int req_fra
         input_port->state = AML_FAST_MIXER_INPORT_PAUSING_FADE;
         config_fade_out = true;
     } else if (input_port->state == AML_FAST_MIXER_INPORT_PAUSING_FADE) {
-        if ((input_port->fade_ease == NULL)
-            || (input_port->fade_ease && !input_port->fade_ease->do_easing)) {
+        if ((input_port && input_port->fade_ease == NULL)
+            || (input_port && input_port->fade_ease && !input_port->fade_ease->do_easing)) {
             input_port->state = AML_FAST_MIXER_INPORT_PAUSED;
         }
     } else if (input_port->state == AML_FAST_MIXER_INPORT_RESUMING) {
@@ -1455,7 +1455,7 @@ static int _mixer_inport_process(aml_fast_mixer_st *p_mixer, int port_id, int re
     mix_buffer = &input_port->buffer;
 
     if (input_port->data_valid == false) {
-        ALOGV("%s data_valid is false", __func__);
+        ALOGI("%s data_valid is false", __func__);
         return 0;
     }
     if (input_port->data_frames < req_frames) {

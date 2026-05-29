@@ -30,6 +30,8 @@
 #include "audio_hw_utils.h"
 #include "alsa_device_parser.h"
 #include "tv_patch_ctrl.h"
+#include "channel_map.h"
+
 
 #define AML_DCA_SW_CORE_16M             0x7ffe8001  ///< dts-cd 16bit 1024 framesize
 #define AML_DCA_SW_CORE_14M             0x1fffe800  ///< dts-cd 14bit 1024 or 512 framesize
@@ -613,7 +615,7 @@ int audio_raw_data_parse(audio_type_parse_t *status, void *buffer, size_t bytes)
     audio_type_parse_t *audio_type_status = status;
 
     audio_type_status->cur_audio_type = audio_type_parse(audio_type_status, buffer, bytes, &(audio_type_status->package_size),
-                                                &(audio_type_status->audio_ch_mask));
+                                                &(audio_type_status->out_ch_mask));
     if (audio_type_status->audio_type == audio_type_status->cur_audio_type) {
         audio_type_status->read_bytes = 0;
         return audio_type_status->audio_type;
@@ -968,6 +970,8 @@ static void* audio_type_parse_threadloop(void *data)
     unsigned int read_frames = 0;
     int cur_data_type = -1;
     bool is_pcm_signal = false;
+    int cur_ch_count = -1;
+    int channel_allocation = -1;
 
     /* check whether pcpd monitor module is enable */
     int chip_with_pcpd_monitor = aml_mixer_ctrl_get_int(audio_type_status->mixer_handle, AML_MIXER_ID_AUDIO_PCPD_MONITOR_ENABLE);
@@ -1007,19 +1011,40 @@ static void* audio_type_parse_threadloop(void *data)
 
     while (audio_type_status->running_flag) {
         bool bypass_hw_resample = false;
-
         check_anti_drift_function(audio_type_status);
-
-        if (audio_type_status->input_dev == AUDIO_DEVICE_IN_HDMI) {
+        switch (audio_type_status->input_dev) {
+        case AUDIO_DEVICE_IN_HDMI:
             cur_audio_packet = get_hdmiin_audio_packet(audio_type_status->mixer_handle);
             cur_samplerate = get_hdmiin_samplerate(audio_type_status->mixer_handle);
             audio_type_status->audio_samplerate = audio_transfer_samplerate(cur_samplerate);
             cur_data_type = aml_mixer_ctrl_get_int(audio_type_status->mixer_handle, AML_MIXER_ID_HDMIIN_NONAUDIO);
             is_pcm_signal = (audio_type_status->audio_type == LPCM && cur_data_type == DATA_PCM);
-        } else if (audio_type_status->input_dev == AUDIO_DEVICE_IN_SPDIF) {
-            cur_samplerate = get_spdifin_samplerate(audio_type_status->mixer_handle);
-            is_pcm_signal = audio_type_status->audio_type == LPCM;
-        } else if (audio_type_status->input_dev == AUDIO_DEVICE_IN_HDMI_ARC) {
+            cur_ch_count = get_hdmiin_channel(audio_type_status->mixer_handle);
+            channel_allocation = get_hdmiin_channel_allocation(audio_type_status->mixer_handle);
+            if (is_pcm_signal && (audio_type_status->chann_allocation != channel_allocation && channel_allocation >= 0)) {
+                AM_LOGI(" hdmiin channel allocation change from %d to %d", audio_type_status->chann_allocation, channel_allocation);
+                audio_type_status->chann_allocation = channel_allocation;
+
+                if (cur_ch_count != audio_type_status->in_channel_count || cur_ch_count > 2) {
+                    audio_type_status->in_ch_mask = ca_to_android_channel_in_mask(channel_allocation);
+                    audio_type_status->out_ch_mask = ca_to_android_channel_out_mask(channel_allocation);
+                } else {
+                    audio_type_status->in_ch_mask = AUDIO_CHANNEL_IN_STEREO;
+                    audio_type_status->out_ch_mask = AUDIO_CHANNEL_OUT_STEREO;
+                }
+
+                audio_type_status->in_channel_count = cur_ch_count;
+                audio_type_status->fmt_change = true;
+                AM_LOGI(" audio_type_status->audio_type:%d cur_data_type:%d audio_samplerate:%d in_ch_mask:0x%x out_ch_mask:0x%x channel_count:%d  channel_allocation:%d (Hex:0x%x)",
+                    audio_type_status->audio_type, cur_data_type, audio_type_status->audio_samplerate, audio_type_status->in_ch_mask,  audio_type_status->out_ch_mask, cur_ch_count, channel_allocation, channel_allocation);
+            } else if (channel_allocation < 0) {
+                audio_type_status->in_ch_mask = AUDIO_CHANNEL_IN_STEREO;
+                audio_type_status->out_ch_mask = AUDIO_CHANNEL_OUT_STEREO;
+                audio_type_status->in_channel_count = 2;
+                audio_type_status->chann_allocation = channel_allocation;
+            }
+            break;
+        case AUDIO_DEVICE_IN_HDMI_ARC:
             cur_samplerate = get_eArcIn_samplerate(audio_type_status->mixer_handle);
             audio_type_status->audio_samplerate = audio_transfer_samplerate(cur_samplerate);
             type = earc_coding_type_to_codec(eArcIn_coding_type_detection(audio_type_status->mixer_handle));
@@ -1028,6 +1053,16 @@ static void* audio_type_parse_threadloop(void *data)
             if (type == MULTICH_LPCM && !audio_type_status->earcrx_hw_resample)
                 bypass_hw_resample = true;
 
+            if (type == MULTICH_LPCM) {
+                channel_allocation = get_arcin_ca(audio_type_status->mixer_handle);
+                if (audio_type_status->chann_allocation != channel_allocation) {
+                    AM_LOGI("earc ca change from %d to %d", audio_type_status->chann_allocation, channel_allocation);
+                    audio_type_status->chann_allocation = channel_allocation;
+                    audio_type_status->in_ch_mask = ca_to_android_channel_in_mask(channel_allocation);
+                    audio_type_status->out_ch_mask = ca_to_android_channel_out_mask(channel_allocation);
+                    audio_type_status->fmt_change = true;
+                }
+            }
             //valid value of bit depth are 16/20/24.
             if (bit_depth > 0 && audio_type_status->audio_bit_depth != bit_depth) {
                 AM_LOGI("audio_bit_depth change from %d to %d", audio_type_status->audio_bit_depth, bit_depth);
@@ -1038,7 +1073,16 @@ static void* audio_type_parse_threadloop(void *data)
                 is_pcm_signal = false;
             else
                 is_pcm_signal = (audio_type_status->audio_type == LPCM) || (audio_type_status->audio_type == MULTICH_LPCM);
-        }
+            break;
+        case AUDIO_DEVICE_IN_SPDIF:
+            cur_samplerate = get_spdifin_samplerate(audio_type_status->mixer_handle);
+            is_pcm_signal = audio_type_status->audio_type == LPCM;
+            break;
+        default:
+            AM_LOGW(" invalid input_dev:0x%x", audio_type_status->input_dev);
+            break;
+        };
+
         AM_LOGV(" input_dev:0x%x cur_samplerate:%d, type:%d, bit_depth:%d",
             audio_type_status->input_dev, audio_type_status->audio_samplerate, type, bit_depth);
 
@@ -1137,14 +1181,14 @@ static void* audio_type_parse_threadloop(void *data)
                        if (pos_sync_word >= 0) {
                            audio_type_parse(audio_type_status, audio_type_status->parse_buffer,
                                                read_bytes, &(audio_type_status->package_size),
-                                               &(audio_type_status->audio_ch_mask));
+                                               &(audio_type_status->out_ch_mask));
                        }
                    }
                } else if (audio_type_status->cur_audio_type == LPCM) {
                    if (ret >= 0) {
                        audio_type_status->cur_audio_type = audio_type_parse(audio_type_status, audio_type_status->parse_buffer,
                                                            read_bytes, &(audio_type_status->package_size),
-                                                           &(audio_type_status->audio_ch_mask));
+                                                           &(audio_type_status->out_ch_mask));
                        //ALOGD("cur_audio_type=%d\n", audio_type_status->cur_audio_type);
                        memcpy(audio_type_status->parse_buffer, audio_type_status->parse_buffer + read_bytes, 3);
                        update_audio_type(audio_type_status, read_bytes, cur_samplerate);
@@ -1161,7 +1205,7 @@ static void* audio_type_parse_threadloop(void *data)
                if (ret >= 0) {
                    audio_type_status->cur_audio_type = audio_type_parse(audio_type_status, audio_type_status->parse_buffer,
                                                     read_bytes, &(audio_type_status->package_size),
-                                                    &(audio_type_status->audio_ch_mask));
+                                                    &(audio_type_status->out_ch_mask));
                    //ALOGD("cur_audio_type=%d\n", audio_type_status->cur_audio_type);
                    memcpy(audio_type_status->parse_buffer, audio_type_status->parse_buffer + read_bytes, 3);
                    update_audio_type(audio_type_status, read_bytes, cur_samplerate);
@@ -1255,9 +1299,11 @@ int create_pthread_for_audio_type_parse(
     audio_type_status->running_flag = 1;
     audio_type_status->audio_type = LPCM;
     audio_type_status->audio_bit_depth = 16;//default bit depth
-    audio_type_status->audio_ch_mask = AUDIO_CHANNEL_OUT_STEREO;
+    audio_type_status->in_ch_mask = AUDIO_CHANNEL_IN_STEREO;
+    audio_type_status->out_ch_mask = AUDIO_CHANNEL_OUT_STEREO;
     audio_type_status->mixer_handle = mixer;
     audio_type_status->input_dev = input_dev;
+    audio_type_status->chann_allocation = -1;//invalid value
 
     pthread_attr_init(&attr);
     pthread_attr_setschedpolicy(&attr, SCHED_RR);
@@ -1391,13 +1437,40 @@ audio_format_t audio_parse_get_audio_type(audio_type_parse_t *status)
     return audio_type_convert_to_android_audio_format_t(status->audio_type);
 }
 
-audio_channel_mask_t audio_parse_get_audio_channel_mask(audio_type_parse_t *status)
+audio_channel_mask_t audio_parse_get_audio_out_channel_mask(audio_type_parse_t *status)
 {
     if (!status) {
         ALOGV("%s, NULL pointer\n", __FUNCTION__);
         return AUDIO_CHANNEL_OUT_STEREO;
     }
-    return status->audio_ch_mask;
+    return status->out_ch_mask;
+}
+
+audio_channel_mask_t audio_parse_get_audio_in_channel_mask(audio_type_parse_t *status)
+{
+    if (!status) {
+        ALOGV("%s, NULL pointer\n", __FUNCTION__);
+        return AUDIO_CHANNEL_IN_STEREO;
+    }
+    return status->in_ch_mask;
+}
+
+int audio_parse_get_audio_in_channel_count(audio_type_parse_t *status)
+{
+    if (!status) {
+        ALOGV("%s, NULL pointer\n", __FUNCTION__);
+        return 2;//default is stereo
+    }
+    return status->in_channel_count;
+}
+
+int audio_parse_get_audio_channel_allocation(audio_type_parse_t *status)
+{
+    if (!status) {
+        ALOGV("%s, NULL pointer\n", __FUNCTION__);
+        return -1;
+    }
+    return status->chann_allocation;
 }
 
 hdmiin_audio_packet_t audio_parse_get_audio_packet_type(audio_type_parse_t *status)

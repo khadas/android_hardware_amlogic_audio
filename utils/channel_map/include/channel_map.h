@@ -17,7 +17,6 @@
 #ifndef __CHANNEL_MAP_H__
 #define __CHANNEL_MAP_H__
 
-
 __BEGIN_DECLS
 // 2 channel:   AUDIO_CHANNEL_OUT_STEREO 0x3                     OUT_FRONT_LEFT | OUT_FRONT_RIGHT
 // 3 channels:
@@ -195,6 +194,14 @@ void remap_array_initialization(int *src_ary, int src_ch, int *sink_ary, int sin
  *  \param cfg_num     Copy strategy array number.
  */
 void get_sdx_copy_array_by_cfg(const enum SD_CP_CFG *cp_cfg_ary, int cfg_num, int8_t *cp_ary);
+
+
+void init_channel_allocations(void);
+uint32_t ca_to_android_channel_in_mask(int ca);
+uint32_t ca_to_android_channel_out_mask(int ca);
+
+void channel_map_process(void *dst, uint32_t dst_mask,
+          const void *src, uint32_t src_mask, size_t sample_size, size_t count);
 
 __END_DECLS
 #endif /* __CHANNEL_MAP_H__ */

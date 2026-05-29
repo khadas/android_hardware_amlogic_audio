@@ -131,7 +131,9 @@ typedef struct audio_type_parse {
     int audio_type;
     int cur_audio_type;
 
-    audio_channel_mask_t audio_ch_mask;
+    int in_channel_count;
+    audio_channel_mask_t in_ch_mask;
+    audio_channel_mask_t out_ch_mask;
 
     int read_bytes;
     int package_size;
@@ -145,6 +147,7 @@ typedef struct audio_type_parse {
     bool earc_mute;
     bool earcrx_hw_resample;
     int audio_bit_depth;
+    int chann_allocation;//channel allocation from rx
 
     enum locker_input_type locker_type;
     bool locker_reset;
@@ -183,7 +186,11 @@ audio_format_t audio_parse_get_audio_type(audio_type_parse_t *status);
 /*
  *@brief get current audio channel mask from audio parser thread
  */
-audio_channel_mask_t audio_parse_get_audio_channel_mask(audio_type_parse_t *status);
+audio_channel_mask_t audio_parse_get_audio_in_channel_mask(audio_type_parse_t *status);
+audio_channel_mask_t audio_parse_get_audio_out_channel_mask(audio_type_parse_t *status);
+int audio_parse_get_audio_in_channel_count(audio_type_parse_t *status);
+int audio_parse_get_audio_channel_allocation(audio_type_parse_t *status);
+
 /*
  *@brief get current audio packet type from audio parser thread
  */

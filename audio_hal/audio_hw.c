@@ -459,7 +459,7 @@ static int check_input_parameters(uint32_t sample_rate, audio_format_t format, i
         return 0;
     }
 
-    if (devices & AUDIO_DEVICE_IN_HDMI_ARC)
+    if ((devices & AUDIO_DEVICE_IN_HDMI_ARC) || (devices & AUDIO_DEVICE_IN_HDMI))
         return 0;
 
     /* config should be fixed when do not support/use pdm for builtinmic */
@@ -506,9 +506,7 @@ static int check_input_parameters(uint32_t sample_rate, audio_format_t format, i
 
     if ((devices & AUDIO_DEVICE_IN_LINE) ||
         (devices & AUDIO_DEVICE_IN_SPDIF) ||
-        (devices & AUDIO_DEVICE_IN_TV_TUNER) ||
-        (devices & AUDIO_DEVICE_IN_HDMI) ||
-        (devices & AUDIO_DEVICE_IN_HDMI_ARC)) {
+        (devices & AUDIO_DEVICE_IN_TV_TUNER)) {
         if (channel_count == 2 &&
             sample_rate == 48000) {
             ALOGD("%s: audio patch input device %x", __FUNCTION__, devices);
@@ -2232,6 +2230,7 @@ static unsigned int select_port_by_device(struct aml_stream_in *in)
             if (get_hdmiin_audio_mode(&adev->alsa_mixer) == HDMIIN_MODE_I2S) {
                 inport = PORT_I2S4HDMIRX;
             }
+            AM_LOGI(" get_hdmiin_audio_mode:%d  inport:%u",  get_hdmiin_audio_mode(&adev->alsa_mixer), inport);
         } else if ((is_earc_descrpt()) &&
                    (in_device & AUDIO_DEVICE_IN_HDMI_ARC)) {
             inport = PORT_EARC;
@@ -2342,9 +2341,9 @@ int start_input_stream(struct aml_stream_in *in)
 
     AM_LOGD("io %d: in:%p open alsa_card(%d %d) alsa_device(%d), in_device:%#x", in->io_handle,
           in, card, port, alsa_device, adev->in_device);
-    AM_LOGD("device:%s(%#x) format=%d channels=%d period_size=%d rate=%d requested_rate=%d mode= %d",
+    AM_LOGD("device:%s(%#x) format=%d channels=%d period_size=%d period_count:%u rate=%d requested_rate=%d mode= %d",
         audioDevType2Str(in->device | AUDIO_DEVICE_BIT_IN), (in->device | AUDIO_DEVICE_BIT_IN), in->config.format,
-        in->config.channels, in->config.period_size, in->config.rate, in->requested_rate, adev->mode);
+        in->config.channels, in->config.period_size, in->config.period_count, in->config.rate, in->requested_rate, adev->mode);
 #ifdef LOWPOWER_DSP_FFV
     if (in->device & AUDIO_DEVICE_IN_BUILTIN_MIC) {
         ret = sound_trigger_open(in, port, card);
@@ -5774,7 +5773,7 @@ int adev_open_input_stream(struct audio_hw_device *dev,
 
     AM_LOGI("io:%d dev:%s(%#x) src:%s(%d) addr:%s", handle,
         audioDevType2Str(devices), devices, audioSourceType2Str(source), source, address);
-    AM_LOGI("ch:%#x rate:%d format:%s(%#x) flags:%#x", config->channel_mask, config->sample_rate,
+    AM_LOGI("ch:%#x, channel_count:%d  rate:%d format:%s(%#x) flags:%#x", config->channel_mask, channel_count, config->sample_rate,
         audioFormat2Str(config->format), config->format, flags);
 
     if ((ret = check_input_parameters(config->sample_rate, config->format, channel_count, devices)) != 0) {
@@ -5857,7 +5856,7 @@ int adev_open_input_stream(struct audio_hw_device *dev,
         // but the macro name can be confusing, so I'd like to set this value to
         // AUDIO_CHANNEL_IN_FRONT(16u) instead of AUDIO_CHANNEL_OUT_BACK_LEFT.
         config->channel_mask = AUDIO_CHANNEL_IN_FRONT;
-    else
+    else if (channel_count == 2)
         config->channel_mask = AUDIO_CHANNEL_IN_STEREO;
 
     {
@@ -5982,8 +5981,8 @@ int adev_open_input_stream(struct audio_hw_device *dev,
         ALOGI("%s(): aml TV input stream(%p) ", __func__, in);
         in->is_tv_src_stream = true;
     }
-    AM_LOGI("result profile ch:%#x rate:%d format:%s(%#x)", config->channel_mask, config->sample_rate,
-        audioFormat2Str(config->format), config->format);
+    AM_LOGI("result profile ch:%#x rate:%d format:%s(%#x), hal mask: %#x", config->channel_mask, config->sample_rate,
+        audioFormat2Str(config->format), config->format, in->hal_channel_mask );
     AM_LOGI("io %d: in:%p exit ------", handle, in);
     return 0;
 err:
@@ -7079,6 +7078,11 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
             int threshold_16bit = 400;
             aml_avsync_sampler_in_parse_tone(aml_out, audioBuffer, threshold_16bit, __func__);
         }
+    }
+
+    if (aml_out->is_tv_src_stream && is_same_patch_src(adev, SRC_HDMIIN) &&
+        audio_is_linear_pcm(aml_out->hal_format) && (aml_out->hal_ch == 6 || aml_out->hal_ch == 8)) {
+        channel_layout_swap_center_lfe(audioBuffer->pData, audioBuffer->size, audioBuffer->bufFormat.channelCount, audioBuffer->bufFormat.format);
     }
 
     if (eDolbyMS12Lib == adev->dolby_lib_type && !is_dts_format(aml_out->hal_internal_format)  && !is_mpegh_format(aml_out->hal_internal_format)) {
@@ -9157,6 +9161,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     char buf[PROPERTY_VALUE_MAX] = {0};
     int disable_continuous = 1;
     bool earctx_mode = true;
+    init_channel_allocations();
 
 #ifdef AUDIOHAL_ENABLE_AIDL
     AM_LOGD("define AUDIOHAL_ENABLE_AIDL");

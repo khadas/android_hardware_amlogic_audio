@@ -64,6 +64,7 @@ include $(BUILD_PREBUILT)
     endif  #end TARGET_BUILD_TYPE_SOUNDBAR
 
     LOCAL_MODULE_RELATIVE_PATH := hw
+
     LOCAL_SRC_FILES := \
         audio_hw.c \
         audio_hw_resource_mgr.c \

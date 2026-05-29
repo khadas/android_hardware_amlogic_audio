@@ -37,6 +37,13 @@ static inline short CLIP16(int r)
            r;
 }
 
+static inline int32_t CLIP32(int64_t r)
+{
+    return (r > INT32_MAX) ? INT32_MAX :
+           (r < INT32_MIN) ? INT32_MIN :
+           r;
+}
+
 /*input layout is L R C LFE Ls Rs*/
 static void downmix_6ch_to_2ch(void *in_buf, void *out_buf, int bytes, int audio_format) {
     int frames_num = 0;
@@ -49,6 +56,14 @@ static void downmix_6ch_to_2ch(void *in_buf, void *out_buf, int bytes, int audio
         for (i = 0; i < frames_num; i++) {
             dst[2*i]   = (int16_t)CLIP16((int)src[channel*i] * 0.5     + (int)src[channel*i + 2] * 0.25 + (int)src[channel*i + 3] * 0.25 + (int)src[channel*i + 4] * 0.25) ;
             dst[2*i+1] = (int16_t)CLIP16((int)src[channel*i + 1] * 0.5 + (int)src[channel*i + 2] * 0.25 + (int)src[channel*i + 3] * 0.25 + (int)src[channel*i + 5] * 0.25);
+        }
+    } else {
+        frames_num = bytes / (channel * 4);
+        int32_t *src = (int32_t *)in_buf;
+        int32_t *dst = (int32_t *)out_buf;
+        for (i = 0; i < frames_num; i++) {
+            dst[2*i]   = (int32_t)CLIP32((int64_t)src[channel*i] * 0.5     + (int64_t)src[channel*i + 2] * 0.25 + (int64_t)src[channel*i + 3] * 0.25 + (int64_t)src[channel*i + 4] * 0.25) ;
+            dst[2*i+1] = (int32_t)CLIP32((int64_t)src[channel*i + 1] * 0.5 + (int64_t)src[channel*i + 2] * 0.25 + (int64_t)src[channel*i + 3] * 0.25 + (int64_t)src[channel*i + 5] * 0.25);
         }
     }
     return;
@@ -74,6 +89,22 @@ static void downmix_8ch_to_2ch(void *in_buf, void *out_buf, int bytes, int audio
                        + (int)src[channel*i + 3] * 0.25
                        + (int)src[channel*i + 5] * 0.25
                        + (int)src[channel*i + 7] * 0.25);
+        }
+    } else {
+        frames_num = bytes / (channel * 4);
+        int32_t *src = (int32_t *)in_buf;
+        int32_t *dst = (int32_t *)out_buf;
+        for (i = 0; i < frames_num; i++) {
+            dst[2*i]   = (int32_t)CLIP32((int64_t)src[channel*i] * 0.5
+                       + (int64_t)src[channel*i + 2] * 0.25
+                       + (int64_t)src[channel*i + 3] * 0.25
+                       + (int64_t)src[channel*i + 4] * 0.25
+                       + (int64_t)src[channel*i + 6] * 0.25) ;
+            dst[2*i+1] = (int32_t)CLIP32((int64_t)src[channel*i + 1] * 0.5
+                       + (int64_t)src[channel*i + 2] * 0.25
+                       + (int64_t)src[channel*i + 3] * 0.25
+                       + (int64_t)src[channel*i + 5] * 0.25
+                       + (int64_t)src[channel*i + 7] * 0.25);
         }
     }
     return;

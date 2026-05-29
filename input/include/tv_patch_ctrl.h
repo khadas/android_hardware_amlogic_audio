@@ -69,6 +69,7 @@ int get_spdifin_samplerate(struct aml_mixer_handle *mixer_handle);
 eMixerHwResample get_eArcIn_samplerate(struct aml_mixer_handle *mixer_handle);
 int get_hdmiin_samplerate(struct aml_mixer_handle *mixer_handle);
 int get_hdmiin_channel(struct aml_mixer_handle *mixer_handle);
+int get_hdmiin_channel_allocation(struct aml_mixer_handle *mixer_handle);
 hdmiin_audio_packet_t get_hdmiin_audio_packet(struct aml_mixer_handle *mixer_handle);
 int set_resample_source(struct aml_mixer_handle *mixer_handle, enum ResampleSource source);
 int get_resample_source(struct aml_mixer_handle *mixer_handle);
@@ -79,6 +80,7 @@ bool is_hdmi_in_stable_hw(struct audio_stream_in *stream);
 bool is_spdif_in_stable_hw(struct audio_stream_in *stream, struct aml_audio_patch *patch);
 bool is_earc_in_status_change(struct audio_stream_in *stream, struct aml_audio_patch *patch);
 bool is_earcrx_stable(struct aml_mixer_handle *mixer_handle);
+int get_arcin_ca(struct aml_mixer_handle *mixer_handle);
 
 /*@brief check the hdmi rx audio format stability by SW parser */
 bool is_hdmi_in_stable_sw(struct audio_stream_in *stream, struct aml_audio_patch *patch);

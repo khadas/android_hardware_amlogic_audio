@@ -58,6 +58,7 @@
 #include "audio_hw_ms12_v2.h"
 #include "aml_fast_mixer.h"
 #include "aml_audio_device_manager.h"
+#include "channel_map.h"
 
 #define INVALID_TYPE                -1
 #define MINUS_3_DB_IN_FLOAT M_SQRT1_2 // -3dB = 0.70710678
@@ -101,6 +102,7 @@ int input_stream_channels_adjust(struct audio_stream_in *stream, struct aml_audi
     struct aml_audio_device *adev = in->dev;
     /* for earc layoutB which should discard 6 ch data for every 8ch */
     int norminal_channel_cnt = 0;
+    int frames = 0, frame_size = 0;
     int ret = -1;
 
     if (!in || !bytes)
@@ -111,12 +113,14 @@ int input_stream_channels_adjust(struct audio_stream_in *stream, struct aml_audi
     }
 
     int channel_count = audio_channel_count_from_in_mask(in->hal_channel_mask);
-
     if (!channel_count)
         return ret;
 
     norminal_channel_cnt = in->config.channels;
-    if (in->device & AUDIO_DEVICE_IN_HDMI_ARC) {
+    if (is_same_patch_src(adev, SRC_HDMIIN)) {
+        //hdmirx multi ch pcm is 4lane/8ch to read data.
+        norminal_channel_cnt = audio_parse_get_audio_in_channel_count(patch->audio_parse_para);
+    } else if (in->device & AUDIO_DEVICE_IN_HDMI_ARC) {
         if (patch->arc_layout_b) {
             norminal_channel_cnt = 8;
             in->tv_param.read_mul_factor = EAC3_MULTIPLIER;
@@ -126,6 +130,14 @@ int input_stream_channels_adjust(struct audio_stream_in *stream, struct aml_audi
             in->tv_param.read_mul_factor = EAC3_MULTIPLIER;
         }
     }
+
+    int chan_samp_sz = audio_bytes_per_sample(in->hal_format);
+    frame_size = chan_samp_sz * channel_count;
+    if (bytes % frame_size != 0) {
+        AM_LOGE("%s(), read size(%zu) isn't frames aligned", __func__, bytes);
+        return ret;
+    }
+    frames = bytes / frame_size;
 
     size_t read_bytes = norminal_channel_cnt * bytes / channel_count;
     if (!in->input_tmp_buffer || in->input_tmp_buffer_size < read_bytes) {
@@ -166,8 +178,19 @@ int input_stream_channels_adjust(struct audio_stream_in *stream, struct aml_audi
             memcpy_by_audio_format(patch->in_buf, AUDIO_FORMAT_PCM_32_BIT,
                 in->input_tmp_buffer, AUDIO_FORMAT_PCM_FLOAT, output_samples);
         } else {
-            adjust_channels(in->input_tmp_buffer, norminal_channel_cnt,
-                patch->in_buf, channel_count, 4, read_bytes);
+            /*extract valid slot data to in_buf, from 4lane/8ch original input_tmp_buffer data. */
+            audio_channel_mask_t dst_chmask = audio_channel_mask_get_bits(in->hal_channel_mask);
+            audio_channel_mask_t src_chmask = 0xff;//4 lane/8 slots of tdm in device for above pcm  read interface.
+            if (dst_chmask != AUDIO_CHANNEL_INVALID) {
+                channel_map_process(patch->in_buf, dst_chmask, in->input_tmp_buffer, src_chmask, chan_samp_sz, frames);
+            } else {
+                AM_LOGE(" Warning  dst_chmask:0x%x is invalid", dst_chmask);
+            }
+            if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+                aml_dump_audio_bitstreams("/data/vendor/audiohal/tv_read_channel.raw", patch->in_buf, frames * frame_size);
+            }
+            //AM_LOGI(" in sample_size:%zu hal_channel_mask:0x%x dst_chmask:0x%x  bytes %d, frames %d, dump size %d", frame_size, in->hal_channel_mask,  dst_chmask,  read_bytes, frames, frames * frame_size);
+            ret = frames * frame_size;
         }
     }
     return ret;
@@ -546,8 +569,10 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
         if (!stream_in->standby) {
             do_input_standby(stream_in);
         }
-        if (!is_game_mode(aml_dev, patch)) {
+        if (!is_game_mode(aml_dev, patch) || patch->switch_to_multi_ch_pcm) {
             hdmiin_gamemode_audio_stream_deinit(aml_dev, patch);
+            if (patch->switch_to_multi_ch_pcm)
+                patch->switch_to_multi_ch_pcm = false;
         }
         s32Ret = start_input_stream(stream_in);
         stream_in->standby = 0;
@@ -598,8 +623,15 @@ int stream_check_reconfig_param(struct audio_stream_out *stream)
         if (adev->dolby_lib_type == eDolbyDcvLib) {
             if (adev->useAudioMixer)
                 tv_obj->gamemode_reconfig_alsa = true;
-            else
-                alsa_out_reconfig_params(stream);
+        }
+        /* Check whether it needs to switch to none ms12 case for multi-ch pcm playback. */
+        out->switch_nonms12_check = is_bypass_dolbyms12(stream);
+
+        if (out->restore_dolby_lib_type) {
+            pthread_mutex_lock(&adev->ms12.lock);
+            adev->dolby_lib_type = adev->dolby_lib_type_last;
+            pthread_mutex_unlock(&adev->ms12.lock);
+            ALOGI("%s restore dolby lib =%d", __func__, adev->dolby_lib_type);
         }
         reconfig_dev_pic_mode_out(adev, false);
     }
@@ -712,11 +744,29 @@ int get_hdmiin_channel(struct aml_mixer_handle *mixer_handle)
 
     /*hdmirx audio support: N/A, 2, 3, 4, 5, 6, 7, 8*/
     channel_index = aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_HDMI_IN_CHANNELS);
+    /*
+     * signal of multi ch pcm should always use 8ch to read data from tdm(4 lane).
+     * and normal stereo pcm signal need to use 2 ch to capute data.s
+     */
     if (channel_index == 0 || channel_index == 1) {
         return 2;
     } else {
         return 8;
     }
+}
+
+int get_hdmiin_channel_allocation(struct aml_mixer_handle *mixer_handle)
+{
+    int stable = 0;
+    int channel_allocation = 0;
+
+    stable = aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_HDMI_IN_AUDIO_STABLE);
+    if (!stable) {
+        return -1;
+    }
+
+    channel_allocation = aml_mixer_ctrl_get_int(mixer_handle, AML_MIXER_ID_HDMI_IN_CH_ALLOCATION);
+    return channel_allocation;
 }
 
 hdmiin_audio_packet_t get_hdmiin_audio_packet(struct aml_mixer_handle *mixer_handle)
@@ -777,7 +827,7 @@ audio_channel_mask_t aml_map_ch_to_mask(int ch)
 }
 
 /* get channel mask from ARC/eARC IN */
-audio_channel_mask_t aml_map_ca_to_mask(int ca)
+audio_channel_mask_t aml_map_ca_to_mask(int chann_allocation)
 {
     audio_channel_mask_t mask = 0;
     const audio_channel_mask_t mask_tab[] = {
@@ -791,13 +841,13 @@ audio_channel_mask_t aml_map_ca_to_mask(int ca)
         AUDIO_CHANNEL_IN_STEREO | AUDIO_CHANNEL_IN_BACK_LEFT,
     };
 
-    if ((ca >= 0) || (ca <= 0x1f)) {
+    if ((chann_allocation >= 0) || (chann_allocation <= 0x1f)) {
         mask = AUDIO_CHANNEL_IN_STEREO;
-        if (ca & 1)
+        if (chann_allocation & 1)
             mask |= AUDIO_CHANNEL_IN_LOW_FREQUENCY;
-        if ((ca >> 1) & 1)
+        if ((chann_allocation >> 1) & 1)
             mask |= AUDIO_CHANNEL_IN_CENTER;
-        mask |=  mask_tab[ca/4];
+        mask |=  mask_tab[chann_allocation/4];
         return mask;
     }
 
@@ -1146,6 +1196,59 @@ size_t gamemode_data_read(struct aml_audio_device *adev, struct low_latency_para
     return read_bytes;
 }
 
+int gamemode_multi_ch_pcm_process(struct aml_audio_device *adev, struct low_latency_param *game_mode_param,
+                                                 void* buffer, int bytes)
+{
+    int norminal_channel_cnt = 0;
+    int frames = 0, frame_size = 0, ret = 0;
+    size_t read_bytes = 0;
+    audio_format_t OutFormat = get_primary_out_format(adev);
+
+
+    if (!adev || !buffer || !game_mode_param)
+        return 0;
+
+    int channel_count = game_mode_param->multi_ch_param.stream_ch_cnt;
+    ALOGI("%s() channel_count %d mask %x", __func__, channel_count);
+    if (!channel_count)
+        return 0;
+
+    int chan_samp_sz = audio_bytes_per_sample(OutFormat);
+    frame_size = chan_samp_sz * channel_count;
+    if (bytes % frame_size != 0) {
+        AM_LOGE("%s(), read size(%d) isn't frames aligned", __func__, bytes);
+        return 0;
+    }
+    frames = bytes / frame_size;
+
+
+    read_bytes = 8 * bytes / channel_count;
+
+    ret = gamemode_data_read(adev, game_mode_param, game_mode_param->input_buffer, read_bytes);
+    if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+        aml_dump_audio_bitstreams("/data/vendor/audiohal/tv_read_game_mode.raw", game_mode_param->input_buffer, read_bytes);
+    }
+    if (game_mode_param->multi_ch_param.format == PCM_FORMAT_S16_LE) {
+        adjust_channels(game_mode_param->input_buffer, norminal_channel_cnt,
+            buffer, channel_count, 2, read_bytes);
+    } else if (game_mode_param->multi_ch_param.format == PCM_FORMAT_S32_LE) {
+        /*extract valid slot data to in_buf, from 4lane/8ch original input_tmp_buffer data. */
+        audio_channel_mask_t dst_chmask = audio_channel_mask_get_bits(game_mode_param->multi_ch_param.ch_mask);
+        audio_channel_mask_t src_chmask = 0xff;//4 lane/8 slots of tdm in device for above pcm  read interface.
+        if (dst_chmask != AUDIO_CHANNEL_INVALID) {
+            channel_map_process(buffer, dst_chmask, game_mode_param->input_buffer, src_chmask, chan_samp_sz, frames);
+        } else {
+            AM_LOGE(" Warning  dst_chmask:0x%x is invalid", dst_chmask);
+        }
+        if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+            aml_dump_audio_bitstreams("/data/vendor/audiohal/tv_read_game_mode_channel.raw", buffer, frames * frame_size);
+        }
+        //AM_LOGI(" in sample_size:%zu hal_channel_mask:0x%x dst_chmask:0x%x  bytes %d, frames %d, dump size %d", frame_size, in->hal_channel_mask,  dst_chmask,  read_bytes, frames, frames * frame_size);
+        ret = frames * frame_size;
+    }
+    return ret;
+}
+
 bool gamemode_signal_status_check(struct aml_audio_device *adev, struct low_latency_param *game_mode_param)
 {
     bool sample_rate_change_flag = gamemode_sample_rate_check(adev);
@@ -1205,8 +1308,10 @@ int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* bu
         pthread_mutex_unlock(&game_mode_param->game_mode_mutex);
         return 0;
     }
-
-    read_bytes = gamemode_data_read(adev, game_mode_param, buffer, bytes);
+    if (game_mode_param->stream_ch > 2)
+        read_bytes = gamemode_multi_ch_pcm_process(adev, game_mode_param, buffer, bytes);
+    else
+        read_bytes = gamemode_data_read(adev, game_mode_param, buffer, bytes);
 
     if (!gamemode_signal_status_check(adev, game_mode_param)) {
         ALOGI("%s mute process after data read", __FUNCTION__);
@@ -1218,6 +1323,26 @@ int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* bu
     return read_bytes;
 }
 
+void gamemode_multi_ch_pcm_param_init(struct aml_stream_in *stream_in, struct aml_audio_patch *patch, struct audioCfg *audio_cfg)
+{
+    int channel_cnt = 0, frame_size = 0, buffer_size = 0;
+
+    patch->game_mode_param.multi_ch_param.stream_ch_cnt = audio_channel_count_from_out_mask(audio_cfg->channelMask);
+    patch->game_mode_param.multi_ch_param.format = stream_in->config.format;
+    patch->game_mode_param.multi_ch_param.ch_mask = audio_channel_mask_get_bits(stream_in->hal_channel_mask);
+    if (!patch->game_mode_param.input_buffer) {
+        channel_cnt = audio_parse_get_audio_in_channel_count(patch->audio_parse_para);
+        frame_size = audio_bytes_per_frame(channel_cnt, stream_in->hal_format);
+        buffer_size = frame_size * LOW_LATENCY_CAPTURE_PERIOD_SIZE;
+        patch->game_mode_param.input_buffer = aml_audio_realloc(patch->game_mode_param.input_buffer, buffer_size);
+        if (!patch->game_mode_param.input_buffer) {
+            AM_LOGE("aml_audio_realloc is fail");
+        }
+        patch->game_mode_param.input_buffer_size = buffer_size;
+    }
+
+}
+
 int hdmiin_gamemode_audio_stream_init(struct aml_stream_in *stream_in, struct aml_audio_patch *patch, void *post_mixer)
 {
     if (patch->game_mode_param.s32PostMixPortId < 0) {
@@ -1227,10 +1352,10 @@ int hdmiin_gamemode_audio_stream_init(struct aml_stream_in *stream_in, struct am
 
         memset(&audio_cfg, 0, sizeof(audio_cfg));
         audio_cfg.sampleRate = stream_in->config.rate;
-        audio_cfg.channelCnt = stream_in->config.channels;
-        audio_cfg.channelMask = AUDIO_CHANNEL_OUT_MASK;
+        audio_cfg.channelMask = audio_parse_get_audio_out_channel_mask(patch->audio_parse_para);
+        audio_cfg.channelCnt = audio_channel_count_from_out_mask(audio_cfg.channelMask);
         audio_cfg.format = stream_in->hal_format;
-        audio_cfg.frame_size = audio_bytes_per_frame(stream_in->config.channels, stream_in->hal_format);
+        audio_cfg.frame_size = audio_bytes_per_frame(audio_cfg.channelCnt, stream_in->hal_format);
 
         AM_LOGI("%s game mode stream config sampleRate %d channelCnt %d channelMask %#x format %#x frame_size %d",
                  __FUNCTION__, audio_cfg.sampleRate, audio_cfg.channelCnt,
@@ -1256,6 +1381,10 @@ int hdmiin_gamemode_audio_stream_init(struct aml_stream_in *stream_in, struct am
         patch->game_mode_param.stPostMixer = post_mixer;
         patch->game_mode_param.is_mixer_inited = false;
         patch->game_mode_param.none_pcm_stream = false;
+        if (stream_in->config.channels > 2) {
+            gamemode_multi_ch_pcm_param_init(stream_in, patch, &audio_cfg);
+        }
+        patch->game_mode_param.stream_ch = stream_in->config.channels;
         aml_enter_hdmi_game_mode(adev);
         usleep(30* 1000);
         if (stream_in->pcm)
@@ -1275,7 +1404,8 @@ int hdmiin_gamemode_audio_stream_init(struct aml_stream_in *stream_in, struct am
             patch->game_mode_param.is_mixer_inited = true;
             set_game_mode_param(adev, patch, true);
             hdmiin_gamemode_audio_set_stream_state(patch, true);
-            AM_LOGI("%s Add game mode mixer inport successfully (port id %d) mixer_type %d", __FUNCTION__, patch->game_mode_param.s32PostMixPortId, mixer_param.mixer_type);
+            AM_LOGI("%s Add game mode mixer inport successfully (port id %d) mixer_type %d pcm:%p", __FUNCTION__,
+                patch->game_mode_param.s32PostMixPortId, mixer_param.mixer_type, patch->game_mode_param.pcm);
         }
     } else {
         AM_LOGD("%s Already add game mode mixer inport (port id %d)", __FUNCTION__, patch->game_mode_param.s32PostMixPortId);

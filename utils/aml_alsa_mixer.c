@@ -58,6 +58,7 @@ static struct aml_mixer_list gAmlMixerList[] = {
     {AML_MIXER_ID_HDMI_IN_AUDIO_STABLE, "HDMIIN audio stable"},
     {AML_MIXER_ID_HDMI_IN_SAMPLERATE,   "HDMIIN audio samplerate"},
     {AML_MIXER_ID_HDMI_IN_CHANNELS,     "HDMIIN audio channels"},
+    {AML_MIXER_ID_HDMI_IN_CH_ALLOCATION,"HDMIIN audio allocation"},
     {AML_MIXER_ID_HDMI_IN_FORMATS,      "HDMIIN audio format"},
     {AML_MIXER_ID_HDMI_ATMOS_EDID,      "HDMI ATMOS EDID Switch"},
     /* for ATV status */
