@@ -30,8 +30,15 @@ typedef enum SPDIF_PROTECTION__MODE {
     SPDIF_PROTECTION__MODE_ONCE  = 2,
 } eSpdifProtectionMode;
 
-#define SPDIF_PROTECTION_ENABLE 65537
-#define SPDIF_PROTECTION_DISABLE 1
+/*
+ * SCMS state | Bit 2 | Bit 15
+ *    Once    |   0   |   0
+ *    Never   |   0   |   1
+ *    None    |   1   | 0 or 1
+ */
+#define SPDIF_PROTECTION_ONCE       5
+#define SPDIF_PROTECTION_NEVER  65541
+#define SPDIF_PROTECTION_NONE  262149
 #define AML_DRC_HEADPHONE_VOLUME 831
 
 /*
