@@ -8250,24 +8250,14 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
             aml_out->streamType == STREAM_PCM_MMAP ||
             (aml_out->streamType == STREAM_PCM_DIRECT &&
             config->sample_rate == 48000)) {
-            /*for 96000, we need bypass submix, this is for DTS certification*/
-            /* for DTV case, maybe this function is called by the DTV output thread,
-               and the audio patch is enabled, we do not need to wait DTV exit as it is
-               enabled by DTV itself */
-            if (config->sample_rate == 96000 || config->sample_rate == 88200) {
-                aml_out->bypass_submix = true;
-                ALOGI("bypass submix");
-            } else {
-                // remove it for unifying code.
-                //ret = initSubMixingInput(aml_out, config);
-                aml_out->bypass_submix = false;
-                aml_out->inputPortID = -1;
-                if (ret < 0) {
-                    ALOGE("initSub mixing input failed");
-                }
+
+            // remove it for unifying code.
+            //ret = initSubMixingInput(aml_out, config);
+            aml_out->inputPortID = -1;
+            if (ret < 0) {
+                ALOGE("initSub mixing input failed");
             }
         } else {
-            //aml_out->bypass_submix = true;
             ALOGI("%s(), direct streamType: %s", __func__, streamType2Str(aml_out->streamType));
             if (is_TV(adev)) {
                 aml_out->stream.write = out_write_new;
@@ -8453,9 +8443,6 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
     // for netflix continuously output lpcm5.1
     if (adev->useAudioMixer && eDolbyDcvLib == adev->dolby_lib_type && b_active_stream) {
         bool output_multich_enable = true;
-        if (is_bypass_submix_active(adev)) {
-            output_multich_enable = false;
-        }
         subMixingEnableMultiChOutput(adev, output_multich_enable);
     }
 }

@@ -903,7 +903,7 @@ struct aml_stream_out {
     int ddp_frame_nblks;
     uint64_t total_ddp_frame_nblks;
     int framevalid_flag;
-    bool bypass_submix;//the variable can be deleted later.
+
     int need_drop_size;
     int position_update;
     bool spdifenc_init;
@@ -1343,19 +1343,6 @@ static inline struct aml_stream_out *direct_active(struct aml_audio_device *adev
         }
     }
     return NULL;
-}
-
-static inline bool is_bypass_submix_active(struct aml_audio_device *adev)
-{
-    int i = 0;
-    struct aml_stream_out *out = NULL;
-    for (i = 0 ; i < STREAM_TYPE_MAX; i++) {
-        out = adev->active_outputs[i];
-        if (out && (out->bypass_submix) && !out->pause_status) {
-            return true;
-        }
-    }
-    return false;
 }
 
 static inline void set_primary_out_format(struct aml_audio_device *adev, audio_format_t format)

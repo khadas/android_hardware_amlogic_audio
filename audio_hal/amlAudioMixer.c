@@ -1489,10 +1489,6 @@ static int mixer_config_multich_output(struct amlAudioMixer *audio_mixer, struct
         }
     }
 
-    if (is_bypass_submix_active(adev)) {
-        AM_LOGV("is_bypass_submix_active");
-        return 0;
-    }
     if (adev->sink_format_updating) {
         AM_LOGI("sink_format_updating, skip it");
         return 0;
@@ -1819,9 +1815,6 @@ uint32_t get_mixer_inport_count(struct amlAudioMixer *audio_mixer)
 static bool is_submix_disable(struct amlAudioMixer *audio_mixer) {
     struct aml_audio_device *adev = audio_mixer->adev;
 
-    if (is_bypass_submix_active(adev)) {
-        return true;
-    }
     return false;
 }
 

@@ -239,6 +239,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 
     aml_dec_t *aml_dec = aml_out->aml_dec;
 
+    bool high_res_pcm_direct_output = false;
 
     if (aml_dec) {
         void *dec_data = NULL;
@@ -366,12 +367,17 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 
                     dts_pcm_direct_output = true;
                 }
+                /*If the PCM data is larger than 48k, mark high_res_pcm_direct_output as true.*/
+                if (audio_is_linear_pcm(aml_out->hal_internal_format)
+                    && dec_pcm_data->data_sr > 48000
+                    && check_sink_pcm_sr_cap(adev, dec_pcm_data->data_sr)) {
+                    high_res_pcm_direct_output = true;
+                    AM_LOGI("Enable High-Res PCM direct output for %d Hz", dec_pcm_data->data_sr);
+                }
 
                 int input_sr = dec_pcm_data->data_sr;
                 int output_sr = OUTPUT_ALSA_SAMPLERATE;
-                if (!is_dts_format(aml_out->hal_internal_format))
-                    output_sr = nego_sample_rate(input_sr, dec_pcm_data->data_format,
-                                                 adev->cur_out_devices);
+
                 if (input_sr != output_sr) {
                     audio_resample_config_t cfg = {
                         .aformat = output_format,
@@ -698,16 +704,19 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     /*non tv case, output it directly*/
                     aml_audio_digital_output(stream, &aml_out->spdifout_handle, raw_in_data, output_flag);
                 }
-            } else if (dts_pcm_direct_output) {
+            } else if (dts_pcm_direct_output || high_res_pcm_direct_output) {
+                /*Under the condition of high_res_pcm_direct_output, the SPDIF data also needs to be sent to the subsequent backend.*/
                 aml_audio_stream_volume_process(stream, dec_pcm_data->buf, audio_bytes_per_sample(dec_pcm_data->data_format), dec_pcm_data->data_ch, dec_pcm_data->data_len);
+                output_flag = AML_AUDIO_FLAG_PCM_TO_SPDIF2;
+                if (is_earc_connected(adev)) {
+                    output_flag = AML_AUDIO_FLAG_PCM_TO_EARC;
+                }
                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_pcm_data, output_flag);
             } else if (adev->board_config.default_alsa_ch > 2
                 && !is_SBR(adev)
                 && adev->dts_lib_type == eDTSXLib
                 && is_dts_format(aml_out->hal_internal_format)) {
-
                 audio_data_info_t stereo_device_data_info = { 0 };
-
                 ///< For ARC/SPDIF/Headphone stereo pcm output.
                 stereo_device_data_info.audio_format = spdif_pcm_data->data_format;
                 stereo_device_data_info.channel_mask = audio_channel_out_mask_from_count(spdif_pcm_data->data_ch);
@@ -743,21 +752,25 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     if (adev->dual_spdif_support) {
                         /*output raw ddp to hdmi*/
                         if (aml_dec->format == AUDIO_FORMAT_E_AC3 && aml_out->sink_format == AUDIO_FORMAT_E_AC3) {
-                            if (raw_in_data->data_len)
+                            if (raw_in_data->data_len) {
                                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, raw_in_data, output_flag);
+                                }
                         }
 
                         /*output dd data to spdif*/
-                        if (dec_raw_data->data_len > 0)
+                        if (dec_raw_data->data_len > 0) {
                             aml_audio_digital_output(stream, &aml_out->spdifout2_handle, dec_raw_data, output_flag);
+                        }
                     } else {
                         if (aml_dec->format == AUDIO_FORMAT_E_AC3 && aml_out->sink_format == AUDIO_FORMAT_AC3) {
                             /* DDP transcode to DD data for spdif or DD support only output */
-                            if (dec_raw_data->data_len)
+                            if (dec_raw_data->data_len) {
                                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_raw_data, output_flag);
+                            }
                         } else {
-                            if (raw_in_data->data_len)
+                            if (raw_in_data->data_len) {
                                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, raw_in_data, output_flag);
+                            }
                         }
                     }
                 } else if (dec_raw_data->data_format == AUDIO_FORMAT_IEC61937 &&
@@ -779,7 +792,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 
             /*dtsx multi ch pcm output for STB*/
             if (dec_multich_pcm_data->data_len > 0 && is_dts_format(aml_out->hal_internal_format) && (dec_multich_pcm_data->data_format == AUDIO_FORMAT_PCM_16_BIT ||
-                        dec_multich_pcm_data->data_format ==AUDIO_FORMAT_PCM_32_BIT)) {
+                dec_multich_pcm_data->data_format ==AUDIO_FORMAT_PCM_32_BIT)) {
                 aml_audio_stream_volume_process(stream, dec_multich_pcm_data->buf, audio_bytes_per_sample(dec_multich_pcm_data->data_format), dec_multich_pcm_data->data_ch, dec_multich_pcm_data->data_len);
                 aml_audio_digital_output(stream, &aml_out->spdifout2_handle, dec_multich_pcm_data, output_flag);
             }
@@ -799,7 +812,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 
 
             //handle multi output for pcm or dd/dts.
-            if (!aml_is_audio_samesource_enable()) {
+            if (!aml_is_audio_samesource_enable() && !high_res_pcm_direct_output) {
                 dec_data_info_t tmp_pcm_data = {0, 0, NULL, 0, 0, 0, 0, false, 0};
                 bool is_multi_ch_pcm = false;
                 memcpy(&tmp_pcm_data, dec_pcm_data, sizeof(dec_data_info_t));
