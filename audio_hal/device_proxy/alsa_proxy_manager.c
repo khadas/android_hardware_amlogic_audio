@@ -321,7 +321,7 @@ static int aml_proxy_process_write(struct aml_device_proxy *aml_proxy, const voi
         if (i == AML_OUT_HEADPHONE)
             volume_ease_processing(&aml_proxy->vol_mod, sink, bytes, info->hp_volume);
         else if (i == AML_OUT_SPDIF) {
-            aml_audio_delay_process(AML_DELAY_OUTPORT_SPDIF_PCM, sink, bytes, info->audio_format, 48000, 2);
+            aml_audio_delay_process(AML_DELAY_OUTPORT_SPDIF_PCM, sink + bytes, bytes, info->audio_format, 48000, 2);
             apply_volume(info->spdif_volume, sink + bytes, sample_size, bytes);
         }
     }
