@@ -192,6 +192,7 @@ static void aml_audio_command_ease_timer_callback(union sigval sigv)
     pCmdTimerInfo->pPrivObj = NULL;
     pCmdTimerInfo->cmdTimerId = -1;
     pCmdTimerInfo->cmdDevice = -1;
+    pCmdTimerInfo->cmdEqSet = -1;
     aml_audio_timer_delete(timerId);
     return ;
 }
@@ -226,6 +227,7 @@ static void aml_audio_command_timer_callback(union sigval sigv)
         AM_LOGI(" sigv.sival_int:%d cmdDevice:0x%x,   execute cmd, callback time-out period:%d ms", sigv.sival_int, cmdDevice, (int)((aml_audio_get_systime() - pAudioCmdWorker->handleDelayCmdSysTime)/1000LL));
     pthread_mutex_unlock(&pAudioCmdWorker->cmdMutexLock);
 
+    pCmdTimerInfo->cmdEqSet = -1;
     pCmdTimerInfo->cmdDevice = -1;
     pCmdTimerInfo->cmdTimerId = -1;
     aml_audio_timer_delete(timerId);
@@ -269,6 +271,7 @@ enum {
 
     if (index < CMD_TIMER_INFO_NUM) {
         pCmdTimerInfo = &(pAudioCmdWorker->cmdTimerInfo[index]);
+        pCmdTimerInfo->cmdEqSet = 0xFF;//magic No.
         pCmdTimerInfo->cmdDevice = cmdDevice;
         pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_timer_callback);
         AM_LOGI(" timer create done, index:%d  cmdTimerId:%d  cmdDevice:0x%x", index, pCmdTimerInfo->cmdTimerId, pCmdTimerInfo->cmdDevice);
@@ -366,6 +369,7 @@ static aml_cmdtimer_info_t *get_timer_info(aml_audio_command_worker_t *pAudioCmd
     }
 
     pCmdTimerInfo = &(pAudioCmdWorker->cmdTimerInfo[index]);
+    pCmdTimerInfo->cmdEqSet = 0xFF;//magic No.
     pCmdTimerInfo->cmdDevice = 0xFF;//magic No.
     pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_ease_timer_callback);
     AM_LOGI(" timer create done, index:%d  cmdTimerId:%d", index, pCmdTimerInfo->cmdTimerId);
@@ -395,7 +399,9 @@ static void aml_audio_command_eq_band_param_timer_callback(union sigval sigv)
         AM_LOGI(" sigv.sival_int:%d cmdDevice:0x%x,   execute cmd, callback time-out period:%d ms", sigv.sival_int, cmdDevice, (int)((aml_audio_get_systime() - pAudioCmdWorker->handleDelayCmdSysTime)/1000LL));
     pthread_mutex_unlock(&pAudioCmdWorker->cmdMutexLock);
 
+    pCmdTimerInfo->pPrivObj = NULL;
     pCmdTimerInfo->cmdDevice = -1;
+    pCmdTimerInfo->cmdEqSet = -1;
     pCmdTimerInfo->cmdTimerId = -1;
     aml_audio_timer_delete(timerId);
     return ;
@@ -415,7 +421,7 @@ static aml_cmdtimer_info_t *eq_band_param_get_timer_info(aml_audio_command_worke
     aml_cmdtimer_info_t *pCmdTimerInfo = pAudioCmdWorker->cmdTimerInfo;
 
     for (index = 0; index < CMD_TIMER_INFO_NUM; ++index) {
-        if (pCmdTimerInfo[index].cmdTimerId != -1 && pCmdTimerInfo[index].cmdEqSet != -1) {
+        if (pCmdTimerInfo[index].cmdEqSet == cmdEqSet && pCmdTimerInfo[index].cmdTimerId != -1) {
             //timer of cmdDevice has been created.
             cmdTimerState = AML_AUDIO_CMD_TIMER_CREATED;
             break;
@@ -442,6 +448,7 @@ static aml_cmdtimer_info_t *eq_band_param_get_timer_info(aml_audio_command_worke
 
     pCmdTimerInfo = &(pAudioCmdWorker->cmdTimerInfo[index]);
     pCmdTimerInfo->cmdEqSet = cmdEqSet;
+    pCmdTimerInfo->cmdDevice = 0xFF;//magic No.
     pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_eq_band_param_timer_callback);
     AM_LOGI("timer create done, index:%d  cmdTimerId:%d", index, pCmdTimerInfo->cmdTimerId);
 timer_found_exit:
@@ -452,7 +459,9 @@ timer_found_exit:
 static int aml_command_process_eq_band_param(aml_audio_command_worker_t *pAudioCmdWorker, struct aml_cmd_info *pCmdInfo)
 {
     unsigned int remaining_time = 0;
-    int ret;
+    int ret = 0;
+
+    int card = alsa_device_get_card_index();
     aml_cmd_eq_band_param_t *pCmdData = (aml_cmd_eq_band_param_t *)pCmdInfo->pPrivData;
     R_CHECK_POINTER_LEGAL(-EINVAL, pCmdData, "");
     /* ? always get timer? */
@@ -475,6 +484,11 @@ static int aml_command_process_eq_band_param(aml_audio_command_worker_t *pAudioC
         }
     } else {
         /* always start a timer for band 0 with first time*/
+        ALOGI("%s() set AED EQ parameter need close AED EQ first!", __func__);
+        ret = eq_drc_ctl_value_set(card, 0, "AED EQ enable");
+        if (ret < 0) {
+            ALOGI("%s:close AED EQ enable fail", __func__);
+        }
         audio_one_shot_timer_start(pCmdTimerInfo->cmdTimerId, (unsigned int)pCmdData->delayTime);
         pAudioCmdWorker->handleDelayCmdSysTime = aml_audio_get_systime();
     }
@@ -723,6 +737,7 @@ int aml_audio_cmd_worker_thread_create(struct aml_audio_device *adev)
     for (int i = 0; i < CMD_TIMER_INFO_NUM; ++i) {
         pCmdTimerInfo[i].cmdTimerId = -1;
         pCmdTimerInfo[i].cmdDevice = -1;
+        pCmdTimerInfo[i].cmdEqSet = -1;
         pCmdTimerInfo[i].pPrivObj = NULL;
     }
 

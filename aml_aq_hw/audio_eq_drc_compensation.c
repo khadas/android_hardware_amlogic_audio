@@ -186,7 +186,7 @@ int eq_drc_set_eq_param(void *eqData, bool is_eq_enable)
         //do eq enable action
         ret = eq_drc_ctl_value_set(card, is_eq_enable, "AED EQ enable");
         if (ret < 0) {
-            ALOGI("%s:parm set fail", __func__);
+            ALOGI("%s:open AED EQ enable fail", __func__);
         }
      } else {
         setpar_eq(eq_data->G,
