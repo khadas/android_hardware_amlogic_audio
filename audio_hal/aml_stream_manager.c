@@ -547,7 +547,7 @@ bool aml_get_is_exist_active_mpegh_stream(void)
 struct aml_stream_out* aml_get_dtv_stream(struct aml_audio_device *adev)
 {
     if (!adev || list_empty(&adev->stream_ListHead)) {
-        return nullptr;
+        return NULL;
     }
 
     struct listnode *item = NULL, *temp = NULL;
@@ -562,7 +562,7 @@ struct aml_stream_out* aml_get_dtv_stream(struct aml_audio_device *adev)
         }
     }
 
-    return nullptr;
+    return NULL;
 }
 
 bool aml_is_preempt_deep_buffer_stream(struct aml_stream_out *amlStream)

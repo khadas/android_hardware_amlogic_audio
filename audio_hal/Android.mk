@@ -20,7 +20,7 @@ include $(CLEAR_VARS)
 LOCAL_MODULE := libnano
 LOCAL_LICENSE_KINDS := SPDX-license-identifier-Apache-2.0 SPDX-license-identifier-BSD
 LOCAL_LICENSE_CONDITIONS := notice
-ifeq ($(shell test $(PLATFORM_SDK_VERSION) -ge 36 && echo OK),OK)
+ifeq ($(shell test $(PLATFORM_SDK_VERSION) -ge 35 && echo OK),OK)
 LOCAL_SRC_FILES_arm := ../bt_voice/nano/32_16k/libnano.so
 LOCAL_SRC_FILES_arm64 := ../bt_voice/nano/64_16k/libnano.so
 else

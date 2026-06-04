@@ -370,7 +370,7 @@ void adev_close_dummy_output_stream(struct audio_hw_device *dev,
     struct aml_audio_device *adev = (struct aml_audio_device *)dev;
     // remove effect after primary reopen
     aml_audio_effects_manager_on_primary_stream_close(adev);
-    adev->fm_output_stream = nullptr;
+    adev->fm_output_stream = NULL;
 
     free(stream);
 }

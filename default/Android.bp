@@ -247,6 +247,10 @@ cc_defaults {
         "-Werror",
         "-Wthread-safety",
     ],
+
+    visibility: [
+        "//hardware/amlogic/audio/default",
+     ],
 }
 
 cc_binary {
