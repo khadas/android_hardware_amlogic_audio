@@ -1866,6 +1866,7 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                 set_dtv_audio_datasource(dtv_audio_instance);
                 set_dtv_audio_mediasync(dtvsync, dtv_audio_info);
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_PREPARED;
+                dtv_audio_instance->update_stable_count = 0;
             } else {
                  AM_LOGI("++%s line %d  state unsupport state %d cmd %d !\n",
                       __FUNCTION__, __LINE__, dtv_audio_instance->dtv_audio_state, cmd);
@@ -1878,7 +1879,6 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                 dtv_audio_instance->mode = dtv_audio_info->output_mode;
                 dtv_audio_instance->dtv_aformat = dtv_audio_info->main_fmt;
                 dtv_audio_instance->dtv_has_video = dtv_audio_info->has_video;
-                dtv_audio_instance->update_stable_count = 0;
                 AM_LOGI("dtv_has_video %d demux_info->media_presentation_id %d",dtv_audio_instance->dtv_has_video,dtv_audio_info->media_presentation_id);
                 stop_dtv_patch(aml_dev);
 
@@ -2829,7 +2829,6 @@ bool on_stream_format_changed(struct aml_stream_out *aml_out) {
     aml_dtvsync_t *Dtvsync = &dtv_audio_instance->dtvsync;
     dtv_audio_instance->dtv_latency = (int64_t)(dtv_audio_instance->last_queue_es_apts - Dtvsync->cur_outapts) / 90;
     latency_diff =  DIFF_ABS(aml_out->report_latency, dtv_audio_instance->dtv_latency);
-
     if (aml_out->hal_format != dtv_audio_instance->in_format && dtv_audio_instance->update_stable_count > FORMAT_STABLE_COUNT) {
         aml_out->hal_format = dtv_audio_instance->in_format;
         aml_out->audio_info_change_mask = aml_out->audio_info_change_mask | FORMAT_CHANGE;

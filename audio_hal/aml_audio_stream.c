@@ -2054,7 +2054,7 @@ static void handle_audio_info_change_mask (struct aml_stream_out *aml_out, audio
                     front_ch_map = ((aml_out->hal_channel_mask) & AUDIO_CHANNEL_OUT_FRONT_ALL);
                 } else {
                     front_ch_num = 2;
-                    rear_ch_num_num = 2;
+                    rear_ch_num_num = 0;
                     front_ch_map = AUDIO_CHANNEL_OUT_FRONT_LEFT | AUDIO_CHANNEL_OUT_FRONT_RIGHT;
                     Lfe_is_effect =false;
                 }
