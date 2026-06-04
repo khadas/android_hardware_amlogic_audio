@@ -85,6 +85,7 @@ typedef enum {
     HPEQ_PARAM_EFFECT_CUSTOM_ALL,
     HPEQ_PARAM_EFFECT_LEVEL_RANGE_MIN,
     HPEQ_PARAM_EFFECT_LEVEL_RANGE_MAX,
+    HPEQ_PARAM_EFFECT_RESET,
 } HPEQparams;
 
 typedef struct HPEQcfg_s {
@@ -563,6 +564,10 @@ int HPEQ_setParameter(HPEQContext *pContext, void *pParam, void *pValue)
         value = *(int32_t *)pValue;
         data->fade_state = (aml_fade_state_type)value;
         ALOGD("[FADE_OUT_IN] %s: Set fade state -> %s", __FUNCTION__, FadeStatusstr[value]);
+        break;
+    case HPEQ_PARAM_EFFECT_RESET:
+        HPEQ_load_ini_file(pContext);
+        ALOGD("%s: Reset from default ini", __FUNCTION__);
         break;
     default:
         ALOGE("%s: unknown param %08x", __FUNCTION__, param);
