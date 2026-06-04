@@ -681,18 +681,11 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 }
             }
 
-            //wrap this out Raw Buffer
-            {
-                outRawBuffer->pData = raw_in_data->buf;
-                outRawBuffer->size = raw_in_data->data_len;
-                outRawBuffer->apts = inBuffer->apts;
-                outRawBuffer->isAptsValid = inBuffer->isAptsValid;
-                outRawBuffer->bufFormat.channelCount = raw_in_data->data_ch;
-                outRawBuffer->bufFormat.channelMask = audio_channel_out_mask_from_count(raw_in_data->data_ch);
-                outRawBuffer->bufFormat.format = raw_in_data->data_format;
-                outRawBuffer->bufFormat.sampleRate = raw_in_data->data_sr;
-            }
-
+            // write raw data
+            /*for pcm case, we check whether it has multi channel pcm or 96k/88.2k pcm
+            **multi channel pcm, no go through here, as multi ch pcm send to audioMixer with out_write_pcm_to_AudioMixer.
+            **And AudioMixer has mc output/spdifout to handle this case.
+            */
             if (!dts_pcm_direct_output && audio_is_linear_pcm(aml_dec->format) && raw_in_data->data_ch > 2 && (adev->dolby_lib_type_last == eDolbyMS12Lib)) {
                 aml_audio_stream_volume_process(stream, raw_in_data->buf, audio_bytes_per_sample(raw_in_data->data_format), raw_in_data->data_ch, raw_in_data->data_len);
                 if (is_TV(adev)) {
@@ -708,6 +701,35 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
             } else if (dts_pcm_direct_output) {
                 aml_audio_stream_volume_process(stream, dec_pcm_data->buf, audio_bytes_per_sample(dec_pcm_data->data_format), dec_pcm_data->data_ch, dec_pcm_data->data_len);
                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_pcm_data, output_flag);
+            } else if (adev->board_config.default_alsa_ch > 2
+                && !is_SBR(adev)
+                && adev->dts_lib_type == eDTSXLib
+                && is_dts_format(aml_out->hal_internal_format)) {
+
+                audio_data_info_t stereo_device_data_info = { 0 };
+
+                ///< For ARC/SPDIF/Headphone stereo pcm output.
+                stereo_device_data_info.audio_format = spdif_pcm_data->data_format;
+                stereo_device_data_info.channel_mask = audio_channel_out_mask_from_count(spdif_pcm_data->data_ch);
+                stereo_device_data_info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
+
+                if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+                    aml_dump_audio_bitstreams("/data/vendor/audiohal/dtsx_spdif_pcm.pcm",
+                        spdif_pcm_data->buf, spdif_pcm_data->data_len);
+                }
+                aml_audio_pcm_output((struct audio_stream_out *)aml_out, spdif_pcm_data->buf, spdif_pcm_data->data_len, &stereo_device_data_info);
+            }
+
+            //wrap this out Raw Buffer
+            {
+                outRawBuffer->pData = raw_in_data->buf;
+                outRawBuffer->size = raw_in_data->data_len;
+                outRawBuffer->apts = inBuffer->apts;
+                outRawBuffer->isAptsValid = inBuffer->isAptsValid;
+                outRawBuffer->bufFormat.channelCount = raw_in_data->data_ch;
+                outRawBuffer->bufFormat.channelMask = audio_channel_out_mask_from_count(raw_in_data->data_ch);
+                outRawBuffer->bufFormat.format = raw_in_data->data_format;
+                outRawBuffer->bufFormat.sampleRate = raw_in_data->data_sr;
             }
 
             /*About output strategy,
@@ -753,25 +775,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 }
             } else if (aml_out->hal_format == AUDIO_FORMAT_IEC61937 && !aml_out->is_tv_src_stream) {
                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_raw_data, output_flag);
-            } else if (adev->board_config.default_alsa_ch > 2
-                    && !is_SBR(adev)
-                    && adev->dts_lib_type == eDTSXLib
-                    && is_dts_format(aml_out->hal_internal_format)) {
-
-                    audio_data_info_t stereo_device_data_info = { 0 };
-
-                    ///< For ARC/SPDIF/BT/Headphone stereo pcm output.
-                    stereo_device_data_info.audio_format = spdif_pcm_data->data_format;
-                    stereo_device_data_info.channel_mask = audio_channel_out_mask_from_count(spdif_pcm_data->data_ch);
-                    stereo_device_data_info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
-                    // AM_LOGI("dtsx spdif_pcm size:%d fmt:0x%x sr:%d ch:%d",
-                    //         spdif_pcm_data->data_len, spdif_pcm_data->data_format, spdif_pcm_data->data_sr, spdif_pcm_data->data_ch);
-                    if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
-                        aml_dump_audio_bitstreams("/data/vendor/audiohal/dtsx_spdif_pcm.pcm",
-                            spdif_pcm_data->buf, spdif_pcm_data->data_len);
-                    }
-                    aml_audio_pcm_output((struct audio_stream_out *)aml_out, spdif_pcm_data->buf, spdif_pcm_data->data_len, &stereo_device_data_info);
             }
+
             /*dtsx multi ch pcm output for STB*/
             if (dec_multich_pcm_data->data_len > 0 && is_dts_format(aml_out->hal_internal_format) && (dec_multich_pcm_data->data_format == AUDIO_FORMAT_PCM_16_BIT ||
                         dec_multich_pcm_data->data_format ==AUDIO_FORMAT_PCM_32_BIT)) {
