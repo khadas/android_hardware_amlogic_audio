@@ -51,7 +51,7 @@ static inline std::string config_file_path() {
 int main() {
     // This is a debug implementation, always enable debug logging.
     android::base::SetMinimumLogSeverity(::android::base::DEBUG);
-    ABinderProcess_setThreadPoolMaxThreadCount(0);
+    ABinderProcess_setThreadPoolMaxThreadCount(2);
 
     auto configFile = config_file_path();
     if (configFile == "") {
