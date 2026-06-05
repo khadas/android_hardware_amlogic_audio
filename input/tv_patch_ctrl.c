@@ -353,7 +353,7 @@ bool check_tv_stream_signal(struct audio_stream_in *stream, struct aml_audio_pat
     struct aml_audio_device *adev = in->dev;
     int in_mute = 0;
     bool stable = true;
-    stable = signal_status_check(adev->in_device, &patch->param_config.mute_mdelay, stream, patch);
+    stable = signal_status_check(in->device, &patch->param_config.mute_mdelay, stream, patch);
     if (!stable) {
         if (patch->param_config.mute_log_cntr == 0)
             ALOGI("%s: audio is unstable, mute channel  mute_mdelay:%d", __func__, patch->param_config.mute_mdelay);
