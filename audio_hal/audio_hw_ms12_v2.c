@@ -6803,10 +6803,17 @@ int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12) {
         if (ms12->output_config & MS12_OUTPUT_MASK_SPEAKER) {
             output_config |= MS12_OUTPUT_MASK_SPEAKER;
         }
-        ALOGI("%s new out config =0x%x", __func__, output_config);
 
-        aml_ms12_main_encoder_reconfig(ms12, output_config);
-        ms12->b_encoder_reset = true;
+        int encoder_mask = MS12_OUTPUT_MASK_DD | MS12_OUTPUT_MASK_DDP | MS12_OUTPUT_MASK_MAT;
+
+        if ((ms12->output_config & encoder_mask) != (output_config & encoder_mask)) {
+            ALOGI("%s new encoder out config =0x%x", __func__, output_config);
+
+            aml_ms12_main_encoder_reconfig(ms12, output_config);
+            ms12->b_encoder_reset = true;
+        } else {
+            ALOGI("%s encoder config don't change (curr 0x%x, new 0x%x)", __func__, ms12->output_config, output_config);
+        }
     }
     pthread_mutex_unlock(&ms12->lock);
 
