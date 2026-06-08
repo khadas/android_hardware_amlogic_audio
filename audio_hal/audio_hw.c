@@ -153,6 +153,7 @@
 #include "audio_hw_ffv.h"
 #endif
 
+#include "aml_audio_profile.h"
 #include "aml_effect.h"
 #include "aml_audio_ai_core.h"
 
@@ -4495,6 +4496,20 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     if (ret >= 0) {
         aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_SPDIFIN_ARCIN_SWITCH, val);
         ALOGI("audio source: %s\n", val?"ARCIN":"SPDIFIN");
+        goto exit;
+    }
+
+    ret = str_parms_get_int(parms, "hal_param_profile_reset", &val);
+    if (ret >= 0) {
+        aml_audio_profile_reset();
+        ALOGI("profile reset");
+        goto exit;
+    }
+
+    ret = str_parms_get_int(parms, "hal_param_profile_report", &val);
+    if (ret >= 0) {
+        aml_audio_profile_report();
+        ALOGI("profile report");
         goto exit;
     }
 

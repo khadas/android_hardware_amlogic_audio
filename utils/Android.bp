@@ -142,6 +142,7 @@ cc_library_shared {
         "aml_audio_uevent.c",
         "pid_controller/pid_controller.c",
         "aml_audio_ease.c",
+        "aml_audio_profile.c",
         "aml_audio_limiter.c",
         "aml_bt_plc/aml_bt_plc_wrapper.c",
         "aml_bt_plc/plc_interface.c",

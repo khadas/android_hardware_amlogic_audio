@@ -68,6 +68,7 @@
 #include "dtv_patch.h"
 #endif
 
+#include "aml_audio_profile.h"
 #include "aml_audio_scaletempo.h"
 #include "aml_audio_output.h"
 #include "tv_patch_ctrl.h"
@@ -5317,6 +5318,7 @@ static int correct_the_duration_by_align_the_mat_frame_header(char *data, size_t
 
 int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t *ms12_info)
 {
+    AML_AUDIO_PROFILE_START(ms12_output);
     struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
     struct audio_stream_out *stream_out = (struct audio_stream_out *)aml_out;
     struct aml_audio_device *adev = aml_out->dev;
@@ -5479,6 +5481,8 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
             ALOGE("%s  abnormal output_format:0x%x", __func__, output_format);
         }
     }
+    AML_AUDIO_PROFILE_STOP(ms12_output);
+
     return ret;
 }
 

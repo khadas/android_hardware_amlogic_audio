@@ -58,6 +58,7 @@
 #include "device_proxy/channel_layout.h"
 #include "aml_volume_ease.h"
 #include "audio_hw_ms12_expand_app.h"
+#include "aml_audio_profile.h"
 
 static int bt_or_usb_sound_output(struct audio_stream_out *stream,
                                 const void *buffer, /* pcm buffer address */
@@ -442,7 +443,10 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
             if (eDolbyMS12Lib == adev->dolby_lib_type && aml_out->ms12_vol_ctrl) {
                 gain_speaker = 1.0;
             }
+            AML_AUDIO_PROFILE_START(aml_audio_post_process);
             ret = aml_audio_post_process(&adev->native_postprocess, adev->out_32_buf, source_frames, gain_speaker, OUTPORT_SPEAKER, &sourceBufferInfo, &outBufferInfo);
+            AML_AUDIO_PROFILE_STOP(aml_audio_post_process);
+
             processingBuffer = adev->out_32_buf;
             processingBytes = outBufferInfo.frameSize * outBufferInfo.frameCount;
 

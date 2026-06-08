@@ -259,6 +259,11 @@ else
     LOCAL_CFLAGS += -DDTS_VX_V4_ENABLE
 endif
 
+AML_AUDIO_PROFILE := false
+ifeq ($(AML_AUDIO_PROFILE), true)
+    LOCAL_CFLAGS += -DENABLE_AML_AUDIO_PROFILE
+endif
+
 ### Automotive audio hal impl ###
 ifeq ($(PRODUCT_TYPE), car)
         LOCAL_CFLAGS += -DENABLE_AUTOMOTIVE_AUDIO_FUNCTION
