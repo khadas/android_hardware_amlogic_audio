@@ -182,4 +182,7 @@ void set_ms12_dap_tuning_dat(struct dolby_ms12_desc *ms12, char *dat_path);
 
 void convert_channel_mask_2_tuning_data_file(struct aml_audio_device *adev);
 
+void ms12_set_encoder_volume(struct aml_audio_device *adev, float volume);
+
+
 #endif //end of _AUDIO_HW_MS12_COMMON_H_

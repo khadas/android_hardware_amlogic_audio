@@ -19,6 +19,7 @@
 #include <cutils/log.h>
 
 #include "aml_volume_utils.h"
+#include "aml_android_utils.h"
 
 /* default volume cruve in dB. 101 index.
    0 is mute, 100 is the max volume.
@@ -150,6 +151,53 @@ void apply_volume_fade(float *last_volume, float *volume, void *buf, int sample_
     }
     return;
 }
+
+/**
+ * Applies smooth volume fade to non-interleaved single-channel float PCM audio.
+ * Volume fades linearly from last_volume to target volume across all samples.
+ *
+ * @param last_volume: Start volume gain for the fade
+ * @param volume: Target volume gain at the end of the buffer
+ * @param buf: Single-channel float audio sample buffer (non-interleaved)
+ * @param samples: Total number of float samples in the buffer
+ * @param unlimited_float: true then no clamp, false then call clamp to [-1.0f,1.0f]
+ */
+void apply_volume_fade_float(float last_volume, float volume, float *buf, int samples, bool unlimited_float)
+{
+    // Parameter validation
+    if (buf == NULL || samples <= 0) {
+        ALOGE("%s: invalid buffer or sample count\n", __FUNCTION__);
+        return;
+    }
+
+    // Calculate linear volume step per sample for smooth fade
+    float gain_step = 0.0f;
+    float current_gain = last_volume;
+    if (!is_float_equal(last_volume, volume)) {
+        gain_step = (volume - last_volume) / samples;
+    }
+
+    if (unlimited_float) {
+        for (int i = 0; i < samples; i++) {
+            // Compute current volume for this sample
+            current_gain = last_volume + (float)i * gain_step;
+
+            buf[i] = (float)((double)current_gain * buf[i]);
+        }
+    }
+    else {
+        for (int i = 0; i < samples; i++) {
+            // Compute current volume for this sample
+            current_gain = last_volume + (float)i * gain_step;
+
+            // Apply volume and clamp to valid float PCM range [-1.0f, 1.0f]
+            buf[i] = clamp((double)current_gain * buf[i]);
+        }
+    }
+
+
+}
+
 
 float get_volume_by_index(int volume_index)
 {

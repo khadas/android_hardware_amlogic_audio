@@ -55,6 +55,7 @@
 #include "aml_stream_manager.h"
 #include "aml_audio_device_manager.h"
 #include "audio_hw_ms12_expand_app.h"
+#include <audio_hw_ms12_expand.h>
 
 /*
  *@brief
@@ -1121,5 +1122,16 @@ void convert_channel_mask_2_tuning_data_file(struct aml_audio_device *adev)
 
 }
 #endif
+
+void ms12_set_encoder_volume(struct aml_audio_device *adev, float volume)
+{
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+
+    if (ms12->ms12_expand_handle && (aml_audio_device_get_single_device(adev->cur_out_devices) == OUTPORT_HDMI)) {
+        int control_enable = true;
+        ms12_expand_set(ms12->ms12_expand_handle, MS12_EXPAND_PARAMS_TYPE_ENCODER_CONTROL_ENABLE, (int *)(&control_enable));
+        ms12_expand_set(ms12->ms12_expand_handle, MS12_EXPAND_PARAMS_TYPE_ENCODER_VOLUME, (float *)(&volume));
+    }
+}
 
 

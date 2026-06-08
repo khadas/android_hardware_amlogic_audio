@@ -23,6 +23,10 @@
 #include "audio_hw_ms12_v2.h"
 #include "aml_dump_debug.h"
 
+#include "aml_audio_device_manager.h"
+#include "aml_android_utils.h"
+#include "aml_volume_utils.h"
+
 static int find_available_third_handle(ms12_expand_handle_t *ms12_expand_handle);
 static int get_third_handle(ms12_expand_handle_t *ms12_expand_handle, void *third_handle);
 int expand_mixer_prepare(ms12_expand_handle_t *ms12_expand_handle, int mix_frame);
@@ -297,6 +301,9 @@ ms12_expand_handle_t *ms12_expand_init() {
         tmp_third_handle->index = i;
         tmp_third_handle->limiter = NULL;
         tmp_third_handle->limiter_enable = true;  // limiter has delay buffer, not support dynamically enable/disable
+        tmp_third_handle->volume_control_enable = false;
+        tmp_third_handle->last_volume_for_hdmi = 1.0f;
+        tmp_third_handle->target_volume_for_hdmi = 1.0f;
     }
     return expand_handle;
 
@@ -339,6 +346,33 @@ void ms12_expand_release(ms12_expand_handle_t *ms12_expand_handle) {
         free(ms12_expand_handle);
     }
     return;
+}
+
+void ms12_expand_volume_process(ms12_expand_base_third_handle_t *third_handle, ms12_expand_mixer_info_t *mixer_info)
+{
+    ms12_buffer_t *tmp_mix_buffer = mixer_info->mix_buffer;
+    bool dump_enable = get_debug_value(AML_DUMP_AUDIOHAL_FAST_MIXER);
+
+    void **ppdata = tmp_mix_buffer->data;
+    int frames = mixer_info->mix_frame;
+    audio_channel_mask_t channelMask = ms12_acmod_convert_to_channel_mask(mixer_info->acmod[0], mixer_info->acmod[1]);
+    int ch_num = audio_channel_count_from_out_mask(channelMask);
+    if (dump_enable && third_handle) {
+        ALOGI("%s line %d volume_control_enable %d\n", __func__, __LINE__, third_handle->volume_control_enable);
+    }
+
+    if (third_handle && third_handle->volume_control_enable && (mixer_info->type == MIXER_BUFFER_ENC)) {
+        if (dump_enable) {
+            ALOGI("%s line %d last_volume_for_hdmi %f target_volume_for_hdmi %f\n", __func__, __LINE__, third_handle->last_volume_for_hdmi, third_handle->target_volume_for_hdmi);
+        }
+        for (int ch = 0; ch < ch_num; ++ch)
+        {
+            apply_volume_fade_float(third_handle->last_volume_for_hdmi, third_handle->target_volume_for_hdmi, (float *)ppdata[ch], frames, true);
+        }
+        third_handle->last_volume_for_hdmi = third_handle->target_volume_for_hdmi;
+    }
+
+    return ;
 }
 
 int ms12_expand_mixer_callback(void *priv_data, Aml_MS12_MixerInfo_t *pstMixerInfo) {
@@ -392,6 +426,7 @@ int ms12_expand_mixer_callback(void *priv_data, Aml_MS12_MixerInfo_t *pstMixerIn
         mixer_info.type = MIXER_BUFFER_ENC;
         expand_enc_mixer_process(expand_handle, &mixer_info);
         third_handle = &expand_handle->third_handle_list[MIXER_BUFFER_ENC];
+        ms12_expand_volume_process(third_handle, &mixer_info);
         ms12_expand_limit_process(third_handle, &mixer_info);
     }
     expand_mixer_done(expand_handle);
@@ -413,6 +448,21 @@ int ms12_expand_set(ms12_expand_handle_t *ms12_expand_handle, int type, void *pa
                 }
             }
             break;
+        case MS12_EXPAND_PARAMS_TYPE_ENCODER_CONTROL_ENABLE:
+            if (params) {
+                tmp_third_handle = &ms12_expand_handle->third_handle_list[MIXER_BUFFER_ENC];
+                tmp_third_handle->volume_control_enable = *(int *)params;
+            }
+            break;
+        case MS12_EXPAND_PARAMS_TYPE_ENCODER_VOLUME:
+            if (params) {
+                tmp_third_handle = &ms12_expand_handle->third_handle_list[MIXER_BUFFER_ENC];
+                tmp_third_handle->target_volume_for_hdmi = *(float *)params;
+            }
+            break;
+        default:
+            break;
+
     }
     return 0;
 }

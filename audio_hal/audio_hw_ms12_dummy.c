@@ -751,3 +751,10 @@ bool get_ms12_expand_sys_mixer_enable(void)
 {
     return false;
 }
+
+void ms12_set_encoder_volume(struct aml_audio_device *adev, float volume)
+{
+    return ;
+}
+
+

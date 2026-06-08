@@ -9053,6 +9053,10 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
         }
         // sync volume to hwmixer
         hwmixer_mgr_sync_volume_by_port(outport);
+
+        if (outport == OUTPORT_HDMI && eDolbyMS12Lib == aml_dev->dolby_lib_type) {
+            ms12_set_encoder_volume(aml_dev, aml_dev->sink_gain[outport]);
+        }
     }
 
     if (config->role == AUDIO_PORT_ROLE_SOURCE && eDolbyMS12Lib == aml_dev->dolby_lib_type && is_TV(aml_dev)) {

@@ -19,7 +19,9 @@
 
 typedef enum {
     MS12_EXPAND_PARAMS_TYPE_LIMIT_ENABLE = 0,
-    MS12_EXPAND_PARAMS_TYPE_MAX = 1,
+    MS12_EXPAND_PARAMS_TYPE_ENCODER_CONTROL_ENABLE,
+    MS12_EXPAND_PARAMS_TYPE_ENCODER_VOLUME,
+    MS12_EXPAND_PARAMS_TYPE_MAX,
 } MS12_EXPAND_PARAMS_TYPE;
 
 typedef struct ms12_expand_mixer_info_s {
@@ -56,6 +58,9 @@ typedef struct ms12_expand_base_third_handle_s {
     int index;
     void *limiter;
     bool limiter_enable;
+    bool volume_control_enable;
+    float last_volume_for_hdmi;
+    float target_volume_for_hdmi;
 } ms12_expand_base_third_handle_t;
 
 typedef struct ms12_expand_handle_s {

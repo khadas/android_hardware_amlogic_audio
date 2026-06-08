@@ -49,6 +49,7 @@ void apply_tone_16bit2ch(unsigned char* buf, int datalen);
 int volume2Ms12DapPostgain(float inVol);
 void apply_volume_2ch_by_format(float volume, void *buffer, int samples, audio_format_t in_format, audio_format_t out_format);
 void apply_volume_float(float volume, float *buf, int samples);
+void apply_volume_fade_float(float last_volume, float volume, float *buf, int samples, bool unlimited_float);
 
 #endif
 
