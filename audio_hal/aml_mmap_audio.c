@@ -615,9 +615,15 @@ static int outMmapGetPosition(const struct audio_stream_out *stream,
                                            struct audio_mmap_position *position)
 {
     struct aml_stream_out       *out = (struct aml_stream_out *) stream;
+    struct aml_audio_device     *adev = out->dev;
     aml_mmap_audio_param_st     *pstParam = (aml_mmap_audio_param_st *)out->pstMmapAudioParam;
     enum aml_mmap_audio_status_t status = MMAP_INVALID;
-    int compensate_frames = 2 * out->hal_rate / 1000;  // experience value : 2 ms
+
+    int compensate_ms = 2;  /* Default 2 ms for normal UI audio */
+    if (out->aaudio_low_latency) {
+        compensate_ms = adev->mmap_netflix_position_compensate_ms; /* Low latency only */
+    }
+    int compensate_frames = compensate_ms * out->hal_rate / 1000;
 
     position->time_nanoseconds = pstParam->time_nanoseconds;
     position->position_frames = pstParam->u32FramePosition;

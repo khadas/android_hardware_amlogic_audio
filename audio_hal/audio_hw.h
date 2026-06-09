@@ -716,6 +716,7 @@ struct aml_audio_device {
     bool boot_mute;
     bool speaker_aq_init;
     bool headphone_aq_init;
+    int mmap_netflix_position_compensate_ms;  /* default 2, device may set 4 */
 };
 
 struct meta_data {

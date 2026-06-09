@@ -194,6 +194,7 @@
 /* Netflix ninja12 VATT(VIDEO-AS-TEXTURE-*) test case */
 #define NETFLIX_PARAMETER_VATT_PLAYER   "vendor.nrdp.graphics-player"
 
+#define AVSYNC_MMAP_NETFLIX_POSITION_COMPENSATE_MS_PROPERTY "vendor.media.audio.hal.mmap.netflix.position_compensate_ms"
 
 static const struct pcm_config pcm_config_out = {
     .channels = 2,
@@ -9475,6 +9476,16 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->continuous_enable_mixer_max_size = property_get_bool("ro.vendor.media.audio.continuous.enable_mixer_max_size", true);
     adev->stream_pause_delay = property_get_int32("ro.vendor.media.audio.stream.pause.delay", 24);
     adev->dac_softmute_delay = property_get_int32("ro.vendor.media.audio.softmute.delay", 0);
+
+    /* mmap Netflix get_mmap_position compensate (ms), default 2 */
+    adev->mmap_netflix_position_compensate_ms = 2;
+    if (property_get(AVSYNC_MMAP_NETFLIX_POSITION_COMPENSATE_MS_PROPERTY, buf, NULL) > 0) {
+        int ms = atoi(buf);
+        if (ms >= 0 && ms <= 6)
+            adev->mmap_netflix_position_compensate_ms = ms;
+    }
+    ALOGI("mmap netflix position compensate_ms=%d", adev->mmap_netflix_position_compensate_ms);
+
     /* get the device Loudness level */
     adev->loudness_level = get_loudness_level();
     adev->ms12_dynamic_sleep = property_get_bool("ro.vendor.media.audio.ms12.dynamic_sleep", false);
