@@ -521,7 +521,7 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
             write_to_sco(adev, &in_data_config, adev->out_16_buf, samples * sizeof(int16_t));
         } else if (bt_device != AUDIO_DEVICE_NONE || include_usb) {
             float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
-            if (is_TV(adev)) {
+            if (!is_TABLET(adev)) {
                 if (include_usb) {
                     volume *= adev->sink_gain[OUTPORT_USB_HEADSET];
                 } else {
@@ -550,6 +550,15 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
             out_data_info->channel_mask = AUDIO_CHANNEL_OUT_7POINT1;
         } else {
             *output_buffer = (void *) buffer;
+            float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
+            if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
+                volume *= adev->sink_gain[OUTPORT_HDMI];
+            } else {
+                volume *= adev->sink_gain[OUTPORT_SPEAKER];
+            }
+            if (!is_TABLET(adev)) {
+                apply_volume(volume, *output_buffer, sizeof(uint32_t), samples * sizeof(int32_t));
+            }
             *output_buffer_bytes = bytes;
             out_data_info->audio_format = AUDIO_FORMAT_PCM_32_BIT;
             out_data_info->channel_mask = AUDIO_CHANNEL_OUT_STEREO;
@@ -565,7 +574,7 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
         } else if (bt_device != AUDIO_DEVICE_NONE || include_usb) {
             memcpy(adev->out_16_buf, buffer, bytes);
             float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
-            if (is_TV(adev)) {
+            if (!is_TABLET(adev)) {
                 if (include_usb) {
                     volume *= adev->sink_gain[OUTPORT_USB_HEADSET];
                 } else {
@@ -690,6 +699,15 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
             }
         } else {
             *output_buffer = (void *) buffer;
+            float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
+            if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
+                volume *= adev->sink_gain[OUTPORT_HDMI];
+            } else {
+                volume *= adev->sink_gain[OUTPORT_SPEAKER];
+            }
+            if (!is_TABLET(adev)) {
+                apply_volume(volume, *output_buffer, sizeof(uint16_t), bytes);
+            }
             *output_buffer_bytes = bytes;
             out_data_info->audio_format = AUDIO_FORMAT_PCM_16_BIT;
             out_data_info->channel_mask = AUDIO_CHANNEL_OUT_STEREO;

@@ -680,9 +680,10 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
             ret = aml_audio_check_and_realloc((void **)&adev->out_16_buf, &adev->out_16_buf_size, out_port->bytes_avail);
             R_CHECK_RET((int)ret, "alloc out_16_buf size:%zu fail", out_port->bytes_avail);
             memcpy_by_audio_format(adev->out_16_buf, AUDIO_FORMAT_PCM_16_BIT, mixed_out_buffer, mixing_out_format, samples);
-            if (is_TV(adev))
+            if (!is_TABLET(adev)) {
                 apply_volume(adev->sink_gain[OUTPORT_BT_SCO], adev->out_16_buf, sizeof(uint16_t),
                     samples * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT));
+            }
             ret = write_to_sco(adev, &in_data_config,  adev->out_16_buf, samples * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT));
             if (ret < 0) {
                 ALOGE("%s write_to_sco fail when insert", __func__);
@@ -720,7 +721,7 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
                 }
                 memcpy(proc_buf, mixed_out_buffer, mixed_out_bytes);
                 float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
-                if (is_TV(adev) || adev->enable_soundbar_mode) {
+                if (!is_TABLET(adev)) {
                     if (include_usb) {
                         volume *= adev->sink_gain[OUTPORT_USB_HEADSET];
                     } else {

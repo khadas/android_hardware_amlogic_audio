@@ -1071,22 +1071,15 @@ static ssize_t output_port_stereo_post_process(output_port *port, void *buffer, 
     //audio_post_process_all(&adev->native_postprocess, buffer, frames, src_cfg->format);
 
     if (adev->enable_soundbar_mode) {
-        float port_gain = 1.0;
         aml_audio_delay_type_e enDelayType = AML_DELAY_OUTPORT_SPDIF_PCM;
-
         if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
-            port_gain = adev->sink_gain[OUTPORT_HDMI];
             enDelayType = AML_DELAY_OUTPORT_SPDIF_PCM;
         } else if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
-            port_gain = adev->sink_gain[OUTPORT_SPEAKER];
             enDelayType = AML_DELAY_OUTPORT_SPEAKER;
         }
 #ifdef ADD_AUDIO_DELAY_INTERFACE
         aml_audio_delay_process(enDelayType, port->processed_buf, bytes, src_cfg->format, MM_FULL_POWER_SAMPLING_RATE, 2);
 #endif
-
-        int samples = bytes / audio_bytes_per_sample(src_cfg->format);
-        apply_volume_2ch_by_format(port_gain, port->processed_buf, samples, src_cfg->format, target_cfg->format);
     } else {
 #ifdef ADD_AUDIO_DELAY_INTERFACE
         // output_port_stereo_post_process is only used for STB.
@@ -1101,6 +1094,18 @@ static ssize_t output_port_stereo_post_process(output_port *port, void *buffer, 
         }
         aml_audio_delay_process(AML_DELAY_OUTPORT_SPEAKER, port->processed_buf, bytes, src_cfg->format, MM_FULL_POWER_SAMPLING_RATE, 2);
 #endif
+    }
+
+    //apply volume sink gain for OTT
+    if (!is_TABLET(adev)) {
+        float port_gain = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
+        if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
+            port_gain = port_gain * adev->sink_gain[OUTPORT_HDMI];
+        } else if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {
+            port_gain = port_gain * adev->sink_gain[OUTPORT_SPEAKER];
+        }
+        int samples = bytes / audio_bytes_per_sample(src_cfg->format);
+        apply_volume_2ch_by_format(port_gain, port->processed_buf, samples, src_cfg->format, target_cfg->format);
     }
 
     port->processed_bytes = bytes;
