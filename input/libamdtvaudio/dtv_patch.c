@@ -1400,12 +1400,11 @@ int dtv_audio_check_package(struct aml_dtv_audio_instance *instance, struct pack
     int64_t data_arrive_jitter_ms = 0;
     int64_t data_pts_jitter_ms = 0;
     int64_t data_es_cache_ms = 0;
-    bool package_data_valid = ((p_package->pts_dts_flag & 0x0F) != DVB_AUDIO_ES_PTS_INVALID) &&
-        (p_package->pts != 0) &&(p_package->pts <= instance->dtvsync.last_queue_apts);
+    bool package_data_valid = ((p_package->pts_dts_flag & 0x0F) != DVB_AUDIO_ES_PTS_INVALID) && (p_package->pts != 0);
 
     //check package data to get first valid data
     if (!instance->package_checked_flag) {
-        if (package_data_valid) {
+        if (package_data_valid && p_package->pts <= instance->dtvsync.last_queue_apts) {
             instance->package_checked_flag = true;
         } else {
             AM_LOGI("dtv package pts_dts_flag %0x pts %"PRIx64" invalid, free the package.",
