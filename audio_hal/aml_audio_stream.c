@@ -177,13 +177,16 @@ static audio_format_t get_sink_capability (struct aml_audio_device *adev)
             sink_capability = AUDIO_FORMAT_MAT;
             mat_is_support = true;
             hdmi_desc->mat_fmt.is_support = true;
+            if (hdmi_desc->mat_fmt.mat_truehd_only) {
+                sink_capability = AUDIO_FORMAT_DOLBY_TRUEHD;
+            }
         } else if (ddp_is_support) {
             sink_capability = AUDIO_FORMAT_E_AC3;
         } else if (dd_is_support) {
             sink_capability = AUDIO_FORMAT_AC3;
         }
 
-        ALOGI ("%s mat_is_support:%d, dd support:%d ddp support:%#x\n", __FUNCTION__, mat_is_support, dd_is_support, ddp_is_support);
+        ALOGI ("%s mat_is_support:%d, mat_truehd_only:%d dd support:%d ddp support:%#x\n", __FUNCTION__, mat_is_support, mat_truehd_only, dd_is_support, ddp_is_support);
     }
 
     if (eDolbyMS12Lib == adev->dolby_lib_type) {
