@@ -56,12 +56,8 @@
 #include "amlAudioMixer.h"
 #include <audio_utils/primitives.h>
 #include "audio_bt_hal.h"
-#ifndef MS12_V24_ENABLE
-#include "audio_avsync_table_aml_ms12_v1.h"
-#else
 #include "audio_avsync_table_aml_ms12_v2.h"
 #include "audio_hw_ms12_v2.h"
-#endif
 #include "tv_private_object.h"
 #include "dtv_private_object.h"
 #include "audio_hw_resource_mgr.h"

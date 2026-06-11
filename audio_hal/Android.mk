@@ -313,10 +313,6 @@ else
     LOCAL_SRC_FILES += audio_hw_ms12_v2.c
     LOCAL_SHARED_LIBRARIES += libms12api_v24
 endif
-else
-    LOCAL_SRC_FILES += audio_hw_ms12.c
-    LOCAL_C_INCLUDES += hardware/amlogic/audio/decoder/libms12_v1/include
-    LOCAL_SHARED_LIBRARIES += libms12api
 endif
 
 #For atom project

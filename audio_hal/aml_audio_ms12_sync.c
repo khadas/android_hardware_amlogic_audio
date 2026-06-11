@@ -24,11 +24,7 @@
 #include "audio_bt_hal.h"
 #include "audio_hw_ms12.h"
 #include "dolby_lib_api.h"
-#ifndef MS12_V24_ENABLE
-#include "audio_avsync_table_aml_ms12_v1.h"
-#else
 #include "audio_avsync_table_aml_ms12_v2.h"
-#endif
 #include "aml_audio_spdifout.h"
 #include "aml_audio_ms12_sync.h"
 #include "audio_hw_resource_mgr.h"

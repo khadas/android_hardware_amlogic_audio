@@ -99,9 +99,6 @@ ifneq ($(BOARD_DISABLE_DVB_AUDIO), true)
         else
             LOCAL_SHARED_LIBRARIES += libms12api_v24
         endif
-    else
-        LOCAL_C_INCLUDES += $(LOCAL_PATH)/../../decoder/libms12_v1/include
-        LOCAL_SHARED_LIBRARIES += libms12api
     endif
 
     LOCAL_MODULE_TAGS := optional
