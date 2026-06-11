@@ -133,9 +133,7 @@ include $(BUILD_PREBUILT)
         ../input/atv_tuner_hal_audio_wrapper.c \
         aml_avsync_sampler.c \
         device_proxy/alsa_proxy_manager.c \
-        device_proxy/channel_layout.c \
-        audio_hw_ms12_expand.c \
-        audio_hw_ms12_expand_app.c
+        device_proxy/channel_layout.c
 
     LOCAL_C_INCLUDES += \
         system/media/audio_utils/include \
@@ -315,7 +313,9 @@ ifeq ($(PRODUCT_DISABLE_MS12), true)
     LOCAL_SRC_FILES += audio_hw_ms12_dummy.c
     LOCAL_CFLAGS += -DAUDIO_HAL_DISABLE_MS12
 else
-    LOCAL_SRC_FILES += audio_hw_ms12_v2.c
+    LOCAL_SRC_FILES += audio_hw_ms12_v2.c \
+                       audio_hw_ms12_expand.c \
+                       audio_hw_ms12_expand_app.c
     LOCAL_SHARED_LIBRARIES += libms12api_v24
 endif
 endif

@@ -48,6 +48,16 @@ typedef struct Aml_MS12_Delay_s {
     unsigned long long u64DelayTimeStamp;
 } Aml_MS12_Delay_t;
 
+typedef enum AML_FAST_MIXER_MSG {
+    AML_FAST_MIXER_MSG_PAUSE, // when fade out function enable, the time between pause and stop/flush msg should >= 12ms
+    AML_FAST_MIXER_MSG_RESUME,
+    AML_FAST_MIXER_MSG_FLUSH,
+    AML_FAST_MIXER_MSG_STOP,
+    AML_FAST_MIXER_MSG_STANDBY,
+
+    AML_FAST_MIXER_MSG_CNT_MAX,
+} aml_fast_mixer_msg_t;
+
 
 unsigned int get_ms12_buffer_latency(struct aml_stream_out *out __unused)
 {
@@ -687,3 +697,57 @@ void convert_channel_mask_2_tuning_data_file(struct aml_audio_device *adev)
 }
 #endif
 
+int ms12_expand_sys_mix_inport_add(void *fast_mixer __unused, void *param __unused)
+{
+    return 0;
+}
+
+int ms12_expand_sys_mix_inport_remove(void *fast_mixer __unused, int port_id __unused)
+{
+    return 0;
+}
+
+int ms12_expand_sys_mix_inport_write(void *fast_mixer __unused, int port_id __unused, const void *buffer __unused, int bytes __unused)
+{
+    return 0;
+}
+
+int ms12_expand_sys_mix_inport_avail_frames(void *fast_mixer __unused, int port_id __unused)
+{
+    return 0;
+}
+
+int ms12_expand_sys_mix_inport_get_position(void *fast_mixer __unused, int port_id __unused, uint64_t *frames __unused, struct timespec *timestamp __unused)
+{
+    return 0;
+}
+
+void ms12_expand_sys_mix_inport_send_msg(void *fast_mixer __unused, int port_id __unused, aml_fast_mixer_msg_t msg __unused)
+{
+}
+
+void *ms12_open_expand_sys_handle(void *ms12_expand_handle __unused, void *fast_mixer __unused)
+{
+    return NULL;
+}
+
+void ms12_close_expand_sys_handle(void *ms12_expand_handle __unused, void *expand_sys_handle __unused)
+{
+}
+
+void adev_create_ms12_expand_sys_mixer(struct aml_audio_device *adev __unused)
+{
+}
+
+void adev_destroy_ms12_expand_sys_mixer(struct aml_audio_device *adev __unused)
+{
+}
+
+void set_ms12_expand_sys_mixer_enable(bool enable __unused)
+{
+}
+
+bool get_ms12_expand_sys_mixer_enable(void)
+{
+    return false;
+}
