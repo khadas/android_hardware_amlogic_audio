@@ -22,7 +22,7 @@
  * @param info to init default
  * @return 0:success, < 0: fail
  */
-int int_default_remap_info(struct ch_remap_info *info);
+int init_default_remap_info(struct ch_remap_info *info);
 
 /**
  * @brief update remap info if src_ch or sink_ch change
@@ -56,5 +56,13 @@ int set_speakers_channel_layout(struct ch_remap_info *info, struct str_parms *pa
  * @return 0:success, < 0: fail
  */
 int set_speakers_data_copy(struct ch_remap_info *info, struct str_parms *parms);
+
+/**
+ * @brief update speaker each channel layout by KV pair
+ * @param 0 info to update
+ * @param 1 KV pair to update
+ * @return 0:success, < 0: fail
+ */
+int set_speakers_each_channel_layout(struct ch_remap_info *info, struct str_parms *parms);
 
 #endif //_CHANNEL_LAYOUT_H_

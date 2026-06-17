@@ -395,4 +395,12 @@ int aml_audio_get_avsync_tune_property_status(const struct audio_stream_out * st
 
 int dtv_tuner_type_2_loudness_level(int dtv_tuner_type);
 
+/**
+ * @brief parse real speaker mask by layout config string
+ * @param 0 real speaker layout config string
+ * @param 1 config of real speaker mask
+ * @return 0:success, < 0: fail
+ */
+int parse_real_spk_layout(const char* real_spk_layout_str, int *mask);
+
 #endif

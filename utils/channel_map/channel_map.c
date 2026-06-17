@@ -77,6 +77,7 @@ void channel_remap_process(void *dst, int dst_ch, void *src, int src_ch, int8_t 
     memcpy_by_index_array(dst, dst_ch, src, src_ch, remap_table, sample_size, frames);
 }
 
+/* example: remap[8] = {0,1,2,3,-1,-1,4,5}; -1:no copy data, >=0:copy src ch i data */
 void remap_array_initialization(int *src_ary, int src_ch, int *sink_ary, int sink_ch, int8_t *remap, int8_t *copy_ary)
 {
     int i, j;

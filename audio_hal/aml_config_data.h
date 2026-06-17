@@ -46,12 +46,22 @@ struct audio_board_config {
     enum AML_SRC_TO_HDMITX hdmitx_multi_ch_src;
     enum AML_SRC_TO_HDMITX hdmitx_hbr_src;
     /*
-    defined for default speaker output channels:
-    stb: default 2 channels.
-    tv:  default 8 channels(2ch speaker,2ch spdif,2ch headphone)
-    soundbar:depending on the prop defined by device
+    defined for default speaker alsa output channels:
+    stb: 2: default stereo channel mask.
+    tv:  2: default remap to 8 channels(2ch speaker,2ch spdif,2ch headphone)
+         8: multi-channel, layout defined by alsa_spk_layout
+    soundbar: 2: default, stereo channel mask;
+              8: multi-channel, layout defined by alsa_spk_layout
     */
     int default_alsa_ch;
+    /* multi-channel flag */
+    int is_multi_channel_spk;
+    /*multi-channel alsa speaker layout */
+    char *alsa_spk_layout;
+    /* multi-channel real speaker layout */
+    int real_spk_layout_mask;
+    /* proxy use case for hp/spdif/arc output and defined from audio_usecase_t */
+    int proxy_use_case;
     int ms12_output_mask;
     int DTS_output_ch;
     int cpux_affinity_support;

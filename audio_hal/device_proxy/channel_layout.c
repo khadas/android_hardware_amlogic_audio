@@ -21,7 +21,6 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
-
 #include <channel_map.h>
 
 #include "channel_layout.h"
@@ -37,12 +36,28 @@ int scr_2p1_layout[] = {
     CTA_LFE1,
 };
 
+int scr_4p0p0_layout[] = {
+    CTA_FL,
+    CTA_FR,
+    CTA_BL,
+    CTA_BR
+};
+
 int scr_2p1p2_layout[] = {
     CTA_FL,
     CTA_FR,
     CTA_LFE1,
     CTA_TpFL,
     CTA_TpFR,
+};
+
+int scr_5p1p0_layout[] = {
+    CTA_FL,
+    CTA_FR,
+    CTA_FC,
+    CTA_LFE1,
+    CTA_LS,
+    CTA_RS
 };
 
 int scr_4p1p2_layout[] = {
@@ -184,10 +199,90 @@ exit:
     return ret;
 }
 
+/* convert CTA string to CTA constant value */
+static int cta_string_to_value(const char *cta_str) {
+    if (cta_str == NULL) {
+        ALOGE("%s: input cta_str is NULL", __func__);
+        return -1;
+    }
+
+    if (strcmp(cta_str, "CTA_FL") == 0) return CTA_FL;
+    if (strcmp(cta_str, "CTA_FR") == 0) return CTA_FR;
+    if (strcmp(cta_str, "CTA_FC") == 0) return CTA_FC;
+    if (strcmp(cta_str, "CTA_LFE1") == 0) return CTA_LFE1;
+    if (strcmp(cta_str, "CTA_BL") == 0) return CTA_BL;
+    if (strcmp(cta_str, "CTA_BR") == 0) return CTA_BR;
+    if (strcmp(cta_str, "CTA_FLC") == 0) return CTA_FLC;
+    if (strcmp(cta_str, "CTA_FRC") == 0) return CTA_FRC;
+    if (strcmp(cta_str, "CTA_BC") == 0) return CTA_BC;
+    if (strcmp(cta_str, "CTA_LFE2") == 0) return CTA_LFE2;
+    if (strcmp(cta_str, "CTA_SiL") == 0) return CTA_SiL;
+    if (strcmp(cta_str, "CTA_SiR") == 0) return CTA_SiR;
+    if (strcmp(cta_str, "CTA_TpFL") == 0) return CTA_TpFL;
+    if (strcmp(cta_str, "CTA_TpFR") == 0) return CTA_TpFR;
+    if (strcmp(cta_str, "CTA_TpFC") == 0) return CTA_TpFC;
+    if (strcmp(cta_str, "CTA_TpC") == 0) return CTA_TpC;
+    if (strcmp(cta_str, "CTA_TpBL") == 0) return CTA_TpBL;
+    if (strcmp(cta_str, "CTA_TpBR") == 0) return CTA_TpBR;
+    if (strcmp(cta_str, "CTA_TpSiL") == 0) return CTA_TpSiL;
+    if (strcmp(cta_str, "CTA_TpSiR") == 0) return CTA_TpSiR;
+    if (strcmp(cta_str, "CTA_TpBC") == 0) return CTA_TpBC;
+    if (strcmp(cta_str, "CTA_BtFC") == 0) return CTA_BtFC;
+    if (strcmp(cta_str, "CTA_BtFL") == 0) return CTA_BtFL;
+    if (strcmp(cta_str, "CTA_BtFR") == 0) return CTA_BtFR;
+    if (strcmp(cta_str, "CTA_FLW") == 0) return CTA_FLW;
+    if (strcmp(cta_str, "CTA_FRW") == 0) return CTA_FRW;
+    if (strcmp(cta_str, "CTA_LS") == 0) return CTA_LS;
+    if (strcmp(cta_str, "CTA_RS") == 0) return CTA_RS;
+    if (strcmp(cta_str, "CTA_TpLS") == 0) return CTA_TpLS;
+    if (strcmp(cta_str, "CTA_TpRS") == 0) return CTA_TpRS;
+    if (strcmp(cta_str, "CTA_RLC") == 0) return CTA_RLC;
+    if (strcmp(cta_str, "CTA_RRC") == 0) return CTA_RRC;
+
+    ALOGW("%s: unknown cta speaker string: %s ", __func__, cta_str);
+    return -1;
+}
+
+int set_speakers_each_channel_layout(struct ch_remap_info *info, struct str_parms *parms)
+{
+    int *layout = info->sink_layout;
+    int update = 0;
+    char key_buf[64];
+    char value[128];
+
+    for (int i = 0; i < SPK_MAX_CHANNELS; i++) {
+        memset(value, 0, sizeof(value));
+        snprintf(key_buf, sizeof(key_buf), "spk_ch_%d", i);
+
+        int ret = str_parms_get_str(parms, key_buf, value, sizeof(value));
+        if (ret >= 0) {
+            int cta_val = cta_string_to_value(value);
+            if (cta_val >= 0) {
+                layout[i] = cta_val;
+                update = 1;
+                ALOGD("%s: %s value: %s cta_val=%d ", __func__, key_buf, value, cta_val);
+            } else {
+                ALOGE("%s: parse %s failed, invalid str: %s ", __func__, key_buf, value);
+            }
+        }
+    }
+
+    if (update) {
+        info->layout_update = 1;
+        ALOGI("%s(): full layout {%d %d %d %d %d %d %d %d}",
+              __func__, layout[0], layout[1], layout[2], layout[3], layout[4], layout[5], layout[6], layout[7]);
+    }
+
+    return 0;
+}
+
 static int ch_2_layout(int ch, int *layout)
 {
-    int *layout_config;
+    if (layout == NULL) {
+        return -1;
+    }
 
+    int *layout_config = NULL;
     memset(layout, 0, SPK_MAX_CHANNELS * sizeof(int));
     switch (ch) {
     case 2:
@@ -196,8 +291,14 @@ static int ch_2_layout(int ch, int *layout)
     case 3:
         layout_config = scr_2p1_layout;
         break;
+    case 4:
+        layout_config = scr_4p0p0_layout;
+        break;
     case 5:
         layout_config = scr_2p1p2_layout;
+        break;
+    case 6:
+        layout_config = scr_5p1p0_layout;
         break;
     case 7:
         layout_config = scr_4p1p2_layout;
@@ -205,7 +306,7 @@ static int ch_2_layout(int ch, int *layout)
     default:
         return -1;
     }
-    if (layout_config)
+    if (layout_config != NULL)
         memcpy(layout, layout_config, ch * sizeof(int));
     return 0;
 }
@@ -215,10 +316,10 @@ enum SD_CP_CFG sdx_cp_config[SD_CP_LANE_NUM] = {
     SD_COPY_LR,     /* SD0COPY */
     SD_COPY_LR,     /* SD1COPY */
     SD_COPY_LR,     /* SD2COPY */
-    SD_COPY_NONE    /* SD3COPY */
+    SD_COPY_LR      /* SD3COPY */
 };
 
-int int_default_remap_info(struct ch_remap_info *info)
+int init_default_remap_info(struct ch_remap_info *info)
 {
     if (info == NULL)
         return -1;
@@ -248,7 +349,7 @@ int check_update_remap_info(struct ch_remap_info *info, int src_ch, int sink_ch)
     info->src_ch = src_ch;
     info->sink_ch = sink_ch;
     ch_2_layout(src_ch, info->src_layout);
-    memcpy(info->sink_layout, sink_channel_layout, SPK_MAX_CHANNELS * sizeof(int));
+    // memcpy(info->sink_layout, sink_channel_layout, SPK_MAX_CHANNELS * sizeof(int));
 
     get_sdx_copy_array_by_cfg(info->cp_config, SD_CP_LANE_NUM, cp_table);
 

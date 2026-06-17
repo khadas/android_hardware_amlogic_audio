@@ -2020,9 +2020,8 @@ static void handle_audio_info_change_mask (struct aml_stream_out *aml_out, audio
     audio_channel_mask_t front_ch_map;
     int ch = audio_channel_count_from_out_mask(aml_out->hal_channel_mask);
     bool usecase_speaker = aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER);
-    bool usecase_multi_ch = (adev->board_config.default_alsa_ch > 2 && usecase_speaker) ||
-            ch > 2 || is_SBR_active(adev) ||
-            (is_PureOTT_active(adev) && !adev->board_config.sbr_spk_ott_hbr_same_tdm);
+    bool usecase_multi_ch = (adev->board_config.is_multi_channel_spk && usecase_speaker) ||
+            ch > 2 || (is_PureOTT_active(adev) && !adev->board_config.sbr_spk_ott_hbr_same_tdm);
     for (int i = digitCount - 1; i >= 0; i--) {
         int digit = (aml_out->audio_info_change_mask >> (i)) & 0x1;
         if (digit == 0)

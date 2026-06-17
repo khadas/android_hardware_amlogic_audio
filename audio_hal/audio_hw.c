@@ -4126,7 +4126,7 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
             aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_WIRED_HEADPHONE, 600 /*ms*/);
             aml_audio_sleep(10 * 1000);//sleep  10ms to keep cmd msg done and hp playback volume ease done.
         } else {
-            if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+            if (adev->board_config.is_multi_channel_spk) {
                 audio_data_info_t info;
 
                 info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
@@ -5188,24 +5188,6 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
-    ret = str_parms_get_str(parms, "sbr_speaker_layout", value, sizeof(value));
-    if (ret >= 0) {
-        val = (int)strtol(value, NULL, 16);
-        if (val >= AUDIO_CHANNEL_OUT_STEREO) {
-            adev->sbr_channel_masks = 0;
-            adev->sbr_channel_masks |= val;
-            ALOGI("[%s:%d] set sbr_speaker_layout = 0x%x.\n",__func__, __LINE__, val);
-#ifndef AUDIO_HAL_DISABLE_MS12
-            pthread_mutex_lock(&adev->lock);
-            convert_channel_mask_2_tuning_data_file(adev);
-            pthread_mutex_unlock(&adev->lock);
-#endif
-        } else {
-            ALOGE("[%s:%d] invalid sbr_speaker_layout!",__func__, __LINE__);
-        }
-        goto exit;
-    }
-
     //If virtualX effect load libvx successfully
     //it's will set DTS decoder output mode and native_postprocess.libvx_running
     ret = str_parms_get_str(parms, "VX_SET_DTS_Mode", value, sizeof(value));
@@ -5309,6 +5291,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
+    /* platform speaker layout mask config */
     ret = str_parms_get_str(parms, "speaker_layout", value, sizeof(value));
     if (ret >= 0) {
         val = (int)strtol(value, NULL, 16);
@@ -5339,7 +5322,19 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         goto exit;
     }
 
-    if (adev->board_config.default_alsa_ch > 2) {
+    /* alsa speaker channel layout config */
+    ret = str_parms_get_str(parms, "alsa_speaker_layout", value, sizeof(value));
+    if (ret >= 0) {
+        if (adev->board_config.is_multi_channel_spk) {
+            ret = set_speakers_each_channel_layout(&adev->remap_info, parms);
+            if (ret >= 0) {
+                ALOGD("set alsa speakers channel layout(kv: %s)", kvpairs);
+                goto exit;
+            }
+        }
+    }
+
+    if (adev->board_config.is_multi_channel_spk) {
         ret = set_speakers_channel_layout(&adev->remap_info, parms);
         if (ret >= 0) {
             ALOGD("set speakers channel layout(kv: %s)", kvpairs);
@@ -6235,7 +6230,7 @@ int do_output_standby_l(struct audio_stream *stream)
         //release alsa device of out stream for bypass ms12 case.
         //for example tunnel play 96k aac stream.
         if (out->switch_nonms12_check) {
-            if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+            if (adev->board_config.is_multi_channel_spk) {
                 audio_data_info_t info;
 
                 info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
@@ -6572,7 +6567,7 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
 
         pthread_mutex_lock(&adev->alsa_pcm_lock);
         if (aml_out->stream_status == STREAM_HW_WRITING) {
-            if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+            if (adev->board_config.is_multi_channel_spk) {
                 audio_data_info_t info;
 
                 info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
@@ -7227,7 +7222,7 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
 
     if ((aml_out->stream_status == STREAM_HW_WRITING) && hw_mix) {
         ALOGI("%s(), aux do alsa close\n", __func__);
-        if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+        if (adev->board_config.is_multi_channel_spk) {
             audio_data_info_t info;
 
             info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
@@ -8864,7 +8859,7 @@ static int adev_close(hw_device_t *device)
     g_aml_primary_adev = NULL;
     aml_audio_debug_close();
     aml_audio_debug_malloc_close();
-    if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev))
+    if (adev->board_config.is_multi_channel_spk)
         alsa_device_proxy_deinit_all();
     pthread_mutex_unlock(&adev_mutex);
 
@@ -9324,10 +9319,30 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->mpegh_audioscenexmlsize = 0;
 
     aml_audio_board_config_init(&adev->board_config);
-    if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+
+    /* init multi-channel spk config */
+    if (adev->board_config.is_multi_channel_spk) {
         alsa_profiles_init(adev->card);
-        int_default_remap_info(&adev->remap_info);
+        init_default_remap_info(&adev->remap_info);
+
+        /* Apply real speaker layout from JSON configuration */
+        if (adev->board_config.real_spk_layout_mask != AUDIO_CHANNEL_INVALID) {
+            adev->sbr_channel_masks = 0;
+            adev->sbr_channel_masks |= adev->board_config.real_spk_layout_mask;
+            set_aq_speaker_layout(&adev->native_postprocess, adev->sbr_channel_masks);
+        }
+
+        /* Apply alsa speaker layout from JSON configuration */
+        if (adev->board_config.alsa_spk_layout != NULL && strcmp(adev->board_config.alsa_spk_layout, "0") != 0) {
+            struct str_parms *parmsTemp;
+            parmsTemp = str_parms_create_str(adev->board_config.alsa_spk_layout);
+            set_speakers_each_channel_layout(&adev->remap_info, parmsTemp);
+        }
+
+        /* set proxy use case config */
+        aml_proxy_set_use_case(adev->board_config.proxy_use_case);
     }
+
     /* Set the default route before the PCM stream is opened */
     adev->mode = AUDIO_MODE_NORMAL;
     aml_audio_device_add(adev->out_device, AUDIO_DEVICE_OUT_SPEAKER);
@@ -9693,7 +9708,7 @@ err_out_16_buf:
     aml_audio_free(adev->out_16_buf);
 err_adev:
     aml_audio_timer_lock_deinit();
-    if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev))
+    if (adev->board_config.is_multi_channel_spk)
         alsa_device_proxy_deinit_all();
     aml_audio_device_destroy(&adev->out_device);
     aml_audio_device_destroy(&adev->cur_out_devices);

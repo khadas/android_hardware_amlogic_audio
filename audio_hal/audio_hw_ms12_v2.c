@@ -1731,6 +1731,9 @@ int get_the_dolby_ms12_prepared(
      */
     ms12->mat_enc_debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_MATENC);
 
+    /*ms12 is ready, setting its correct tuning dat*/
+    convert_channel_mask_2_tuning_data_file(adev);
+
     /*if arc is connected, we need disable dap*/
     if (ms12->dolby_ms12_enable && aml_audio_device_contains_out_arc(adev->cur_out_devices) && is_HDMI_connected(adev)) {
         set_ms12_full_dap_disable(ms12, true);
@@ -4032,7 +4035,7 @@ int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_i
     }
 
     //step 1: send pcm data to stereo devices(headphone/bt/spdif/arc..., only for TV multi-ch)
-    if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+    if (adev->board_config.is_multi_channel_spk) {
         audio_data_info_t stereo_device_data_info = { 0 };
 
         stereo_device_data_info.audio_format = output_format;
@@ -5961,7 +5964,7 @@ static void *dolby_ms12_threadloop(void *data)
             ret = sem_getvalue(&ms12->standby_sem, &sem_value);
             ALOGD("%s  ms12 continuous start standby wait value=%d ret=%d....\n", __FUNCTION__, sem_value, ret);
             if (ret == 0 && sem_value == 0 && adev->board_config.low_power) {
-                if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+                if (adev->board_config.is_multi_channel_spk) {
                     audio_data_info_t info;
 
                     info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
@@ -5982,7 +5985,7 @@ static void *dolby_ms12_threadloop(void *data)
     }
     ALOGI("%s remove   ms12 stream %p", __func__, aml_out);
     if (continuous_mode(adev)) {
-        if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+        if (adev->board_config.is_multi_channel_spk) {
             audio_data_info_t info;
 
             info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;

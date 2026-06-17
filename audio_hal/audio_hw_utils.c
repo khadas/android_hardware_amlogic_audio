@@ -4563,3 +4563,42 @@ void aml_exit_hdmi_game_mode(struct aml_audio_device *adev)
     ALOGI("%s leave", __func__);
 }
 
+int parse_real_spk_layout(const char* real_spk_layout_str, int *mask)
+{
+    int ret = -1;
+
+    if (mask == NULL) {
+        ALOGE("mask is empty");
+        return ret;
+    }
+    if (real_spk_layout_str == NULL || *real_spk_layout_str == '\0') {
+        ALOGE("real_spk_layout_str is empty");
+        return ret;
+    }
+
+    if (strcasestr(real_spk_layout_str, "200") != NULL) {
+        *mask = AUDIO_CHANNEL_OUT_STEREO;
+    } else if (strcasestr(real_spk_layout_str, "202") != NULL) {
+        *mask = AUDIO_CHANNEL_OUT_2POINT0POINT2;
+    } else if (strcasestr(real_spk_layout_str, "210") != NULL) {
+        *mask = AUDIO_CHANNEL_OUT_2POINT1;
+    } else if (strcasestr(real_spk_layout_str, "400") != NULL) {
+        *mask = AUDIO_CHANNEL_OUT_QUAD;
+    } else if (strcasestr(real_spk_layout_str, "212") != NULL) {
+        *mask = AUDIO_CHANNEL_OUT_2POINT1POINT2;
+    } else if (strcasestr(real_spk_layout_str, "302") != NULL) {
+        *mask = AUDIO_CHANNEL_OUT_3POINT0POINT2;
+    } else if (strcasestr(real_spk_layout_str, "312") != NULL) {
+        *mask = AUDIO_CHANNEL_OUT_3POINT1POINT2;
+    } else if (strcasestr(real_spk_layout_str, "510") != NULL) {
+        *mask = AUDIO_CHANNEL_OUT_5POINT1;
+    } else if (strcasestr(real_spk_layout_str, "512") != NULL) {
+        *mask = AUDIO_CHANNEL_OUT_5POINT1POINT2;
+    } else {
+        *mask = AUDIO_CHANNEL_INVALID;
+        ALOGW("real_spk_layout_str:%s, config->real_spk_layout_mask: %d", real_spk_layout_str, *mask);
+        return ret;
+    }
+
+    return 0;
+}

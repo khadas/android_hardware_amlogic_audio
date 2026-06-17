@@ -399,9 +399,8 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
     int auge_chip = alsa_device_is_auge();
     bool usecase_speaker = in_data_info->target_audio_device_out & AUDIO_DEVICE_OUT_SPEAKER;
     bool usecase_headphone = in_data_info->target_audio_device_out & AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
-    bool usecase_multi_ch = (adev->board_config.default_alsa_ch > 2 && usecase_speaker) ||
-            ch > 2 || is_SBR_active(adev) ||
-            (is_PureOTT_active(adev) && !adev->board_config.sbr_spk_ott_hbr_same_tdm);
+    bool usecase_multi_ch = (adev->board_config.is_multi_channel_spk && usecase_speaker) ||
+            ch > 2 || (is_PureOTT_active(adev) && !adev->board_config.sbr_spk_ott_hbr_same_tdm);
 
     if (ch == 0 || bytes_per_sample == 0) {
         ALOGE("%s invalid ch =%d bytes_per_sample=%d", __func__, ch, bytes_per_sample);
@@ -1217,10 +1216,12 @@ ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
 
     /* MS12 write extra pcm data for headphone/bt/usb/arc, here to drop data if don't support multi ch spk */
     if (data_info->target_audio_device_out & AUDIO_DEVICE_OUT_WIRED_HEADPHONE) {
-        if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+        if (adev->board_config.is_multi_channel_spk) {
+            /* bt_sco/usb/bt a2dp */
             audio_hal_data_processing((struct audio_stream_out *)stream, buffer, bytes, data_info,
                  &output_buffer, &output_buffer_bytes, &out_data_info);
 
+            /* headphone/ARC TX/Spdif TX*/
             /* same as raw to pcm flag to restart HW same source */
             if (adev->proxy_restart_flag) {
                 ret = alsa_proxy_stop(&out_data_info);
@@ -1246,7 +1247,7 @@ ssize_t aml_audio_close_pcm_output(struct audio_stream_out *stream)
     if (aml_out) {
         adev = aml_out->dev;
 
-        if (adev->board_config.default_alsa_ch > 2 && !is_SBR(adev)) {
+        if (adev->board_config.is_multi_channel_spk) {
             audio_data_info_t info;
 
             info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;

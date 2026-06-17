@@ -712,8 +712,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     output_flag = AML_AUDIO_FLAG_PCM_TO_EARC;
                 }
                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_pcm_data, output_flag);
-            } else if (adev->board_config.default_alsa_ch > 2
-                && !is_SBR(adev)
+            } else if (adev->board_config.is_multi_channel_spk
                 && adev->dts_lib_type == eDTSXLib
                 && is_dts_format(aml_out->hal_internal_format)) {
                 audio_data_info_t stereo_device_data_info = { 0 };
@@ -1157,7 +1156,7 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
             }
         } else {
             dtsx_config->device_type = TV;
-            dtsx_config->is_support_multi_ch_speaker = adev->board_config.default_alsa_ch > 2;
+            dtsx_config->is_support_multi_ch_speaker = adev->board_config.is_multi_channel_spk;
         }
 
         ALOGI("[%s:%d] digital_raw:%d, dual_output_flag:%d, is_iec61937:%d, is_dtscd:%d, passthroug:%d, is_hdmi_output:%d, sink_dev_type:%d, output_bw:%d, \

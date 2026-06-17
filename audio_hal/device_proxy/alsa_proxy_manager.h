@@ -21,8 +21,10 @@
 
 typedef enum usecase {
     USECASE_INVALID = -1,
-    USECASE_PLAYBACK_STEREO_HEADPHONE,
-    USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF,
+    USECASE_PLAYBACK_NONE = 0, /* no output */
+    USECASE_PLAYBACK_STEREO_HEADPHONE, /* hp only */
+    USECASE_PLAYBACK_STEREO_SPDIF, /* spdif only */
+    USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF,/* both hp and spdif */
     USECASE_PLAYBACK_MULTI_CHANNEL_SPEAKER,
     USECASE_PLAYBACK_OFFLOAD_SPDIF,
     USECASE_PLAYBACK_BTSCO,
@@ -88,5 +90,17 @@ int alsa_proxy_close(audio_data_info_t *info);
  * @return success: 0, fail: < 0
  */
 int alsa_proxy_stop(audio_data_info_t *info);
+
+/**
+ * @brief set proxy use case
+ * @param 0 usecase type
+ */
+void aml_proxy_set_use_case(audio_usecase_t usecase);
+
+/**
+ * @brief get proxy use case
+ * @return usecase type
+ */
+audio_usecase_t aml_proxy_get_use_case(void);
 
 #endif //_ALSA_PROXY_MANAGER_H_

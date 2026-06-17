@@ -25,6 +25,7 @@
 #include <audio_hw_utils.h>
 
 #include "aml_config_data.h"
+#include "device_proxy/channel_layout.h"
 
 
 typedef struct edid_info_struct {
@@ -94,7 +95,28 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         config->hdmitx_multi_ch_src = aml_get_jason_int_value("HDMITX_Multi_CH_Src_Select", -1);
         config->hdmitx_hbr_src = aml_get_jason_int_value("HDMITX_HBR_Src_Select", -1);
         config->default_alsa_ch = aml_get_jason_int_value("ALSA_Speaker_Channels", 2);
+        if (config->default_alsa_ch > 2) {
+            config->is_multi_channel_spk = true;
+        }
         config->config_alsa_output_ch = aml_get_jason_int_value("Config_ALSA_Speaker_Channels", 0);
+        /* alsa speaker layout init parse by jason file */
+        const char *alsa_layout_str = aml_get_jason_str_value("ALSA_Speaker_layout", "0");
+        if (config->alsa_spk_layout) {
+            free(config->alsa_spk_layout);
+        }
+        config->alsa_spk_layout = alsa_layout_str ? strdup(alsa_layout_str) : NULL;
+
+        /* dap speaker layout init parse by jason file */
+        const char* real_spk_layout_str = aml_get_jason_str_value("Real_Speaker_Layout", "0");
+        int ret = parse_real_spk_layout(real_spk_layout_str, &config->real_spk_layout_mask);
+        if (ret < 0) {
+            ALOGE("ret:%d, parse_real_spk_layout failed", ret);
+        } else {
+            ALOGD("real_spk_layout_mask:0x%x", config->real_spk_layout_mask);
+        }
+        /* get proxy use case and default USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF */
+        config->proxy_use_case = aml_get_jason_int_value("Proxy_Use_Case", 3);
+
         config->ms12_output_mask = aml_get_jason_int_value("MS12_Output_Masks", 0);
         config->DTS_output_ch = aml_get_jason_int_value("DTS_Output_Channels", 0);
         config->cpux_affinity_support = aml_get_jason_int_value("CPUX_Affinity_Support", -1);
@@ -108,6 +130,9 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         /*The default channel mask in the sbr json file is AUDIO_CHANNEL_OUT-STEREO = 0x3u*/
         if (aml_audio_check_sbr_product()) {
             config->sbr_default_channel_masks = aml_get_jason_int_value("SBR_Default_Channel_Masks", -1);
+            if (config->is_multi_channel_spk) {
+                config->sbr_default_channel_masks = config->real_spk_layout_mask;
+            }
         }
 
         /* Start: Audio Setting UI/Core relevant configurations */

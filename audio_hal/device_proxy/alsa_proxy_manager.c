@@ -103,6 +103,20 @@ struct aml_device_proxy {
 };
 
 struct aml_device_proxy *aml_proxy_array[AUDIO_USECASE_MAX] = {0};
+/* real use case, default hp+spdif */
+static audio_usecase_t use_case_config = USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF;
+/* last use case, default hp+spdif */
+static audio_usecase_t use_case_old = USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF;
+
+// set proxy use case
+void aml_proxy_set_use_case(audio_usecase_t usecase) {
+    use_case_config = usecase;
+    ALOGD("%s() use_case_config = %d", __func__, use_case_config);
+}
+// get proxy use case
+audio_usecase_t aml_proxy_get_use_case(void) {
+    return use_case_config;
+}
 
 void log_proxy_array(void)
 {
@@ -173,7 +187,9 @@ struct aml_device_proxy *alsa_device_proxy_init(struct pcm_config *config, audio
     if (aml_proxy == NULL)
         goto err;
 
-    if (usecase == USECASE_PLAYBACK_STEREO_HEADPHONE || usecase == USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF)
+    if (usecase == USECASE_PLAYBACK_STEREO_HEADPHONE
+        || usecase == USECASE_PLAYBACK_STEREO_SPDIF
+        || usecase == USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF)
         profile = &alsa_profile_array[ID_HEADPHONE];
 
     if (profile == NULL) {
@@ -276,6 +292,7 @@ static struct aml_device_proxy *aml_proxy_start(audio_format_t in_format, audio_
         ALOGE("proxy open failed");
         return NULL;
     }
+    use_case_old = usecase;
     ALOGD("%s(), proxy open pass proxy: %p, pcm handle: %p", __func__, proxy, proxy->pcm);
 
     return aml_proxy;
@@ -285,6 +302,10 @@ static struct aml_device_proxy *aml_proxy_start(audio_format_t in_format, audio_
 #define AML_OUT_SPDIF 1
 static int aml_proxy_process_write(struct aml_device_proxy *aml_proxy, const void *buffer, size_t bytes)
 {
+    if (!aml_proxy) {
+        return -1;
+    }
+
     alsa_device_proxy *proxy = (alsa_device_proxy *)aml_proxy;
     audio_data_info_t *info = aml_proxy->info;
     int src_ch = audio_channel_count_from_out_mask(info->channel_mask);
@@ -315,14 +336,27 @@ static int aml_proxy_process_write(struct aml_device_proxy *aml_proxy, const voi
         aml_proxy->buffer_size = to_write_bytes;
     }
 
-    /* lane 0: headphone; lane 1: spdif/arc */
-    for (int i = 0; i < data_lane_num; i++) {
-        memcpy(sink + i * bytes, buffer, bytes);
-        if (i == AML_OUT_HEADPHONE)
+    /* volume process for different use case */
+    if (USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF == aml_proxy_get_use_case()) {
+        /* lane 0: headphone; lane 1: spdif/arc */
+        for (int i = 0; i < data_lane_num; i++) {
+            memcpy(sink + i * bytes, buffer, bytes);
+            if (i == AML_OUT_HEADPHONE)
+                volume_ease_processing(&aml_proxy->vol_mod, sink, bytes, info->hp_volume);
+            else if (i == AML_OUT_SPDIF) {
+                aml_audio_delay_process(AML_DELAY_OUTPORT_SPDIF_PCM, sink + bytes, bytes, info->audio_format, 48000, 2);
+                apply_volume(info->spdif_volume, sink + bytes, sample_size, bytes);
+            }
+        }
+    } else {
+        memcpy(sink, buffer, bytes);
+        /* just lane 0: headphone */
+        if (USECASE_PLAYBACK_STEREO_HEADPHONE == aml_proxy_get_use_case())
             volume_ease_processing(&aml_proxy->vol_mod, sink, bytes, info->hp_volume);
-        else if (i == AML_OUT_SPDIF) {
-            aml_audio_delay_process(AML_DELAY_OUTPORT_SPDIF_PCM, sink + bytes, bytes, info->audio_format, 48000, 2);
-            apply_volume(info->spdif_volume, sink + bytes, sample_size, bytes);
+        /* just lane 0: spddif/arc */
+        if (USECASE_PLAYBACK_STEREO_SPDIF == aml_proxy_get_use_case()) {
+            aml_audio_delay_process(AML_DELAY_OUTPORT_SPDIF_PCM, sink, bytes, info->audio_format, 48000, 2);
+            apply_volume(info->spdif_volume, sink, sample_size, bytes);
         }
     }
 
@@ -341,7 +375,7 @@ static int aml_proxy_process_write(struct aml_device_proxy *aml_proxy, const voi
 
 int alsa_proxy_write(const void *buffer, size_t bytes, audio_data_info_t *info)
 {
-    audio_usecase_t usecase = USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF;
+    audio_usecase_t usecase = aml_proxy_get_use_case();
     struct aml_device_proxy *aml_proxy = alsa_get_proxy(usecase);
     int ret = 0;
 
@@ -350,12 +384,23 @@ int alsa_proxy_write(const void *buffer, size_t bytes, audio_data_info_t *info)
         return -1;
     }
 
-    if (info->target_audio_device_out == AUDIO_DEVICE_OUT_WIRED_HEADPHONE) {
-        usecase = USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF;
-    } else {
-        ALOGE("%s(), unsupported target: %d", __func__, info->target_audio_device_out);
+    if (info->target_audio_device_out != AUDIO_DEVICE_OUT_WIRED_HEADPHONE)
         return -1;
+
+    // close old proxy if usecase change to free hw resource
+    if (use_case_old != usecase) {
+        struct aml_device_proxy *aml_proxy_old = alsa_get_proxy(use_case_old);
+        if (aml_proxy_old) {
+            volume_module_deinit(&aml_proxy_old->vol_mod);
+            proxy_close((alsa_device_proxy *)aml_proxy_old);
+            alsa_device_proxy_deinit(aml_proxy_old, use_case_old);
+        }
+        use_case_old = usecase;
     }
+
+    /* skip proxy start if usecase invalid or none */
+    if (usecase <= USECASE_PLAYBACK_NONE)
+        return -1;
 
     if (aml_proxy == NULL) {
         aml_proxy = aml_proxy_start(info->audio_format, usecase);
@@ -372,9 +417,10 @@ int alsa_proxy_write(const void *buffer, size_t bytes, audio_data_info_t *info)
 
 int alsa_proxy_stop(audio_data_info_t *info)
 {
-    audio_usecase_t usecase = USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF;
+    audio_usecase_t usecase = aml_proxy_get_use_case();
     struct aml_device_proxy *aml_proxy = alsa_get_proxy(usecase);
     alsa_device_proxy *proxy = (alsa_device_proxy *)aml_proxy;
+    int ret = 0;
 
     if (proxy == NULL || proxy->pcm == NULL) {
         ALOGW("%s(), alsa proxy not ready.", __func__);
@@ -384,16 +430,21 @@ int alsa_proxy_stop(audio_data_info_t *info)
     if (info->target_audio_device_out != AUDIO_DEVICE_OUT_WIRED_HEADPHONE)
         return -1;
 
-    proxy_close(proxy);
-    proxy_open(proxy);
+    if (aml_proxy) {
+        proxy_close(proxy);
+        ret = proxy_open(proxy);
+        if (ret < 0) {
+            ALOGE("%s(), alsa proxy open fail.", __func__);
+        }
+    }
     ALOGD("%s(), alsa proxy restart done.", __func__);
 
-    return 0;
+    return ret;
 }
 
 int alsa_proxy_close(audio_data_info_t *info)
 {
-    audio_usecase_t usecase = USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF;
+    audio_usecase_t usecase = aml_proxy_get_use_case();
     struct aml_device_proxy *aml_proxy = alsa_get_proxy(usecase);
 
     if (info->target_audio_device_out != AUDIO_DEVICE_OUT_WIRED_HEADPHONE)
