@@ -116,8 +116,6 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         }
         /* get proxy use case and default USECASE_PLAYBACK_STEREO_HEADPHONE_SPDIF */
         config->proxy_use_case = aml_get_jason_int_value("Proxy_Use_Case", 3);
-
-        config->ms12_output_mask = aml_get_jason_int_value("MS12_Output_Masks", 0);
         config->DTS_output_ch = aml_get_jason_int_value("DTS_Output_Channels", 0);
         config->cpux_affinity_support = aml_get_jason_int_value("CPUX_Affinity_Support", -1);
         config->audio_process_bitwidth    = aml_get_jason_int_value("Audio_Process_BitWidth", 32);
@@ -127,14 +125,6 @@ void aml_audio_board_config_init(struct audio_board_config *config)
         /* get project config of karaoke */
         karaoke_get_project_config((void *)config);
 #endif
-        /*The default channel mask in the sbr json file is AUDIO_CHANNEL_OUT-STEREO = 0x3u*/
-        if (aml_audio_check_sbr_product()) {
-            config->sbr_default_channel_masks = aml_get_jason_int_value("SBR_Default_Channel_Masks", -1);
-            if (config->is_multi_channel_spk) {
-                config->sbr_default_channel_masks = config->real_spk_layout_mask;
-            }
-        }
-
         /* Start: Audio Setting UI/Core relevant configurations */
         /*if not support MS12, to change Dolby_MS12_Audio_Config with "-1" in adev_open() */
         const char* str_val = aml_get_jason_str_value("Dolby_MS12_Audio_Config", "Y");

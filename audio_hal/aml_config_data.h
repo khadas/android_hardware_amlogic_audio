@@ -62,7 +62,6 @@ struct audio_board_config {
     int real_spk_layout_mask;
     /* proxy use case for hp/spdif/arc output and defined from audio_usecase_t */
     int proxy_use_case;
-    int ms12_output_mask;
     int DTS_output_ch;
     int cpux_affinity_support;
     int audio_process_bitwidth;   /*this control the bidwidth of audio hal processing*/
@@ -73,7 +72,6 @@ struct audio_board_config {
     struct karaoke_config linein_kara_config; /* linein karaoke config */
 #endif
     int low_power;                /*when there is no audio playing, enter standby mode and close alsa device*/
-    int sbr_default_channel_masks;
     /*
       -1: Not support MS12
       0: config with Y

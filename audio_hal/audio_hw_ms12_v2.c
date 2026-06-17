@@ -1577,8 +1577,6 @@ int get_the_dolby_ms12_prepared(
         output_config |= MS12_OUTPUT_MASK_SPEAKER;
     }
     struct audio_board_config *bd_config = &adev->board_config;
-    if (bd_config->ms12_output_mask)
-        output_config = bd_config->ms12_output_mask;
 
     // if video boot up, this set_dolby_ms12_drc_parameters() will set RF mode
     // but the steam format is non-dolby under local play.

@@ -1325,8 +1325,8 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
 
         if (is_SBR_active(adev)) {
             dtsx_config->device_type = SBR;
-            if (adev->sbr_channel_masks >= AUDIO_CHANNEL_OUT_STEREO)
-                dtsx_config->sbr_channel_masks = adev->sbr_channel_masks;
+            if (adev->speaker_channel_masks >= AUDIO_CHANNEL_OUT_STEREO)
+                dtsx_config->sbr_channel_masks = adev->speaker_channel_masks;
             else
                 dtsx_config->sbr_channel_masks = AUDIO_CHANNEL_OUT_STEREO;
         } else if (is_STB(adev)) {

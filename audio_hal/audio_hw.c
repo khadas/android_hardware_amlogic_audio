@@ -5328,12 +5328,12 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     if (ret >= 0) {
         val = (int)strtol(value, NULL, 16);
         if (val >= AUDIO_CHANNEL_OUT_STEREO) {
-            adev->sbr_channel_masks = 0;
-            adev->sbr_channel_masks |= val;
+            adev->speaker_channel_masks = 0;
+            adev->speaker_channel_masks |= val;
             ALOGI("[%s:%d] set sbr_speaker_layout = 0x%x.\n",__func__, __LINE__, val);
 #ifndef AUDIO_HAL_DISABLE_MS12
             pthread_mutex_lock(&adev->lock);
-            set_aq_speaker_layout(&adev->native_postprocess, adev->sbr_channel_masks);
+            set_aq_speaker_layout(&adev->native_postprocess, adev->speaker_channel_masks);
             convert_channel_mask_2_tuning_data_file(adev);
             pthread_mutex_unlock(&adev->lock);
 #endif
@@ -6588,8 +6588,8 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
             }
         }
 
-        if (adev->sbr_channel_masks != adev->sbr_channel_masks_last) {
-            adev->sbr_channel_masks_last = adev->sbr_channel_masks;
+        if (adev->speaker_channel_masks != adev->speaker_channel_masks_last) {
+            adev->speaker_channel_masks_last = adev->speaker_channel_masks;
             reset_decoder = true;
         }
         /* For HDMI case, it needs to do reconfiguration for the output when the stream type changes. It needs to */
@@ -7132,7 +7132,7 @@ ssize_t mixer_main_buffer_write(struct audio_stream_out *stream, void *abuffer)
     }
 
     /*Speaker layout changes, need reset the decoder*/
-    if (is_SBR_active(adev) && adev->sbr_channel_masks_last != adev->sbr_channel_masks) {
+    if (is_SBR_active(adev) && adev->speaker_channel_masks_last != adev->speaker_channel_masks) {
         need_reconfig_output = true;
         need_reset_decoder = true;
     }
@@ -9369,9 +9369,9 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
         /* Apply real speaker layout from JSON configuration */
         if (adev->board_config.real_spk_layout_mask != AUDIO_CHANNEL_INVALID) {
-            adev->sbr_channel_masks = 0;
-            adev->sbr_channel_masks |= adev->board_config.real_spk_layout_mask;
-            set_aq_speaker_layout(&adev->native_postprocess, adev->sbr_channel_masks);
+            adev->speaker_channel_masks = 0;
+            adev->speaker_channel_masks |= adev->board_config.real_spk_layout_mask;
+            set_aq_speaker_layout(&adev->native_postprocess, adev->speaker_channel_masks);
         }
 
         /* Apply alsa speaker layout from JSON configuration */
@@ -9642,8 +9642,6 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     if (adev->dolby_lib_type_last != eDolbyMS12Lib) {
         adev->board_config.dolby_ms12_audio_config = -1;
     }
-    adev->sbr_channel_masks = adev->board_config.sbr_default_channel_masks;
-    adev->sbr_channel_masks_last = adev->sbr_channel_masks;
 
 #ifdef SUPPORT_KARAOKE
     /* karaoke config init by json and do other init */
