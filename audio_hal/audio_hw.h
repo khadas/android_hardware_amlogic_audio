@@ -588,7 +588,7 @@ struct aml_audio_device {
     /* -End- */
     bool arc_connected_reconfig;  /*when arc connected, set it as to true*/
     bool is_arc_updating_sad;  /* earc->arc/arc->earc, update SAD. */
-
+    bool is_arc_transient_to_standby;/* true if arc --> standby (when screen off) */
     /*
     for karaoke use case, the apk will access
     the sound card device directly.the apk will
@@ -713,6 +713,7 @@ struct aml_audio_device {
     bool speaker_aq_init;
     bool headphone_aq_init;
     int mmap_netflix_position_compensate_ms;  /* default 2, device may set 4 */
+
 };
 
 struct meta_data {

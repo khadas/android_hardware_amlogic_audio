@@ -4087,7 +4087,11 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
             aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPEAKER, delay_time);
             aml_audio_sleep(10*1000);//sleep 10ms to keep mute_delay_unmute done.
         }
-        do_output_device_routing(adev, AUDIO_DEVICE_OUT_SPEAKER, enable);
+        // Screen will be turned off, so do not unmute  speaker
+        if (!(enable && adev->is_arc_transient_to_standby)) {
+            AM_LOGD("the device will screen off, not unmute speaker");
+            do_output_device_routing(adev, AUDIO_DEVICE_OUT_SPEAKER, enable);
+        }
         break;
     case AUDIO_DEVICE_OUT_BUS:
         do_output_device_routing(adev, AUDIO_DEVICE_OUT_BUS, enable);
@@ -4375,6 +4379,7 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
             adev->continuous_audio_mode_backup = adev->continuous_audio_mode;
             continuous_audio_mode = 0;
         }
+        adev->is_arc_transient_to_standby = false;
         goto exit;
     }
 
@@ -4655,6 +4660,8 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
             adev->is_arc_updating_sad = true;
         } else if (strncmp(value, "updated_sad", 11) == 0) {
             adev->is_arc_updating_sad = false;
+        } else if (strncmp(value, "transient_to_standby", 20) == 0) {
+            adev->is_arc_transient_to_standby = true;
         } else {
             set_arc_hdmi(dev, value, AUDIO_HAL_CHAR_MAX_LEN);
         }
@@ -9455,7 +9462,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->is_alsa_device_conflict = false;
     adev->arc_delay_ms = property_get_int32("ro.vendor.platform.arc.delay", 100);
     adev->is_ms12_continuous_init = false;
-
+    adev->is_arc_transient_to_standby = false;
     /* to get the DTG case at UK. */
     adev->is_dtg_case = is_locale_at_United_Kingdom_device();
 
