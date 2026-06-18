@@ -4532,6 +4532,9 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         if (adev->in_device & AUDIO_DEVICE_IN_HDMI)
             adev->reset_hpd = 1;
 
+        //bypass post-processing if APP set arc/earc tx enable
+        //set_post_process_bypass(&adev->native_postprocess, val == 1? true : false);
+
         aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_ARC_EARC_TX_ENABLE, val);
         ALOGI("ARC eARC TX enable: %d\n", val);
         goto exit;
@@ -8494,6 +8497,25 @@ int adev_create_audio_patch(struct audio_hw_device *dev,
     R_CHECK_POINTER_LEGAL(-EINVAL, handle,);
     R_CHECK_PARAM_LEGAL(-EINVAL, (int)num_sources, 0, 1,);
     R_CHECK_PARAM_LEGAL(-EINVAL, (int)num_sinks, 0, AUDIO_PATCH_PORTS_MAX - 1,);
+
+    //switch post process bypassed for arc devices,
+    bool is_sink_contain_arc_devices = false;
+    for (int i = 0; i < num_sinks; i++) {
+        if (sinks[i].type == AUDIO_PORT_TYPE_DEVICE) {
+            audio_devices_t sink = sinks[i].ext.device.type;
+            if (sink == AUDIO_DEVICE_OUT_HDMI_EARC || sink == AUDIO_DEVICE_OUT_HDMI_ARC) {
+                is_sink_contain_arc_devices = true;
+                break;
+            }
+        }
+    }
+    if (is_sink_contain_arc_devices) {
+        set_post_process_bypass(&aml_dev->native_postprocess, true);
+    } else {
+        set_post_process_bypass(&aml_dev->native_postprocess, false);
+    }
+    //end of arc bypass post process
+
     ret = patch_mgr_create_patch(aml_dev, num_sources, sources, num_sinks, sinks, handle);
     char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
     AM_LOGI("dev=%p cur_out_device:%s.", aml_dev,
@@ -8534,6 +8556,9 @@ static int adev_release_audio_patch(struct audio_hw_device *dev,
     aml_audio_delay_clear(AML_DELAY_OUTPORT_SPDIF_PCM);
     aml_audio_delay_clear(AML_DELAY_OUTPORT_ALL);
 #endif
+    char strBuf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
+    AM_LOGV("dev=%p cur_out_device:%s.", aml_dev,
+        aml_audio_device_to_string(aml_dev->cur_out_devices, strBuf));
     return ret;
 }
 

@@ -65,6 +65,7 @@ extern "C" {
 bool Check_VX_lib(void);
 static inline uint32_t get_aq_speaker_layout_channels_l(struct aml_native_postprocess *native_postprocess);
 static void update_effect_states_on_fade_out(void* context);
+int aml_audio_trigger_fade_ex(struct aml_native_postprocess *native_postprocess, int silence_duration_ms, int fade_out_duration_ms, int fade_in_duration_ms);
 
 static struct effect_insert_seq_desc Effect_Insert_Seq_List[] = {
     {
@@ -489,6 +490,20 @@ int audio_VX_post_process(struct aml_native_postprocess *native_postprocess,
     return frame_count;
 }
 
+void set_post_process_bypass(struct aml_native_postprocess *native_postprocess, bool bypassed) {
+    if (native_postprocess->bypass_post_process == bypassed) {
+        AM_LOGI("bypassed:%d is same as current, no need to update!", bypassed);
+        return;
+    }
+
+    pthread_mutex_lock(&native_postprocess->lock);
+    if (native_postprocess->bypass_post_process && !bypassed) {
+        aml_audio_trigger_fade_ex(native_postprocess, 50, 0, 100);
+    }
+    AM_LOGI("bypassed:%d -> %d", native_postprocess->bypass_post_process, bypassed);
+    native_postprocess->bypass_post_process = bypassed;
+    pthread_mutex_unlock(&native_postprocess->lock);
+}
 
 int aml_audio_post_process(struct aml_native_postprocess *native_postprocess,
                             void *in_buffer,
@@ -518,7 +533,7 @@ int aml_audio_post_process(struct aml_native_postprocess *native_postprocess,
     }
 
     pthread_mutex_lock(&native_postprocess->lock);
-    if (native_postprocess->num_postprocessors == 0) {
+    if (native_postprocess->num_postprocessors == 0 || native_postprocess->bypass_post_process) {
         if (dev == OUTPORT_SPEAKER) {
             struct audio_data_info dataInfo = {
                 .audio_format = sourceBufferInfo->format,
@@ -529,6 +544,16 @@ int aml_audio_post_process(struct aml_native_postprocess *native_postprocess,
             volume_ease_process(native_postprocess, dev, in_buffer, bytes, volume, &dataInfo);
         }
 
+        if (native_postprocess->bypass_post_process) {
+            int speakerLayoutChannels = get_aq_speaker_layout_channels_l(native_postprocess);
+            if (sourceBufferInfo->channels != speakerLayoutChannels) {
+                AM_LOGD("bypass post process! source_channel:%d -> speakerLayoutChannels:%d", sourceBufferInfo->channels, speakerLayoutChannels);
+                outBufferInfo->channels = speakerLayoutChannels;
+                outBufferInfo->channelMask = audio_channel_out_mask_from_count(speakerLayoutChannels);
+                outBufferInfo->frameSize = speakerLayoutChannels * audio_bytes_per_sample(outBufferInfo->format);
+                outBufferInfo->frameCount = frame_count;
+            }
+        }
         pthread_mutex_unlock(&native_postprocess->lock);
         return frame_count;
     }
@@ -828,4 +853,26 @@ int aml_audio_trigger_fade(struct aml_native_postprocess *native_postprocess, au
     }
     aml_audio_fade_set_user_context(fade_handle, user_context);
     return aml_audio_fade_in_out_trigger(fade_handle, duration_ms);
+}
+
+int aml_audio_trigger_fade_ex(struct aml_native_postprocess *native_postprocess, int silence_duration_ms, int fade_out_duration_ms, int fade_in_duration_ms) {
+    if (!native_postprocess || !native_postprocess->fade_in_out) {
+        return -EINVAL;
+    }
+
+    // Directly trigger fade effect (no message queue)
+    aml_fade_handle_t* fade_handle = (aml_fade_handle_t*)native_postprocess->fade_in_out;
+
+    // Set user context so fade handle can access audio device for command worker
+    // Use native_postprocess->adev if available, which should be set during initialization
+    // If adev is not set, try to use amlStreamOut as fallback
+    void *user_context = NULL;
+    if (native_postprocess->adev) {
+        user_context = native_postprocess->adev;
+        ALOGD("[FADE_OUT_IN] %s: Setting user context to adev=%p", __func__, user_context);
+    } else {
+        ALOGW("[FADE_OUT_IN] %s: Cannot set user context for fade effect - command worker may not work", __func__);
+    }
+    aml_audio_fade_set_user_context(fade_handle, user_context);
+    return aml_audio_fade_in_out_trigger_ex(fade_handle, silence_duration_ms, fade_out_duration_ms, fade_in_duration_ms);
 }

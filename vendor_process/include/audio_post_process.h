@@ -116,6 +116,8 @@ struct aml_native_postprocess {
     pthread_t msg_thread;
     bool msg_thread_running;
     audio_msg_queue_t msg_queue;  // TAILQ head
+    //bypass post process if un-routing speaker
+    bool bypass_post_process;
 };
 
 /*
@@ -180,5 +182,7 @@ int init_vendor_post_process(struct aml_native_postprocess *native_postprocess, 
 /* message queue APIs */
 int aml_audio_trigger_fade(struct aml_native_postprocess *native_postprocess, audio_msg_type_t type,
                         int duration_ms);
+
+void set_post_process_bypass(struct aml_native_postprocess *native_postprocess, bool bypassed);
 
 #endif

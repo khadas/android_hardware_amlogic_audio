@@ -31,6 +31,9 @@
 #include "aml_effect_base.h"
 #include "aml_dts_chmask_table.h"
 
+
+//#define DECF_SUB_EFFECT_PROFILING 1
+
 class AmlPostEffect {
 public:
     AmlPostEffect();
@@ -246,4 +249,12 @@ private:
     int mProcessingBufferSize;
     int8_t mChannelMap[kMaxSupportChannels];
     bool mIsFlushed;
+
+#if DECF_SUB_EFFECT_PROFILING
+    static constexpr float kDefaultMcpuFreqKHz = 1908000.0; // kHz
+
+    int64_t mProcessed_time_us;
+    int mProcessed_sample_count;
+    int mCur_cpu_freq;   // kHZ
+#endif
 };

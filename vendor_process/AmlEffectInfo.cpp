@@ -139,13 +139,46 @@ void AmlPostEffect::dump() const {
 }
 
 int32_t AmlPostEffect::process(audio_buffer_t* inBuf, audio_buffer_t* outBuf, const AmlEffectBufferInfo *sourceBufferInfo) {
+    int ret = 0;
     mIsFlushed = false;
+
+#if DECF_SUB_EFFECT_PROFILING
+    struct timespec measure_ts;
+    int64_t measure_start_us;
+    int64_t measure_end_us;
+    int32_t sample_count;
+    float mcps_mhz = 0;
+
+    clock_gettime(CLOCK_MONOTONIC, &measure_ts);
+    measure_start_us = measure_ts.tv_sec * 1000000LL + measure_ts.tv_nsec / 1000LL;
+#endif
+
     if (isDTSVx()) {
-        return vxProcess(inBuf, outBuf, sourceBufferInfo);
+        ret = vxProcess(inBuf, outBuf, sourceBufferInfo);
     } else {
-        return (*mItfe)->process(mItfe, inBuf, outBuf);
+        ret = (*mItfe)->process(mItfe, inBuf, outBuf);
     }
+
+#if DECF_SUB_EFFECT_PROFILING
+    clock_gettime(CLOCK_MONOTONIC, &measure_ts);
+    measure_end_us = measure_ts.tv_sec * 1000000LL + measure_ts.tv_nsec / 1000LL;
+    mProcessed_time_us += (measure_end_us - measure_start_us);
+    mProcessed_sample_count += outBuf->frameCount;
+    if (mProcessed_sample_count >= 48000) {
+        mcps_mhz = (float)mProcessed_time_us * /*cpu freq*/ kDefaultMcpuFreqKHz / 1000000.0 / 1000.0; /*MHz*/
+        if (isDpe()) {
+            ALOGV("%s process_time_us:%lld us process_sample_count:%d frames, MCPS:%6.2f MHz\n", mName.c_str(),
+                mProcessed_time_us, mProcessed_sample_count, mcps_mhz);
+        }
+        mProcessed_sample_count = 0;
+        mProcessed_time_us = 0;
+    }
+    //pstDynamicEffectChain->total_mcps_mhz += mcps_mhz;
+#endif
+
+    return ret;
 }
+
 int32_t AmlPostEffect::setParam(uint32_t type, uint32_t const value) {
     int reply = 0;
     uint32_t replySize = sizeof(reply);
