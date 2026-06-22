@@ -467,13 +467,13 @@ static int get_ms12_output_config(audio_format_t format)
         return MS12_OUTPUT_MASK_SPEAKER;
 }
 
-static void set_ms12_out_ddp_5_1(audio_format_t input_format, bool is_sink_supported_ddp_atmos)
+static void set_ms12_out_ddp_5_1(audio_format_t input_format, struct dolby_ms12_desc *ms12, bool is_sink_supported_ddp_atmos)
 {
     /*In case of AC-4 or Dolby Digital Plus input, set legacy ddp out ON/OFF*/
     ALOGD("%s input_format %#x is_sink_supported_ddp_atmos %d", __func__, input_format, is_sink_supported_ddp_atmos);
     bool is_ddp = (input_format == AUDIO_FORMAT_AC3) || (input_format == AUDIO_FORMAT_E_AC3);
     bool is_ac4 = (input_format == AUDIO_FORMAT_AC4);
-    if (is_ddp || is_ac4) {
+    //if (is_ddp || is_ac4) {
         bool is_out_ddp_5_1 = !is_sink_supported_ddp_atmos;
         /*
          *case1 support ddp atmos(is_out_ddp_5_1 as false), MS12 should output Dolby Atmos as 5.1.2
@@ -483,7 +483,12 @@ static void set_ms12_out_ddp_5_1(audio_format_t input_format, bool is_sink_suppo
          *2.None-Atmos and Continuous with -atmos_lock=1,the ddp encoder output will output DDP-ATMOS.
          */
         dolby_ms12_set_ddp_5_1_out(is_out_ddp_5_1);
-    }
+
+        char parm[64] = "";
+        snprintf(parm, sizeof(parm), "%s %d", "-legacy_ddplus_out", is_out_ddp_5_1);
+        if ((strlen(parm)) > 0 && ms12)
+            aml_ms12_update_runtime_params(ms12, parm);
+    //}
 }
 
 bool is_platform_supported_ddp_atmos(bool atmos_supported, void* cur_out_devices, bool is_tv)
@@ -6805,7 +6810,7 @@ int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12) {
 
     bool is_atmos_supported = is_platform_supported_ddp_atmos(hdmi_descs->ddp_fmt.atmos_supported, adev->cur_out_devices, is_TV(adev));
     if (dolby_ms12_get_ddp_5_1_out() != !is_atmos_supported) {
-        set_ms12_out_ddp_5_1(AUDIO_FORMAT_E_AC3, is_atmos_supported);
+        set_ms12_out_ddp_5_1(AUDIO_FORMAT_E_AC3, ms12, is_atmos_supported);
         b_reset = 1;
     }
 

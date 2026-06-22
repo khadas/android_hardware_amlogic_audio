@@ -2286,6 +2286,12 @@ char **DolbyMS12ConfigParams::UpdateDolbyMS12RuntimeConfigParams(int *argc, char
                 ALOGI("-enforce_single_oa_element mEnforceSingleObjectAudioElement: %d", val);
                 mEnforceSingleObjectAudioElement = val;
             }
+         } else if (strcmp(opt, "legacy_ddplus_out") == 0) {
+            val = atoi(mRuntimeConfigParams[index]);
+            if ((val >= 0) && (val <= 1)) {
+                ALOGI("-legacy_ddplus_out mIsLegacyDDPOut: %d", val);
+                mIsLegacyDDPOut = val;
+            }
          }
 
 eq_error:
