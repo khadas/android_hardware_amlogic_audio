@@ -8624,6 +8624,12 @@ static int adev_dump(const audio_hw_device_t *device, int fd)
     case MS12_CONFIG_Z:
         dprintf(fd, "[Ms12 Info]    Dolby MS12 Config: %s\n", "Z");
         break;
+    case MS12_CONFIG_W:
+        dprintf(fd, "[Ms12 Info]    Dolby MS12 Config: %s\n", "W");
+        break;
+    default:
+        dprintf(fd, "[Ms12 Info]    Dolby MS12 Config: %s\n", "N");
+        break;
     }
 #endif
 
@@ -9468,6 +9474,11 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
     adev->mpegh_decode_enable = mpegh_lib_decode_enable();
     adev->is_ms12_tuning_dat = is_ms12_tuning_dat_in_dut();
+    adev->is_ms12_flexr_sconf = is_ms12_flexr_sconf_in_dut();
+    adev->is_ms12_flexr_dconf = is_ms12_flexr_dconf_in_dut();
+    AM_LOGI("%s %s() line %d is_ms12_tuning_dat %d is_ms12_flexr_sconf %d is_ms12_flexr_dconf %d\n",
+        __FILE__, __func__, __LINE__, adev->is_ms12_tuning_dat, adev->is_ms12_flexr_sconf, adev->is_ms12_flexr_dconf);
+
     /* convert MS to data buffer length need to cache */
     adev->spk_tuning_lvl = (spdif_tuning_latency * bytes_per_frame * MM_FULL_POWER_SAMPLING_RATE) / 1000;
     /* end of speaker tuning things */

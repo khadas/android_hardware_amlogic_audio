@@ -42,6 +42,11 @@
 #define DOLBY_TUNING_DAT "/vendor/etc/ms12_tuning.dat"
 #define DOLBY_TUNING_DAT_V28 "/vendor/etc/ms12_tuning_v28.dat"
 
+//example command: -sconf ag_test_profiling_msnext_usecases_fdp_off_num_ros_10_0.tsconf
+#define FLEXR_STREAM_CONFIG "/vendor/etc/fdp_off_num_ros_8_0.tsconf"
+//example command: -dconf ag_test_profiling_msnext_usecases_fdp_on_num_ros_10_0.tdconf
+#define FLEXR_DEVICE_CONFIG "/vendor/etc/fdp_on_num_ros_8_0.tdconf"
+
 /** Dolby Lib Type used in Current System */
 typedef enum eDolbyLibType {
     eDolbyNull  = 0,
@@ -102,5 +107,9 @@ bool is_ms12_tuning_dat_in_dut();
 void release_dolby_dev();
 
 aml_ms12_version_t *get_dolby_lib_version(void);
+
+//available in Dolby MS12 V2.8
+bool is_ms12_flexr_sconf_in_dut();
+bool is_ms12_flexr_dconf_in_dut();
 
 #endif //_DOLBY_LIB_API_H_

@@ -1371,6 +1371,10 @@ static void set_dolby_ms12_dap_init_mode(struct aml_audio_device *adev)
         dap_init_mode = get_ms12_dap_init_mode(is_TV(adev) || is_SBR(adev));
     }
 
+    if (adev->is_ms12_flexr_sconf && adev->is_ms12_flexr_dconf && (get_ms12_config_level(adev) == MS12_CONFIG_W)) {
+        dap_init_mode = 3;//flap is on
+    }
+
     if (adev->dolby_ms12_dap_init_mode) {
         dap_init_mode = adev->dolby_ms12_dap_init_mode;
     } else {

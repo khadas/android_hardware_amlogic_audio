@@ -142,6 +142,8 @@ void aml_audio_board_config_init(struct audio_board_config *config)
             config->dolby_ms12_audio_config = MS12_CONFIG_Z;
         } else if (strcasestr(str_val, "X") != NULL) {
             config->dolby_ms12_audio_config = MS12_CONFIG_X;
+        } else if (strcasestr(str_val, "W") != NULL) {
+            config->dolby_ms12_audio_config = MS12_CONFIG_W;
         } else {
             config->dolby_ms12_audio_config = MS12_CONFIG_Y;
         }
@@ -208,8 +210,9 @@ char * get_parameters_from_json_config(struct audio_board_config *board_config, 
 {
     char temp_buf[AUDIO_HAL_CHAR_MAX_LEN] = {0};
     if (!strcmp(keys, "Dolby_MS12_Audio_Config")) {
+        /* if config W (3), further to refine here! */
         sprintf(temp_buf, "Dolby_MS12_Audio_Config=%s",
-            (board_config->dolby_ms12_audio_config == 2 ? "Z" :\
+            (board_config->dolby_ms12_audio_config >= 2 ? "Z" :\
             (board_config->dolby_ms12_audio_config == 0 ? "Y" :\
             (board_config->dolby_ms12_audio_config == 1 ? "X" :"N"))));
         ALOGV("%s() temp_buf=%s",__func__, temp_buf);

@@ -312,6 +312,7 @@ enum ms12_config_leveler {
     MS12_CONFIG_Y = 0, /*not support dap*/
     MS12_CONFIG_X = 1, /*support dap, but not support atmos*/
     MS12_CONFIG_Z = 2, /*support dap, and support atmos*/
+    MS12_CONFIG_W = 3, /*support flap, and support atmos*/
 };
 
 struct audio_hw_resource_mgr;
@@ -661,7 +662,8 @@ struct aml_audio_device {
     bool speaker_aq_init;
     bool headphone_aq_init;
     int mmap_netflix_position_compensate_ms;  /* default 2, device may set 4 */
-
+    bool is_ms12_flexr_sconf;//Flexr stream config
+    bool is_ms12_flexr_dconf;//Flexr device config
 };
 
 struct meta_data {

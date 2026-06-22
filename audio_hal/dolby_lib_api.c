@@ -444,6 +444,18 @@ bool is_ms12_tuning_dat_in_dut() //Invalid in Dolby MS12 V1.3
 {
     return false;
 }
+
+//not available when Dolby MS12 Version is less than 2.8
+bool is_ms12_flexr_sconf_in_dut()
+{
+    return false;
+}
+
+bool is_ms12_flexr_dconf_in_dut()
+{
+    return false;
+}
+
 #else
 
 typedef enum ms_dap_mode_t
@@ -483,6 +495,23 @@ bool is_ms12_tuning_dat_in_dut() //available in Dolby MS12 V2.4 or later
     }
 
     return false;
+}
+
+//available when Dolby MS12 Version is >= 2.8
+bool is_ms12_flexr_sconf_in_dut()
+{
+    if (file_accessible(FLEXR_STREAM_CONFIG) == 0)
+        return true;
+    else
+        return false;
+}
+
+bool is_ms12_flexr_dconf_in_dut()
+{
+    if (file_accessible(FLEXR_DEVICE_CONFIG) == 0)
+        return true;
+    else
+        return false;
 }
 
 #endif

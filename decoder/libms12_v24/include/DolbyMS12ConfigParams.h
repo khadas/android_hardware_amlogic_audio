@@ -42,6 +42,14 @@
 #define DEFAULT_DAP_TUNING_FILE_NAME "/vendor/etc/ms12_tuning.dat"
 #define DEFAULT_DAP_TUNING_V28_FILE_NAME "/vendor/etc/ms12_tuning_v28.dat"
 
+// Flexr stream config file
+#define FLEXR_STREAM_CONFIG_FILE "/vendor/etc/fdp_off_num_ros_8_0.tsconf"
+
+// Flexr device config file
+#define FLEXR_DEVICE_CONFIG_FILE "/vendor/etc/fdp_on_num_ros_8_0.tdconf"
+
+
+
 #define MS12_ARG_TYPE_MASTER   0
 #define MS12_ARG_TYPE_RUNTIME  1
 #define MS12_ARG_TYPE_CODEC    2
@@ -66,6 +74,8 @@ namespace android
 
 #define MAX_MS12_INPUT_CMD_LEN (16)
 #define MS12_DAP_USER_DAT_PATH_LENGTH (512)
+#define MS12_FLEXR_CONFIG_USER_PATH_LENGTH (512)
+
 
 
 typedef struct ms12InputNameMaskTable_t {
@@ -838,6 +848,10 @@ private:
     int mContentProcessEnable;
     int mVersion;
     int mFlapMaxRenderOutputs;
+    const char *mFlexrStreamConfig;//Flexr stream config
+    char mUserFlexrStreamConfig[MS12_FLEXR_CONFIG_USER_PATH_LENGTH];
+    const char *mFlexrDeviceConfig;//Flexr device config
+    char mUserFlexrDeviceConfig[MS12_FLEXR_CONFIG_USER_PATH_LENGTH];
 }; //class DolbyMS12ConfigParams
 
 

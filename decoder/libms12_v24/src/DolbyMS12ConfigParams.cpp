@@ -185,7 +185,9 @@ DolbyMS12ConfigParams::DolbyMS12ConfigParams():
     , mDapOnly(0)
     , mContentProcessEnable(0)
     , mVersion(0)
-    , mFlapMaxRenderOutputs(10)
+    , mFlapMaxRenderOutputs(8)//Range 0...32
+    , mFlexrStreamConfig(FLEXR_STREAM_CONFIG_FILE)
+    , mFlexrDeviceConfig(FLEXR_DEVICE_CONFIG_FILE)
 {
     ALOGD("+%s() mAudioOutFlags %d mAudioStreamOutFormat %#x mHasAssociateInput %d mHasSystemInput %d AppInput %d\n",
           __FUNCTION__, mAudioOutFlags, mAudioStreamOutFormat, mHasAssociateInput, mHasSystemInput, mHasAppInput);
@@ -218,6 +220,9 @@ DolbyMS12ConfigParams::DolbyMS12ConfigParams():
     memset(mDolbyMain2FileName, 0, sizeof(mDolbyMain2FileName));
     memcpy(mDolbyMain2FileName, DEFAULT_DUMMY_DDP_FILE_NAME, sizeof(DEFAULT_DUMMY_DDP_FILE_NAME));
     memset(mUserDapTuningFile, 0, sizeof(mUserDapTuningFile));
+    memset(mUserFlexrStreamConfig, 0, sizeof(mUserFlexrStreamConfig));
+    memset(mUserFlexrDeviceConfig, 0, sizeof(mUserFlexrDeviceConfig));
+
     char params_bin[] = "ms12_exec";
     sprintf(mConfigParams[mParamNum++], "%s", params_bin);
     sprintf(mRuntimeConfigParams[mRuntimeParamNum++], "%s", params_bin);
@@ -229,7 +234,12 @@ DolbyMS12ConfigParams::DolbyMS12ConfigParams():
     // content and device processing. And the speaker output will be from DAP output
     if (((access(mDAPTuningFile, F_OK)) != -1) || ((access(mDAPTuningFileV28, F_OK)) != -1)) {
         mDAPInitMode = 2;
+        if ((access(mDAPTuningFileV28, F_OK) != -1) && (access(mFlexrStreamConfig, F_OK) != -1) && (access(mFlexrDeviceConfig, F_OK) != -1)) {
+            mDAPInitMode = 3;
+        }
+
     }
+
     ALOGD("-%s() main1 %s main2 %s DAPInitMode %d", __FUNCTION__, mDolbyMain1FileName, mDolbyMain2FileName, mDAPInitMode);
 }
 
@@ -1573,22 +1583,48 @@ int DolbyMS12ConfigParams::SetDAPDeviceSwitches(char **ConfigParams, int *row_in
 {
     String8 tmpParam("");
     ALOGV("+%s() line %d\n", __FUNCTION__, __LINE__);
-    if ((access(mUserDapTuningFile, F_OK)) == 0) {
-        ALOGI("%s line %d dap path = %s\n", __FUNCTION__, __LINE__, mUserDapTuningFile);
-        sprintf(ConfigParams[*row_index], "%s", "-dap_tuning");
-        (*row_index)++;
-        sprintf(ConfigParams[*row_index], "%s", mUserDapTuningFile);
-        (*row_index)++;
-    } else {
-        if (mDAPTuningFile && !is_runtime) {
+    if (mDAPInitMode == 2) {
+        if ((access(mUserDapTuningFile, F_OK)) == 0) {
+            ALOGI("%s line %d dap path = %s\n", __FUNCTION__, __LINE__, mUserDapTuningFile);
             sprintf(ConfigParams[*row_index], "%s", "-dap_tuning");
             (*row_index)++;
-            if (mVersion == MS12_VERSION_28) {
-                sprintf(ConfigParams[*row_index], "%s", mDAPTuningFileV28);
-            } else {
-                sprintf(ConfigParams[*row_index], "%s", mDAPTuningFile);
-            }
+            sprintf(ConfigParams[*row_index], "%s", mUserDapTuningFile);
             (*row_index)++;
+        } else {
+            if (mDAPTuningFile && !is_runtime) {
+                sprintf(ConfigParams[*row_index], "%s", "-dap_tuning");
+                (*row_index)++;
+                if (mVersion == MS12_VERSION_28) {
+                    sprintf(ConfigParams[*row_index], "%s", mDAPTuningFileV28);
+                } else {
+                    sprintf(ConfigParams[*row_index], "%s", mDAPTuningFile);
+                }
+                (*row_index)++;
+            }
+        }
+    }
+    else if (mDAPInitMode == 3) {
+        if ((access(mUserFlexrStreamConfig, F_OK)) == 0 && (access(mUserFlexrDeviceConfig, F_OK)) == 0) {
+            ALOGI("%s line %d flexr stream config path = %s flexr device config path = %s\n", __FUNCTION__, __LINE__, mUserFlexrStreamConfig, mUserFlexrDeviceConfig);
+            sprintf(ConfigParams[*row_index], "%s", "-sconf");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%s", mUserFlexrStreamConfig);
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%s", "-dconf");
+            (*row_index)++;
+            sprintf(ConfigParams[*row_index], "%s", mUserFlexrDeviceConfig);
+            (*row_index)++;
+        } else {
+            if ((access(mFlexrStreamConfig, F_OK) != -1) && (access(mFlexrDeviceConfig, F_OK) != -1) && !is_runtime) {
+                sprintf(ConfigParams[*row_index], "%s", "-sconf");
+                (*row_index)++;
+                sprintf(ConfigParams[*row_index], "%s", mFlexrStreamConfig);
+                (*row_index)++;
+                sprintf(ConfigParams[*row_index], "%s", "-dconf");
+                (*row_index)++;
+                sprintf(ConfigParams[*row_index], "%s", mFlexrDeviceConfig);
+                (*row_index)++;
+            }
         }
     }
 
@@ -1875,7 +1911,7 @@ char **DolbyMS12ConfigParams::GetDolbyMS12ConfigParams(int *argc, int arg_type)
         if (mDAPInitMode == DAP_CONTENT_PROC_MODE) {
             SetDAPContentSwitches(ConfigParams, ParamNum);
         }
-        if (mDAPInitMode == DAP_CONTENT_PROC_DEVICE_PROC_MODE) {
+        if (mDAPInitMode >= DAP_CONTENT_PROC_DEVICE_PROC_MODE) {
             SetDAPDeviceSwitches(ConfigParams, ParamNum, 0);
             SetDAPContentSwitches(ConfigParams, ParamNum);
         }
@@ -2286,13 +2322,19 @@ char **DolbyMS12ConfigParams::UpdateDolbyMS12RuntimeConfigParams(int *argc, char
                 ALOGI("-enforce_single_oa_element mEnforceSingleObjectAudioElement: %d", val);
                 mEnforceSingleObjectAudioElement = val;
             }
-         } else if (strcmp(opt, "legacy_ddplus_out") == 0) {
+        } else if (strcmp(opt, "legacy_ddplus_out") == 0) {
             val = atoi(mRuntimeConfigParams[index]);
             if ((val >= 0) && (val <= 1)) {
                 ALOGI("-legacy_ddplus_out mIsLegacyDDPOut: %d", val);
                 mIsLegacyDDPOut = val;
             }
-         }
+        } else if (strcmp(opt, "sconf") == 0) {
+            ALOGI("-sconf %s", mRuntimeConfigParams[index]);
+            strncpy(mUserFlexrStreamConfig, mRuntimeConfigParams[index], (MS12_FLEXR_CONFIG_USER_PATH_LENGTH - 1));
+        } else if (strcmp(opt, "dconf") == 0) {
+            ALOGI("-dconf %s", mRuntimeConfigParams[index]);
+            strncpy(mUserFlexrDeviceConfig, mRuntimeConfigParams[index], (MS12_FLEXR_CONFIG_USER_PATH_LENGTH - 1));
+        }
 
 eq_error:
         index++;
