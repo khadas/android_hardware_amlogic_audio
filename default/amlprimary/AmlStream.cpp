@@ -35,7 +35,7 @@
 #include "amleffect/AmlEffectUtils.h"
 #include "amleffect/AmlEffectCallback.h"
 
-
+using aidl::android::hardware::audio::common::getChannelCount;
 using aidl::android::hardware::audio::common::SinkMetadata;
 using aidl::android::hardware::audio::common::SourceMetadata;
 using aidl::android::media::audio::common::AudioDevice;
@@ -663,28 +663,33 @@ ndk::ScopedAStatus AmlStreamIn::getActiveMicrophones(
     std::vector<MicrophoneDynamicInfo> result;
     for (auto it = getConnectedDevices().begin(); it != getConnectedDevices().end(); ++it) {
         if (auto micIt = mMicrophones.find(*it); micIt != mMicrophones.end()) {
-            size_t actual_mics = AUDIO_MICROPHONE_MAX_COUNT;
-            audio_microphone_characteristic_t mic_array[AUDIO_MICROPHONE_MAX_COUNT];
-            ::android::status_t halstatus = mHWStreamIn->get_active_microphones(mHWStreamIn, &mic_array[0], &actual_mics);
-            if (halstatus == 0) {
-                result.reserve(actual_mics);
-                for (size_t i = 0; i < actual_mics; ++i) {
-                    MicrophoneDynamicInfo aidlDynamic;
-                    MicrophoneInfo microphoneinfo ;
-                    ::android::status_t status = legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfos(mic_array[i],&microphoneinfo,&aidlDynamic);
-                    if (status == ::android::OK) {
-                        result.push_back(aidlDynamic);
-                    }else{
-                        LOG(ERROR) << __func__ << ": legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfos fail status:" << status;
-                    }
-                }
-            }else{
-                LOG(ERROR) << __func__ << ": mHWStreamIn->get_active_microphones != NULL or get_active_microphones fail  halstatus:" << halstatus;
+            size_t channelCount = getChannelCount(getContext().getChannelLayout());
+            MicrophoneDynamicInfo dynMic1;
+            dynMic1.id = "Builtin_Mic_Left";
+            if (channelCount == 1) {
+                dynMic1.channelMapping = {
+                    ::aidl::android::media::audio::common::MicrophoneDynamicInfo::ChannelMapping::DIRECT
+                };
+            } else {
+                dynMic1.channelMapping = {
+                    ::aidl::android::media::audio::common::MicrophoneDynamicInfo::ChannelMapping::DIRECT,
+                    ::aidl::android::media::audio::common::MicrophoneDynamicInfo::ChannelMapping::UNUSED
+                };
+            }
+            result.push_back(std::move(dynMic1));
+            if (channelCount >= 2) {
+                MicrophoneDynamicInfo dynMic2;
+                dynMic2.id = "Builtin_Mic_Right";
+                dynMic2.channelMapping = {
+                    ::aidl::android::media::audio::common::MicrophoneDynamicInfo::ChannelMapping::UNUSED,
+                    ::aidl::android::media::audio::common::MicrophoneDynamicInfo::ChannelMapping::DIRECT
+                };
+                result.push_back(std::move(dynMic2));
             }
         }
     }
     *_aidl_return = std::move(result);
-    LOG(DEBUG) << __func__ << ": return:" << ::android::internal::ToString(*_aidl_return);
+    LOG(DEBUG) << __func__ << ": return " << ::android::internal::ToString(*_aidl_return);
     return ndk::ScopedAStatus::ok();
 }
 

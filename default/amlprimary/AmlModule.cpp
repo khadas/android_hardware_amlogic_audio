@@ -997,29 +997,41 @@ void AmlModule::onExternalDeviceConnectionChanged(
 
 std::vector<MicrophoneInfo> AmlModule::getMicrophoneInfos() {
     std::vector<MicrophoneInfo> result;
-    size_t actual_mics = AUDIO_MICROPHONE_MAX_COUNT;
-    audio_microphone_characteristic_t mic_array[AUDIO_MICROPHONE_MAX_COUNT];
-    if (mHWDevice == nullptr || mHWDevice->get_microphones == nullptr) {
-        LOG(ERROR) << __func__ << ": mHWDevice == nullptr :" << (mHWDevice == nullptr)
-                   << "or mHWDevice->get_microphones == nullptr :" << (mHWDevice->get_microphones == nullptr);
-    }
-    ::android::status_t halstatus = mHWDevice->get_microphones(mHWDevice, &mic_array[0], &actual_mics);
-    if (halstatus == ::android::OK) {
-        result.reserve(actual_mics);
-        for (size_t i = 0; i < actual_mics; ++i) {
-            MicrophoneDynamicInfo aidlDynamic;
-            MicrophoneInfo microphoneinfo ;
-            ::android::status_t status = legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfos(mic_array[i],&microphoneinfo,&aidlDynamic);
-            if (status == ::android::OK) {
-                result.push_back(microphoneinfo);
-            } else {
-                LOG(ERROR) << __func__ << ": legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfos fail status:" << status;
+    Configuration& config = getConfig();
+    for (const AudioPort& port : config.ports) {
+        if (port.ext.getTag() == AudioPortExt::Tag::device) {
+            const auto& device = port.ext.get<AudioPortExt::Tag::device>().device;
+            const AudioDeviceType deviceType = device.type.type;
+            if (deviceType == AudioDeviceType::IN_MICROPHONE) {
+                result.push_back(MicrophoneInfo{
+                        .id = "Builtin_Mic_Left",
+                        .device = device,
+                        .location = ::aidl::android::media::audio::common::MicrophoneInfo::Location::MAINBODY,
+                        .group = 0,
+                        .indexInTheGroup = 0,
+                        .sensitivity = MicrophoneInfo::Sensitivity{
+                            .leveldBFS = -37.0f,
+                            .maxSpldB = 132.5f,
+                            .minSpldB = 28.5f,
+                        },
+                        .directionality = ::aidl::android::media::audio::common::MicrophoneInfo::Directionality::OMNI,
+                });
+                result.push_back(MicrophoneInfo{
+                        .id = "Builtin_Mic_Right",
+                        .device = device,
+                        .location = ::aidl::android::media::audio::common::MicrophoneInfo::Location::MAINBODY,
+                        .group = 0,
+                        .indexInTheGroup = 1,
+                        .sensitivity = MicrophoneInfo::Sensitivity{
+                            .leveldBFS = -37.0f,
+                            .maxSpldB = 132.5f,
+                            .minSpldB = 28.5f,
+                        },
+                        .directionality = ::aidl::android::media::audio::common::MicrophoneInfo::Directionality::OMNI,
+                });
             }
         }
-    } else {
-        LOG(ERROR) << __func__ << ": mHWDevice->get_microphones fail halstatus:" << halstatus;
     }
-    //Return all mic information
     return result;
 }
 
