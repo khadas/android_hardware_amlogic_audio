@@ -17,6 +17,8 @@
 #ifndef _TV_PATCH_AVSYNC_H_
 #define _TV_PATCH_AVSYNC_H_
 
+#include <system/audio.h>
+
 /* FIXME: add more SAMPLERATE and CHANNEL COUNT support */
 #define SAMPLE_RATE_MS (48)
 #define CHANNEL_CNT (2)

@@ -19,6 +19,7 @@
 #ifndef _AUDIO_HAL_DEBUG_H_
 #define _AUDIO_HAL_DEBUG_H_
 
+#include <tinyalsa/asoundlib.h>
 #include "aml_malloc_debug.h" // for aml_audio_malloc/free
 
 #ifndef AM_LOGV

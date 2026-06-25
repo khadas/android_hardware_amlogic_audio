@@ -20,7 +20,6 @@
 
 #include <cutils/str_parms.h>
 
-#include "audio_hw.h"
 #include "aml_audio_stream.h"
 
 ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,

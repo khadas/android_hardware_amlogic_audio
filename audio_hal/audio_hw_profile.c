@@ -37,6 +37,7 @@
 
 #include "aml_math_utils.h"
 #include "audio_hw_utils.h"
+#include "aml_audio_stream.h"
 #include "alsa_device_parser.h"
 #include "dolby_lib_api.h"
 #include "audio_hw_resource_mgr.h"

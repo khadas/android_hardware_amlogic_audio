@@ -21,6 +21,7 @@
 #include "aml_audio_limiter.h"
 #include "audio_data_process.h"
 #include "audio_hw_ms12_v2.h"
+#include "aml_dump_debug.h"
 
 static int find_available_third_handle(ms12_expand_handle_t *ms12_expand_handle);
 static int get_third_handle(ms12_expand_handle_t *ms12_expand_handle, void *third_handle);

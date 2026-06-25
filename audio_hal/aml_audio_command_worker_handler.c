@@ -27,6 +27,7 @@
 #include "audio_hw_resource_mgr.h"
 #include "audio_hw_utils.h"
 #include "aml_audio_command_worker.h"
+#include "aml_audio_stream.h"
 #include "aml_stream_manager.h"
 #include "audio_eq_drc_compensation.h"
 

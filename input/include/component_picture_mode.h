@@ -19,6 +19,8 @@
 
 #include <sys/types.h>
 
+#include "../../audio_hal/aml_audio_types_fwd.h"
+
 /* Base on user settings */
 typedef enum picture_mode
 {

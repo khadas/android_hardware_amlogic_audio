@@ -17,7 +17,10 @@
 #ifndef _SPDIF_OUT_API_H_
 #define _SPDIF_OUT_API_H_
 
-#include "audio_hw.h"
+#include <system/audio.h>
+#include <aml_alsa_mixer.h>
+
+#include "aml_audio_types_fwd.h"
 #define IEC_DD_FRAME_SIZE 1536
 #define IEC_DDP_FRAME_SIZE 6144
 

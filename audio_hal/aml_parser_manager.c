@@ -35,6 +35,7 @@
 
 #include "aml_parser_manager.h"
 #include "audio_hwsync.h"
+#include "aml_audio_stream.h"
 #include "aml_audio_ac3parser.h"
 #include "aml_audio_spdifdec.h"
 #include "aml_audio_ac4parser.h"

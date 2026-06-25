@@ -16,7 +16,8 @@
 #ifndef _AUDIO_HW_FFV_H_
 #define _AUDIO_HW_FFV_H_
 
-#include <audio_hw.h>
+#include "aml_audio_types_fwd.h"
+#include <hardware/audio.h>
 
 #ifdef LOWPOWER_DSP_FFV
 int sound_trigger_open(struct aml_stream_in *in, unsigned int port, unsigned int card);

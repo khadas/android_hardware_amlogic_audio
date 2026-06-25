@@ -76,6 +76,8 @@
 #include <unistd.h>
 #include <log/log.h>
 #include "audio_aec.h"
+#include "audio_hw.h"
+#include "aml_malloc_debug.h"
 
 #define MAX_TIMESTAMP_DIFF_USEC 200000
 

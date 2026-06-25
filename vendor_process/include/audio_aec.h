@@ -31,7 +31,8 @@
 #include <tinyalsa/asoundlib.h>
 #include <hardware/audio.h>
 #include <audio_utils/resampler.h>
-#include "audio_hw.h"
+#include "aec_info.h"
+#include "aml_audio_types_fwd.h"
 #include "fifo_wrapper.h"
 
 struct aec_t {

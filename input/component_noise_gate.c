@@ -22,6 +22,8 @@
 
 #include "component_noise_gate.h"
 #include "device_patch_mgr.h"
+#include "audio_hw.h"
+#include "aml_malloc_debug.h"
 #include "aml_ng.h"
 #if ANDROID_PLATFORM_SDK_VERSION >= 25 //8.0
 #include <system/audio-base.h>

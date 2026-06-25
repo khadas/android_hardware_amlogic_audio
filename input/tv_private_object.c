@@ -18,6 +18,7 @@
 
 #include <stdio.h>
 #include <errno.h>
+#include <cutils/log.h>
 
 #include "tv_private_object.h"
 #include "device_patch_mgr.h"

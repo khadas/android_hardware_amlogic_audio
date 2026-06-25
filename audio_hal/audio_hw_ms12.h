@@ -23,7 +23,7 @@
 #include <stdbool.h>
 #include <aml_audio_ms12.h>
 
-#include "audio_hw.h"
+#include "aml_audio_types_fwd.h"
 
 #define DDP_OUTPUT_SAMPLE_RATE (48000)
 #define SAMPLE_NUMS_IN_ONE_BLOCK (256)

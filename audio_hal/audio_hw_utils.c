@@ -51,6 +51,8 @@
 #include <cutils/trace.h>
 
 #include "audio_hw_utils.h"
+#include "audio_hw.h"
+#include "aml_audio_stream.h"
 
 #include "audio_hwsync.h"
 #include "amlAudioMixer.h"

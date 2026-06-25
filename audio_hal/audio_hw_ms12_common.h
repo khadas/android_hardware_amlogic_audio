@@ -21,8 +21,9 @@
 #include <system/audio.h>
 #include <stdbool.h>
 #include <aml_audio_ms12.h>
+#include <cutils/list.h>
 
-#include "audio_hw.h"
+#include "aml_audio_types_fwd.h"
 
 
 #define DISABLE_CONTINUOUS_OUTPUT "persist.vendor.audio.continuous.disable"

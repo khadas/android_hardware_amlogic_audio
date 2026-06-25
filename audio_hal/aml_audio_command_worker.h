@@ -20,7 +20,8 @@
 #include <tinyalsa/asoundlib.h>
 #include <system/audio.h>
 #include <stdbool.h>
-#include "audio_hw.h"
+
+#include "aml_audio_types_fwd.h"
 
 #define CMD_TIMER_INFO_NUM (8)
 

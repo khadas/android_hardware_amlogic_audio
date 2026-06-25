@@ -29,6 +29,7 @@
 #include "aml_alsa_mixer.h"
 #include "audio_hw_utils.h"
 #include "audio_hw.h"
+#include "aml_audio_stream.h"
 #include "alsa_device_parser.h"
 #include "aml_audio_command_worker.h"
 #include "audio_usb_hal.h"

@@ -30,6 +30,8 @@
 #include "dolby_lib_api.h"
 #include "aml_stream_manager.h"
 #include "audio_hw_utils.h"
+#include "aml_audio_stream.h"
+#include "audio_hw.h"
 #include "audio_hw_ms12_v2.h"
 #include "audio_hw_ms12_common.h"
 #include "aml_audio_spdifout.h"

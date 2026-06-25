@@ -16,7 +16,10 @@
 #ifndef _AML_AUDIO_MS12_RENDER_H_
 #define _AML_AUDIO_MS12_RENDER_H_
 
-#include "audio_hw.h"
+#include <system/audio.h>
+#include <hardware/audio.h>
+
+#include "aml_audio_types_fwd.h"
 
 /**
  * @brief This function use aml audio decoder to process the audio data

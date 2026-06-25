@@ -19,6 +19,7 @@
 
 #include "aml_dec_api.h"
 #include "dtv_patch_dtvsync.h"
+#include "../../include/device_patch.h"
 
 #define AUDIO_PTS_DISCONTINUE_THRESHOLD (90000 * 5)
 #define AC3_IEC61937_FRAME_SIZE 6144

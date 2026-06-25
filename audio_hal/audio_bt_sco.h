@@ -17,7 +17,6 @@
 #ifndef _AUDIO_BT_SCO_H_
 #define _AUDIO_BT_SCO_H_
 
-#include "audio_hw.h"
 #include "aml_malloc_debug.h"
 #include "audio_hw_utils.h"
 

@@ -23,6 +23,7 @@
 
 #include "dtv_private_object.h"
 #include "device_patch_mgr.h"
+#include "audio_hw.h"
 
 #ifdef ENABLE_DVB_PATCH
 #include "dtv_patch.h"

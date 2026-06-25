@@ -33,6 +33,10 @@
 #define PORT_MM 1
 #endif
 
+#include "aml_audio_types_fwd.h"
+#include "aml_hal_types.h"
+#include "aec_info.h"
+
 #define ADD_AUDIO_DELAY_INTERFACE
 #include "audio_hwsync.h"
 #include "../vendor_process/include/audio_post_process.h"
@@ -246,64 +250,8 @@ enum Result {
 struct audio_patch_set {
     struct listnode list_node;
     struct audio_patch audio_patch;
-	void *aml_audio_patch;
+    void *aml_audio_patch;
 };
-
-typedef enum stream_type {
-    STREAM_PCM_NORMAL       = 0,
-    STREAM_PCM_DIRECT       = 1,
-    STREAM_PCM_HWSYNC       = 2,
-    STREAM_RAW_DIRECT       = 3,
-    STREAM_RAW_HWSYNC       = 4,
-    STREAM_PCM_PATCH        = 5,
-    STREAM_RAW_PATCH        = 6,
-    STREAM_PCM_MMAP         = 7,
-    STREAM_PCM_DEEP_BUF     = 8,
-    STREAM_DTV_TUNER        = 9,
-    STREAM_ATV_TUNER        = 10,
-    STREAM_TYPE_MAX         = 11,
-} stream_type_t;
-
-typedef enum alsa_device {
-    I2S_DEVICE = 0,
-    DIGITAL_DEVICE, /*for spdifa*/
-    TDM_DEVICE,
-    EARC_DEVICE,
-    DIGITAL_DEVICE2, /*for spdifb*/
-    ALSA_DEVICE_CNT
-} alsa_device_t;
-
-typedef enum audio_stream_status {
-    STREAM_STANDBY  = 0,
-    STREAM_HW_WRITING,
-    STREAM_MIXING,
-    STREAM_PAUSED,
-    STREAM_STATUS_MAX
-} stream_status_t;
-
-/* aml_stream_status indicates which interface has been called */
-typedef enum aml_stream_status {
-    AML_STREAM_STANDBY = 0,
-    AML_STREAM_START,
-    AML_STREAM_WRITE,
-    AML_STREAM_PAUSE,
-    AML_STREAM_RESUME,
-    AML_STREAM_STOP,
-    AML_STREAM_DRAIN,
-    AML_STREAM_FLUSH,
-} aml_stream_status_t;
-
-
-/*foreground stream type for direct or offload,
-**it is mainly for marking lastest stream in AudioHal,
-**switch streams between patch(HDMI/DTV/CVBS) and audioflinger.
-*/
-typedef enum fg_stream_type{
-    FG_STREAM_TYPE_NONE = -1,
-    FG_STREAM_TYPE_AUDIOFLINGER,
-    FG_STREAM_TYPE_PATCH,
-    FG_STREAM_TYPE_MAX
-} fg_stream_type_t;
 
 typedef enum aml_audio_device_out_type {
    /* Android define AUDIO_DEVICE_OUT_DEFAULT   0x40000000u*/
@@ -1433,36 +1381,6 @@ void adev_close_output_stream_new(struct audio_hw_device *dev, struct audio_stre
 
 ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer);
 void switch_to_nonms12_case (struct aml_audio_device *adev);
-
-/* 'bytes' are the number of bytes written to audio FIFO, for which 'timestamp' is valid.
- * 'available' is the number of frames available to read (for input) or yet to be played
- * (for output) frames in the PCM buffer.
- * timestamp and available are updated by pcm_get_htimestamp(), so they use the same
- * data types as the corresponding arguments to that function. */
-struct aec_info {
-    struct timespec timestamp;
-    uint64_t timestamp_usec;
-    unsigned int available;
-    size_t bytes;
-};
-/* Capture codec parameters */
-/* Set up a capture period of 32 ms:
- * CAPTURE_PERIOD = PERIOD_SIZE / SAMPLE_RATE, so (32e-3) = PERIOD_SIZE / (16e3)
- * => PERIOD_SIZE = 512 frames, where each "frame" consists of 1 sample of every channel (here, 2ch) */
-#define CAPTURE_PERIOD_MULTIPLIER 16
-#define CAPTURE_PERIOD_SIZE (CODEC_BASE_FRAME_COUNT * CAPTURE_PERIOD_MULTIPLIER)
-#define CAPTURE_PERIOD_START_THRESHOLD 4
-#define CAPTURE_CODEC_SAMPLING_RATE 16000
-
-#ifdef ENABLE_AEC_APP
-/* App AEC uses 2-channel reference */
-#define NUM_AEC_REFERENCE_CHANNELS 2
-#endif /* #ifdef ENABLE_AEC_FUNC */
-#define CODEC_BASE_FRAME_COUNT 32
-#define PLAYBACK_PERIOD_MULTIPLIER 32  /* 21 ms */
-#define PLAYBACK_PERIOD_SIZE (CODEC_BASE_FRAME_COUNT * PLAYBACK_PERIOD_MULTIPLIER)
-#define CHANNEL_STEREO 2
-#define PLAYBACK_CODEC_SAMPLING_RATE 48000
 
 static inline int16_t CLIP16(int r)
 {

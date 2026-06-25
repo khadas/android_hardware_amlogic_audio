@@ -20,9 +20,9 @@
 #define _AUDIO_HW_UTILS_H_
 #include <system/audio.h>
 #include <cutils/properties.h>
+#include "aml_hal_types.h"
 #include "audio_hw.h"
 #include "aml_audio_types_def.h"
-#include "aml_audio_stream.h"
 #include "alsa_device_parser.h"
 
 #include "aml_android_utils.h"

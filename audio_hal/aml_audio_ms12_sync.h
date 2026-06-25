@@ -16,8 +16,11 @@
 #ifndef _AML_AUDIO_MS12_SYNC_H_
 #define _AML_AUDIO_MS12_SYNC_H_
 
+#include <system/audio.h>
+#include <hardware/audio.h>
+#include <time.h>
 
-#include "audio_hw.h"
+#include "aml_audio_types_fwd.h"
 
 int aml_audio_get_ms12_tunnel_latency(struct audio_stream_out *stream);
 

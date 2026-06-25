@@ -19,7 +19,10 @@
 
 #include <system/audio.h>
 #include <sys/types.h>
+#include <cutils/str_parms.h>
+#include <hardware/audio.h>
 
+#include "../../audio_hal/aml_audio_types_fwd.h"
 #include "device_patch.h"
 #ifdef ENABLE_DVB_PATCH
 #include "dtv_private_object.h"

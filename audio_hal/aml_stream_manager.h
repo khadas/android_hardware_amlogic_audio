@@ -20,7 +20,7 @@
 #include <hardware/audio.h>
 #include <cutils/list.h>
 
-#include "audio_hw.h"
+#include "aml_audio_types_fwd.h"
 
 
 struct stream_infos {

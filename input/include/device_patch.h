@@ -20,8 +20,11 @@
 #include <sys/types.h>
 #include <system/audio.h>
 #include <pthread.h>
+#include <hardware/audio.h>
 
-#include "../../audio_hal/audio_hw.h"
+#include "../../audio_hal/aml_audio_types_fwd.h"
+#include "../../audio_hal/audio_hw_resource_def.h"
+#include "tv_patch_format_parser.h"
 #include "aml_ringbuffer.h"
 #include "component_picture_mode.h"
 #include "aml_audio_resampler.h"

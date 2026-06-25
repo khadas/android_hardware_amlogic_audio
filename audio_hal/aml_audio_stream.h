@@ -23,6 +23,7 @@
 
 #include "audio_hw_profile.h"
 #include "aml_dump_debug.h"
+#include "aml_hal_types.h"
 #include "audio_hw.h"
 
 #define AUDIO_FADEOUT_TV_DURATION_US 60 * 1000
@@ -80,17 +81,6 @@ enum {
 #define DATA_NON_PCM                     (1)
 
 typedef uint32_t usecase_mask_t;
-
-/*
- *@brief get this value by adev_set_parameters(), command is "digital_audio_mode"
- */
-typedef enum {
-    AML_DIGITAL_AUDIO_MODE_PCM                = 0,
-    AML_DIGITAL_AUDIO_MODE_DD                 = 4,
-    AML_DIGITAL_AUDIO_MODE_AUTO               = 5,
-    AML_DIGITAL_AUDIO_MODE_BYPASS             = 6,
-    AML_DIGITAL_AUDIO_MODE_MANUAL             = 7,
-} AML_DIGITAL_AUDIO_MODE_E;
 
 enum stream_write_func {
     OUT_WRITE_NEW = 0,
@@ -189,41 +179,6 @@ enum tunerhal_audio_streamtype    {
 };
 
 // keep these values in sync with AudioFormat.java
-typedef enum {
-    ENCODING_INVALID                      = 0,
-    ENCODING_DEFAULT                      = 1,
-    ENCODING_PCM_16BIT                    = 2,
-    ENCODING_PCM_8BIT                     = 3,
-    ENCODING_PCM_FLOAT                    = 4,
-    ENCODING_AC3                          = 5,
-    ENCODING_E_AC3                        = 6,
-    ENCODING_DTS                          = 7,
-    ENCODING_DTS_HD                       = 8,
-    ENCODING_MP3                          = 9,
-    ENCODING_AAC_LC                       = 10,
-    ENCODING_AAC_HE_V1                    = 11,
-    ENCODING_AAC_HE_V2                    = 12,
-    ENCODING_IEC61937                     = 13,
-    ENCODING_DOLBY_TRUEHD                 = 14,
-    ENCODING_AAC_ELD                      = 15,
-    ENCODING_AAC_XHE                      = 16,
-    ENCODING_AC4                          = 17,
-    ENCODING_E_AC3_JOC                    = 18,
-    ENCODING_DOLBY_MAT                    = 19,
-    ENCODING_OPUS                         = 20,
-    ENCODING_PCM_24BIT_PACKED             = 21,
-    ENCODING_PCM_32BIT                    = 22,
-    ENCODING_MPEGH_BL_L3                  = 23,
-    ENCODING_MPEGH_BL_L4                  = 24,
-    ENCODING_MPEGH_LC_L3                  = 25,
-    ENCODING_MPEGH_LC_L4                  = 26,
-    ENCODING_DTS_UHD_P1                   = 27,
-    ENCODING_DRA                          = 28,
-    ENCODING_DTS_HD_MA                    = 29,
-    ENCODING_DTS_UHD_P2                   = 30,
-    ENCODING_DSD                          = 31,
-} AUDIO_ENCODING_FORMAT_E;
-
 static inline audio_format_t encodingFormat2AudioFormat(AUDIO_ENCODING_FORMAT_E audioFormat)
 {
     switch (audioFormat) {

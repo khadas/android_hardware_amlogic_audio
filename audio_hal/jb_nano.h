@@ -22,7 +22,9 @@ extern "C"{
 #endif
 
 #include <tinyalsa/asoundlib.h>
-#include <audio_hw.h>
+#include <hardware/audio.h>
+
+#include "aml_audio_types_fwd.h"
 
 void nano_init(void);
 int  nano_input_open(struct audio_stream_in *stream_in, struct audio_config *config);

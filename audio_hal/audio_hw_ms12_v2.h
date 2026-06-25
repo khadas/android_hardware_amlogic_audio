@@ -21,8 +21,9 @@
 #include <system/audio.h>
 #include <stdbool.h>
 #include <aml_audio_ms12.h>
+#include <audio_data_process.h>
 
-#include "audio_hw.h"
+#include "aml_audio_types_fwd.h"
 
 #define DDP_OUTPUT_SAMPLE_RATE (48000)
 #define TRUEHD_OUTPUT_SAMPLE_RATE (48000)
