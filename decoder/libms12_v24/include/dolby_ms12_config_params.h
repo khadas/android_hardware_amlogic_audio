@@ -688,6 +688,8 @@ void dolby_ms12_set_output_bitwidth(int bit_width);
 
 void dolby_ms12_set_version(int version);
 
+void dolby_ms12_set_pcmr_effect(int value);
+
 /*End*/
 
 #ifdef __cplusplus

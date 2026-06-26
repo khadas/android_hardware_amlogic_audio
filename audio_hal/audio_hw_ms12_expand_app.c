@@ -571,6 +571,42 @@ static int ms12_dts_expand_mix_done(void *handle, void *priv_data __unused)
     return 0;
 }
 
+static int ms12_dts_expand_effect_start(void *handle, void *priv_data __unused, ms12_expand_mixer_info_t *mixer_info)
+{
+    int acmod = 0;
+    int lfe = 0;
+    int ch_num = 0;
+    audio_channel_mask_t channelMask = AUDIO_CHANNEL_OUT_5POINT1;
+    ms12_dts_expand_handle_t *expand_handle = (ms12_dts_expand_handle_t *)handle;
+    dts_input_handle_t *p_input = NULL;
+    const aml_fast_mixer_pcm_t pcm_type = AML_FAST_MIXER_PCM_EFFECT;
+    bool debug_enable = get_debug_value(AML_DEBUG_AUDIOHAL_FAST_MIXER);
+
+    if (mixer_info->type != MIXER_BUFFER_DAP) {
+        return 0;
+    }
+    p_input = &expand_handle->input[pcm_type];
+    channelMask = ms12_acmod_convert_to_channel_mask(mixer_info->acmod[0], mixer_info->acmod[1]);
+    ch_num = audio_channel_count_from_out_mask(channelMask);
+    AM_LOGV("%s channelCnt = %d, ch_num = %d, p_input->channelMask = %d",__func__, p_input->channelCnt, ch_num, p_input->channelMask);
+    if (p_input->channelCnt > 0 && p_input->channelCnt > ch_num) {
+        acmod = dolby_ms12_get_channel_config(p_input->channelMask);
+        lfe = dolby_ms12_get_lfe_config(p_input->channelMask);
+        if (acmod < 0 || lfe < 0) {
+            ALOGE("%s invalid channel_mask 0x%x, acmod %d, lfe %d", __func__, p_input->channelMask, acmod, lfe);
+        } else {
+            mixer_info->acmod[0] = acmod;
+            mixer_info->acmod[1] = lfe;
+            if (debug_enable) {
+                ALOGD("%s : ch_num %d -> %d, channelMask 0x%x -> 0x%x", __func__, \
+                    ch_num, p_input->channelCnt, channelMask, p_input->channelMask);
+            }
+        }
+    }
+    return 0;
+}
+
+
 static int ms12_dts_expand_mch_start(void *handle, void *priv_data __unused, ms12_expand_mixer_info_t *mixer_info)
 {
     int acmod = 0;
@@ -588,7 +624,7 @@ static int ms12_dts_expand_mch_start(void *handle, void *priv_data __unused, ms1
     p_input = &expand_handle->input[pcm_type];
     channelMask = ms12_acmod_convert_to_channel_mask(mixer_info->acmod[0], mixer_info->acmod[1]);
     ch_num = audio_channel_count_from_out_mask(channelMask);
-    AM_LOGI("channelCnt = %d, ch_num = %d, p_input->channelMask = %d",p_input->channelCnt, ch_num, p_input->channelMask);
+    AM_LOGV("%s channelCnt = %d, ch_num = %d, p_input->channelMask = %d",__func__, p_input->channelCnt, ch_num, p_input->channelMask);
     if (p_input->channelCnt > 0 && p_input->channelCnt > ch_num) {
         acmod = dolby_ms12_get_channel_config(p_input->channelMask);
         lfe = dolby_ms12_get_lfe_config(p_input->channelMask);
@@ -667,7 +703,7 @@ static ms12_expand_base_operations_t expand_dts_operations =
     NULL,
     ms12_dts_expand_mix_process,
     NULL,
-    NULL,
+    ms12_dts_expand_effect_start,
     ms12_dts_expand_mix_process,
     NULL,
     ms12_dts_expand_mch_start,

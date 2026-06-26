@@ -27,6 +27,7 @@
 #include "audio_hw.h"
 #include "audio_eq_drc_compensation.h"
 #include "audio_hw_utils.h"
+#include "audio_hw_ms12_common.h"
 #include "aml_volume_utils.h"
 #include "aml_malloc_debug.h"
 #include "aml_EQ_param_gen.h"
@@ -1166,27 +1167,10 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
     ret = str_parms_get_str(parms, "Effect_enable", value, sizeof(value));
     if (ret >= 0) {
         if (strncmp(value, "DAP_ON", 6) == 0) {
-            //the "Game mode" refers to picture mode, not sound mode.
-            if (!is_tv_game_mode(adev)) {
-                char *str = "ms12_runtime=-full_dap_disable 0";
-                char *parm = strstr(str, "=");
-                pthread_mutex_lock(&adev->lock);
-                if (parm)
-                    aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
-                pthread_mutex_unlock(&adev->lock);
-                adev->ms12.dap_full_disable = 0;
-            }
             adev->effect_ctrl.dap_enable = 1;
             adev->ms12.dap_bypass_enable = 0;
             adev->is_ui_force_dap_disable = false;
         } else if (strncmp(value, "DAP_OFF", 7) == 0) {
-            char *str = "ms12_runtime=-full_dap_disable 1";
-            char *parm = strstr(str, "=");
-            pthread_mutex_lock(&adev->lock);
-            if (parm)
-                aml_ms12_update_runtime_params(&(adev->ms12), parm+1);
-            pthread_mutex_unlock(&adev->lock);
-            adev->ms12.dap_full_disable = 1;
             adev->effect_ctrl.dap_enable = 0;
             adev->ms12.dap_bypass_enable = 1;
             adev->is_ui_force_dap_disable = true;
@@ -1212,8 +1196,19 @@ int set_AQ_parameters(struct audio_hw_device *dev, struct str_parms *parms)
 
         adev->native_postprocess.effect_ctrl.effect_mode = adev->effect_ctrl.effect_mode;
 
-        ALOGD("set dolby DAP enable %d DTS VX enable %d effect_mode %d", adev->effect_ctrl.dap_enable,
-               adev->effect_ctrl.vx_enable, adev->effect_ctrl.effect_mode);
+        /*
+         * Route MS12 DAP output by effect_mode:
+         * DAP  -> full_dap_disable 0 (dap_pcm_output)
+         * VX/OFF -> full_dap_disable 2 (dap_raw_pcm_output)
+         * AUTO -> Dolby: 0, DTS: 2
+         */
+        pthread_mutex_lock(&adev->lock);
+        update_ms12_dap_route_by_effect(adev);
+        pthread_mutex_unlock(&adev->lock);
+
+        ALOGD("set dolby DAP enable %d DTS VX enable %d effect_mode %d dap_full_disable %d",
+               adev->effect_ctrl.dap_enable, adev->effect_ctrl.vx_enable,
+               adev->effect_ctrl.effect_mode, adev->ms12.dap_full_disable);
         goto exit;
     }
 

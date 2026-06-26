@@ -1108,6 +1108,18 @@ extern "C" void dolby_ms12_set_version(int version)
     }
 }
 
+extern "C" void dolby_ms12_set_pcmr_effect(int value)
+{
+    ALOGV("%s()\n", __FUNCTION__);
+    android::DolbyMS12ConfigParams *config_param = getInstance();
+    if (config_param) {
+        config_param->setPcmrEffectOut(value);
+    }
+    else {
+        ALOGW("Found the config_param handle illegal\n");
+    }
+}
+
 /*****************************************************************************************************************/
 /*END*/
 /*****************************************************************************************************************/

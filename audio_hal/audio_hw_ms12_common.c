@@ -538,14 +538,62 @@ void set_ms12_full_dap_disable(struct dolby_ms12_desc *ms12, int full_dap_disabl
 {
     int ret = 0;
     char parm[64] = "";
+    int old_val;
+
+    if (!ms12)
+        return;
+
+    old_val = ms12->dap_full_disable;
+    if (old_val == full_dap_disable)
+        return;
 
     snprintf(parm, 64, "%s %d", "-full_dap_disable", full_dap_disable);
-    if ((strlen(parm)) > 0 && ms12) {
-        ret = aml_ms12_update_runtime_params(ms12, parm);
-    }
+    ret = aml_ms12_update_runtime_params(ms12, parm);
     if (ret >= 0) {
         ms12->dap_full_disable = full_dap_disable;
+        ALOGI("%s dap_full_disable %d -> %d", __func__, old_val, full_dap_disable);
     }
+}
+
+void update_ms12_dap_route_by_effect(struct aml_audio_device *adev)
+{
+    struct dolby_ms12_desc *ms12;
+    int desired = MS12_FULL_DAP_RAW;
+
+    if (!adev || eDolbyMS12Lib != adev->dolby_lib_type)
+        return;
+
+    ms12 = &adev->ms12;
+    if (!ms12->dolby_ms12_enable)
+        return;
+
+    /* force-disable scenarios keep mute path (1); do not override with effect raw (2) */
+    if (is_arc_connected(adev) || is_tv_game_mode(adev) ||
+        (adev->is_netflix && adev->aaudio_low_latency) ||
+        (is_SBR(adev) && !adev->enable_soundbar_mode)) {
+        return;
+    }
+
+    switch (adev->effect_ctrl.effect_mode) {
+    case EFFECT_MODE_DAP:
+        desired = MS12_FULL_DAP_ENABLE;
+        break;
+    case EFFECT_MODE_VX:
+        desired = MS12_FULL_DAP_RAW;
+        break;
+    case EFFECT_MODE_OFF:
+        desired = MS12_FULL_DAP_MUTE;
+        break;
+    case EFFECT_MODE_AUTO:
+        /* AUTO: Dolby -> DAP, DTS -> VX via dap_raw */
+        desired = adev->dts_x.status ? MS12_FULL_DAP_RAW : MS12_FULL_DAP_ENABLE;
+        break;
+    default:
+        desired = MS12_FULL_DAP_MUTE;
+        break;
+    }
+    ALOGI("%s effect=%d dts=%d desired mode=%d", __func__, adev->effect_ctrl.effect_mode, adev->dts_x.status, desired);
+    set_ms12_full_dap_disable(ms12, desired);
 }
 
 void set_ms12_mc_enable(struct dolby_ms12_desc *ms12, int mc_enable)

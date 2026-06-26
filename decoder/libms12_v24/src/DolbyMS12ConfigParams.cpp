@@ -180,7 +180,7 @@ DolbyMS12ConfigParams::DolbyMS12ConfigParams():
     , mDolbyInputCMDMask(0)
     , mEnforceTimeslice(0)
     , mTVTuningFlag(false)
-    , mFullDAPDisable(false)
+    , mFullDAPDisable(0)
     , mHdmiOutputType(0)
     , mDapOnly(0)
     , mContentProcessEnable(0)
@@ -188,6 +188,7 @@ DolbyMS12ConfigParams::DolbyMS12ConfigParams():
     , mFlapMaxRenderOutputs(8)//Range 0...32
     , mFlexrStreamConfig(FLEXR_STREAM_CONFIG_FILE)
     , mFlexrDeviceConfig(FLEXR_DEVICE_CONFIG_FILE)
+    , mPcmrEffectOut(0)
 {
     ALOGD("+%s() mAudioOutFlags %d mAudioStreamOutFormat %#x mHasAssociateInput %d mHasSystemInput %d AppInput %d\n",
           __FUNCTION__, mAudioOutFlags, mAudioStreamOutFormat, mHasAssociateInput, mHasSystemInput, mHasAppInput);
@@ -745,6 +746,14 @@ int DolbyMS12ConfigParams::SetFunctionalSwitches(char **ConfigParams, int *row_i
             (*row_index)++;
         }
     }
+
+    if (mPcmrEffectOut) {
+        sprintf(ConfigParams[*row_index], "%s", "-pcmr_effect_out");
+        (*row_index)++;
+        sprintf(ConfigParams[*row_index], "%d", mPcmrEffectOut);
+        (*row_index)++;
+    }
+
     if (mAppSoundFlags == true) {
         sprintf(ConfigParams[*row_index], "%s", "-chas");
         (*row_index)++;
@@ -2264,7 +2273,8 @@ char **DolbyMS12ConfigParams::UpdateDolbyMS12RuntimeConfigParams(int *argc, char
             }
         } else if (strcmp(opt, "full_dap_disable") == 0) {
             val = atoi(mRuntimeConfigParams[index]);
-            mFullDAPDisable = val ? true : false;
+            /* 0: DAP enabled, 1: DAP muted, 2: DAP bypassed (raw pcm output) */
+            mFullDAPDisable = val;
             ALOGI("-full_dap_disable: %d", mFullDAPDisable);
         } else if (strcmp(opt, "sys_prim_mixgain") == 0) {
             int param[3];

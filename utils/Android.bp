@@ -146,6 +146,11 @@ cc_library_shared {
         "aml_audio_limiter.c",
         "aml_bt_plc/aml_bt_plc_wrapper.c",
         "aml_bt_plc/plc_interface.c",
+        "surround_decoder/surround_decoder.c",
+        "surround_decoder/surround_process.c",
+        "surround_decoder/surround_layout.c",
+        "surround_decoder/surround_matrix_builder.c",
+        "surround_decoder/aml_audio_sdec_wrapper.c",
     ],
 
     shared_libs: [
@@ -185,6 +190,7 @@ cc_library_headers {
         "pid_controller/include",
         "mpegh_iec/include",
         "aml_bt_plc/include",
+        "surround_decoder",
     ],
 }
 

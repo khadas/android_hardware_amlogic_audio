@@ -79,7 +79,8 @@ typedef enum {
     AML_DOLBY_ACMOD_2_2        =  6,  /**< Channel mode is 2/2    (L, R, Ls, Rs). */
     AML_DOLBY_ACMOD_3_2        =  7,  /**< Channel mode is 5.x    (L, R, C, Ls, Rs). */
     AML_DOLBY_ACMOD_3_4        = 21,  /**< Channel mode is 7.x    (L, R, C, Ls, Rs, Lrs, Rrs). */
-    AML_DOLBY_ACMOD_3_2_2      = 28   /**< Channel mode is 5.x.2  (L, R, C, Ls, Rs, Ltm, Rtm). */
+    AML_DOLBY_ACMOD_3_2_2      = 28,  /**< Channel mode is 5.x.2  (L, R, C, Ls, Rs, Ltm, Rtm). */
+    AML_DOLBY_ACMOD_3_2_4      = 31   /**< Channel mode is 5.x.4  (L, R, C, Ls, Rs, Tfl, Tfr, Tbl, Tbr). */
 } AML_DOLBY_ACMOD;
 
 
@@ -169,7 +170,9 @@ void dolby_ms12_deep_buffer_reset(struct audio_stream_out *stream);
 enum MS12_PCM_TYPE {
     NORMAL_LPCM = 0,
     DAP_LPCM = 1,
-    MC_LPCM  = 2,
+    DAP_RAW_LPCM = 2,
+    MC_LPCM  = 3,
+    ENC_RAW_LPCM = 4,
 };
 
 typedef struct aml_ms12_dec_info {
@@ -399,6 +402,8 @@ int bitstream_output(void *buffer, void *priv_data, size_t size, audio_format_t 
 int spdif_bitstream_output(void *buffer, void *priv_data, size_t size, audio_format_t data_format);
 
 int dap_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t *ms12_info);
+
+int dap_raw_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t *ms12_info);
 
 int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t *ms12_info);
 

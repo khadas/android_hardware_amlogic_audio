@@ -109,8 +109,31 @@ bool is_ad_data_available(int digital_audio_mode);
 unsigned int aml_get_ms12_pipeline_delay(AML_MS12_PIPELENE_TYPE pipeline_type);
 void set_continuous_audio_mode(struct aml_audio_device *adev, int enable, int is_suspend);
 
-/* @brief set ms12 full dap disable as full_dap_disable [0/1] */
+/*
+ * MS12 -full_dap_disable values:
+ *  0: DAP enabled, callback goes to dap_pcm_output
+ *  1: DAP muted (zeros on dap_pcm_output), used by ARC/game/LLP force-disable
+ *  2: DAP bypassed, callback goes to dap_raw_pcm_output (for VX / OFF / AUTO+DTS)
+ */
+#define MS12_FULL_DAP_ENABLE  0
+#define MS12_FULL_DAP_MUTE    1
+#define MS12_FULL_DAP_RAW     2
+
+/* @brief set ms12 full dap disable as full_dap_disable [0/1/2] */
 void set_ms12_full_dap_disable(struct dolby_ms12_desc *ms12, int full_dap_disable);
+
+/*
+ * @brief update MS12 DAP route by effect_mode (and DTS activity for AUTO).
+ * EFFECT_MODE_DAP  -> full_dap_disable 0 (dap_pcm_output)
+ * EFFECT_MODE_VX   -> full_dap_disable 2 (dap_raw_pcm_output)
+ * EFFECT_MODE_OFF  -> full_dap_disable 2 (dap_raw_pcm_output)
+ * EFFECT_MODE_AUTO -> Dolby: 0, DTS: 2
+ * Force-disable scenarios (ARC / game / LLP / PureOTT) are left untouched.
+ *
+ * NOTE: Do NOT call from ms12_output / any MS12 lib callback.
+ * It may call dolby_ms12_update_runtime_params() and risk deadlock/reentrancy.
+ */
+void update_ms12_dap_route_by_effect(struct aml_audio_device *adev);
 
 /* @brief set ms12 multi_channel enable [0/1] */
 void set_ms12_mc_enable(struct dolby_ms12_desc *ms12, int mc_enable);

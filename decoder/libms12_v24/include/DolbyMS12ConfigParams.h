@@ -596,6 +596,11 @@ public:
         return mDolbyInputCMDMask;
     }
 
+    virtual void setPcmrEffectOut(int value)
+    {
+        mPcmrEffectOut = value;
+    }
+
     virtual bool isAssociatedAudioControlSuitable(void)
     {
         int curMask = getInputCMDMask();
@@ -684,7 +689,6 @@ private:
     int mSystemAPPAudioMixing;//0 off;1 on&default;
     int mUserControlVal;//-32(mute assoc) <--> 32(mute main)
     int mEnforceSingleObjectAudioElement;//default is 0
-
     //fixme, which params are suitable
     MixGain mMain1MixGain = {
         .target = 0,
@@ -835,7 +839,7 @@ private:
     int mDolbyInputCMDMask;
     bool mEnforceTimeslice;
     bool mTVTuningFlag;
-    bool mFullDAPDisable;
+    int mFullDAPDisable; /* 0: DAP on, 1: DAP mute, 2: DAP raw (bypass) */
     /*
        DD/DD+ output is used for
        0 = Full HDMI (default)
@@ -852,6 +856,7 @@ private:
     char mUserFlexrStreamConfig[MS12_FLEXR_CONFIG_USER_PATH_LENGTH];
     const char *mFlexrDeviceConfig;//Flexr device config
     char mUserFlexrDeviceConfig[MS12_FLEXR_CONFIG_USER_PATH_LENGTH];
+    int mPcmrEffectOut;  //default is 0; 1 enable pcm render effect output on config y
 }; //class DolbyMS12ConfigParams
 
 

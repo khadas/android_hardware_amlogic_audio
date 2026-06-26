@@ -434,6 +434,17 @@ struct dolby_ms12_desc {
     void *ms12_expand_handle;
     void *expand_sys_handle;
     void *expand_post_handle;
+    /* DAP raw pcm output is acting as the master output (DAP bypassed) */
+    bool dap_raw_pcm_active;
+    /* HAL surround_decoder for DAP raw PCM routing (SDEC_Context *) */
+    void *dap_sdec_ctx;
+    uint32_t dap_sdec_in_mask;
+    uint32_t dap_sdec_out_mask;
+    void *dap_sdec_out_buf;
+    size_t dap_sdec_out_buf_sz;
+    void *dap_sdec_remap_buf;
+    size_t dap_sdec_remap_buf_sz;
+    bool b_enable_pcmr_effect;
 };
 
 struct dolby_ms12_dec_desc {

@@ -42,6 +42,7 @@
 #include "audio_hw_resource_mgr.h"
 
 #include "audio_hw_ms12.h"
+#include "audio_hw_ms12_common.h"
 #include "aml_stream_manager.h"
 #include "aml_parser_manager.h"
 #include "aml_audio_mpeghparser.h"
@@ -403,6 +404,9 @@ static int aml_nonms12_continuous_process(struct aml_stream_out *aml_out) {
             return -1;
         if (aml_nonms12_continuous_audio_init_mixer(aml_out, AML_FAST_MIXER_PCM_MULTI_CH, multich_info) < 0)
             return -1;
+        /* DTS enters MS12 expand path: refresh AUTO DAP/raw route outside ms12 callback */
+        if (dts_format)
+            update_ms12_dap_route_by_effect(adev);
     }
     if (aml_nonms12_continues_audio_reset_mixer(aml_out, AML_FAST_MIXER_PCM_EFFECT, multich_info)) {
         ms12_expand_dts_mix_inport_send_msg(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_MSG_PAUSE);
@@ -639,10 +643,6 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 (is_same_patch_src(adev, SRC_HDMIIN) || is_same_patch_src(adev, SRC_DTV) || is_same_patch_src(adev, SRC_ATV)) &&
                 !is_bootvideo_running()) {
                 AM_LOGI("There is another active tv stream, drop streaming decoded data size =(%zu)", bytes);
-                if (adev->ms12.dap_only_enable && adev->ms12.dap_audio_stream == aml_out) {
-                    AM_LOGI("need close dap for this stream = %p", aml_out);
-                    aml_dap_close(&(adev->ms12));
-                }
                 break;
             }
 
@@ -775,18 +775,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     }
                 }
 
-                if (!dts_mpegh_continuous && ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF))) {
-                    ///< VX will do donwmix 2ch after audio_VX_post_process(), otherwise other sound effects should be 2ch pcm.
-                    ///< TODO: Need to cover soundbar case.
-                    if (is_TV(adev) && (dec_pcm_data->data_ch != 2) && (dec_pcm_data->data_ch != 6)  && is_dts_format(aml_out->hal_internal_format)) {
-                        AM_LOGW("PCM output setting may mismatch. ch:%d len:%d, force reset to 2ch for TV",
-                                dec_pcm_data->data_ch, dec_pcm_data->data_len);
-                        pcm_len = pcm_len / dec_pcm_data->data_ch * 2;
-                        dec_pcm_data->data_ch = 2;
-                        pcmDataFormat.channelCount = 2;
-                        pcmDataFormat.channelMask = audio_channel_out_mask_from_count(pcmDataFormat.channelCount);
-                    }
-                } else {
+                /*for non ms12 case, it will still goes into VX directly*/
+                if (!dts_mpegh_continuous) {
                     if (adev->effect_ctrl.effect_mode == EFFECT_MODE_VX && is_dts_format(aml_out->hal_internal_format) && (dec_pcm_data->data_ch == 6 || dec_pcm_data->data_ch == 8)) {
                         //the output_format follow dts decoder output format
                         //ret = audio_VX_post_process(VX_postprocess, (int16_t *)dec_data, pcm_len, output_format);
@@ -903,7 +893,6 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 /* Do hw mixing. */
                 ///< TODO: Hw mixing should be done before VX. HW mixing module needs to support 2ch and multi-channel mixing.
                 struct aml_hw_mixer_buffer in_buf;
-                size_t n_dap_used_bytes = 0;
                 in_buf.data = dec_data;
                 in_buf.bytes = pcm_len;
                 in_buf.format = output_format;
@@ -913,51 +902,6 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 //using primary output format as hw mixer output format
                 out_buf.format = get_primary_out_format(adev);
                 aml_hw_mixer_mixing_by_format(&adev->hw_mixer, &in_buf, &out_buf);
-                if (adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP && eDolbyMS12Lib == adev->dolby_lib_type_last && !dts_mpegh_continuous) {
-                    if ((dec_pcm_data->data_ch == 2) || (dec_pcm_data->data_ch == 6)) {
-                        /* amlogic simple dap(stereo pcm input) init and process */
-                        int pp_ret = 0;
-                        if (adev->ms12.dap_only_enable && adev->ms12.config_channel_mask != audio_channel_out_mask_from_count(dec_pcm_data->data_ch)) {
-                            AM_LOGI("DAP input configuration does not match the current decoder output");
-                            aml_dap_close(&(adev->ms12));
-                        }
-                        if (!adev->ms12.dap_only_enable) {
-                            if (dec_pcm_data->data_ch == 2) {
-                                pp_ret = aml_dap_open(aml_out, out_buf.format, AUDIO_CHANNEL_OUT_STEREO, OUTPUT_ALSA_SAMPLERATE);
-                            } else if (dec_pcm_data->data_ch == 6){
-                                pp_ret = aml_dap_open(aml_out, out_buf.format, AUDIO_CHANNEL_OUT_5POINT1, OUTPUT_ALSA_SAMPLERATE);
-                            } else {
-                                pp_ret = -1;
-                            }
-                            if (pp_ret) {
-                                AM_LOGE("aml_dap_open failed. pp_ret:%d\n", pp_ret);
-                            }
-                        } else {
-                            size_t n_dap_used_bytes = 0;
-                            size_t n_dap_consumed_total_bytes = 0;
-                            size_t n_remain_bytes = out_buf.bytes;
-                            while (n_remain_bytes > 0) {
-                                n_dap_used_bytes = 0;
-                                pp_ret = aml_dap_process(stream, (char*)out_buf.data + n_dap_consumed_total_bytes, n_remain_bytes, &n_dap_used_bytes);
-                                if (pp_ret) {
-                                    AM_LOGE("aml_dap_process error %d written_size:%zu n_dap_used_bytes %zu\n", pp_ret, n_remain_bytes, n_dap_used_bytes);
-                                    break;
-                                }
-                                n_dap_consumed_total_bytes += n_dap_used_bytes;
-                                if (n_dap_used_bytes > 0 && n_dap_consumed_total_bytes <= out_buf.bytes) {
-                                    n_remain_bytes = out_buf.bytes - n_dap_consumed_total_bytes;
-                                } else {
-                                    AM_LOGE("aml_dap_process consumed size incorrect! written_size %zu dap_used_size %zu dap_total_consumed_size %zu",
-                                        n_remain_bytes, n_dap_used_bytes, n_dap_consumed_total_bytes);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    if (!dts_mpegh_continuous && adev->ms12.dap_only_enable)
-                        aml_dap_close(&(adev->ms12));
-                }
 
                 if (aml_out->inputPortID == -1) {//need to init input port when stream first run here.
                     aml_out->audioCfg.channel_mask = outPcmBuffer->bufFormat.channelMask;//aml_out->hal_channel_mask;

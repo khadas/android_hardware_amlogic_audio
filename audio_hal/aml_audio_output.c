@@ -327,16 +327,6 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
             memcpy_by_audio_format(processing_buffer, AUDIO_FORMAT_PCM_32_BIT, (unsigned char*)adev->audioeffect_tmp_buffer, AUDIO_FORMAT_PCM_32_BIT, samples);
         }
 
-        if (is_dts_format(aml_out->hal_internal_format) && adev->dts_x.status &&
-                dev == AML_AUDIO_OUT_DEV_TYPE_SPDIF &&
-                adev->dts_lib_type == eDTSXLib) {
-            dtsx_dec_t *p_dtsx = (dtsx_dec_t *)(aml_out->aml_dec);
-            if (p_dtsx && get_buffer_read_space(&p_dtsx->spdif_ring_buffer) >= (int)bytes) {
-                ring_buffer_read(&p_dtsx->spdif_ring_buffer,
-                (unsigned char*)processing_buffer, bytes);
-            }
-        }
-
 #ifdef ADD_AUDIO_DELAY_INTERFACE
         if (dev != AML_AUDIO_OUT_DEV_TYPE_OTHER) {
             aml_audio_delay_process(out_dev_convert_to_delay_type(dev), processing_buffer, bytes,
@@ -396,8 +386,6 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
     int source_frame_size = (ch * bytes_per_sample);
     int source_frames = bytes / source_frame_size;
     audio_format_t output_format = in_data_info->audio_format;
-    bool is_dts = is_dts_format(aml_out->hal_internal_format);
-    adev->native_postprocess.effect_ctrl.is_dts = is_dts;
     audio_devices_t bt_device = aml_audio_device_get_one_bt_device(adev->cur_out_devices);
     bool include_usb = aml_audio_device_contains_out_usb(adev->cur_out_devices);
     bool b_write_bt = true;
@@ -685,15 +673,6 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                     memcpy(adev->out_16_buf, (unsigned char*)adev->audioeffect_tmp_buffer, bytes);
                 }
 
-                if (is_dts_format(aml_out->hal_internal_format) && adev->dts_x.status &&
-                        dev == AML_AUDIO_OUT_DEV_TYPE_SPDIF &&
-                        adev->dts_lib_type == eDTSXLib) {
-                    dtsx_dec_t *p_dtsx = (dtsx_dec_t *)(aml_out->aml_dec);
-                    if (p_dtsx && get_buffer_read_space(&p_dtsx->spdif_ring_buffer) >= (int)bytes) {
-                        ring_buffer_read(&p_dtsx->spdif_ring_buffer,
-                        (unsigned char*)adev->out_16_buf, bytes);
-                    }
-                }
 #ifdef ADD_AUDIO_DELAY_INTERFACE
                 if (dev != AML_AUDIO_OUT_DEV_TYPE_OTHER) {
                     aml_audio_delay_process(out_dev_convert_to_delay_type(dev), adev->out_16_buf, bytes,

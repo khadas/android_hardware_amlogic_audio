@@ -526,12 +526,9 @@ void get_sink_format(struct audio_stream_out *stream)
 
 #ifndef AUDIO_HAL_DISABLE_MS12
         if (eDolbyMS12Lib == adev->dolby_lib_type) {
-            if (adev->ms12.dolby_ms12_enable
-                && !is_arc_connected(adev)
-                && adev->is_ui_force_dap_disable == false
-                && ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_AUTO))) {
+            if (adev->ms12.dolby_ms12_enable) {
                 // LLP not request dap
-                set_ms12_full_dap_disable(&adev->ms12, true);
+                set_ms12_full_dap_disable(&adev->ms12, MS12_FULL_DAP_MUTE);
             }
             adev->native_postprocess.effect_ctrl.is_low_latency_mode = true;
             ALOGI("%s : stream %p, pic_mode %d (PQ_GAME %d), effect_ctrl.is_low_latency_mode true",

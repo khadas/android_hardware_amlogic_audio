@@ -3792,11 +3792,8 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
 
 #ifndef AUDIO_HAL_DISABLE_MS12
         if (last_low_latency_mode == true && adev->aaudio_low_latency == false && eDolbyMS12Lib == adev->dolby_lib_type) {
-            if (adev->ms12.dolby_ms12_enable
-                && !is_arc_connected(adev)
-                && adev->is_ui_force_dap_disable == false
-                && ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_AUTO))) {
-                set_ms12_full_dap_disable(&adev->ms12, false);
+            if (adev->ms12.dolby_ms12_enable) {
+                update_ms12_dap_route_by_effect(adev);
             }
             if (get_dev_pic_mode(adev) == PQ_GAME) {
                 // If HDMI IN GAME MODE and AAudio Low Latency stream exist at the same time,
@@ -3895,12 +3892,6 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
         pthread_mutex_lock(&adev->ms12.lock);
         adev->dolby_lib_type = adev->dolby_lib_type_last;
         pthread_mutex_unlock(&adev->ms12.lock);
-        if (adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP &&
-            (is_dts_format(out->hal_internal_format) || is_high_rate_pcm(stream))) {
-            if (adev->ms12.dap_only_enable) {
-                aml_dap_close(&adev->ms12);
-            }
-        }
         ALOGI("%s restore dolby lib =%d", __func__, adev->dolby_lib_type);
 
 #ifdef SUPPORT_KARAOKE
@@ -4022,8 +4013,11 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
         clear_arc_cached_edid(adev);
         set_arc_hdmi_updated(adev, true);
         if (eDolbyMS12Lib == adev->dolby_lib_type && adev->ms12.dolby_ms12_enable) {
-            /*when arc is connected, disable dap*/
-            set_ms12_full_dap_disable(&adev->ms12, enable);
+            /* ARC connected: mute DAP; disconnected: restore by effect_mode */
+            if (enable)
+                set_ms12_full_dap_disable(&adev->ms12, MS12_FULL_DAP_MUTE);
+            else
+                update_ms12_dap_route_by_effect(adev);
         }
         //arc routing need to force routing, this can replace output_device_mute with output_device_routing.
         enable_device_force_routing(adev, true);
@@ -5099,7 +5093,10 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
             adev->is_alsa_device_conflict = adev->board_config.sbr_spk_ott_hbr_same_tdm;
             ALOGI(" enable_soundbar_mode = %d device status at %s\n", enable, adev->enable_soundbar_mode ? "SBR-Speaker" : "PureOTT-HDMI");
             if (ms12->dolby_ms12_enable) {
-                set_ms12_full_dap_disable(ms12, !enable);
+                if (!enable)
+                    set_ms12_full_dap_disable(ms12, MS12_FULL_DAP_MUTE);
+                else
+                    update_ms12_dap_route_by_effect(adev);
             }
             if (!enable)
                 set_output_device_mute(adev, (audio_devices_t)AML_AUDIO_DEVICE_OUT_EXTERNAL_SPEAKER, true, 0);
@@ -7544,70 +7541,6 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
     return bytes;
 }
 
-ssize_t process_buffer_write(struct audio_stream_out *stream,
-                            const void *buffer,
-                            size_t bytes)
-{
-    struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
-    struct aml_audio_device *adev = aml_out->dev;
-    audio_data_info_t data_info = { 0 };
-    int fadein_detect_time_ms = adev->is_netflix ? NETFLIX_FADEIN_MAX_DETECT_TIME_MS : 0;
-    aml_data_format_t data_format;
-
-    if (!aml_audio_device_equal(adev->cur_out_devices, aml_out->out_device)) {
-        char str1Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
-        char str2Buf[AML_MAX_AUDIO_DEVICE_STR_COUNT] = {};
-        AM_LOGD("out:%p out:%s, adev:%s", stream,
-            aml_audio_device_to_string(aml_out->out_device, str1Buf),
-            aml_audio_device_to_string(adev->cur_out_devices, str2Buf));
-        aml_audio_device_assign(aml_out->out_device, adev->cur_out_devices);
-        config_output(stream, true);
-    }
-    if (adev->debug_flag) {
-        AM_LOGD("io %d: out:%p size:%zu", aml_out->io_handle, aml_out, bytes);
-    }
-
-    if (aml_out->standby) {
-        AM_LOGI("io %d: out:%p streamType:%s standby to unstandby", aml_out->io_handle,
-            aml_out, streamType2Str(aml_out->streamType));
-        aml_audio_data_handle_init(&aml_out->data_handle_info);
-        aml_out->standby = false;
-    }
-
-    /*during ms12 continuous exiting, the write function will be
-     set to this function, then some part of audio need to be
-     discarded, otherwise it will cause audio gap*/
-    if (adev->exiting_ms12) {
-        int64_t gap;
-        void * data = (void*)buffer;
-        struct timespec ts;
-        clock_gettime(CLOCK_MONOTONIC, &ts);
-        gap = calc_time_interval_us(&adev->ms12_exiting_start, &ts);
-
-        if (gap >= 500*1000) {
-            adev->exiting_ms12 = 0;
-        } else {
-            ALOGV("during MS12 exiting gap=%" PRId64 " mute the data", gap);
-            memset(data, 0, bytes);
-        }
-    }
-
-    if ((eDolbyMS12Lib != adev->dolby_lib_type) && (STREAM_PCM_NORMAL == aml_out->streamType)) {
-        aml_out->data_handle_info.max_detect_time_ms = fadein_detect_time_ms;
-        aml_audio_data_handle_get_info(aml_out, &data_format);
-        aml_audio_data_handle(&aml_out->data_handle_info, &data_format, buffer, bytes);
-    }
-
-    data_info.audio_format = aml_out->hal_internal_format;
-    data_info.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
-    aml_audio_pcm_output((struct audio_stream_out *)aml_out, buffer, bytes, &data_info);
-
-    if (bytes > 0) {
-        aml_out->input_bytes_size += bytes;
-    }
-    return bytes;
-}
-
 int _get_stream_write_func(struct aml_stream_out *aml_out)
 {
     R_CHECK_POINTER_LEGAL(0, aml_out,);
@@ -8383,14 +8316,19 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
     if (aml_out->streamType == STREAM_RAW_DIRECT && is_dts_format(aml_out->hal_internal_format)) {
         adev->stream_bitrate = -1;
     }
+    bool dts_left_ms12_expand = false;
     if (aml_out->ms12_expand_dts_handle && (is_dts_format(aml_out->hal_internal_format) || is_mpegh_format(aml_out->hal_internal_format)) && adev->dolby_lib_type == eDolbyMS12Lib) {
         AM_LOGI("remove dts or mpegh mixer inport");
         ms12_expand_dts_mix_inport_remove(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_PCM_STEREO);
         ms12_expand_dts_mix_inport_remove(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_PCM_EFFECT);
         ms12_expand_dts_mix_inport_remove(aml_out->ms12_expand_dts_handle, AML_FAST_MIXER_PCM_MULTI_CH);
         aml_out->ms12_expand_dts_mixer_status = -1;
+        dts_left_ms12_expand = is_dts_format(aml_out->hal_internal_format);
     }
     adev_close_output_stream(dev, stream);
+    /* after decoder release, dts_x.status is cleared; restore AUTO Dolby DAP route */
+    if (dts_left_ms12_expand)
+        update_ms12_dap_route_by_effect(adev);
 
     //adev->dual_decoder_support = false;
     //destroy_aec_reference_config(adev->aec);
@@ -8656,10 +8594,6 @@ int adev_ms12_prepare(struct audio_hw_device *dev) {
 
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     pthread_mutex_lock(&adev->ms12_init_lock);
-
-    if (ms12->dap_only_enable) {
-        aml_dap_close(ms12);
-    }
 
     if (adev->ms12_out) {
         ALOGI("%s: ms12 stream exist: %p ms12 enable=%d", __func__, adev->ms12_out, ms12->dolby_ms12_enable);

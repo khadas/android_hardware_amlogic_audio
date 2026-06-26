@@ -45,6 +45,7 @@
 #include "aml_audio_ac3parser.h"
 #include "audio_hw_utils.h"
 #include "aml_audio_ms12_bypass.h"
+#include "aml_audio_ms12_sdec.h"
 #include "aml_audio_ac4parser.h"
 #include "aml_volume_utils.h"
 #include "aml_audio_spdifdec.h"
@@ -129,15 +130,21 @@
 #define DUMP_MS12_INPUT_ASSOCIATE        0x800
 #define DUMP_MS12_INPUT_DEEP_BUF         0x1000
 #define DUMP_MS12_CALLBACK_PROCESS       0x2000
+#define DUMP_MS12_OUTPUT_RAW_DAP_PCM     0x4000
+
 
 #define AML_PARSED_TRUEHD_FILE           "/data/vendor/audiohal/aml_audio_parsed_truehd.raw"
 #define MS12_OUTPUT_SPEAKER_PCM_FILE     "/data/vendor/audiohal/ms12_speaker_pcm.raw"
+#define MS12_OUTPUT_DAP_RAW_PCM_IN_FILE  "/data/vendor/audiohal/ms12_dap_raw_pcm_in.raw"
+#define MS12_OUTPUT_DAP_RAW_PCM_REMAP_FILE "/data/vendor/audiohal/ms12_dap_raw_pcm_remap.raw"
+#define MS12_OUTPUT_DAP_RAW_PCM_SDEC_FILE  "/data/vendor/audiohal/ms12_dap_raw_pcm_sdec.raw"
 #define MS12_OUTPUT_SPDIF_PCM_FILE       "/data/vendor/audiohal/ms12_spdif_pcm.raw"
 #define MS12_OUTPUT_MC_PCM_FILE          "/data/vendor/audiohal/ms12_mc_pcm.raw"
 #define MS12_OUTPUT_BITSTREAM_FILE       "/data/vendor/audiohal/ms12_bitstream.raw"
 #define MS12_OUTPUT_BITSTREAM2_FILE      "/data/vendor/audiohal/ms12_bitstream2.raw"
 #define MS12_OUTPUT_BITSTREAM_MAT_FILE   "/data/vendor/audiohal/ms12_bitstream.mat"
 #define MS12_OUTPUT_BITSTREAM_MAT_WI_MLP_FILE   "/data/vendor/audiohal/ms12_bitstream_wi_mlp.mat"
+
 
 #define MS12_INPUT_SYS_PCM_FILE          "/data/vendor/audiohal/ms12_input_sys.pcm"
 #define MS12_INPUT_DEEP_BUF_PCM_FILE     "/data/vendor/audiohal/ms12_input_deepbuf.pcm"
@@ -1526,10 +1533,6 @@ int get_the_dolby_ms12_prepared(
     bool output_5_1_ddp = getprop_bool(MS12_OUTPUT_5_1_DDP);
     //ms12->tv_tuning_flag = getprop_bool(MS12_TV_TUNING);
 
-    if (adev->ms12.dap_only_enable) {
-        aml_dap_close(&(adev->ms12));
-    }
-
     ALOGI("\n+%s()", __FUNCTION__);
     pthread_mutex_lock(&ms12->lock);
     pthread_mutex_lock(&ms12->main_lock);
@@ -1609,6 +1612,21 @@ int get_the_dolby_ms12_prepared(
     /* set Downmix mode(Lt/Rt as default) */
     set_dolby_ms12_downmix_mode(adev);
 
+    /* if ms12 is config y, but vx is enable, we need enable pcmr effect raw pcm output
+     * if ms12 is config y and dts x is enable, we need pcmr effect raw pcm output to output dts raw pcm
+     */
+    if ((adev->dev_ms12_version == eDolbyMS12_V282) &&
+        (get_ms12_config_level(adev) == MS12_CONFIG_Y) &&
+        (adev->board_config.dts_virtualx_audio_config || adev->dts_decode_enable)) {
+        ALOGI("%s enable pcmr raw pcm output", __func__);
+        dolby_ms12_set_pcmr_effect(1);
+        ms12->b_enable_pcmr_effect = true;
+    } else {
+        dolby_ms12_set_pcmr_effect(0);
+        ms12->b_enable_pcmr_effect = false;
+    }
+
+
     ms12->dual_bitstream_support = adev->dual_spdif_support;
 
     // MS12_OUTPUT_MASK_MC : NTS LLP-AUDIO-OUTPUT-LATENCY-STB-6CH
@@ -1682,8 +1700,12 @@ int get_the_dolby_ms12_prepared(
         }
     }
 
+    ms12->dap_raw_pcm_active = false;
+    if (aml_ms12_dap_sdec_init(adev) != 0) {
+        ALOGE("%s dap surround_decoder init failed", __func__);
+    }
+
     ms12->dolby_ms12_init_flags = true;
-    ms12->dap_full_disable = false;
     if (ms12->dolby_ms12_enable) {
         //register Dolby MS12 callback
         dolby_ms12_register_output_callback(ms12_output, (void *)out);
@@ -1777,9 +1799,14 @@ int get_the_dolby_ms12_prepared(
     /*ms12 is ready, setting its correct tuning dat*/
     convert_channel_mask_2_tuning_data_file(adev);
 
-    /*if arc is connected, we need disable dap*/
-    if (ms12->dolby_ms12_enable && aml_audio_device_contains_out_arc(adev->cur_out_devices) && is_HDMI_connected(adev)) {
-        set_ms12_full_dap_disable(ms12, true);
+    /* restore DAP route after MS12 ready: ARC force-mute, otherwise by effect_mode */
+    if (ms12->dolby_ms12_enable) {
+        ms12->dap_full_disable = -1; /* force re-apply runtime param to new instance */
+        if (aml_audio_device_contains_out_arc(adev->cur_out_devices) && is_HDMI_connected(adev)) {
+            set_ms12_full_dap_disable(ms12, MS12_FULL_DAP_MUTE);
+        } else {
+            update_ms12_dap_route_by_effect(adev);
+        }
     }
 
     ms12->system_sound_target = 0 - get_ms12_syss_mixgain_target();
@@ -2934,6 +2961,9 @@ int get_dolby_ms12_cleanup(struct dolby_ms12_desc *ms12, bool set_non_continuous
     ms12_expand_release(ms12->ms12_expand_handle);
     ms12->ms12_expand_handle = NULL;
 
+    aml_ms12_dap_sdec_destroy(ms12);
+    ms12->dap_raw_pcm_active = false;
+
     set_audio_system_format(AUDIO_FORMAT_INVALID);
     set_audio_app_format(AUDIO_FORMAT_INVALID);
     set_audio_main_format(AUDIO_FORMAT_INVALID);
@@ -3850,14 +3880,17 @@ static int hdmi_output(struct aml_stream_out *aml_out, void *buffer, size_t size
 }
 
 /*this is the master output, it will do position calculate and av sync*/
-static int ms12_output_master(void *buffer, void *priv_data, size_t size, audio_format_t output_format,aml_ms12_dec_info_t *ms12_info) {
+static int ms12_output_master(void *buffer, void *priv_data, size_t size,
+                              audio_data_info_t *data_info) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
     struct aml_audio_device *adev = aml_out->dev;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
-    audio_data_info_t data_info = { 0 };
     bool netflix_llp_mode = (adev->is_netflix && adev->aaudio_low_latency);
     int ret = 0;
     int i;
+
+    if (!data_info)
+        return -EINVAL;
 
     /*we update the optical format in pcm, because it is always output*/
     /*In netflix llp aaudio, always output pcm. Close spdifout will affect stereo pcm output*/
@@ -3881,30 +3914,26 @@ static int ms12_output_master(void *buffer, void *priv_data, size_t size, audio_
         ALOGI("%s reset hdmitx", __func__);
     }
 
+    /*update the master pcm frame, which is used for av sync.
+     *it is counted here so that whoever acts as the master output
+     *(dap pcm/dap raw pcm/stereo pcm) is counted consistently.
+     */
+    if (audio_is_linear_pcm(data_info->audio_format) && data_info->channels != 0) {
+        ms12->master_pcm_frames += size / (audio_bytes_per_sample(data_info->audio_format) * data_info->channels);
+    }
+
     //TODO support 24/32 bit sample  */
     ALOGV("dap pcm =%" PRId64 " stereo pcm =%" PRId64 " master =%" PRId64 "", ms12->dap_pcm_frames, ms12->stereo_pcm_frames, ms12->master_pcm_frames);
 
-    data_info.audio_format = output_format;
-    data_info.channel_mask = audio_channel_out_mask_from_count(ms12_info->output_ch);
-    data_info.target_audio_device_out = AUDIO_DEVICE_OUT_SPEAKER | AUDIO_DEVICE_OUT_HDMI;
-    data_info.srcFrom = AUDIO_SOURCE_MS12;
-#if 0
-    //ms12 master output, alsa bitdepth by ms12 output bitdepth.
-    if (data_info.audio_format == AUDIO_FORMAT_PCM_16_BIT) {
-        adev->ms12_config.format = PCM_FORMAT_S16_LE;
-    } else if (data_info.audio_format == AUDIO_FORMAT_PCM_32_BIT) {
-        adev->ms12_config.format = PCM_FORMAT_S32_LE;
-    }
-#endif
-
-    AM_LOGV(" data_info.audio_format:0x%x data_info.channel_mask:0x%x  size:%zu", data_info.audio_format, data_info.channel_mask, size);
-    ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, buffer, size, &data_info);
+    AM_LOGV(" data_info.audio_format:0x%x data_info.channel_mask:0x%x  size:%zu",
+            data_info->audio_format, data_info->channel_mask, size);
+    ret = aml_audio_pcm_output((struct audio_stream_out *)aml_out, buffer, size, data_info);
 
     /*dtsx + dap enable, it shouldn't run this code.
      *so add "eDolbyMS12Lib == adev->dolby_lib_type" to distinguish.
      */
     if (!aml_is_audio_samesource_enable() && eDolbyMS12Lib == adev->dolby_lib_type) {
-        if (is_dolbyms12_dap_enable(aml_out)) {
+        if (is_dolbyms12_dap_enable(aml_out) || ms12->dap_raw_pcm_active) {
             //if dap is enable, we should replace this buff with stereo pcm from ringbuf which was not handled by any effect.
             if (adev->ms12.spdif_ring_buffer.size && get_buffer_read_space(&adev->ms12.spdif_ring_buffer) >= (int)size) {
                 ring_buffer_read(&adev->ms12.spdif_ring_buffer, (unsigned char*)buffer, size);
@@ -3917,7 +3946,7 @@ static int ms12_output_master(void *buffer, void *priv_data, size_t size, audio_
         case AUDIO_FORMAT_PCM_16_BIT:
         case AUDIO_FORMAT_PCM_32_BIT:
             //OTT/TV pcm to spdif/optical
-            optical_output(aml_out, buffer, size, output_format);
+            optical_output(aml_out, buffer, size, data_info->audio_format);
             break;
         default:
             break;
@@ -3927,7 +3956,7 @@ static int ms12_output_master(void *buffer, void *priv_data, size_t size, audio_
         case AUDIO_FORMAT_PCM_16_BIT:
         case AUDIO_FORMAT_PCM_32_BIT:
             /* write pcm to arc/earc */
-            hdmi_output(aml_out, buffer, size, output_format);
+            hdmi_output(aml_out, buffer, size, data_info->audio_format);
             break;
 
         /*Audio setting is auto mode, and OTT/TV connect to earc.
@@ -3935,7 +3964,7 @@ static int ms12_output_master(void *buffer, void *priv_data, size_t size, audio_
          */
         case AUDIO_FORMAT_MAT:
             /* write pcm to spdif/optical when connecting earc */
-            optical_output(aml_out, buffer, size, output_format);
+            optical_output(aml_out, buffer, size, data_info->audio_format);
             break;
         default:
             break;
@@ -3958,7 +3987,8 @@ int dap_pcm_output(void *buffer, void *priv_data, size_t size,aml_ms12_dec_info_
     int frames_num = 0;
     int tv_tuning_pcm_bytes = 0;
     struct aml_stream_out *focus_stream_out = adev->focus_ms12_stream;
-
+    audio_data_info_t data_info = { 0 };
+    ms12->dap_raw_pcm_active = false;
     if (adev->debug_flag > 1) {
         ALOGI("+%s() size %zu,ch %d", __FUNCTION__, size,ms12_info->output_ch);
     }
@@ -3981,20 +4011,20 @@ int dap_pcm_output(void *buffer, void *priv_data, size_t size,aml_ms12_dec_info_
     if (adev->is_tv_tuning_mode && ms12->tv_tuning_flag && (focus_stream_out && (adev->ms12.focus_audioformat == AUDIO_FORMAT_MAT))) {
         frames_num = size / (audio_bytes_per_sample(output_format) * ms12_info->output_ch);
         tv_tuning_pcm_bytes = frames_num * audio_bytes_per_sample(output_format) * 8;
-        aml_ms12_dec_info_t tv_tuning_pcm_out_info = {0};
-        tv_tuning_pcm_out_info.output_ch = 8;
-        tv_tuning_pcm_out_info.output_sr = 48000;
-        tv_tuning_pcm_out_info.data_type = ms12_info->data_type;
-        tv_tuning_pcm_out_info.output_bitwidth = ms12_info->output_bitwidth;
+        data_info.audio_format = ms12_info->data_type;
+        data_info.channels = 8;
+        data_info.channel_mask = audio_channel_out_mask_from_count(ms12_info->output_ch);
+        data_info.sample_rate = 48000;
+        data_info.target_audio_device_out = AUDIO_DEVICE_OUT_SPEAKER | AUDIO_DEVICE_OUT_HDMI;
+
         //ALOGI("+%s() tv_tuning_pcm_bytes %d", __FUNCTION__, tv_tuning_pcm_bytes);
         if (ms12->tv_tuning_ring_buffer.size && get_buffer_read_space(&ms12->tv_tuning_ring_buffer) >= (int)tv_tuning_pcm_bytes) {
             ring_buffer_read(&adev->ms12.tv_tuning_ring_buffer, (unsigned char*)adev->tv_tuning_pcm_buffer, tv_tuning_pcm_bytes);
-            ms12_output_master(adev->tv_tuning_pcm_buffer, priv_data, tv_tuning_pcm_bytes, output_format, &tv_tuning_pcm_out_info);
+            ms12_output_master(adev->tv_tuning_pcm_buffer, priv_data, tv_tuning_pcm_bytes, &data_info);
             ALOGI("+%s() tv_tuning_pcm_bytes %d", __FUNCTION__, tv_tuning_pcm_bytes);
             return ret;
         }
     }
-
 
     if (adev->is_tv_tuning_mode && (focus_stream_out && (adev->ms12.focus_audioformat == AUDIO_FORMAT_MAT))) {
         if (adev->debug_flag > 1) {
@@ -4004,8 +4034,14 @@ int dap_pcm_output(void *buffer, void *priv_data, size_t size,aml_ms12_dec_info_
     }
 
     if (is_dolbyms12_dap_enable(aml_out) || ms12->dap_only_enable) {
+        data_info.audio_format = ms12_info->data_type;
+        data_info.channels = (uint32_t)ms12_info->output_ch;
+        data_info.channel_mask = audio_channel_out_mask_from_count(ms12_info->output_ch);
+        data_info.sample_rate = (uint32_t)ms12_info->output_sr;
+        data_info.srcFrom = AUDIO_SOURCE_MS12;
+        data_info.target_audio_device_out = AUDIO_DEVICE_OUT_SPEAKER | AUDIO_DEVICE_OUT_HDMI;
         aml_audio_trace_int("aml_dap_output", size);
-        ms12_output_master(buffer, priv_data, size, output_format,ms12_info);
+        ms12_output_master(buffer, priv_data, size, &data_info);
         aml_audio_trace_int("aml_dap_output", 0);
     } else {
         return ret;
@@ -4016,6 +4052,158 @@ int dap_pcm_output(void *buffer, void *priv_data, size_t size,aml_ms12_dec_info_
 
     return ret;
 }
+
+int dap_raw_pcm_output(void *buffer, void *priv_data, size_t size,aml_ms12_dec_info_t *ms12_info)
+{
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)priv_data;
+    struct aml_audio_device *adev = aml_out->dev;
+    struct dolby_ms12_desc *ms12 = &(adev->ms12);
+    audio_data_info_t data_info = { 0 };
+    int ret = 0;
+    bool is_dts_multi_channel = false;
+    bool is_bypass_surround_dec = false;
+
+
+    if (adev->debug_flag > 1) {
+        ALOGI("+%s() size %zu,ch %d acmod=%d lfe=%d", __FUNCTION__, size, ms12_info->output_ch, ms12_info->acmod, ms12_info->lfeon);
+    }
+
+    /* when dap output is the master, raw dap pcm should not be rendered,
+     * otherwise the master output will be written twice
+     */
+    if (is_dolbyms12_dap_enable(aml_out) ||
+        /* config y + vx case, it there is vx off, use stereo pcm output,
+         * but when input is dts, we need output dts raw pcm which contains drc effect
+         */
+        (ms12->b_enable_pcmr_effect && adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF && !adev->dts_x.status)) {
+        ms12->dap_raw_pcm_active = false;
+        return ret;
+    }
+    ms12->dap_raw_pcm_active = true;
+
+    if (ms12_info->output_ch != 0)
+        ms12->dap_pcm_frames += size / (audio_bytes_per_sample(ms12_info->data_type) * ms12_info->output_ch);
+
+    data_info.audio_format = ms12_info->data_type;
+    data_info.sample_rate = (uint32_t)ms12_info->output_sr;
+    data_info.srcFrom = AUDIO_SOURCE_MS12;
+    data_info.target_audio_device_out = AUDIO_DEVICE_OUT_SPEAKER | AUDIO_DEVICE_OUT_HDMI;
+    data_info.channel_mask = (audio_channel_mask_t)ms12_acmod_convert_to_channel_mask(
+            ms12_info->acmod, ms12_info->lfeon);
+
+
+    /*dts multi channel input*/
+    if (adev->dts_x.status && (data_info.channel_mask == AUDIO_CHANNEL_OUT_5POINT1 || data_info.channel_mask == AUDIO_CHANNEL_OUT_7POINT1)) {
+        is_dts_multi_channel = true;
+    }
+
+    adev->native_postprocess.effect_ctrl.is_dts = adev->dts_x.status;
+
+    /* VX (or AUTO+DTS) multi-channel: bypass surround_dec, send raw pcm to VX directly */
+    if ((adev->effect_ctrl.effect_mode == EFFECT_MODE_VX ||
+         adev->effect_ctrl.effect_mode == EFFECT_MODE_AUTO) &&
+        is_dts_multi_channel) {
+        is_bypass_surround_dec = true;
+    } else {
+        is_bypass_surround_dec = false;
+    }
+
+    if (get_ms12_dump_enable(DUMP_MS12_OUTPUT_RAW_DAP_PCM)) {
+        dump_ms12_output_data(buffer, size, MS12_OUTPUT_DAP_RAW_PCM_IN_FILE);
+    }
+
+    /*convert ms12 10 ch to actual acmod/lfe channel layout*/
+    {
+        void *remap_buf = buffer;
+        size_t remap_bytes = size;
+
+        if (aml_ms12_dap_raw_pcm_ch_remap(adev, buffer, size, ms12_info->output_ch,
+                                          &data_info, &remap_buf,
+                                          &remap_bytes) == 0) {
+            buffer = remap_buf;
+            size = remap_bytes;
+        } else {
+            /* keep data_info consistent with the untouched ms12 output buffer,
+             * otherwise the downstream will calculate a wrong frame size
+             */
+            static uint32_t remap_fail_cnt = 0;
+            audio_channel_mask_t fallback_mask =
+                    audio_channel_out_mask_from_count(ms12_info->output_ch);
+
+            if ((remap_fail_cnt++ % 100) == 0) {
+                ALOGE("%s channel remap fail cnt %u, ch %d fallback_mask 0x%x",
+                      __func__, remap_fail_cnt, ms12_info->output_ch, fallback_mask);
+            }
+            if (fallback_mask == AUDIO_CHANNEL_NONE || fallback_mask == AUDIO_CHANNEL_INVALID) {
+                /* can't describe this buffer, drop it instead of sending garbage */
+                return ret;
+            }
+            data_info.channel_mask = fallback_mask;
+            data_info.channels = (uint32_t)ms12_info->output_ch;
+        }
+    }
+
+    if (get_ms12_dump_enable(DUMP_MS12_OUTPUT_RAW_DAP_PCM)) {
+        dump_ms12_output_data(buffer, size, MS12_OUTPUT_DAP_RAW_PCM_REMAP_FILE);
+    }
+
+
+    /* use surround decoder to process the input dap raw pcm,
+     * its input is always int32 48K pcm, use channel layout in data_info
+     * its destination channel layout is adev->speaker_channel_masks
+     */
+    if (!is_bypass_surround_dec)
+    {
+        void *sdec_buf = buffer;
+        size_t sdec_bytes = size;
+        audio_data_info_t data_info_sdec_out = { 0 };
+
+        if (aml_ms12_dap_sdec_process_s32(adev, buffer, size, &data_info,
+                                      &data_info_sdec_out, &sdec_buf,
+                                      &sdec_bytes) == 0) {
+            buffer = sdec_buf;
+            size = sdec_bytes;
+            data_info = data_info_sdec_out;
+        }
+    } else {
+        size_t dec_frame_size = (audio_bytes_per_sample(data_info.audio_format) * data_info.channels);
+        size_t dec_frames = size / dec_frame_size;
+        AmlEffectBufferInfo sourceBufferInfo = {
+            .format = data_info.audio_format,
+            .channels = data_info.channels,
+            .channelMask = data_info.channel_mask,
+            .sampleRate = 48000,
+            .frameCount = dec_frames,
+            .frameSize = dec_frame_size,
+            .sourceType = AUDIO_SOURCE_DTS,
+        };
+        AmlEffectBufferInfo outBufferInfo = sourceBufferInfo;
+        ret = outBufferInfo.frameCount;
+        ret = aml_audio_post_process(&adev->native_postprocess, buffer, dec_frames, 1.0, OUTPORT_NULL, &sourceBufferInfo, &outBufferInfo);
+        if (ret > 0) {
+            size = outBufferInfo.frameSize * ret; /* VX will downmix 6ch/8ch to 2ch/2.1 etc, pcm size will be changed */
+            data_info.channels = outBufferInfo.channels;
+            data_info.channel_mask = audio_channel_out_mask_from_count(outBufferInfo.channels);
+            data_info.srcFrom = AUDIO_SOURCE_MS12;
+        }
+    }
+
+    if (get_ms12_dump_enable(DUMP_MS12_OUTPUT_RAW_DAP_PCM)) {
+        dump_ms12_output_data(buffer, size, MS12_OUTPUT_DAP_RAW_PCM_SDEC_FILE);
+    }
+
+
+    aml_audio_trace_int("aml_dap_raw_pcm_output", size);
+    ms12_output_master(buffer, priv_data, size, &data_info);
+    aml_audio_trace_int("aml_dap_raw_pcm_output", 0);
+
+    if (adev->debug_flag > 1) {
+        ALOGI("-%s() ret %d is_bypass_surround_dec=%d src =%d ch=%d mask=0x%x", __FUNCTION__, ret, is_bypass_surround_dec, data_info.srcFrom, data_info.channels, data_info.channel_mask);
+    }
+
+    return ret;
+}
+
 
 int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t *ms12_info)
 {
@@ -4074,8 +4262,13 @@ int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_i
         return ret;
     }
 
-    /*it has dap output, then this will be used for spdif output*/
-    if (is_dolbyms12_dap_enable(aml_out) || ms12->dap_only_enable) {
+    /*it has dap output or raw dap pcm output as the master,
+     *then this will be used for spdif output
+     */
+    if (adev->debug_flag > 1) {
+        ALOGI("%s dap=%d dap only=%d daw raw=%d", __func__, is_dolbyms12_dap_enable(aml_out), ms12->dap_only_enable, ms12->dap_raw_pcm_active);
+    }
+    if (is_dolbyms12_dap_enable(aml_out) || ms12->dap_only_enable || ms12->dap_raw_pcm_active) {
         if (get_buffer_write_space (&ms12->spdif_ring_buffer) >= (int) size) {
             ring_buffer_write(&ms12->spdif_ring_buffer, buffer, size, UNCOVER_WRITE);
         }
@@ -4091,7 +4284,17 @@ int stereo_pcm_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_i
             }
         }
         aml_audio_trace_int("stereo_output", size);
-        ms12_output_master(buffer, priv_data, size, output_format, ms12_info);
+        {
+            audio_data_info_t data_info = { 0 };
+
+            data_info.audio_format = ms12_info->data_type;
+            data_info.channels = (uint32_t)ms12_info->output_ch;
+            data_info.channel_mask = audio_channel_out_mask_from_count(ms12_info->output_ch);
+            data_info.sample_rate = (uint32_t)ms12_info->output_sr;
+            data_info.srcFrom = AUDIO_SOURCE_MS12;
+            data_info.target_audio_device_out = AUDIO_DEVICE_OUT_SPEAKER | AUDIO_DEVICE_OUT_HDMI;
+            ms12_output_master(buffer, priv_data, size, &data_info);
+        }
         aml_audio_trace_int("stereo_output", 0);
     }
 
@@ -4510,6 +4713,10 @@ static int acmod_convert_to_channel_mask(AML_DOLBY_ACMOD acmod, int lfeon) {
         }
         case AML_DOLBY_ACMOD_3_2_2: {
             ch_mask = AUDIO_CHANNEL_OUT_5POINT1POINT2;
+            break;
+        }
+        case AML_DOLBY_ACMOD_3_2_4: {
+            ch_mask = AUDIO_CHANNEL_OUT_5POINT1POINT4 ;
             break;
         }
 
@@ -5400,19 +5607,10 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
         adev->aaudio_low_latency_updated = false;
     }
 
-    /*update the master pcm frame, which is used for av sync*/
+    /*master pcm frames are counted in ms12_output_master now*/
     if (audio_is_linear_pcm(output_format) && ms12_info) {
         if (ms12_info->pcm_type == NORMAL_LPCM && (ms12_info->output_ch == 8 || ms12_info->output_ch == 6)) {
             ms12_info->pcm_type = MC_LPCM;
-        }
-        if (ms12_info->pcm_type == DAP_LPCM) {
-            if (is_dolbyms12_dap_enable(aml_out)) {
-                ms12->master_pcm_frames += size / (audio_bytes_per_sample(output_format) * ms12_info->output_ch);
-            }
-        } else if (ms12_info->pcm_type == NORMAL_LPCM) {
-            if (!is_dolbyms12_dap_enable(aml_out)) {
-                ms12->master_pcm_frames += size / (audio_bytes_per_sample(output_format) * ms12_info->output_ch);
-            }
         }
     }
 
@@ -5425,6 +5623,7 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
                 pcm_type = AML_FAST_MIXER_PCM_MULTI_CH;
                 break;
             case DAP_LPCM:
+            case DAP_RAW_LPCM:
                 pcm_type = AML_FAST_MIXER_PCM_EFFECT;
                 break;
             case NORMAL_LPCM:
@@ -5447,7 +5646,7 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
             if (!ms12->dap_only_enable)
                 audio_continuous_standby_attachframe(ms12->continuous_standby_handle, buffer, size, STANDBY_REPEAT_FORMAT_MCH, ms12_info);
             mc_pcm_output(buffer, priv_data, size, ms12_info);
-        } else if (ms12_info->pcm_type == DAP_LPCM) {
+        } else if (ms12_info->pcm_type == DAP_LPCM || ms12_info->pcm_type == DAP_RAW_LPCM) {
             if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
                 check_audio_level("ms12_dap_pcm", buffer, size);
             }
@@ -5466,7 +5665,11 @@ int ms12_output(void *buffer, void *priv_data, size_t size, aml_ms12_dec_info_t 
                     , false
                     );
             }
-            dap_pcm_output(buffer, priv_data, size, ms12_info);
+            if (ms12_info->pcm_type == DAP_LPCM) {
+                dap_pcm_output(buffer, priv_data, size, ms12_info);
+            } else {
+                dap_raw_pcm_output(buffer, priv_data, size, ms12_info);
+            }
         } else {
             if (get_debug_value(AML_DEBUG_AUDIOHAL_LEVEL_DETECT)) {
                 check_audio_level("ms12_stereo_pcm", buffer, size);
@@ -7587,7 +7790,7 @@ int aml_dap_open(
     adev->doing_reinit_ms12 = false;
     ms12->debug_synced_frame_pts_flag = get_debug_value(AML_DEBUG_AUDIOHAL_SYNCPTS);
     adev->ms12.dolby_ms12_enable = false;
-    set_ms12_full_dap_disable(ms12, false);
+    ms12->dap_full_disable = MS12_FULL_DAP_ENABLE;
 
     ALOGI("--%s(), locked", __FUNCTION__);
     /*coverity[double_unlock]*/

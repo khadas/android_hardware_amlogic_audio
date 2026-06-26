@@ -164,6 +164,7 @@ include $(BUILD_PREBUILT)
         hardware/amlogic/audio/input/include \
         hardware/amlogic/audio/decoder/include \
         hardware/amlogic/audio/utils/mixer/include \
+        hardware/amlogic/audio/utils/surround_decoder \
         external/tinyalsa_new/include \
         $(LOCAL_PATH)/../utils/channel_map/include \
         hardware/amlogic/audio/vendor_process/libaudioeffect/Utility \
@@ -318,7 +319,8 @@ ifeq ($(PRODUCT_DISABLE_MS12), true)
 else
     LOCAL_SRC_FILES += audio_hw_ms12_v2.c \
                        audio_hw_ms12_expand.c \
-                       audio_hw_ms12_expand_app.c
+                       audio_hw_ms12_expand_app.c \
+                       aml_audio_ms12_sdec.c
     LOCAL_SHARED_LIBRARIES += libms12api_v24
 endif
 endif

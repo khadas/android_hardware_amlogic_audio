@@ -33,6 +33,9 @@
 enum MS12_PCM_TYPE {
     NORMAL_LPCM = 0,
     DAP_LPCM = 1,
+    DAP_RAW_LPCM =  2,
+    MC_LPCM = 3,
+    ENC_RAW_LPCM =  4,
 };
 
 typedef struct aml_ms12_dec_info {
