@@ -2381,3 +2381,89 @@ void netflix_stream_apply_attenuation(struct aml_stream_out *out, void* buffer, 
     }
     return;
 }
+
+static inline uint64_t convert_monotime2us(const struct timespec *ptimespec)
+{
+    return ((uint64_t)ptimespec->tv_sec * 1000000ULL + (uint64_t)ptimespec->tv_nsec / 1000ULL);
+}
+
+
+void aml_stream_update_write_time(struct aml_stream_out *aml_out, uint64_t start_time_us, const char *func_name)
+{
+    int ret = -1;
+    int sleep_time_us = 0;
+    int cost_time_us = 0;
+    uint64_t curr_time_us = 0;
+    uint64_t last_timestamp_us = 0;
+    int decoded_frame = 0;
+
+    int min_sleep_time_us = 1200; // sleep a while, make sure the next audio position will be advanced.
+    struct aml_audio_device *adev = NULL;
+    struct dolby_ms12_desc *ms12 = NULL;
+    int debug_value = get_debug_value(AML_DEBUG_AUDIOHAL_VOLUME_SHAPER);
+
+    if (aml_out == NULL || aml_out->dev == NULL || func_name == NULL) {
+        ALOGE("%s invalid param, aml_out %p, adev %p, func_name %p", __func__, aml_out, aml_out->dev, func_name);
+        return;
+    }
+
+    adev = aml_out->dev;
+    ms12 = &(adev->ms12);
+    curr_time_us = aml_audio_get_systime();
+    if (curr_time_us < start_time_us) {
+        cost_time_us = 0;
+    } else {
+        cost_time_us = curr_time_us - start_time_us;
+        if (cost_time_us < 0) {
+            cost_time_us = 0;
+        }
+    }
+    last_timestamp_us = convert_monotime2us(&aml_out->last_timestamp_reported);
+
+    decoded_frame = aml_out->last_dec_out_frame - aml_out->last_dec_out_frame_prev;
+    if (aml_out->last_dec_generate_frame >= 1536    // Experience value
+        && aml_out->last_dec_generate_frame <= 3072 // Experience value
+        && (audio_get_main_format(aml_out->hal_format) == AUDIO_FORMAT_E_AC3)
+        && aml_out->last_dec_out_frame > 300 *48) { // playback is stable , Experience value
+        min_sleep_time_us = 7200;  // Experience value
+    }
+    aml_out->last_dec_generate_frame = decoded_frame;
+
+    if (aml_out->is_netflix_src_stream && cost_time_us < min_sleep_time_us) {
+        if (eDolbyMS12Lib == adev->dolby_lib_type) {
+            int codecbuf_delay = 0;
+            int parameter_type = MS12_CODEC_PARAMETER_CODEC_BUFFER_FRAME;
+            ret = aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, parameter_type, &codecbuf_delay, sizeof(int));
+            if (ret == 0 && codecbuf_delay < 1280) {  // 26 ms, Experience value
+                ALOGW("%s codec buffer(%d) is too low, don't sleep", __func__, codecbuf_delay);
+                sleep_time_us = 0;
+            } else {
+                sleep_time_us = min_sleep_time_us - cost_time_us;
+            }
+        } else {
+            int inport_delay = 0;
+            if (adev->mixerData && (aml_out->inputPortID >= 0)) {
+                ret = 0;
+                inport_delay = mixer_get_inport_latency_frames(adev->mixerData, aml_out->inputPortID);
+            }
+            if (ret == 0 && inport_delay < 768) {  // 16 ms, Experience value
+                ALOGW("%s inport buffer(%d) is too low, don't sleep", __func__, inport_delay);
+                sleep_time_us = 0;
+            } else {
+                sleep_time_us = min_sleep_time_us - cost_time_us;
+            }
+        }
+
+        if (sleep_time_us > 0) {
+            aml_audio_sleep(sleep_time_us);
+            cost_time_us = min_sleep_time_us;
+        }
+    }
+
+    if (debug_value) {
+        ALOGD("%s cost %d ms, timestamp(time diff %"PRIu64" ms, frame %"PRIu64"), min_sleep_time_us %d, decoded frame %d", \
+            func_name, cost_time_us/1000, (curr_time_us - last_timestamp_us)/1000, aml_out->last_frame_reported, \
+            min_sleep_time_us, decoded_frame);
+    }
+    aml_volume_shaper_update_write_time(&aml_out->volume_shaper, cost_time_us/1000);
+}

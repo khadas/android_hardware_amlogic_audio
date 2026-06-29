@@ -214,6 +214,7 @@ int aml_audio_timer_delete(unsigned int timer_id)
     aml_timer[timer_id].timer = 0;
     aml_timer[timer_id].id = AML_TIMER_ID_INVALID;
     aml_timer[timer_id].state = TIMER_STATE_INACTIVE;
+    aml_timer[timer_id].priv_data = NULL;
     pthread_mutex_unlock(&timer_MutexLock);
 
     return timer_id;
@@ -253,6 +254,7 @@ static int audio_timer_create(unsigned32 timer_id, func_timer_callback_handler c
     memset(&sig_event, 0, sizeof(sig_event));
     sig_event.sigev_notify = SIGEV_THREAD;
     sig_event.sigev_notify_function = cb_handler;
+    // should use timer_id, later will use timer_id to find priv_data
     sig_event.sigev_value.sival_int = timer_id; /*callback function can get the value.*/
     //sig_event.sigev_value.sival_ptr = pointer;
 
@@ -272,7 +274,7 @@ static int audio_timer_create(unsigned32 timer_id, func_timer_callback_handler c
 *   Parameters:     func_timer_callback_handler: callback function handler.
 *   Return value:   0: timer_id, -1: error
 ******************************************************************************/
-int aml_audio_timer_create(func_timer_callback_handler cb_handler)
+int aml_audio_timer_create(func_timer_callback_handler cb_handler, void *priv_data)
 {
     unsigned int timer_id = 0;
     int ret = 0;
@@ -292,6 +294,7 @@ int aml_audio_timer_create(func_timer_callback_handler cb_handler)
     }
 
     aml_timer[timer_id].timer = 0;
+    // should use timer_id, later will use timer_id to find priv_data
     ret = audio_timer_create(timer_id, cb_handler);
     if (ret < 0) {
         pthread_mutex_unlock(&timer_MutexLock);
@@ -301,9 +304,27 @@ int aml_audio_timer_create(func_timer_callback_handler cb_handler)
 
     aml_timer[timer_id].id = timer_id;
     aml_timer[timer_id].state = TIMER_STATE_ACTIVE;
+    aml_timer[timer_id].priv_data = priv_data;
     pthread_mutex_unlock(&timer_MutexLock);
 
     return timer_id;
+}
+
+void *aml_audio_timer_get_priv_data(unsigned int timer_id)
+{
+    void *priv_data = NULL;
+    if (timer_id >= AML_TIMER_ID_NUM) {
+        ALOGE("func:%s invalid timer_id:%u",__func__, timer_id);
+        return NULL;
+    }
+
+    pthread_mutex_lock(&timer_MutexLock);
+    if (aml_timer[timer_id].state == TIMER_STATE_ACTIVE) {
+        priv_data = aml_timer[timer_id].priv_data;
+    }
+    pthread_mutex_unlock(&timer_MutexLock);
+
+    return priv_data;
 }
 
 int aml_audio_timer_lock_init(void)

@@ -64,6 +64,7 @@ static struct
     unsigned int id;
     unsigned int state;
     timer_t timer;
+    void *priv_data;
 }aml_timer[AML_TIMER_ID_NUM];
 
 
@@ -88,9 +89,10 @@ void audio_periodic_timer_start(unsigned32 aml_timer_id, unsigned32 delay_time_m
 void audio_one_shot_timer_start(unsigned32 aml_timer_id, unsigned32 delay_time_ms);
 unsigned32 audio_timer_remaining_time(unsigned32 aml_timer_id);
 
-int aml_audio_timer_create(func_timer_callback_handler cb_handler);
+int aml_audio_timer_create(func_timer_callback_handler cb_handler, void *priv_data);
 int aml_audio_timer_delete(unsigned int timer_id);
 int aml_audio_all_timer_delete(void);
+void *aml_audio_timer_get_priv_data(unsigned int timer_id);
 
 int aml_audio_timer_lock_init(void);
 void aml_audio_timer_lock_deinit(void);

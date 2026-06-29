@@ -178,8 +178,11 @@
 
 #define DIRECT_DDP_BUFSIZE                              (768)
 
-#define NETFLIX_DDP_BUFSIZE                             (768)
-#define NETFLIX_DDP_ATMOS_BUFSIZE                       (1792)
+// Reduce buffer size for mediavol immediate case
+#define NETFLIX_DDP_BUFSIZE                             (748)    // 768 -> 748
+#define NETFLIX_DDP_ATMOS_BUFSIZE                       (960)    // 1792 -> 960
+#define NETFLIX_DIRECT_PCM_BUF_FRAME                    (1024)   // 2048 -> 1024
+
 #define OUTPUT_PORT_MAX_COEXIST_NUM                     (3)
 
 /*Tunnel sync HEADER is 20 bytes*/
@@ -720,7 +723,7 @@ static size_t out_get_buffer_size(const struct audio_stream *stream)
             /*Tunnel sync HEADER is 20 bytes*/
             if (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC) {
                 if (adev->is_netflix) {
-                    size = (2048 * audio_stream_out_frame_size((struct audio_stream_out *) stream));
+                    size = (NETFLIX_DIRECT_PCM_BUF_FRAME * audio_stream_out_frame_size((struct audio_stream_out *) stream));
                     if (out->hal_ch > 2) {
                         size += TUNNEL_SYNC_NETFLIX_MULITCH_HEADER_SIZE;
                     } else {
@@ -736,6 +739,8 @@ static size_t out_get_buffer_size(const struct audio_stream *stream)
                 /* Framework sonic position jitter is related with hal buffer size. Hal buffer is smaller, position jitter is less */
                 if (out->is_normal_pcm && (out->hal_ch == 2)) {
                     return NORMAL_MIXER_MIN_BUFFER_FRAMES * audio_stream_out_frame_size ( (struct audio_stream_out *) stream);
+                } else if (out->is_netflix_src_stream) {
+                    return NETFLIX_DIRECT_PCM_BUF_FRAME * audio_stream_out_frame_size ( (struct audio_stream_out *) stream);
                 }
                 /* roll back the change for SWPL-15974 to pass the gts failure SWPL-20926*/
                 return DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT* audio_stream_out_frame_size ( (struct audio_stream_out *) stream);
@@ -748,14 +753,18 @@ static size_t out_get_buffer_size(const struct audio_stream *stream)
             /* Framework sonic position jitter is related with hal buffer size. Hal buffer is smaller, position jitter is less */
             size = NORMAL_MIXER_MIN_BUFFER_FRAMES;
         } else {
-            size = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
+            if (out->is_netflix_src_stream) {
+                size = NETFLIX_DIRECT_PCM_BUF_FRAME;
+            } else {
+                size = DEFAULT_PLAYBACK_PERIOD_SIZE * PLAYBACK_PERIOD_COUNT;
+            }
         }
     }
 
     if (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC && audio_is_linear_pcm(out->hal_internal_format)) {
         //2 package data.
         if (adev->is_netflix) {
-            size = (size * audio_stream_out_frame_size((struct audio_stream_out *) stream));
+            size = (NETFLIX_DIRECT_PCM_BUF_FRAME * audio_stream_out_frame_size((struct audio_stream_out *) stream));
             if (out->hal_ch > 2) {
                 size += TUNNEL_SYNC_NETFLIX_MULITCH_HEADER_SIZE;
             } else {
@@ -1264,6 +1273,14 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
     out->volume_l = left;
     out->volume_r = right;
 
+    // Currently audiohal volumeshaper can not satisfy normal playback's complicated cases,
+    // Thus turn it off.
+    if (out->is_netflix_src_stream || is_asdk_test) {
+        aml_volume_shaper_set_enable(&out->volume_shaper, true);
+    } else {
+        aml_volume_shaper_set_enable(&out->volume_shaper, false);
+    }
+
     /*
      *The Dolby format(dd/ddp/ac4/true-hd/mat) and direct&UI-PCM(stereo or multi PCM)
      *use ms12 main volume to control it.
@@ -1275,14 +1292,6 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
         is_tv_stream)) {
         if (out->volume_l != out->volume_r) {
             ALOGW("%s, left:%f right:%f NOT match", __FUNCTION__, left, right);
-        }
-
-        // Currently audiohal volumeshaper can not satisfy normal playback's complicated cases,
-        // Thus turn it off.
-        if (out->is_netflix_src_stream || is_asdk_test) {
-            aml_volume_shaper_set_enable(&out->volume_shaper, true);
-        } else {
-            aml_volume_shaper_set_enable(&out->volume_shaper, false);
         }
 
         //if (is_tv_stream) {
@@ -1304,7 +1313,7 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
             }
             out->first_volume_set = true;
             aml_volume_shaper_add(&out->volume_shaper, left, 0);
-            ALOGI("%s line %d set ms12 main volume as %f\n", __func__, __LINE__, out->volume_l);
+            ALOGI("%s line %d set ms12 decoder volume as %f\n", __func__, __LINE__, out->volume_l);
         }
         else {
             aml_volume_shaper_add(&out->volume_shaper, 1.0f, 0);
@@ -1313,7 +1322,13 @@ static int out_set_volume (struct audio_stream_out *stream, float left, float ri
                 adev->ms12_out->volume_l = out->volume_l;
             }
         }
+    } else {
+        if (out->is_netflix_src_stream) {
+            aml_volume_shaper_add(&out->volume_shaper, left, 0);
+            AM_LOGI("stream %p volume_shaper_add %f\n", out, left);
+        }
     }
+
     /* set volume for AAudio with hwmixer type */
     if (out->flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ) {
         ret = outMmapSetVolume(out, left);
@@ -1333,6 +1348,13 @@ static int out_pause_new (struct audio_stream_out *stream)
     AM_LOGI("io: %d: out:%p pause:%d dolby_type:%d continuous:%d hw_sync:%d ms12_enable:%d", aml_out->io_handle,
           stream, aml_out->pause_status, aml_dev->dolby_lib_type, aml_dev->continuous_audio_mode,
           aml_out->hw_sync_mode, aml_dev->ms12.dolby_ms12_enable);
+
+    // already pause stream, should cancel aml_stream_timer_pause_callback,
+    // avoid submix port message confusion.
+    if (!aml_out->is_callback_pending && (aml_out->streamType == STREAM_PCM_HWSYNC)) {
+        AM_LOGI("audio_timer_stop timer_id2 %d", aml_out->timer_id2);
+        audio_timer_stop(aml_out->timer_id2);
+    }
 
     aml_audio_trace_int("out_pause_new", 1);
     aml_out->pause_time = aml_audio_get_systime() / 1000; //us --> ms
@@ -1425,13 +1447,6 @@ exit:
     pthread_mutex_unlock(&aml_out->lock);
     pthread_mutex_unlock(&aml_dev->lock);
     aml_audio_trace_int("out_pause_new", 0);
-
-    // already pause stream, should cancel aml_stream_timer_pause_callback,
-    // avoid submix port message confusion.
-    if (!aml_out->is_callback_pending && (aml_out->streamType == STREAM_PCM_HWSYNC)) {
-        AM_LOGI("audio_timer_stop timer_id2 %d", aml_out->timer_id2);
-        audio_timer_stop(aml_out->timer_id2);
-    }
 
     if (is_standby) {
         ALOGD("%s(), stream(%p) already in standby, return ok", __func__, stream);
@@ -1551,6 +1566,10 @@ static int out_flush_new (struct audio_stream_out *stream)
     out->trace_last_write_time_ms = 0;
     out->hwsync_process_count = 0;
     out->aml_stream_status = AML_STREAM_FLUSH;
+    out->last_dec_out_frame = 0;
+    out->last_dec_out_frame_prev = 0;
+    out->last_dec_generate_frame = 0;
+
     aml_audio_trace_int("out_flush_new", 1);
     out->write_count = 0;
     out->flush_time = aml_audio_get_systime() / 1000; //us --> ms
@@ -3282,6 +3301,12 @@ int output_stream_hwsync_prepare(struct aml_stream_out *out, int hw_sync_id)
         hw_sync->first_apts_flag = false;
         hw_sync->wait_video_done = false;
 
+        if (out->is_netflix_src_stream && audio_is_linear_pcm(out->hal_internal_format)) {
+            int align_bytes = 256 * out->hal_frame_size;   // align 256 frames
+            aml_audio_hwsync_set_partial_output(out->hwsync, true, align_bytes);
+            out->hwsync_parser_partial_enable = true;
+            out->hwsync_parser_partial_align_bytes = align_bytes;
+        }
         pthread_mutex_lock (&out->lock);
         out->frame_write_sum = 0;
         out->last_frames_position = 0;
@@ -6655,19 +6680,20 @@ void aml_stream_timer_callback_handler(union sigval sigv)
 {
     struct aml_audio_device *adev = aml_adev_get_handle();
     struct aml_stream_out *out = NULL;
+    void *priv_data = NULL;
     bool is_hwsync_lpcm = false;
     bool frame_write_sum_updated = true;
 
     AM_LOGD("sigv:%d ~~~~~~~~~~", sigv.sival_int);
+
     pthread_mutex_lock(&adev->stream_release_lock);
-    for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
-        out = adev->active_outputs[i];
-        if (out && !out->is_closing &&  audio_is_linear_pcm(out->hal_internal_format)
-            && (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC)) {
-            is_hwsync_lpcm = true;
-            out->is_callback_pending = true;
-            break;
-        }
+    priv_data = aml_audio_timer_get_priv_data(sigv.sival_int);
+    AM_LOGD("priv_data %p", priv_data);
+    out = (struct aml_stream_out *)priv_data;
+    if (out && !out->is_closing &&  audio_is_linear_pcm(out->hal_internal_format)
+        && (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC)) {
+        is_hwsync_lpcm = true;
+        out->is_callback_pending = true;
     }
     pthread_mutex_unlock(&adev->stream_release_lock);
 
@@ -6684,18 +6710,19 @@ void aml_stream_timer_pause_callback(union sigval sigv)
 {
     struct aml_audio_device *adev = aml_adev_get_handle();
     struct aml_stream_out *out = NULL;
+    void *priv_data = NULL;
     bool is_hwsync_lpcm = false;
 
     AM_LOGD("sigv:%d ~~~~~~~~~~", sigv.sival_int);
+
     pthread_mutex_lock(&adev->stream_release_lock);
-    for (int i = 0 ; i < STREAM_TYPE_MAX; i++) {
-        out = adev->active_outputs[i];
-        if (out && !out->is_closing && audio_is_linear_pcm(out->hal_internal_format)
-            && (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC)) {
-            is_hwsync_lpcm = true;
-            out->is_callback_pending = true;
-            break;
-        }
+    priv_data = aml_audio_timer_get_priv_data(sigv.sival_int);
+    AM_LOGD("priv_data %p", priv_data);
+    out = (struct aml_stream_out *)priv_data;
+    if (out && !out->is_closing && audio_is_linear_pcm(out->hal_internal_format)
+        && (out->flags & AUDIO_OUTPUT_FLAG_HW_AV_SYNC)) {
+        is_hwsync_lpcm = true;
+        out->is_callback_pending = true;
     }
     pthread_mutex_unlock(&adev->stream_release_lock);
 
@@ -7727,7 +7754,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
     ssize_t ret = 0;
     size_t frame_size = audio_stream_out_frame_size(stream);
     struct aml_audio_device *adev = aml_out->dev;
-    int64_t enter_time_us = 0;
+    uint64_t enter_time_us = 0;
     struct dolby_ms12_desc *ms12 = &(adev->ms12);
     aml_out->aml_stream_status = AML_STREAM_WRITE;
     // cts ,in insert 0 state, the write will be blocked,so return
@@ -7741,6 +7768,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
             return 0;
         }
     }
+    aml_out->last_dec_out_frame_prev = aml_out->last_dec_out_frame;
 
     if (get_debug_value(AML_DEBUG_AUDIOHAL_FORCE_REALTIME)) {
         //get the flag for printing the tune property
@@ -8079,8 +8107,7 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         aml_out->write_status = true;
     }
     if (!aml_out->is_normal_pcm) {
-        int cost_time_ms = (aml_audio_get_systime() - enter_time_us)/1000;
-        aml_volume_shaper_update_write_time(&aml_out->volume_shaper, cost_time_ms);
+        aml_stream_update_write_time(aml_out, enter_time_us, __func__);
     }
 
     if (adev->debug_flag > 1) {
@@ -8176,6 +8203,8 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
     aml_out->out_cfg = *config;
     aml_out->card = adev->card;
     aml_out->hwsync_parsed_frames_sum = 0;
+    aml_out->hwsync_parser_partial_enable = false;
+    aml_out->hwsync_parser_partial_align_bytes = 1;
     aml_out->streamTypeIndex = 0;
     aml_out->aml_stream_status = AML_STREAM_STANDBY;
 
@@ -8233,8 +8262,8 @@ int adev_open_output_stream_new(struct audio_hw_device *dev,
 
     //this is for STREAM_PCM_HWSYNC
     if (aml_out->streamType == STREAM_PCM_HWSYNC) {
-        aml_out->timer_id = aml_audio_timer_create(aml_stream_timer_callback_handler);
-        aml_out->timer_id2 = aml_audio_timer_create(aml_stream_timer_pause_callback);
+        aml_out->timer_id = aml_audio_timer_create(aml_stream_timer_callback_handler, aml_out);
+        aml_out->timer_id2 = aml_audio_timer_create(aml_stream_timer_pause_callback, aml_out);
         AM_LOGD("timer_id:%d", aml_out->timer_id);
     }
 

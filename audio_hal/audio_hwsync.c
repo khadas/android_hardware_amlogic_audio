@@ -143,6 +143,14 @@ void aml_audio_hwsync_init(audio_hwsync_t *p_hwsync, struct aml_stream_out  *out
     p_hwsync->wait_video_done = false;
     p_hwsync->play_rate = 0.0f;
     p_hwsync->dtv_dec_offset_base = 0;
+    p_hwsync->partial_align_bytes = 1;
+    p_hwsync->partial_output_enable = false;
+    p_hwsync->hw_sync_out_body_offset = 0;
+    p_hwsync->hw_sync_out_last_size = 0;
+    if (out && out->hwsync_parser_partial_enable) {
+        p_hwsync->partial_output_enable = true;
+        p_hwsync->partial_align_bytes = out->hwsync_parser_partial_align_bytes;
+    }
 
     memset(p_hwsync->pts_tab, 0, sizeof(apts_tab_t)*HWSYNC_APTS_NUM);
     pthread_mutex_init(&p_hwsync->lock, NULL);
@@ -160,6 +168,87 @@ void aml_audio_hwsync_init(audio_hwsync_t *p_hwsync, struct aml_stream_out  *out
     ALOGI("%s done", __func__);
     return;
 }
+
+static inline bool aml_hwsync_support_pcm_partial_pts(audio_hwsync_t *p_hwsync)
+{
+    struct aml_stream_out *out = NULL;
+
+    if (p_hwsync == NULL || !p_hwsync->partial_output_enable) {
+        return false;
+    }
+    out = p_hwsync->aout;
+    if (out == NULL) {
+        return false;
+    }
+    return out->streamType == STREAM_PCM_HWSYNC
+        && audio_is_linear_pcm(out->hal_internal_format)
+        && out->hal_frame_size > 0
+        && out->hal_rate > 0;
+}
+
+static uint64_t aml_hwsync_calc_pcm_chunk_pts(audio_hwsync_t *p_hwsync, uint32_t byte_offset)
+{
+    struct aml_stream_out *out = p_hwsync->aout;
+    uint32_t frame_size = out->hal_frame_size;
+    uint32_t sample_rate = out->hal_rate;
+    uint64_t pts_diff_ms = 0;
+    uint64_t base_pts = p_hwsync->last_apts_from_header;
+
+    if (frame_size == 0 || sample_rate == 0) {
+        return base_pts;
+    }
+    pts_diff_ms = ((uint64_t)byte_offset * 1000 / frame_size) / sample_rate;
+    return base_pts + pts_diff_ms * 90;
+}
+
+static bool aml_hwsync_try_partial_output(audio_hwsync_t *p_hwsync, int buff_total_bytes,
+        uint64_t *cur_pts, int *outsize, int pts_found)
+{
+    bool ret = false;
+    int div_num = 0;
+    int output_bytes = 0;
+    int debug_enable = aml_audio_get_hwsync_flag();
+
+    p_hwsync->hw_sync_out_body_offset += p_hwsync->hw_sync_out_last_size;
+    output_bytes = buff_total_bytes - p_hwsync->hw_sync_out_body_offset;
+
+    if (p_hwsync->hw_sync_body_cnt == 0) {
+        p_hwsync->hw_sync_state = HW_SYNC_STATE_HEADER;
+        p_hwsync->hw_sync_header_cnt = 0;
+        *outsize = output_bytes;
+        /*
+        sometimes the audioflinger burst size is smaller than hwsync payload
+        we need use the last found pts when got a complete hwsync payload
+        */
+        if (!pts_found) {
+            *cur_pts = p_hwsync->last_apts_from_header;
+        }
+        if (aml_hwsync_support_pcm_partial_pts(p_hwsync)) {
+            *cur_pts = aml_hwsync_calc_pcm_chunk_pts(p_hwsync, p_hwsync->hw_sync_out_body_offset);
+        }
+        if (debug_enable) {
+            ALOGV("we found the frame total body,yeah\n");
+        }
+        ret = true;
+    } else if (p_hwsync->partial_output_enable) {
+        if (output_bytes >= p_hwsync->partial_align_bytes) {
+            div_num = output_bytes / p_hwsync->partial_align_bytes;
+            output_bytes = div_num * p_hwsync->partial_align_bytes;
+            *outsize = output_bytes;
+            p_hwsync->hw_sync_out_last_size = output_bytes;
+            if (aml_hwsync_support_pcm_partial_pts(p_hwsync)) {
+                *cur_pts = aml_hwsync_calc_pcm_chunk_pts(p_hwsync, p_hwsync->hw_sync_out_body_offset);
+            } else {
+                *cur_pts = ULLONG_MAX;
+            }
+            ret = true;
+        }
+    }
+    //ALOGI("%s output_bytes %d, offset %d, hw_sync_frame_size %d, ret %d", __func__, output_bytes, p_hwsync->hw_sync_out_body_offset, p_hwsync->hw_sync_frame_size, ret);
+
+    return ret;
+}
+
 
 //return bytes cost from input,
 int aml_audio_hwsync_find_frame(audio_hwsync_t *p_hwsync,
@@ -199,6 +288,9 @@ int aml_audio_hwsync_find_frame(audio_hwsync_t *p_hwsync,
                     ALOGI("invalid hwsync version num %d",p_hwsync->version_num);
                 }
             }
+            p_hwsync->hw_sync_out_body_offset = 0;
+            p_hwsync->hw_sync_out_last_size = 0;
+
             if ((p_hwsync->version_num  == 1 && p_hwsync->hw_sync_header_cnt == HW_AVSYNC_HEADER_SIZE_V1 ) ||
                 (p_hwsync->version_num  == 2 && p_hwsync->hw_sync_header_cnt == v2_hwsync_header ) ||
                 (p_hwsync->version_num  == 3 && p_hwsync->hw_sync_header_cnt == HW_AVSYNC_HEADER_SIZE_V3)) {
@@ -397,25 +489,33 @@ int aml_audio_hwsync_find_frame(audio_hwsync_t *p_hwsync,
                 p_hwsync->aout->hwsync_parsed_frames_sum += m/p_hwsync->aout->hal_frame_size;
                 // process m bytes body with an empty fragment for alignment
                 if (m  > 0) {
+                    int total_bytes = p_hwsync->hw_sync_frame_size - p_hwsync->hw_sync_body_cnt + m;
                     memcpy(p_hwsync->hw_sync_body_buf + p_hwsync->hw_sync_frame_size - p_hwsync->hw_sync_body_cnt, p, m);
                     p += m;
                     remain -= m;
                     p_hwsync->hw_sync_body_cnt -= m;
-                    if (p_hwsync->hw_sync_body_cnt == 0) {
-                        p_hwsync->hw_sync_state = HW_SYNC_STATE_HEADER;
-                        p_hwsync->hw_sync_header_cnt = 0;
-                        *outsize = p_hwsync->hw_sync_frame_size;
-                        /*
-                        sometimes the audioflinger burst size is smaller than hwsync payload
-                        we need use the last found pts when got a complete hwsync payload
-                        */
-                        if (!pts_found) {
-                            *cur_pts = p_hwsync->last_apts_from_header;
+
+                    if (p_hwsync->partial_output_enable) {
+                        if (aml_hwsync_try_partial_output(p_hwsync, total_bytes, cur_pts, outsize, pts_found)) {
+                            break;
                         }
-                        if (debug_enable) {
-                            ALOGV("we found the frame total body,yeah\n");
+                    } else {
+                        if (p_hwsync->hw_sync_body_cnt == 0) {
+                            p_hwsync->hw_sync_state = HW_SYNC_STATE_HEADER;
+                            p_hwsync->hw_sync_header_cnt = 0;
+                            *outsize = p_hwsync->hw_sync_frame_size;
+                            /*
+                            sometimes the audioflinger burst size is smaller than hwsync payload
+                            we need use the last found pts when got a complete hwsync payload
+                            */
+                            if (!pts_found) {
+                                *cur_pts = p_hwsync->last_apts_from_header;
+                            }
+                            if (debug_enable) {
+                                ALOGV("we found the frame total body,yeah\n");
+                            }
+                            break;//continue;
                         }
-                        break;//continue;
                     }
                 }
             }
@@ -964,7 +1064,7 @@ int aml_audio_hwsync_data_parser(audio_hwsync_t *pHwsync,
     size_t hwsync_cost_bytes = 0;
     audio_hwsync_t *hw_sync = aml_out->hwsync;
     int ret = -1;
-
+    int debug_enable = aml_audio_get_hwsync_flag();
 
     bytes_cost = parsedSize;
     /* handle HWSYNC audio data*/
@@ -982,8 +1082,11 @@ int aml_audio_hwsync_data_parser(audio_hwsync_t *pHwsync,
     } else {
         aml_out->hwsync->end_of_hwsync_frame = false;
     }
-    ALOGV("after aml_audio_hwsync_find_frame bytes remain %zu,cost %zu,outsize %d,pts %"PRIx64"\n",
-           total_bytes - bytes_cost - hwsync_cost_bytes, hwsync_cost_bytes, outsize, cur_pts);
+    if (debug_enable) {
+        ALOGD("after aml_audio_hwsync_find_frame bytes remain %zu, cost %zu, outsize %d, pts %"PRIx64"\n",
+               total_bytes - bytes_cost - hwsync_cost_bytes, hwsync_cost_bytes, outsize, cur_pts);
+    }
+
     //TODO,skip 3 frames after flush, to tmp fix seek pts discontinue issue.need dig more
     // to find out why seek print pts frame is remained after flush.WTF.
     if (aml_out->skip_frame > 0) {
@@ -994,7 +1097,7 @@ int aml_audio_hwsync_data_parser(audio_hwsync_t *pHwsync,
 
     if (outsize > 0) {
         *outPts = cur_pts;
-        *outBuffer = hw_sync->hw_sync_body_buf;
+        *outBuffer = hw_sync->hw_sync_body_buf + hw_sync->hw_sync_out_body_offset;
         *outBytes = outsize;
     } else {
         *outPts = 0;
@@ -1083,4 +1186,13 @@ aml_parser_func_t *get_hwsync_parser_func_handle(void)
     return amlParserFunc;
 }
 
-
+void aml_audio_hwsync_set_partial_output(audio_hwsync_t *p_hwsync, bool enable, int align_bytes)
+{
+    if (p_hwsync == NULL || align_bytes <= 0) {
+        ALOGE("%s invalid : p_hwsync %p, align_bytes %d", __func__, p_hwsync, align_bytes);
+        return;
+    }
+    p_hwsync->partial_output_enable = enable;
+    p_hwsync->partial_align_bytes = align_bytes;
+    ALOGI("%s enable %d, align_bytes %d", __func__, enable, align_bytes);
+}

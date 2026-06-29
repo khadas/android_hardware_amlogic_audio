@@ -227,6 +227,11 @@ int init_mixer_input_port(struct amlAudioMixer *audio_mixer,
         AM_LOGE("new_input_port is NULL");
         return -1;
     }
+    if (aml_out->is_netflix_src_stream && audio_is_linear_pcm(aml_out->hal_internal_format)) {
+        set_inport_start_threshold(in_port, NONMS12_NETFLIX_PCM_START_THRESHOLD);
+        AM_LOGI("netflix stream %p, update start threshold to %d", aml_out, NONMS12_NETFLIX_PCM_START_THRESHOLD);
+    }
+
     port_index = mixer_get_available_inport_index(audio_mixer);
     /*coverity[leaked_storage]*/
     R_CHECK_PARAM_LEGAL(-1, port_index, 0, NR_INPORTS - 1, "");
@@ -2216,7 +2221,7 @@ int pcm_mixer_thread_run(struct amlAudioMixer *audio_mixer)
     audio_mixer->last_scheduler_state = audio_mixer->submix_scheduler_state;
 
     {
-        int ret = aml_audio_timer_create(submix_timer_callback_handler);
+        int ret = aml_audio_timer_create(submix_timer_callback_handler, NULL);
         if (ret < 0) {
             ALOGE("func:%s  timer_id:%d error and exit", __func__, audio_mixer->submix_timer_id);
         } else {
@@ -3149,6 +3154,7 @@ ssize_t out_write_pcm_to_AudioMixer(void *stream, const void *buffer, size_t byt
 
     // base on speed 1.0f
     out->frame_write_sum += bytes / frame_size;
+    out->last_dec_out_frame = out->frame_write_sum;
 
     written = aml_out_write_to_mixer(stream, buffer, out_size, abuffer);
     if (written >= 0) {

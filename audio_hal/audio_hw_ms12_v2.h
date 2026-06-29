@@ -61,6 +61,9 @@
 
 #define MS12_OUTPUT_STABLE_COUNTER        7         // 37.33ms (256*7/48)
 
+#define MS12_NETFLIX_PCM_START_THRESHOLD   (1920)
+
+
 /**
  *  @brief Supported channel modes, independent on module or codec.
  */

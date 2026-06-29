@@ -1545,7 +1545,7 @@ int get_the_dolby_ms12_prepared(
     ALOGI("%s adev->ms12_out =  %p", __func__, adev->ms12_out);
 
     {
-        int ret = aml_audio_timer_create(ms12_timer_callback_handler);
+        int ret = aml_audio_timer_create(ms12_timer_callback_handler, NULL);
         if (ret < 0) {
             ALOGE("func:%s  timer_id:%d error and exit", __func__, ms12->ms12_timer_id);
             goto Err_Timer_Create;
@@ -6174,6 +6174,7 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     unsigned int sample_rate = aml_out->hal_rate;
     aml_stream_speed_info_t *speed_info = &aml_out->speed_info;
     bool is_asdk_test = property_get_bool("persist.vendor.audio.ms12.default.values", false);
+    int volume_delay_frame = 0;
 
     AML_MS12_CodecInfo_t codec_info;
     int ac4_pat = adev->ms12.pat;
@@ -6229,6 +6230,8 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     aml_out->is_ms12_main_decoder = true;
     aml_out->last_dec_out_pcm_frame = 0;
     aml_out->last_dec_out_frame = 0;
+    aml_out->last_dec_out_frame_prev = 0;
+    aml_out->last_dec_generate_frame = 0;
     aml_out->last_dec_consume_payload = 0;
 
     ms12_dec->is_bypass_ms12 = is_ms12_passthrough(stream);
@@ -6363,7 +6366,12 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
         set_ms12_ac4_short_prog_identifier(stream, short_program_identifier);
     }
 
-    set_start_threshold_for_ms12(aml_out);
+    if (aml_out->is_netflix_src_stream && audio_is_linear_pcm(hal_internal_format)) {
+        set_ms12_set_main_start_threshold(stream, MS12_NETFLIX_PCM_START_THRESHOLD);
+        AM_LOGI("netflix stream %p, start_threshold %d", aml_out, MS12_NETFLIX_PCM_START_THRESHOLD);
+    } else {
+        set_start_threshold_for_ms12(aml_out);
+    }
 
     set_ms12_content_volume_leveler(stream, adev->ms12.dap_leveler);
     set_ms12_content_dialogue_enhancer(stream, adev->ms12.dap_dialogue_enhancer);
@@ -6436,17 +6444,21 @@ int dolby_ms12_main_open(struct audio_stream_out *stream) {
     }
 
     if (aml_out->is_netflix_src_stream) {
-        set_ms12_decoder_sleep_time(stream, 6 * 1000);
+        set_ms12_decoder_sleep_time(stream, 4 * 1000);
     }
 
     if (is_asdk_test) {
-        aml_volume_shaper_set_delay_frames(&aml_out->volume_shaper, 96 * 48);
+        volume_delay_frame = 96 * 48;
     } else {
-        aml_volume_shaper_set_delay_frames(&aml_out->volume_shaper, 64 * 48);
+        if (audio_is_linear_pcm(aml_out->hal_format)) {
+            volume_delay_frame = 48 * 48;
+        } else {
+            volume_delay_frame = 64 * 48;
+        }
     }
+    aml_volume_shaper_set_delay_frames(&aml_out->volume_shaper, volume_delay_frame);
     aml_volume_shaper_enable_debug(&aml_out->volume_shaper, get_debug_value(AML_DEBUG_AUDIOHAL_VOLUME_SHAPER) != 0 ? true : false);
     aml_ms12_decoder_register_callback(ms12, aml_out->ms12_dec_handle, MS12_CODEC_CALLBACK_PROCESS, ms12_process_callback, (void *)stream);
-
 
     aml_ac3_parser_open(&ms12_dec->ac3_parser_handle, NULL);
     aml_ac3_parser_open(&ms12_dec->info_ac3_parser_handle, NULL);
@@ -6678,6 +6690,8 @@ int dolby_ms12_main_flush(struct audio_stream_out *stream) {
     }
 
     ms12_dec->last_post_buffer_frame = 0;
+    aml_out->last_dec_out_frame_prev = 0;
+    aml_out->last_dec_generate_frame = 0;
 
     pthread_mutex_unlock(&ms12_dec->main_lock);
     ALOGI("%s exit", __func__);
@@ -7423,7 +7437,7 @@ int aml_dap_open(
     /*************************************/
     out = aml_out;
 
-    ms12->ms12_timer_id = aml_audio_timer_create(ms12_timer_callback_handler);
+    ms12->ms12_timer_id = aml_audio_timer_create(ms12_timer_callback_handler, NULL);
     ALOGI("func:%s  timer_id:%d", __func__, ms12->ms12_timer_id);
 
     struct audio_board_config *bd_config = &adev->board_config;
@@ -7655,63 +7669,6 @@ exit:
     return ret;
 }
 
-
-static bool ms12_audio_data_detect_is_zero(const void *in_data, int samples, audio_format_t format)
-{
-    /* value 100 for filter noise data,
-    ** this value can be adjusted according logs.
-    */
-    const int MS12_DATA_DETECT_THRESHOLD = 100;
-
-    int ret = 0;
-    size_t i = 0;
-    int32_t buf_value = 0, buf_max = 0;
-
-    if (in_data == NULL || samples <= 0) {
-        AM_LOGE("%s in_data %p, samples %d", __func__, in_data, samples);
-        return true;
-    }
-
-    if (format == AUDIO_FORMAT_PCM_FLOAT) {
-        const float *pFloat = (const float *)in_data;
-        for (i = 0; i < samples; i++) {
-            buf_value = clamp32_from_float(pFloat[i]);
-            if (buf_value > buf_max) {
-                //ALOGD("%s  i:%u, buf_value:%lu, buf_max:%lu", __func__, i, buf_value, buf_max);
-                buf_max = buf_value;
-            }
-        }
-    } else if (format == AUDIO_FORMAT_PCM_32_BIT) {
-        const int32_t *pInt32 = (const int32_t *)in_data;
-        for (i = 0; i < samples; i++) {
-            buf_value = pInt32[i];
-            if (buf_value > buf_max) {
-                buf_max = buf_value;
-            }
-        }
-    } else if (format == AUDIO_FORMAT_PCM_16_BIT) {
-        const int16_t *pInt16 = (const int16_t *)in_data;
-        for (i = 0; i < samples; i++) {
-            buf_value = pInt16[i];
-            if (buf_value > buf_max) {
-                buf_max = buf_value;
-            }
-        }
-    } else {
-        AM_LOGE("not support format %d", format);
-        return false;
-    }
-
-    if (buf_max <= MS12_DATA_DETECT_THRESHOLD) {
-        ret = true; //audio data is zero, return true
-    } else {
-        ret = false;
-    }
-    ALOGD("%s ret:%d, samples:%d buf_value:%d", __func__, ret, samples, buf_max);
-    return ret;
-}
-
-
 static bool ms12_config_decoder_mute(
     struct aml_stream_out *aml_out, const char *p_data __unused, const int data_frames __unused, aml_data_format_t *p_data_format)
 {
@@ -7744,7 +7701,7 @@ static bool ms12_config_decoder_mute(
         ease_setting.target_volume = current_volume;
     }
 #if 0
-    is_zero_data = ms12_audio_data_detect_is_zero(p_data, data_frames * p_data_format->ch, p_data_format->format);
+    is_zero_data = netflix_audio_data_detect_is_zero(p_data, data_frames * p_data_format->ch, p_data_format->format);
     if (ease_setting.ease_frames <= 0 && !is_zero_data) {
         AM_LOGI("stream:%p, mute %d, detected non_zero_data, ease_frames(%d) change to 512",
             aml_out, ms12_dec->is_muted, ease_setting.ease_frames);
@@ -7820,7 +7777,7 @@ static bool ms12_netflix_config_decoder_volume(
          * want to set volume quickly before any data playing, then we should set the volume directly.
          * otherwise the volume changing will not be smooth
         */
-        is_zero_data = ms12_audio_data_detect_is_zero(p_data, data_frames * p_data_format->ch, p_data_format->format);
+        is_zero_data = netflix_audio_data_detect_is_zero(p_data, data_frames * p_data_format->ch, p_data_format->format);
         if (is_zero_data) {
             ease_setting.ease_frames = 0;  // shouldn't delay...
         }

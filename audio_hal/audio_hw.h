@@ -797,6 +797,8 @@ struct aml_stream_out {
     /* recorded for wraparound print info */
     unsigned last_dsp_frame;
     audio_hwsync_t *hwsync;
+    bool hwsync_parser_partial_enable;
+    int hwsync_parser_partial_align_bytes;
     int hwsync_process_count;
     struct timespec timestamp;
     struct timespec lasttimestamp;
@@ -842,6 +844,9 @@ struct aml_stream_out {
     uint64_t last_payload_offset;
     uint64_t last_hwsync_header_pts;
     uint64_t last_dec_out_frame;
+    uint64_t last_dec_out_frame_prev;
+    int last_dec_generate_frame;
+
     uint64_t last_dec_out_pcm_frame;
     uint64_t last_dec_consume_payload;
     struct audio_config out_cfg;

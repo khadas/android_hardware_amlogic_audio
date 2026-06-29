@@ -737,6 +737,11 @@ int set_inport_state(input_port *port, port_state status)
 int set_inport_start_threshold(input_port *port, int start_threshold)
 {
     port->inport_start_threshold = start_threshold;
+    if (port->cfg.frame_size > 0 && port->cfg.sampleRate > 0) {
+        port->start_threshold_ns = (int64_t)(start_threshold / port->cfg.frame_size) * 1000000000LL / port->cfg.sampleRate;
+    } else {
+        port->start_threshold_ns = 0;
+    }
     return 0;
 }
 

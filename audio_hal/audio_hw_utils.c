@@ -4602,3 +4602,60 @@ int parse_real_spk_layout(const char* real_spk_layout_str, int *mask)
 
     return 0;
 }
+
+bool netflix_audio_data_detect_is_zero(const void *in_data, int samples, audio_format_t format)
+{
+    /* value 100 for filter noise data,
+    ** this value can be adjusted according logs.
+    */
+    const int MS12_DATA_DETECT_THRESHOLD = 100;
+
+    int ret = 0;
+    size_t i = 0;
+    int32_t buf_value = 0, buf_max = 0;
+
+    if (in_data == NULL || samples <= 0) {
+        AM_LOGE("%s in_data %p, samples %d", __func__, in_data, samples);
+        return true;
+    }
+
+    if (format == AUDIO_FORMAT_PCM_FLOAT) {
+        const float *pFloat = (const float *)in_data;
+        for (i = 0; i < samples; i++) {
+            buf_value = clamp32_from_float(pFloat[i]);
+            if (buf_value > buf_max) {
+                //ALOGD("%s  i:%u, buf_value:%lu, buf_max:%lu", __func__, i, buf_value, buf_max);
+                buf_max = buf_value;
+            }
+        }
+    } else if (format == AUDIO_FORMAT_PCM_32_BIT) {
+        const int32_t *pInt32 = (const int32_t *)in_data;
+        for (i = 0; i < samples; i++) {
+            buf_value = pInt32[i];
+            if (buf_value > buf_max) {
+                buf_max = buf_value;
+            }
+        }
+    } else if (format == AUDIO_FORMAT_PCM_16_BIT) {
+        const int16_t *pInt16 = (const int16_t *)in_data;
+        for (i = 0; i < samples; i++) {
+            buf_value = pInt16[i];
+            if (buf_value > buf_max) {
+                buf_max = buf_value;
+            }
+        }
+    } else {
+        AM_LOGE("not support format %d", format);
+        return false;
+    }
+
+    if (buf_max <= MS12_DATA_DETECT_THRESHOLD) {
+        ret = true; //audio data is zero, return true
+    } else {
+        ret = false;
+    }
+    ALOGD("%s ret:%d, samples:%d buf_value:%d", __func__, ret, samples, buf_max);
+    return ret;
+}
+
+

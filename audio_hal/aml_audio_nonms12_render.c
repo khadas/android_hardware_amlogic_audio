@@ -55,6 +55,181 @@ static bool aml_nonms12_stream_speed_process(struct aml_stream_out *aml_out,
     void **p_out_buffer, size_t *p_out_bytes,
     const audio_speed_config_t *speed_config);
 
+
+static bool nonms12_netflix_config_volume(
+    struct aml_stream_out *aml_out, const uint8_t *p_data, const int data_frames, aml_data_format_t *p_data_format)
+{
+    float current_volume = 1.0f;
+    ease_setting_t ease_setting;
+    bool is_zero_data = false;
+    bool first_process = false;
+    bool volume_updated = false;
+    bool b_moving = false;
+    bool b_immediate = false;
+    int vol_write_ms = 0;
+    float next_volume = AML_AUDIO_GAIN_FLOAT_INVALID;
+    uint64_t curr_ease_frame = 0;
+
+    // If use 256 frames, volume fading will be too short.
+    // 768 : netflix mediavol tuning value
+    const int ease_frames = 768;
+
+    if (aml_out == NULL || p_data == NULL || p_data_format == NULL) {
+        return false;
+    }
+    next_volume = aml_out->volume_l;
+
+    b_moving = aml_volume_shaper_update_moving_frame(&aml_out->volume_shaper, data_frames);
+    curr_ease_frame = aml_volume_shaper_get_current_frame(&aml_out->volume_shaper);
+    current_volume = aml_audio_ease_get_current_volume(&aml_out->volume_easing);
+
+    if (!(aml_out->volume_easing.do_easing || b_moving)) {
+        if (aml_volume_shaper_get(&aml_out->volume_shaper, ease_frames, &next_volume, &vol_write_ms) == 0) {
+            ALOGV("%s aml_volume_shaper_get OK, next_volume %f, ease_frames %d", __func__, next_volume, ease_frames);
+        }
+        if (aml_volume_shaper_check_sanity(next_volume) && !aml_volume_shaper_check_equal(current_volume, next_volume)) {
+            volume_updated = true;
+        }
+    }
+
+    if (aml_out->volume_easing.data_format.ch == 0) {
+        first_process = true;
+    }
+    if (!volume_updated && !first_process) {
+        return false;
+    }
+
+    memset(&ease_setting, 0, sizeof(ease_setting));
+    ease_setting.ease_type = EaseLinear;
+    ease_setting.ease_frames = ease_frames;
+    ease_setting.start_volume = current_volume;
+    ease_setting.target_volume = next_volume;
+
+    if (curr_ease_frame == 0) {
+        /* why we need set volume immediately, because the easing duration is 5.33ms, if the app
+         * want to set volume quickly before any data playing, then we should set the volume directly.
+         * otherwise the volume changing will not be smooth
+        */
+        is_zero_data = netflix_audio_data_detect_is_zero(p_data, data_frames * p_data_format->ch, p_data_format->format);
+        if (is_zero_data || (aml_out->frame_write_sum == 0)) {
+            ease_setting.ease_frames = 0;  // shouldn't delay...
+            b_immediate = true;
+        }
+    }
+    if (!b_immediate && vol_write_ms > 2) {
+        // 2ms is for system scheduler jitter
+        int adjust_frames = (int64_t)(vol_write_ms - 2) * p_data_format->sr / 1000;
+        adjust_frames = ALIGN(adjust_frames, data_frames);
+        if (adjust_frames > ease_setting.ease_frames) {
+            ease_setting.ease_frames = adjust_frames;
+            AM_LOGI("stream:%p vol_write_ms %d, adjust_frames %d", aml_out, vol_write_ms, adjust_frames);
+        }
+    }
+
+    if (!aml_volume_shaper_check_equal(current_volume, next_volume)) {
+        AM_LOGI("stream:%p change volume %f to %f, ease_frames=%d",
+            aml_out, current_volume, next_volume, ease_setting.ease_frames);
+    }
+    aml_audio_ease_config_frame(&aml_out->volume_easing, &ease_setting, p_data_format);
+
+    return true;
+}
+
+static int nonms12_netflix_volume_process(
+    struct aml_stream_out *aml_out, void *buf, int bytes, int channels, int sample_rate, audio_format_t format)
+{
+    if (aml_out == NULL || buf == NULL || bytes <= 0 || channels <= 0) {
+        return -1;
+    }
+
+    int frame_size = 0;
+    int n_data_frames = 0;
+    int n_frames_offset = 0;
+    uint8_t *pu8Data = NULL;
+    aml_data_format_t data_format;
+    const int PROCESS_FRAMES = 256;  // process 256 samples each time, so that zero data detect more accurate.
+    int debug_value = get_debug_value(AML_DEBUG_AUDIOHAL_VOLUME_SHAPER);
+    char dump_path[64];
+    aml_audio_ease_t *p_volume_ease = &aml_out->volume_easing;
+
+    data_format.format = format;
+    data_format.sr = sample_rate;
+    data_format.ch = channels;
+    data_format.endian = 0;
+
+    frame_size = channels * audio_bytes_per_sample(format);
+    n_data_frames = bytes / frame_size;
+
+    while (n_frames_offset < n_data_frames) {
+        int handle_frames = n_data_frames - n_frames_offset;
+        if (handle_frames >= PROCESS_FRAMES) {
+            handle_frames = PROCESS_FRAMES;
+        }
+        pu8Data = (uint8_t *)buf + n_frames_offset * frame_size;
+
+        // volume configure
+        if (aml_volume_shaper_get_enable(&aml_out->volume_shaper)) {
+            nonms12_netflix_config_volume(aml_out, pu8Data, handle_frames, &data_format);
+        }
+
+        // About 10s(256*2000 frames) print once stream volume information.
+        aml_out->volume_shaper.s32RunCount++;
+        if ((aml_out->volume_shaper.s32RunCount % 2000) == 0) {
+            debug_value |= 1;
+        }
+
+        if (debug_value != 0) {
+            float current = aml_audio_ease_get_current_volume(p_volume_ease);
+            float next = p_volume_ease->target_volume;
+            int ease_frames = p_volume_ease->ease_frames;
+            AM_LOGD("stream:%p current %f, next %f, format %d, channels %d, ease_frames %d", \
+                aml_out, current, next, format, channels, ease_frames);
+        }
+
+        if (debug_value & AML_VOLUME_DEBUG_DUMP_MASK) {
+            memset(dump_path, 0, sizeof(dump_path));
+            snprintf(dump_path, sizeof(dump_path)-1, "%s/before_vol.pcm", AUDIO_HAL_DUMP_DEFAULT_PATH);
+            aml_dump_audio_bitstreams(dump_path, pu8Data, handle_frames * frame_size);
+        }
+
+        // volume process
+        if ((debug_value & AML_VOLUME_DEBUG_BYPASS_MASK) == AML_VOLUME_DEBUG_BYPASS_MASK) {
+            AM_LOGD("stream:%p volume debug bypass enable ! (volume or mute request are ignored)", aml_out);
+        } else {
+            // reduce cpu loading
+            bool skip_easing = false;
+            if (is_float_equal(p_volume_ease->start_volume, p_volume_ease->target_volume) || aml_audio_ease_done(p_volume_ease)) {
+                if (is_float_equal(p_volume_ease->target_volume, 1.0f)) {
+                    skip_easing = true;
+                    if (debug_value) {
+                        ALOGD("%s stream %p volume is 1.0f, skip easing !", __func__, aml_out);
+                    }
+                } else if (is_float_equal(p_volume_ease->target_volume, 0.0f)) {
+                    skip_easing = true;
+                    memset(pu8Data, 0, handle_frames * frame_size);
+                }
+            }
+
+            if (skip_easing) {
+                p_volume_ease->ease_frames_elapsed = p_volume_ease->ease_frames;
+                p_volume_ease->do_easing = false;
+            } else {
+                aml_audio_ease_process(p_volume_ease, pu8Data, handle_frames * frame_size, true);
+            }
+        }
+
+        if (debug_value & AML_VOLUME_DEBUG_DUMP_MASK) {
+            memset(dump_path, 0, sizeof(dump_path));
+            snprintf(dump_path, sizeof(dump_path)-1, "%s/after_vol.pcm", AUDIO_HAL_DUMP_DEFAULT_PATH);
+            aml_dump_audio_bitstreams(dump_path, pu8Data, handle_frames * frame_size);
+        }
+
+        n_frames_offset += handle_frames;
+    }
+    return 0;
+}
+
+
 static void aml_audio_stream_volume_process(struct audio_stream_out *stream, void *buf, int sample_size, int channels, int bytes) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *aml_dev = aml_out->dev;
@@ -235,6 +410,9 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 
     if (aml_out->aml_dec == NULL) {
         config_output(stream, true);
+        if (aml_out->is_netflix_src_stream) {
+            aml_volume_shaper_set_delay_frames(&aml_out->volume_shaper, 48 * 48);  // 48ms
+        }
     }
 
     aml_dec_t *aml_dec = aml_out->aml_dec;
@@ -400,7 +578,11 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 pcmDataFormat.sampleRate = output_sr;
 
                 /*process the stream volume before mix*/
-                aml_audio_stream_volume_process(stream, dec_data, audio_bytes_per_sample(output_format), dec_pcm_data->data_ch, pcm_len);
+                if (aml_out->is_netflix_src_stream) {
+                    nonms12_netflix_volume_process(aml_out, dec_data, pcm_len, dec_pcm_data->data_ch, output_sr, output_format);
+                } else {
+                    aml_audio_stream_volume_process(stream, dec_data, audio_bytes_per_sample(output_format), dec_pcm_data->data_ch, pcm_len);
+                }
 
                 if ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF)) {
                     ///< VX will do donwmix 2ch after audio_VX_post_process(), otherwise other sound effects should be 2ch pcm.

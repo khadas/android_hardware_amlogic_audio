@@ -273,7 +273,7 @@ enum {
         pCmdTimerInfo = &(pAudioCmdWorker->cmdTimerInfo[index]);
         pCmdTimerInfo->cmdEqSet = 0xFF;//magic No.
         pCmdTimerInfo->cmdDevice = cmdDevice;
-        pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_timer_callback);
+        pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_timer_callback, NULL);
         AM_LOGI(" timer create done, index:%d  cmdTimerId:%d  cmdDevice:0x%x", index, pCmdTimerInfo->cmdTimerId, pCmdTimerInfo->cmdDevice);
     } else {
         AM_LOGW(" index:%d, not found available position in cmdTimerInfo table", index);
@@ -371,7 +371,7 @@ static aml_cmdtimer_info_t *get_timer_info(aml_audio_command_worker_t *pAudioCmd
     pCmdTimerInfo = &(pAudioCmdWorker->cmdTimerInfo[index]);
     pCmdTimerInfo->cmdEqSet = 0xFF;//magic No.
     pCmdTimerInfo->cmdDevice = 0xFF;//magic No.
-    pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_ease_timer_callback);
+    pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_ease_timer_callback, NULL);
     AM_LOGI(" timer create done, index:%d  cmdTimerId:%d", index, pCmdTimerInfo->cmdTimerId);
 
     return pCmdTimerInfo;
@@ -449,7 +449,7 @@ static aml_cmdtimer_info_t *eq_band_param_get_timer_info(aml_audio_command_worke
     pCmdTimerInfo = &(pAudioCmdWorker->cmdTimerInfo[index]);
     pCmdTimerInfo->cmdEqSet = cmdEqSet;
     pCmdTimerInfo->cmdDevice = 0xFF;//magic No.
-    pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_eq_band_param_timer_callback);
+    pCmdTimerInfo->cmdTimerId = aml_audio_timer_create(aml_audio_command_eq_band_param_timer_callback, NULL);
     AM_LOGI("timer create done, index:%d  cmdTimerId:%d", index, pCmdTimerInfo->cmdTimerId);
 timer_found_exit:
     return pCmdTimerInfo;
@@ -726,7 +726,7 @@ int aml_audio_cmd_worker_thread_create(struct aml_audio_device *adev)
 
     list_init(&pAudioCmdWorker->cmdListHead);
     pAudioCmdWorker->cmdThreadExitFlag = false;
-    pAudioCmdWorker->threadTimerId = aml_audio_timer_create(aml_audio_command_timer_callback);
+    pAudioCmdWorker->threadTimerId = aml_audio_timer_create(aml_audio_command_timer_callback, NULL);
     if (pAudioCmdWorker->threadTimerId < 0) {
         AM_LOGE("  threadTimerId:%d fail, errno:%s", pAudioCmdWorker->threadTimerId, strerror(errno));
         goto timer_error_exit;

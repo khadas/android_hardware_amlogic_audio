@@ -186,6 +186,11 @@ typedef struct  audio_hwsync {
     bool end_of_hwsync_frame;
     uint64_t dtv_dec_offset_base;  /*save the dtv input offset, which is related with PTS*/
     int hw_sync_status;/*save thec process status that get from the mediaysnc policy*/
+
+    bool partial_output_enable;
+    int partial_align_bytes;
+    uint32_t hw_sync_out_body_offset;
+    uint32_t hw_sync_out_last_size;
 } audio_hwsync_t;
 static inline bool hwsync_header_valid(uint8_t *header)
 {
@@ -354,5 +359,6 @@ void aml_add_mediasync_ref_count(void *pSyncHandle, int32_t id);
 int aml_audio_hwsync_data_parser(audio_hwsync_t *pHwsync,
         const void *inBuffer, const size_t inbytes, size_t parsedSize, void **outBuffer, size_t *outBytes, uint64_t *outPts);
 aml_parser_func_t *get_hwsync_parser_func_handle(void);
+void aml_audio_hwsync_set_partial_output(audio_hwsync_t *p_hwsync, bool enable, int align_bytes);
 
 #endif
