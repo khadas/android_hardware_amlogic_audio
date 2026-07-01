@@ -179,7 +179,7 @@
 /*below DDP tuning is for NonMS12*/
 /******************************************************************************************************/
 #define  AVSYNC_NONMS12_TUNNEL_TV_PCM_LATENCY                  (0)
-#define  AVSYNC_NONMS12_TUNNEL_TV_DDP_LATENCY                  (-220)
+#define  AVSYNC_NONMS12_TUNNEL_TV_DDP_LATENCY                  (-90)
 
 #define  AVSYNC_NONMS12_TUNNEL_TV_PCM_LATENCY_PROPERTY         "vendor.media.audio.hal.nonms12.tunnel.tv.pcm"
 #define  AVSYNC_NONMS12_TUNNEL_TV_DDP_LATENCY_PROPERTY         "vendor.media.audio.hal.nonms12.tunnel.tv.ddp"
