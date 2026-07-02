@@ -3429,7 +3429,14 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         out->hal_channel_mask = config->channel_mask;
         out->hal_rate = config->sample_rate;
         out->hal_format = config->format;
-        out->hal_internal_format = out->hal_format;
+
+        if (out->hal_format == AUDIO_FORMAT_PCM_FLOAT) {
+            AM_LOGI("later hal will convert float_pcm to int32_pcm");
+            out->hal_internal_format = AUDIO_FORMAT_PCM_32_BIT;
+        } else {
+            out->hal_internal_format = out->hal_format;
+        }
+
 
         out->config = pcm_config_out;
         out->config.channels = audio_channel_count_from_out_mask(config->channel_mask);
@@ -6557,6 +6564,14 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
                 aml_audio_set_ease(aml_out, EaseIn, false/*is_async*/);
                 ALOGI("set ms12, then do avsync!");
             }
+
+            if (aml_out->is_normal_pcm && !aml_out->standby) {
+                void *expand_mixer = aml_out->ms12_expand_mixer;
+                int mixer_port_id = aml_out->ms12_expand_mixer_port_id;
+                if (expand_mixer && mixer_port_id >= 0) {
+                    ms12_expand_sys_mix_inport_send_msg(expand_mixer, mixer_port_id, AML_FAST_MIXER_MSG_RESUME);
+                }
+            }
         }
     } else {
         /*add patch to cleanup ms12*/
@@ -7234,17 +7249,9 @@ ssize_t mixer_aux_buffer_write(struct audio_stream_out *stream, void *abuffer)
             bytes, adev->dolby_lib_type, frame_size, is_deep_buf, aml_out->limiter ? "enable" : "disable");
     }
 
-    if (get_ms12_expand_sys_mixer_enable()) {
-        // expand callback mixer will handle float pcm and do limiter process.
-        aml_out->hal_internal_format = aml_out->hal_format;
-    } else {
-        if (aml_out->hal_format == AUDIO_FORMAT_PCM_FLOAT) {
-            aml_out->hal_internal_format = AUDIO_FORMAT_PCM_32_BIT;
-        }
-        if (aml_out->limiter) {
-            aml_audio_limiter_process(aml_out->limiter, buffer, aml_out->hal_internal_format, \
-                        buffer, aml_out->hal_format, aml_out->hal_ch, in_frames);
-        }
+    if (aml_out->limiter) {
+        aml_audio_limiter_process(aml_out->limiter, buffer, aml_out->hal_internal_format, \
+                    buffer, aml_out->hal_format, aml_out->hal_ch, in_frames);
     }
 
     if ((aml_out->stream_status == STREAM_HW_WRITING) && hw_mix) {
