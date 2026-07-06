@@ -295,9 +295,6 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
             if (eDolbyMS12Lib == adev->dolby_lib_type && aml_out->ms12_vol_ctrl) {
                 volume = 1.0;
             }
-            if (is_bootvideo_running()) {
-                volume = BOOT_VIDEO_FIXED_VOLUME;
-            }
             output_port = OUTPORT_SPEAKER;
             need_ease = false;
             AmlEffectBufferInfo sourceBufferInfo = ASSIGN_AML_EFFECT_BUFFER_INFO_CHANNEL(2, AUDIO_CHANNEL_OUT_STEREO, frames);
@@ -354,7 +351,7 @@ static inline ssize_t stream_pcm32_process_for_tv(struct audio_stream_out *strea
             }
         } else {
             //Speaker volume processing has already been applied in aml_audio_post_process
-            if (output_port != OUTPORT_SPEAKER) {
+            if (output_port != OUTPORT_SPEAKER ||  is_bootvideo_running()) {
                 apply_volume_2ch_by_format(volume, processing_buffer, samples, format, AUDIO_FORMAT_PCM_32_BIT);
             }
         }
@@ -681,7 +678,7 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
                     volume = BOOT_VIDEO_FIXED_VOLUME;
                 }
                 /*coverity[missing_lock]*/
-                if (dev != AML_AUDIO_OUT_DEV_TYPE_SPEAKER) {
+                if (dev != AML_AUDIO_OUT_DEV_TYPE_SPEAKER || is_bootvideo_running()) {
                     apply_volume_16to32(volume, adev->out_16_buf, adev->out_32_buf, bytes);
                 }
 

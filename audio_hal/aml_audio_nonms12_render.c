@@ -450,7 +450,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
 
             /*when it is in TV src, drop other active streaming data*/
             if (!aml_out->is_dtv_src_stream && !aml_out->is_tv_src_stream &&
-                (is_same_patch_src(adev, SRC_HDMIIN) || is_same_patch_src(adev, SRC_DTV) || is_same_patch_src(adev, SRC_ATV))) {
+                (is_same_patch_src(adev, SRC_HDMIIN) || is_same_patch_src(adev, SRC_DTV) || is_same_patch_src(adev, SRC_ATV)) &&
+                !is_bootvideo_running()) {
                 AM_LOGI("There is another active tv stream, drop streaming decoded data size =(%zu)", bytes);
                 if (adev->ms12.dap_only_enable && adev->ms12.dap_audio_stream == aml_out) {
                     AM_LOGI("need close dap for this stream = %p", aml_out);
@@ -581,7 +582,9 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 if (aml_out->is_netflix_src_stream) {
                     nonms12_netflix_volume_process(aml_out, dec_data, pcm_len, dec_pcm_data->data_ch, output_sr, output_format);
                 } else {
-                    aml_audio_stream_volume_process(stream, dec_data, audio_bytes_per_sample(output_format), dec_pcm_data->data_ch, pcm_len);
+                    if (!is_bootvideo_running()) {
+                        aml_audio_stream_volume_process(stream, dec_data, audio_bytes_per_sample(output_format), dec_pcm_data->data_ch, pcm_len);
+                    }
                 }
 
                 if ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_OFF)) {

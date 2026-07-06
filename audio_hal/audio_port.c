@@ -1008,7 +1008,7 @@ static ssize_t output_port_post_process(output_port *port, void *buffer, int byt
             volume_ease_process(&adev->native_postprocess, dev, vol_buf, bytes, vol, &dataInfo);
         } else {
             //Speaker volume processing has already been applied in aml_audio_post_process
-            if (dev != AML_AUDIO_OUT_DEV_TYPE_SPEAKER) {
+            if (dev != AML_AUDIO_OUT_DEV_TYPE_SPEAKER || is_bootvideo_running()) {
                 apply_volume_2ch_by_format(vol, vol_buf, samples, src_cfg->format, target_cfg->format);
             }
         }
