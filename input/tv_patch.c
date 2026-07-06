@@ -87,7 +87,6 @@ void audio_digital_input_format_check(struct aml_audio_patch *patch)
             }
             aml_out->digital_input_fmt_change = true;
             patch->mode_reconfig_flag = true;
-            aml_out->hal_internal_format = cur_aformat;
             aml_out->hal_channel_mask = audio_parse_get_audio_out_channel_mask(patch->audio_parse_para);
             ALOGI ("%s hal_channel_mask %#x, mode_reconfig_flag %d\n", __FUNCTION__, aml_out->hal_channel_mask, patch->mode_reconfig_flag);
             /* reset audio patch ringbuffer */
