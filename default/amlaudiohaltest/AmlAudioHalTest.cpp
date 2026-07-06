@@ -292,6 +292,34 @@ int main(int argc, char** argv) {
     }
 
     audio_devices_t  deviceType = AUDIO_DEVICE_OUT_SPEAKER;
+    {
+        struct audio_port_v7 port = {};
+        port.role = AUDIO_PORT_ROLE_SINK;
+        port.type = AUDIO_PORT_TYPE_DEVICE;
+        port.ext.device.type = AUDIO_DEVICE_OUT_SPEAKER;
+        status = audioDevice->hwDevice()->getAudioPort(&port);
+        if (status == NO_ERROR) {
+            struct audio_port_config portConfig = {};
+            portConfig.id = port.id;
+            portConfig.role = port.role;
+            portConfig.type = port.type;
+            portConfig.config_mask = AUDIO_PORT_CONFIG_GAIN;
+            portConfig.gain.index = 0;
+            portConfig.gain.mode = AUDIO_GAIN_MODE_JOINT;
+            portConfig.gain.values[0] = 0; // 0 mB (max volume)
+            portConfig.ext.device.type = port.ext.device.type;
+            strncpy(portConfig.ext.device.address, port.ext.device.address, AUDIO_DEVICE_MAX_ADDRESS_LEN);
+
+            status_t setPortStatus = audioDevice->hwDevice()->setAudioPortConfig(&portConfig);
+            if (setPortStatus == NO_ERROR) {
+                ALOGI("Successfully set speaker gain to 0 (max volume)");
+            } else {
+                ALOGW("Failed to set speaker gain, status = %d", setPortStatus);
+            }
+        } else {
+            ALOGW("Failed to get speaker audio port, status = %d", status);
+        }
+    }
     struct audio_config halConfig = AUDIO_CONFIG_INITIALIZER;
     halConfig.sample_rate = sampleRate;
     halConfig.channel_mask = channelMask;
