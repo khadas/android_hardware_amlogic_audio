@@ -4542,6 +4542,7 @@ void aml_enter_hdmi_game_mode(struct aml_audio_device *adev)
     ALOGI("%s enter", __func__);
     set_ms12_alsa_limit_frame(&adev->ms12, MS12_HDMI_IN_ALSA_LOW_LIMIT_FRAME);
     set_ms12_full_dap_disable(&adev->ms12, true);
+    audiohal_send_msg_2_ms12(&adev->ms12, MS12_MESG_TYPE_RESET_MS12_ENCODER);
     ALOGI("%s leave", __func__);
 }
 
@@ -4559,6 +4560,7 @@ void aml_exit_hdmi_game_mode(struct aml_audio_device *adev)
         && ((adev->effect_ctrl.effect_mode == EFFECT_MODE_DAP) || (adev->effect_ctrl.effect_mode == EFFECT_MODE_AUTO))) {
         set_ms12_full_dap_disable(&adev->ms12, false);
     }
+    audiohal_send_msg_2_ms12(&adev->ms12, MS12_MESG_TYPE_RESET_MS12_ENCODER);
     set_ms12_alsa_limit_frame(&adev->ms12, MS12_ALSA_DEFAULT_LIMIT_FRAME);
     ALOGI("%s leave", __func__);
 }

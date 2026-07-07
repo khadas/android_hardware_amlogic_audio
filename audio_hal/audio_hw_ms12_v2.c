@@ -6820,6 +6820,12 @@ int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12) {
         set_ms12_mat_enforce_single_oa_element(ms12, hdmi_descs->mat_fmt.enforce_single_oa_element);
     }
 
+    if (is_tv_game_mode(adev)) {
+        ALOGI("%s : turn off all encoder(current 0x%x)", __func__, output_config);
+        output_config &= (~(MS12_OUTPUT_MASK_MAT|MS12_OUTPUT_MASK_DDP|MS12_OUTPUT_MASK_DD));
+        b_reset = 1;
+    }
+
     /* SWPL-152241 [legacyDevice] play Dolby_Atmos_ChannelCheck_321_ddp.mp4 Lb/Rb no silent */
     /* dumpsys media.audio_flinger
        Output devices: 0x40000 (AUDIO_DEVICE_OUT_HDMI_ARC)
