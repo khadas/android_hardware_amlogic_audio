@@ -4262,6 +4262,16 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     AM_LOGI("dev:%p, kv: %s", dev, kvpairs);
     parms = str_parms_create_str (kvpairs);
 
+    if (str_parms_get_str(parms, "surround_format_changed", value, sizeof(value)) >= 0) {
+        if (strcmp(value, "true") == 0) {
+            struct timespec ts;
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            adev->surround_format_set_time_ms = ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+            ALOGI("adev_set_parameters: flag received, start 3s timer at %" PRId64, adev->surround_format_set_time_ms);
+        }
+        goto exit;
+    }
+
     audio_extn_hfp_set_parameters(adev, parms);
 
     ret = aml_audio_effects_manager_set_parameters(adev, kvpairs);
@@ -9206,6 +9216,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     adev->hw_device.common.version = AUDIO_DEVICE_API_VERSION_3_0;//need compatible with 3.0
 #endif
     adev->hw_device.common.module = (struct hw_module_t *)module;
+    adev->surround_format_set_time_ms = 0;
     adev->hw_device.common.close = adev_close;
 
     adev->hw_device.init_check = adev_init_check;

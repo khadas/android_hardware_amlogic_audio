@@ -359,6 +359,7 @@ struct aml_audio_device {
     bool enable_soundbar_mode;
 
     int a2dp_updated;
+    int64_t surround_format_set_time_ms;
     /*this variable indicates update status for main stream*/
     int digital_audio_mode_updated;
     /*aux_xx indicates update status for aux stream, to split with main srteam*/

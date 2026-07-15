@@ -1384,6 +1384,20 @@ static int update_audio_hal_info(struct aml_audio_device *adev, audio_format_t f
 
 void update_audio_format(struct aml_audio_device *adev, audio_format_t format)
 {
+    if (adev->surround_format_set_time_ms > 0) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        int64_t current_time_ms = ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+
+        if (current_time_ms >= adev->surround_format_set_time_ms &&
+           (current_time_ms - adev->surround_format_set_time_ms) <= 3000) {
+            return;
+        } else {
+            ALOGI("update_audio_format: set surround_format_set_time_ms 0 ");
+            adev->surround_format_set_time_ms = 0;
+        }
+    }
+
     int atmos_flag = 0;
     int update_type = TYPE_PCM;
     bool is_dolby_active = dolby_stream_active(adev);
