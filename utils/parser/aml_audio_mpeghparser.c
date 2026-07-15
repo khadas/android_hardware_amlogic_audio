@@ -27,26 +27,9 @@
 #include <inttypes.h>
 #include <aml_dump_debug.h>
 #include <cutils/properties.h>
-#include "aml_audio_bitsparser.h"
 #include "aml_audio_mpeghparser.h"
 #include "aml_malloc_debug.h"
 #include "audio_data_process.h"
-
-typedef struct {
-    ParseState current_state;  //Current parsing state‌
-    unsigned char *working_buf;         //parse cached buf
-    int32_t working_end;       //data lens in working buf
-    int32_t working_start;     //next output start position
-    int32_t working_pos;       //current process position
-    char need_input;           //need input data flag
-    int32_t header_size;       //Received header bytes
-    MhasHeader active_header;  //Parsed header information
-    int debug_enable;
-    struct audio_bit_parser bit_parser;
-    mpegh_parser_info parser_info;
-    bool is_sub_parser;
-    bool is_dtv_src_flag;       //dtv src
-} aml_mpegh_parser;
 
 static uint64_t read_escaped_int(struct audio_bit_parser *bit_parser, int nBits1, int nBits2, int nBits3, int *total)
 {

@@ -18,6 +18,7 @@
 #define _AML_AUDIO_MPEGHPARSER_H_
 
 #include "aml_parser_common.h"
+#include "aml_audio_bitsparser.h"
 
 #define MIN_HEADER_SIZE                15
 #define MHAS_SYNC_WORD_LENGTH          3
@@ -51,6 +52,22 @@ typedef struct {
     int32_t  sample_rate;
     int32_t  dur_samples;
 } MhasHeader;
+
+typedef struct {
+    ParseState current_state;  //Current parsing state‌
+    unsigned char *working_buf;         //parse cached buf
+    int32_t working_end;       //data lens in working buf
+    int32_t working_start;     //next output start position
+    int32_t working_pos;       //current process position
+    char need_input;           //need input data flag
+    int32_t header_size;       //Received header bytes
+    MhasHeader active_header;  //Parsed header information
+    int debug_enable;
+    struct audio_bit_parser bit_parser;
+    mpegh_parser_info parser_info;
+    bool is_sub_parser;
+    bool is_dtv_src_flag;       //dtv src
+} aml_mpegh_parser;
 
 int aml_mpegh_parser_open(void **pparser_handle, void *pParserConfig);
 int aml_mpegh_parser_close(void *parser_handle);
