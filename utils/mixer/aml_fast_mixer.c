@@ -269,13 +269,15 @@ static bool aml_fast_mixer_init_buffer(aml_fast_mixer_inport_st *input_port, con
     }
 
     // init ringbuffer if use sw mixer
-    if (use_sw_mixer) {
+    if (use_sw_mixer && (param->buffer_frame_count > 0)) {
         rbuffer_size = param->buffer_frame_count * param->config.frame_size;
         ret = ring_buffer_init(&mix_buffer->rbuffer, rbuffer_size);
         if (ret != 0) {
             AM_LOGE("ring_buffer_init failed");
             return false;
         }
+    } else {
+        memset(&mix_buffer->rbuffer, 0, sizeof(mix_buffer->rbuffer));
     }
     p_format_buf = &mix_buffer->format_buf;
     p_format_buf->buf_ptr = NULL;
@@ -1043,10 +1045,11 @@ static int _aml_fast_mixer_inport_reset(aml_fast_mixer_inport_st *input_port)
     pthread_mutex_unlock(&input_port->apts_lock);
 
     if (input_port->param.mixer_type == AML_FAST_MIX_TYPE_SW) {
-        avail_frames = get_buffer_read_space(&mix_buffer->rbuffer) / input_port->param.config.frame_size;
-        ALOGI("%s : port %d drop %d frames", __func__, input_port->port_id, avail_frames);
-
-        ring_buffer_reset(&mix_buffer->rbuffer);
+        if (input_port->param.buffer_frame_count > 0) {
+            avail_frames = get_buffer_read_space(&mix_buffer->rbuffer) / input_port->param.config.frame_size;
+            ALOGI("%s : port %d %s drop %d frames", __func__, input_port->port_id, input_port->param.desc_info, avail_frames);
+            ring_buffer_reset(&mix_buffer->rbuffer);
+        }
         memset(&mix_buffer->resample_config, 0, sizeof(mix_buffer->resample_config));
         if (mix_buffer->resample_handle) {
             aml_audio_resample_close(mix_buffer->resample_handle);
