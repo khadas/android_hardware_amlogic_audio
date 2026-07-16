@@ -46,6 +46,11 @@
 #include "audio_post_process.h"
 #include "aml_audio_ai_core.h"
 #include "aml_volume_ease.h"
+#include "device_proxy/channel_layout.h"
+#include "device_proxy/alsa_proxy_manager.h"
+#include "aml_audio_output.h"
+#include "aml_audio_profile.h"
+#include <audio_utils/primitives.h>
 
 #ifdef ENABLE_AEC_APP
 #include "audio_aec.h"
@@ -899,7 +904,200 @@ int outport_set_dummy(output_port *port, bool en)
 #define STEREO_32BIT_TO_8CH_32BIT   4
 #define STEREO_16BIT_TO_2CH_32BIT   2
 
+static ssize_t audio_port_processing_multich_pcm(struct aml_audio_device *adev,
+                                const void *buffer,
+                                size_t in_bytes,
+                                audio_data_info_t *in_data_info,
+                                void **output_buffer,
+                                size_t *output_buffer_bytes,
+                                audio_data_info_t *out_data_info)
+{
+    int ret;
+    uint32_t latency_frames = 0;
+    uint64_t total_frame = 0;
 
+    int nchannels = audio_channel_count_from_out_mask(in_data_info->channel_mask);
+    int in_bytes_per_sample = audio_bytes_per_sample(in_data_info->audio_format);
+    int in_frame_size = nchannels * in_bytes_per_sample;
+    audio_format_t input_format = in_data_info->audio_format;
+    audio_format_t output_format = input_format;
+    int out_bytes_per_sample = audio_bytes_per_sample(output_format);
+    int frames = in_bytes / in_frame_size;
+    size_t buffer_need_size = frames * out_bytes_per_sample * nchannels;
+    size_t out_bytes = buffer_need_size;
+    struct ch_remap_info *remap_info = &adev->remap_info;
+    int alsa_ch = 8;
+
+    int enable_dump = get_debug_value(AML_DUMP_AUDIOHAL_TV);
+    if (adev->debug_flag) {
+        AM_LOGD("size %zu,format:%#x,ch:%d,frames:%d, alsa_ch:%d\n", in_bytes, input_format, nchannels, frames, alsa_ch);
+    }
+
+    if (in_data_info->audio_format != AUDIO_FORMAT_PCM_16_BIT && in_data_info->audio_format != AUDIO_FORMAT_PCM_32_BIT) {
+        AM_LOGE("unsupported input format: %#x", in_data_info->audio_format);
+        return -EINVAL;
+    }
+
+    if (enable_dump) {
+        aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_mixer_out_spk.pcm", buffer, in_bytes);
+    }
+
+    ret = aml_audio_check_and_realloc((void **)&adev->out_32_buf, &adev->out_32_buf_size, out_bytes);
+    R_CHECK_RET(ret, "alloc out_32_buf size:%zu fail", out_bytes);
+
+    float gain_speaker = 1.0;
+
+    if (is_bootvideo_running()) {
+        gain_speaker = BOOT_VIDEO_FIXED_VOLUME;
+    }
+    if (input_format == AUDIO_FORMAT_PCM_32_BIT) {
+        apply_volume(gain_speaker, (int32_t *)buffer, sizeof(uint32_t), in_bytes);
+        memcpy(adev->out_32_buf, buffer, in_bytes);
+    } else if (input_format == AUDIO_FORMAT_PCM_16_BIT) {
+        apply_volume_16to32(gain_speaker, (int16_t *)buffer, adev->out_32_buf, in_bytes);
+    }
+    if (enable_dump) {
+        aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_mixer_out_spk-volume-32bit.pcm", adev->out_32_buf, out_bytes);
+    }
+    /* nchannels 32 bit --> 8 channel 32 bit mapping */
+    ret = aml_audio_check_and_realloc((void **)&adev->tmp_buffer_8ch, &adev->tmp_buffer_8ch_size,
+            frames * out_bytes_per_sample * alsa_ch);
+    R_CHECK_RET(ret, "alloc tmp_buffer_8ch size:%d fail", (int)(frames * out_bytes_per_sample * alsa_ch));
+
+    //special routing code
+    check_update_remap_info(remap_info, nchannels, alsa_ch);
+    channel_remap_process(adev->tmp_buffer_8ch, alsa_ch, adev->out_32_buf, nchannels, remap_info->remap_table, out_bytes_per_sample, frames);
+    *output_buffer = adev->tmp_buffer_8ch;
+    *output_buffer_bytes = frames * out_bytes_per_sample * alsa_ch; /* from nchannels 32 bit to 8 ch 32 bit */
+    out_data_info->audio_format = output_format;
+    out_data_info->channel_mask = audio_channel_out_mask_from_count(alsa_ch);
+
+    if (enable_dump) {
+        aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_mixer_out_8_spk.pcm", adev->tmp_buffer_8ch, frames * 4 * alsa_ch);
+    }
+
+    return 0;
+}
+
+static ssize_t audio_port_post_data_process(struct aml_audio_device *adev,
+                                const void *buffer,
+                                size_t in_bytes,
+                                audio_data_info_t *in_data_info,
+                                void **output_buffer,
+                                size_t *output_buffer_bytes,
+                                audio_data_info_t *out_data_info)
+{
+    size_t buffer_need_size = in_bytes + EFFECT_PROCESS_BLOCK_SIZE;
+    int ch = audio_channel_count_from_out_mask(in_data_info->channel_mask);
+    int bytes_per_sample = audio_bytes_per_sample(in_data_info->audio_format);
+    int source_frame_size = (ch * bytes_per_sample);
+    int source_frames = in_bytes / source_frame_size;
+    const void *processingBuffer = buffer;
+    int processingBytes = in_bytes;
+    int ret;
+
+    if (is_TV(adev)) {
+        AmlEffectBufferInfo sourceBufferInfo = {
+            .format = in_data_info->audio_format,
+            .channels = audio_channel_count_from_out_mask(in_data_info->channel_mask),
+            .channelMask = in_data_info->channel_mask,
+            .sampleRate = 48000,
+            .frameCount = source_frames,
+            .frameSize = source_frame_size,
+            .sourceType = in_data_info->srcFrom,
+        };
+        AmlEffectBufferInfo outBufferInfo = sourceBufferInfo;
+        ret = aml_audio_check_and_realloc((void **)&adev->out_32_buf, &adev->out_32_buf_size, buffer_need_size);
+        R_CHECK_RET(ret, "alloc out_32_buf size:%zu fail", buffer_need_size);
+        if (in_data_info->audio_format == AUDIO_FORMAT_PCM_16_BIT)
+            memcpy_to_i32_from_i16((int32_t *)adev->out_32_buf, (int16_t *)buffer, source_frames * ch);
+        else if (in_data_info->audio_format == AUDIO_FORMAT_PCM_32_BIT) {
+            memcpy(adev->out_32_buf, buffer, in_bytes);
+        } else {
+            AM_LOGD("Unsupport PCM format:0x%x", in_data_info->audio_format);
+        }
+
+        if (adev->board_config.ai_audio_config == 1) {
+            ret = aml_ai_audio_process(source_frames, ch, in_data_info->audio_format, in_data_info->channel_mask, (void *)adev->out_32_buf);
+            if (ret < 0) {
+                AM_LOGE("aml_ai_audio_process failed");
+            }
+        }
+
+        float gain_speaker = 1.0;
+        gain_speaker *= aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
+        gain_speaker *= adev->eq_data.p_gain.speaker * adev->sink_gain[OUTPORT_SPEAKER];
+
+        AML_AUDIO_PROFILE_START(aml_audio_post_process);
+        ret = aml_audio_post_process(&adev->native_postprocess, adev->out_32_buf, source_frames, gain_speaker, OUTPORT_SPEAKER, &sourceBufferInfo, &outBufferInfo);
+        AML_AUDIO_PROFILE_STOP(aml_audio_post_process);
+
+        processingBuffer = adev->out_32_buf;
+        processingBytes = outBufferInfo.frameSize * outBufferInfo.frameCount;
+
+        in_data_info->channel_mask = outBufferInfo.channelMask;
+    }
+
+    audio_port_processing_multich_pcm(adev, processingBuffer, (size_t)processingBytes, in_data_info, output_buffer, output_buffer_bytes, out_data_info);
+
+    return 0;
+}
+
+/* 1.output multi-channel speaker 8ch; 2. output headphone 2ch and spdif 2ch by proxy*/
+static ssize_t output_port_post_multi_process(output_port *port, void *buffer, int bytes) {
+    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
+
+    void *sink_buffer = buffer;
+    int sink_bytes = bytes;
+    struct audioCfg *src_cfg = &port->src_cfg;
+    struct audioCfg *target_cfg = &port->cfg;
+    int samples = bytes / audio_bytes_per_sample(src_cfg->format);
+    int frames = samples / src_cfg->channelCnt;
+    void *output_buffer = NULL;
+
+    audio_data_info_t in_data_info = { 0 };
+    in_data_info.audio_format = src_cfg->format;
+    in_data_info.channel_mask = src_cfg->channelMask;
+    in_data_info.sample_rate = src_cfg->sampleRate;
+    in_data_info.target_audio_device_out = AUDIO_DEVICE_OUT_SPEAKER;
+
+    /*headphone|spdif output by alsa proxy*/
+    audio_data_info_t out_data_info = { 0 };
+    out_data_info.audio_format = target_cfg->format;
+    out_data_info.channel_mask = target_cfg->channelMask;
+    out_data_info.sample_rate = target_cfg->sampleRate;
+    out_data_info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
+    if (adev->proxy_restart_flag) {
+        int ret = alsa_proxy_stop(&out_data_info);
+        if (ret == 0)
+            adev->proxy_restart_flag = false;
+    }
+    if (get_debug_value(AML_DUMP_AUDIOHAL_TV) || get_port_dump_enable(DUMP_OUTPUT_PORT_PROCESS)) {
+        aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_port_post_spk_first_in.raw", buffer, bytes);
+    }
+    sink_device_volume_config(adev, &out_data_info);
+    alsa_proxy_write(buffer, bytes, &out_data_info);
+
+    /*speaker 8ch multi pcm output*/
+    size_t multi_pcm_out_buf_bytes = 0;
+    audio_data_info_t multi_pcm_out_data_info = { 0 };
+    multi_pcm_out_data_info.audio_format = target_cfg->format;
+    multi_pcm_out_data_info.channel_mask = target_cfg->channelMask;
+    multi_pcm_out_data_info.sample_rate = target_cfg->sampleRate;
+    multi_pcm_out_data_info.target_audio_device_out = AUDIO_DEVICE_OUT_SPEAKER;
+
+    audio_port_post_data_process(adev, sink_buffer, (size_t)sink_bytes, &in_data_info, &output_buffer, &multi_pcm_out_buf_bytes, &multi_pcm_out_data_info);
+    memcpy(port->processed_buf, output_buffer, multi_pcm_out_buf_bytes);
+    port->processed_bytes = frames * audio_bytes_per_sample(src_cfg->format) * 8;
+
+    if (get_debug_value(AML_DUMP_AUDIOHAL_TV) || get_port_dump_enable(DUMP_OUTPUT_PORT_PROCESS)) {
+        aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_port_post_spk_multi_processed.raw", output_buffer, multi_pcm_out_buf_bytes);
+    }
+
+    return 0;
+}
+
+/* output multi-channel 8ch, contain speaker 2ch, headphone 2ch, spdif 2ch, other 2ch */
 static ssize_t output_port_post_process(output_port *port, void *buffer, int bytes)
 {
     struct audioCfg *src_cfg = &port->src_cfg;
@@ -1447,6 +1645,7 @@ output_port *new_output_port(
     char *data = NULL;
     int rbuf_size = buf_frames * 32;
     int alsa_port = PORT_I2S;
+    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
 
     // MIXER_OUTPUT_PORT_MULTI_PCM should use audio_mixer->mc_out_port
     if (port_index != MIXER_OUTPUT_PORT_STEREO_PCM) {
@@ -1492,13 +1691,21 @@ output_port *new_output_port(
         char *proc_buf = NULL, *vol_buf = NULL;
 
         AM_LOGI("init TV postprocess handler");
-        port->process = output_port_post_process;
+        if (adev->board_config.is_multi_channel_spk) {
+            AM_LOGD("to output_port_post_multi_process:%d", adev->board_config.default_alsa_ch);
+            port->process = output_port_post_multi_process;
+        } else {
+            AM_LOGD("to output_port_post_process:%d", adev->board_config.default_alsa_ch);
+            port->process = output_port_post_process;
+        }
         proc_buf = aml_audio_calloc(1, rbuf_size * STEREO_16BIT_TO_8CH_32BIT);
         if (!proc_buf) {
             AM_LOGE("allocate output_port proc_buf, no memory");
             goto err_proc_buf;
         }
         port->processed_buf = proc_buf;
+        port->processed_bytes = rbuf_size * STEREO_16BIT_TO_2CH_32BIT;
+
         vol_buf = aml_audio_calloc(1, rbuf_size * STEREO_16BIT_TO_2CH_32BIT);
         if (!vol_buf) {
             AM_LOGE("allocate output_port vol_buf, no memory");
@@ -1512,7 +1719,7 @@ output_port *new_output_port(
         port->process = NULL;
         port->postprocess = NULL;
     } else {
-        AM_LOGI("init Box postprocess handler");
+        AM_LOGI("init Box postprocess handler, to output_port_stereo_post_process");
         port->process = output_port_stereo_post_process;
         ALOGI("%s(), rbuf bytes %d", __func__, rbuf_size * STEREO_16BIT_TO_2CH_32BIT);
     }

@@ -32,4 +32,5 @@ ssize_t usb_check_write(struct aml_audio_device *adev, const void *buffer, size_
 
 ssize_t aml_audio_close_pcm_output(struct audio_stream_out *stream);
 
+int sink_device_volume_config(struct aml_audio_device *adev, audio_data_info_t *out_data_info);
 #endif

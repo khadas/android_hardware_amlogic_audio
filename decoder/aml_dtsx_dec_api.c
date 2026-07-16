@@ -741,7 +741,7 @@ static int _dtsx_pcm_output(dtsx_dec_t *dtsx_dec)
     memcpy(dec_pcm_data->buf, dtsx_dec->a_dtsx_pp_output[cur_dtsx_output_type], dtsx_dec->a_dtsx_pp_output_size[cur_dtsx_output_type]);
 
     int read_space = get_buffer_read_space(&dtsx_dec->spdif_ring_buffer);
-    if (!dtsx_dec->is_support_multi_ch_speaker && dtsx_dec->device_type == TV && dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] > 0) {
+    if (!dtsx_dec->is_exist_ms12 && dtsx_dec->device_type == TV && dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] > 0) {
         if (get_buffer_write_space(&dtsx_dec->spdif_ring_buffer) < dtsx_dec->a_dtsx_pp_output_size[DTSX_OUTPUT_HP] && read_space > 0) {
             ALOGE("spdif ringbuffer has not enough, drop %d bytes, reset size to %d",
                 get_buffer_read_space(&dtsx_dec->spdif_ring_buffer),
@@ -1261,7 +1261,7 @@ int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_config)
     dtsx_dec->is_t1cc = false;
     dtsx_dec->init_argc = 0;
     dtsx_dec->sink_support_multich_pcm = dtsx_config->sink_support_multich_pcm;
-    dtsx_dec->is_support_multi_ch_speaker = dtsx_config->is_support_multi_ch_speaker;
+    dtsx_dec->is_exist_ms12 = dtsx_config->is_exist_ms12;
     _dtsx_config_params.loudness_enable[DTSX_OUTPUT_SPK] = adev->dts_x.dtsxHandle.config_params.loudness_enable[DTSX_OUTPUT_SPK];
     _dtsx_config_params.drc_enable[DTSX_OUTPUT_SPK] = adev->dts_x.dtsxHandle.config_params.drc_enable[DTSX_OUTPUT_SPK];
     dtsx_dec->sbr_channel_masks = _convert_channel_masks_from_android_to_dtsx(dtsx_config->sbr_channel_masks, &dtsx_dec->sbr_channel);

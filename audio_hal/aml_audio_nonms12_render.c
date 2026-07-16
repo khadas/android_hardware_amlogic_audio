@@ -344,7 +344,7 @@ static int aml_nonms12_continuous_write_data(struct aml_stream_out *aml_out, dec
             return -1;
         } else if (ret == 0) {
             int remain_frames = (data_len - input_size) / (input_info->data_ch * audio_bytes_per_sample(input_info->data_format));
-            AM_LOGI("no space, sleep a moment: %d ms, remain_frames %d", remain_frames / 48, remain_frames);
+            AM_LOGV("no space, sleep a moment: %d ms, remain_frames %d", remain_frames / 48, remain_frames);
             usleep(remain_frames * 1000 / 48);
         }
         input_size += ret;
@@ -1048,20 +1048,6 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     output_flag = AML_AUDIO_FLAG_PCM_TO_EARC;
                 }
                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_pcm_data, output_flag);
-            } else if (adev->board_config.is_multi_channel_spk
-                && adev->dts_lib_type == eDTSXLib
-                && is_dts_format(aml_out->hal_internal_format)) {
-                audio_data_info_t stereo_device_data_info = { 0 };
-                ///< For ARC/SPDIF/Headphone stereo pcm output.
-                stereo_device_data_info.audio_format = spdif_pcm_data->data_format;
-                stereo_device_data_info.channel_mask = audio_channel_out_mask_from_count(spdif_pcm_data->data_ch);
-                stereo_device_data_info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
-
-                if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
-                    aml_dump_audio_bitstreams("/data/vendor/audiohal/dtsx_spdif_pcm.pcm",
-                        spdif_pcm_data->buf, spdif_pcm_data->data_len);
-                }
-                aml_audio_pcm_output((struct audio_stream_out *)aml_out, spdif_pcm_data->buf, spdif_pcm_data->data_len, &stereo_device_data_info);
             }
 
             //wrap this out Raw Buffer
@@ -1486,14 +1472,14 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
             }
         } else {
             dtsx_config->device_type = TV;
-            dtsx_config->is_support_multi_ch_speaker = adev->board_config.is_multi_channel_spk;
+            dtsx_config->is_exist_ms12 = adev->dolby_lib_type_last == eDolbyMS12Lib;
         }
 
         ALOGI("[%s:%d] digital_raw:%d, dual_output_flag:%d, is_iec61937:%d, is_dtscd:%d, passthroug:%d, is_hdmi_output:%d, sink_dev_type:%d, output_bw:%d, \
-            sink_support_multich_pcm:%d, is_support_multi_ch_speaker:%d", __func__, __LINE__,
+            sink_support_multich_pcm:%d, is_exist_ms12:%d", __func__, __LINE__,
             dtsx_config->digital_raw, aml_out->dual_output_flag, dtsx_config->is_iec61937,
             dtsx_config->is_dtscd, dtsx_config->passthroug_enable, dtsx_config->is_hdmi_output,
-            dtsx_config->sink_dev_type, dtsx_config->output_bw, dtsx_config->sink_support_multich_pcm, dtsx_config->is_support_multi_ch_speaker);
+            dtsx_config->sink_dev_type, dtsx_config->output_bw, dtsx_config->sink_support_multich_pcm, dtsx_config->is_exist_ms12);
     } else if (adev->dts_lib_type == eDTSHDLib) {
         aml_dca_config_t * dts_config = &dec_config->dca_config;
         dts_config->digital_raw = AML_DEC_CONTROL_CONVERT;

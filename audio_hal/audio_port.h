@@ -22,9 +22,13 @@
 #include <cutils/list.h>
 #include <alsa_device_profile.h>
 #include <audio_data_process.h>
+#include "alsa_manager.h"
 #ifdef SUPPORT_KARAOKE
 #include "karaoke_manager.h"
 #endif
+
+/* Forward declaration for aml_audio_device structure */
+struct aml_audio_device;
 
 /* Max number of pcm mixing ports */
 #define NR_INPORTS    (8)

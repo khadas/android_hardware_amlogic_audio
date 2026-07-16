@@ -4050,12 +4050,7 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
             aml_audio_command_mute_delay_unmute(adev->aml_command_worker, device, 600 /*ms*/);
             aml_audio_sleep(10 * 1000);//sleep  10ms to keep cmd msg done and hp playback volume ease done.
         } else {
-            if (adev->board_config.is_multi_channel_spk) {
-                audio_data_info_t info;
-
-                info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
-                alsa_proxy_close(&info);
-            }
+            /* do nohting */
         }
         do_output_device_routing(adev, device, enable);
         break;
@@ -6166,7 +6161,7 @@ int do_output_standby_l(struct audio_stream *stream)
         //release alsa device of out stream for bypass ms12 case.
         //for example tunnel play 96k aac stream.
         if (out->switch_nonms12_check) {
-            if (adev->board_config.is_multi_channel_spk) {
+            if (adev->board_config.is_multi_channel_spk  && adev->dolby_lib_type_last == eDolbyMS12Lib) {
                 audio_data_info_t info;
 
                 info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
@@ -6530,7 +6525,7 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
 
         pthread_mutex_lock(&adev->alsa_pcm_lock);
         if (aml_out->stream_status == STREAM_HW_WRITING) {
-            if (adev->board_config.is_multi_channel_spk) {
+            if (adev->board_config.is_multi_channel_spk && adev->dolby_lib_type_last == eDolbyMS12Lib) {
                 audio_data_info_t info;
 
                 info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;

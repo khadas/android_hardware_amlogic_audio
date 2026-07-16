@@ -31,6 +31,8 @@
 #include "aml_audio_ease.h"
 #include "aml_android_utils.h"
 #include "aml_audio_delay.h"
+#include "audio_hw.h"
+#include "audio_hw_utils.h"
 
 #define MAX_PROFILES 3
 
@@ -300,9 +302,44 @@ static struct aml_device_proxy *aml_proxy_start(audio_format_t in_format, audio_
 
 #define AML_OUT_HEADPHONE 0
 #define AML_OUT_SPDIF 1
+
+static bool aml_proxy_get_dts_spdif_data(char *buffer, int bytes)
+{
+    struct aml_audio_device *adev = (struct aml_audio_device *)adev_get_handle();
+    struct aml_stream_out *dts_active_stream = NULL;
+
+    if (!adev || !buffer || bytes <= 0) {
+        ALOGE("%s: adev=%p buffer=%p bytes=%d invalid param", __func__, adev, buffer, bytes);
+        return false;
+    }
+
+    if (adev->active_outputs[STREAM_RAW_DIRECT]) {
+        dts_active_stream = adev->active_outputs[STREAM_RAW_DIRECT];
+    } else if (adev->active_outputs[STREAM_RAW_HWSYNC]) {
+        dts_active_stream = adev->active_outputs[STREAM_RAW_HWSYNC];
+    }
+
+    if (dts_active_stream && !is_dts_format(dts_active_stream->hal_internal_format)) {
+        dts_active_stream = NULL;
+    }
+
+    if (adev->dts_x.status && adev->dts_lib_type == eDTSXLib && dts_active_stream && adev->useAudioMixer) {
+        dtsx_dec_t *p_dtsx = (dtsx_dec_t *)(dts_active_stream->aml_dec);
+        if (p_dtsx && get_buffer_read_space(&p_dtsx->spdif_ring_buffer) >= (int)bytes) {
+            ring_buffer_read(&p_dtsx->spdif_ring_buffer, ((unsigned char* )(buffer)), bytes);
+            if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
+                aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_port_dts_spdif.raw", buffer, bytes);
+            }
+        }
+    }
+
+    return true;
+}
+
 static int aml_proxy_process_write(struct aml_device_proxy *aml_proxy, const void *buffer, size_t bytes)
 {
-    if (!aml_proxy) {
+    if (!aml_proxy || !buffer) {
+        ALOGE("%s: aml_proxy or input buffer is NULL", __func__);
         return -1;
     }
 
@@ -319,7 +356,7 @@ static int aml_proxy_process_write(struct aml_device_proxy *aml_proxy, const voi
     int ret = 0;
 
     if (src_ch != 2 || (sink_ch != 2 && sink_ch != 4)) {
-        ALOGE("%s(), invalid sink channel number: %d", __func__, sink_ch);
+        ALOGE("%s(), invalid src_ch:%d sink_ch: %d", __func__, src_ch, sink_ch);
         return -1;
     }
 
@@ -344,6 +381,9 @@ static int aml_proxy_process_write(struct aml_device_proxy *aml_proxy, const voi
             if (i == AML_OUT_HEADPHONE)
                 volume_ease_processing(&aml_proxy->vol_mod, sink, bytes, info->hp_volume);
             else if (i == AML_OUT_SPDIF) {
+                if (!aml_proxy_get_dts_spdif_data(sink + bytes, (int)bytes)) {
+                    AM_LOGW("Failed to get DTS SPDIF data, size: %zu", bytes);
+                }
                 aml_audio_delay_process(AML_DELAY_OUTPORT_SPDIF_PCM, sink + bytes, bytes, info->audio_format, 48000, 2);
                 apply_volume(info->spdif_volume, sink + bytes, sample_size, bytes);
             }
@@ -355,6 +395,9 @@ static int aml_proxy_process_write(struct aml_device_proxy *aml_proxy, const voi
             volume_ease_processing(&aml_proxy->vol_mod, sink, bytes, info->hp_volume);
         /* just lane 0: spddif/arc */
         if (USECASE_PLAYBACK_STEREO_SPDIF == aml_proxy_get_use_case()) {
+            if (!aml_proxy_get_dts_spdif_data(sink, (int)bytes)) {
+                AM_LOGW("Failed to get DTS SPDIF data, size: %zu", bytes);
+            }
             aml_audio_delay_process(AML_DELAY_OUTPORT_SPDIF_PCM, sink, bytes, info->audio_format, 48000, 2);
             apply_volume(info->spdif_volume, sink, sample_size, bytes);
         }
@@ -402,7 +445,7 @@ int alsa_proxy_write(const void *buffer, size_t bytes, audio_data_info_t *info)
     if (usecase <= USECASE_PLAYBACK_NONE)
         return -1;
 
-    if (aml_proxy == NULL) {
+    if (aml_proxy == NULL || ((alsa_device_proxy *)aml_proxy)->pcm == NULL) {
         aml_proxy = aml_proxy_start(info->audio_format, usecase);
         if (aml_proxy == NULL) {
             ALOGE("%s(), aml_proxy_start failed.", __func__);
@@ -452,6 +495,7 @@ int alsa_proxy_close(audio_data_info_t *info)
 
     if (aml_proxy) {
         volume_module_deinit(&aml_proxy->vol_mod);
+        ALOGD("alsa_proxy_close aml_proxy:%p", aml_proxy);
         proxy_close((alsa_device_proxy *)aml_proxy);
         alsa_device_proxy_deinit(aml_proxy, usecase);
     }

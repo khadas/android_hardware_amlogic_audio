@@ -212,8 +212,8 @@ typedef struct aml_dtsx_config {
     int device_type;
     void *dev;
     bool sink_support_multich_pcm;
-    bool is_support_multi_ch_speaker;
     int sbr_channel_masks;
+    bool is_exist_ms12;
 } aml_dtsx_config_t;
 
 typedef struct aml_pcm_config {

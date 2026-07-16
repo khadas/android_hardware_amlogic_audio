@@ -1342,11 +1342,11 @@ static int _mixer_inport_read(aml_fast_mixer_st *mixer, int port_id, int req_fra
         input_port->first_read = true;
         return 0;
     }
-
-    if (input_port->data_valid) {
-        ALOGW("%s %s port_id %d already has valid data, override !", __func__, mixer->name, port_id);
+    if (get_debug_value(AML_DEBUG_AUDIOHAL_FAST_MIXER)) {
+        if (input_port->data_valid) {
+            ALOGW("%s %s port_id %d already has valid data, override !", __func__, mixer->name, port_id);
+        }
     }
-
     // read data
     if (input_param->read_callback) {
         read_bytes = input_param->read_callback(input_param->callback_data, mixer->drop_enable, input_port->data_bufptr, request_bytes);

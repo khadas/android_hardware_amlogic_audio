@@ -67,7 +67,7 @@ int scr_4p1p2_layout[] = {
     CTA_SiL,
     CTA_SiR,
     CTA_TpFL,
-    CTA_TpFR,
+    CTA_TpFR
 };
 
 int scr_5p1_layout[] = {

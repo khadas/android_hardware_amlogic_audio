@@ -550,10 +550,13 @@ static ssize_t audio_hal_data_processing(struct audio_stream_out *stream,
             float volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
             if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
                 volume *= adev->sink_gain[OUTPORT_HDMI];
+            } else if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_WIRED_HEADPHONE)) {
+                volume *= adev->sink_gain[OUTPORT_HEADPHONE];
             } else {
                 volume *= adev->sink_gain[OUTPORT_SPEAKER];
             }
-            if (!is_TABLET(adev)) {
+            /*for muti channel case, the spdif/headphone volume will be controlled in sink_device_volume_config*/
+            if (!is_TABLET(adev) && !adev->board_config.is_multi_channel_spk) {
                 apply_volume(volume, *output_buffer, sizeof(uint32_t), samples * sizeof(int32_t));
             }
             *output_buffer_bytes = bytes;
@@ -1184,7 +1187,7 @@ static ssize_t hw_write (struct audio_stream_out *stream
     return ret;
 }
 
-static int sink_device_volume_config(struct aml_audio_device *adev, audio_data_info_t *out_data_info)
+int sink_device_volume_config(struct aml_audio_device *adev, audio_data_info_t *out_data_info)
 {
     bool fixed_digital_volume = adev->board_config.fixed_digital_output_volume;
     float src_volume = aml_audio_get_s_gain_by_src(adev, get_dev_patch_src(adev));
@@ -1195,11 +1198,13 @@ static int sink_device_volume_config(struct aml_audio_device *adev, audio_data_i
     }
 
     spdif_vol = src_volume * adev->eq_data.p_gain.spdif_arc;
-    if (!fixed_digital_volume)
+    if (!fixed_digital_volume) {
         spdif_vol *= adev->sink_gain[OUTPORT_SPDIF];
+    }
 
     out_data_info->hp_volume = hp_vol;
     out_data_info->spdif_volume = spdif_vol;
+    AM_LOGV("fixed_digital_volume:%d hp_vol:%f spdif_vol:%f fixed_digital_volume=%d", fixed_digital_volume, hp_vol, spdif_vol, fixed_digital_volume);
 
     return 0;
 }

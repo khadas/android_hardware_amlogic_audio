@@ -208,11 +208,11 @@ typedef struct dtsx_dec_s {
     int device_type;
     dtsx_decoder_func_t dtsxHandle;
     bool sink_support_multich_pcm;
-    bool is_support_multi_ch_speaker;
     int sbr_channel_masks;
     int sbr_channel;
     pthread_mutex_t dtsx_lock;
     uint32_t dtsx_fade_in_processed_frames;
+    bool is_exist_ms12;
 } dtsx_dec_t;
 
 int dtsx_decoder_init_patch(aml_dec_t **ppaml_dec, aml_dec_config_t * dec_config);
