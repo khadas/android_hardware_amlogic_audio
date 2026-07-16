@@ -4096,15 +4096,6 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
         break;
     }
 
-    if (adev->spdif_coexist_other && !enable) {
-        /* If Spdif Coexist is enabled in quick ui setting, the spdif is always active device.
-         * Like this, add mute/delay/unmute to depop for spdif device when out device change.
-         */
-        AM_LOGW("cur device:%#x to depop for spdif when mute device", device);
-        aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPDIF, 600 /*ms*/);
-        aml_audio_sleep(10*1000);//sleep 10ms to keep mute_delay_unmute done.
-    }
-
     if (enable) {
         aml_audio_device_add(adev->cur_out_devices, device);
     } else {
@@ -4118,6 +4109,15 @@ int aml_audio_outport_enable(struct aml_audio_device *adev, audio_devices_t devi
 
     // send info to hwmixer mgr for switching lane source
     hwmixer_mgr_set_device_enable(device, enable);
+
+    if (adev->spdif_coexist_other && !enable) {
+        /* If Spdif Coexist is enabled in quick ui setting, the spdif is always active device.
+         * Like this, add mute/delay/unmute to depop for spdif device when out device change.
+         */
+        AM_LOGW("cur device:%#x to depop for spdif when mute device", device);
+        aml_audio_command_mute_delay_unmute(adev->aml_command_worker, AUDIO_DEVICE_OUT_SPDIF, 600 /*ms*/);
+        aml_audio_sleep(10*1000);//sleep 10ms to keep mute_delay_unmute done.
+    }
 
     return 0;
 }
