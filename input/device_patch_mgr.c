@@ -1024,7 +1024,9 @@ int init_patch_manager(struct aml_audio_device *adev)
 
 err_exit:
     destroy_tv_object(adev);
+#if ENABLE_DVB_PATCH
     destroy_dtv_object(adev);
+#endif
     free(patch_mgr);
     adev->patch_manager = NULL;
     ALOGE("%s() Fail!", __func__);
@@ -1041,7 +1043,9 @@ void destroy_patch_manager(struct aml_audio_device *adev)
     }
 
     destroy_tv_object(adev);
+#if ENABLE_DVB_PATCH
     destroy_dtv_object(adev);
+#endif
 
     deinit_noise_gate_wrap(adev);
 

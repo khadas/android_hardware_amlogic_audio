@@ -50,7 +50,7 @@ struct dtv_audio_operations *get_dtv_audio_op()
     return dtv_audio_ops;
 }
 
-#endif
+
 
 void enable_dtv_multi_demux(struct aml_audio_device *adev __unused, int enable)
 {
@@ -251,4 +251,5 @@ int dtv_patch_set_source_gain_by_address_wrapper(float gain, const char *address
 {
     return get_dtv_audio_op()->dtv_patch_set_source_gain_by_address(gain, address);
 }
+#endif
 
