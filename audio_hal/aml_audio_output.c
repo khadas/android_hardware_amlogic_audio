@@ -1216,13 +1216,21 @@ ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
     struct aml_audio_device *adev = aml_out->dev;
 
 #ifdef SUPPORT_KARAOKE
-    /*do mix usb mic karaoke*/
+    /* set config to usb mic karaoke */
     struct kara_manager *kara = &adev->usb_audio.karaoke;
     if (karaoke_get_on(kara) && !karaoke_get_start(kara)) {
         karaoke_get_audioCfg_from_data_info(&kara->mixout_config, data_info);
     }
+    /* compare new audio_data_info with old audioCfg in karaoke */
+    if (karaoke_get_on(kara) && karaoke_get_start(kara)) {
+        if (!karaoke_compare_data_info(&kara->mixout_config, data_info)) {
+            karaoke_close(kara);// close karaoke to restart
+        }
+    }
+    /*do mix usb mic karaoke */
     karaoke_check_mix_output(kara, (void *)buffer, bytes);
-    /*do mix linein mic karaoke*/
+
+    /* set config to linein mic karaoke */
     struct kara_manager *linein_kara = &adev->linein_karaoke;
     if (karaoke_get_on(linein_kara) && !karaoke_get_start(linein_kara)) {
         karaoke_get_audioCfg_from_data_info(&linein_kara->mixout_config, data_info);
@@ -1230,6 +1238,13 @@ ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
         if (karaoke_get_start(kara))
             karaoke_close(kara);
     }
+    /* compare new audio_data_info with old audioCfg in karaoke */
+    if (karaoke_get_on(linein_kara) && karaoke_get_start(linein_kara)) {
+        if (!karaoke_compare_data_info(&linein_kara->mixout_config, data_info)) {
+            karaoke_close(linein_kara);// close karaoke to restart
+        }
+    }
+    /*do mix linein mic karaoke*/
     karaoke_check_mix_output(linein_kara, (void *)buffer, bytes);
 #endif
 

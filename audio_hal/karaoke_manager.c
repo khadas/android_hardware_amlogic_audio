@@ -1107,6 +1107,50 @@ int karaoke_get_audioCfg_from_pcm_config(struct audioCfg *cfg, struct pcm_config
     return ret;
 }
 
+/* compare new audio_data_info with old audioCfg in karaoke */
+bool karaoke_compare_data_info(struct audioCfg *cfg, audio_data_info_t *data_info)
+{
+    bool isEqual = false;
+    if (!cfg || !data_info) {
+        AM_LOGE("parameter invalid");
+        return isEqual;
+    }
+    int newChannelCnt = audio_channel_count_from_out_mask(data_info->channel_mask);
+    if (cfg->channelCnt == newChannelCnt &&
+        cfg->format == data_info->audio_format) {
+        isEqual = true;
+    }
+
+    if (!isEqual) {
+        AM_LOGD("[Change] Old format=%d, channelCnt=%d and New format=%d, channelCnt=%d",
+                  cfg->format, cfg->channelCnt, data_info->audio_format, newChannelCnt);
+    }
+    return isEqual;
+}
+
+/* compare new audioCfg with old audioCfg in karaoke */
+bool karaoke_compare_audioCfg(struct audioCfg *old_cfg, struct audioCfg *new_cfg)
+{
+    bool isEqual = false;
+    if (!old_cfg || !new_cfg) {
+        AM_LOGE("parameter invalid");
+        return isEqual;
+    }
+    if (old_cfg->channelCnt == new_cfg->channelCnt
+        && old_cfg->format == new_cfg->format
+        && old_cfg->sampleRate == new_cfg->sampleRate) {
+        isEqual = true;
+    }
+
+    if (!isEqual) {
+        AM_LOGD("[Change] Old format=%d, channelCnt=%d, sampleRate=%d"
+                "and New format=%d, channelCnt=%d, sampleRate=%d",
+                old_cfg->format, old_cfg->channelCnt, old_cfg->sampleRate,
+                new_cfg->format, new_cfg->channelCnt, new_cfg->sampleRate);
+    }
+    return isEqual;
+}
+
 /* karaoke init*/
 int karaoke_init(struct kara_manager *kara,
                       alsa_device_profile *profile,

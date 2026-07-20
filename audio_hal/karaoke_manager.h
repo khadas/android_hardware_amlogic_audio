@@ -132,6 +132,10 @@ int karaoke_get_audioCfg_from_ms12_info(struct audioCfg *cfg, struct aml_ms12_de
 int karaoke_get_audioCfg_from_pcm_config(struct audioCfg *cfg, struct pcm_config *pcm_cfg);
 /* karaoke get audio config from audio_data_info_t */
 int karaoke_get_audioCfg_from_data_info(struct audioCfg *cfg, audio_data_info_t *data_info);
+/* compare new audio_data_info with old audioCfg in karaoke */
+bool karaoke_compare_data_info(struct audioCfg *cfg, audio_data_info_t *data_info);
+/* compare new audioCfg with old audioCfg in karaoke */
+bool karaoke_compare_audioCfg(struct audioCfg *old_cfg, struct audioCfg *new_cfg);
 /* karaoke close */
 int karaoke_close(struct kara_manager *kara);
 

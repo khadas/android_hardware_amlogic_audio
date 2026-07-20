@@ -1266,15 +1266,22 @@ static ssize_t output_port_write(output_port *port, void *buffer, int bytes)
     int sink_bytes = bytes;
 
 #ifdef SUPPORT_KARAOKE
-    /*do mix usb mic karaoke*/
+    /* set config to usb mic karaoke */
     struct kara_manager *kara = port->kara;
     if (karaoke_get_on(kara) && !karaoke_get_start(kara)) {
         //set main config for mixing
         memcpy(&kara->mixout_config, &port->src_cfg, sizeof(struct audioCfg));
     }
+    /* compare new audioCfg with old audioCfg in karaoke */
+    if (karaoke_get_on(kara) && karaoke_get_start(kara)) {
+        if (!karaoke_compare_audioCfg(&kara->mixout_config, &port->src_cfg)) {
+            karaoke_close(kara);// close karaoke to restart
+        }
+    }
+    /*do mix usb mic karaoke*/
     karaoke_check_mix_output(kara, buffer, bytes);
 
-    /*do mix linein mic karaoke*/
+    /* set config to linein mic karaoke */
     struct kara_manager *linein_kara = port->linein_kara;
     if (karaoke_get_on(linein_kara) && !karaoke_get_start(linein_kara)) {
         //set main config for mixing
@@ -1283,6 +1290,13 @@ static ssize_t output_port_write(output_port *port, void *buffer, int bytes)
         if (karaoke_get_start(kara))
             karaoke_close(kara);
     }
+    /* compare new audioCfg with old audioCfg in karaoke */
+    if (karaoke_get_on(linein_kara) && karaoke_get_start(linein_kara)) {
+        if (!karaoke_compare_audioCfg(&linein_kara->mixout_config, &port->src_cfg)) {
+            karaoke_close(linein_kara);// close karaoke to restart
+        }
+    }
+    /*do mix linein mic karaoke*/
     karaoke_check_mix_output(linein_kara, buffer, bytes);
 #endif
 
