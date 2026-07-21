@@ -229,6 +229,25 @@ static int nonms12_netflix_volume_process(
     return 0;
 }
 
+static void aml_audio_apply_sink_gain(struct aml_audio_device *adev, void *buf, int sample_size, int channels, int bytes) {
+    float cur_sink_gain = 1.0;
+    float pre_sink_gain = 1.0;
+    if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_HDMI)) {
+        cur_sink_gain *= adev->sink_gain[OUTPORT_HDMI];
+        pre_sink_gain *= adev->last_sink_gain[OUTPORT_HDMI];
+    }
+    float volume[channels], last_volume[channels];
+    volume[0] = volume[1] = cur_sink_gain;
+    last_volume[0] = last_volume[1] = pre_sink_gain;
+    if (channels > 2) {
+        for (int ch = 2; ch < channels; ch ++) {
+            last_volume[ch] = last_volume[0];
+            volume[ch] = volume[0];
+        }
+    }
+    apply_volume_fade(last_volume, volume, buf, sample_size, channels, bytes);
+    return;
+}
 
 static void aml_audio_stream_volume_process(struct audio_stream_out *stream, void *buf, int sample_size, int channels, int bytes) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
@@ -735,6 +754,9 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     aml_audio_stream_volume_process(stream, spdif_pcm_data->buf, audio_bytes_per_sample(output_format), spdif_pcm_data->data_ch, spdif_pcm_data->data_len);
                     if (dec_multich_pcm_data->data_len > 0) {
                         aml_audio_stream_volume_process(stream, dec_multich_pcm_data->buf, audio_bytes_per_sample(dec_multich_pcm_data->data_format), dec_multich_pcm_data->data_ch, dec_multich_pcm_data->data_len);
+                        if (!is_TABLET(adev)) {
+                            aml_audio_apply_sink_gain(adev, dec_multich_pcm_data->buf, audio_bytes_per_sample(dec_multich_pcm_data->data_format), dec_multich_pcm_data->data_ch, dec_multich_pcm_data->data_len);
+                        }
                     }
                 }
 
@@ -1030,6 +1052,9 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
             */
             if (!dts_pcm_direct_output && audio_is_linear_pcm(aml_dec->format) && raw_in_data->data_ch > 2 && (adev->dolby_lib_type_last == eDolbyMS12Lib)) {
                 aml_audio_stream_volume_process(stream, raw_in_data->buf, audio_bytes_per_sample(raw_in_data->data_format), raw_in_data->data_ch, raw_in_data->data_len);
+                if (!is_TABLET(adev)) {
+                    aml_audio_apply_sink_gain(adev, raw_in_data->buf, audio_bytes_per_sample(raw_in_data->data_format), raw_in_data->data_ch, raw_in_data->data_len);
+                }
                 if (is_TV(adev)) {
                     /*only output multi channel pcm when it is earc connected*/
                     if (is_earc_connected(adev)) {
@@ -1046,6 +1071,9 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 output_flag = AML_AUDIO_FLAG_PCM_TO_SPDIF2;
                 if (is_earc_connected(adev)) {
                     output_flag = AML_AUDIO_FLAG_PCM_TO_EARC;
+                }
+                if (!is_TABLET(adev)) {
+                    aml_audio_apply_sink_gain(adev, dec_pcm_data->buf, audio_bytes_per_sample(dec_pcm_data->data_format), dec_pcm_data->data_ch, dec_pcm_data->data_len);
                 }
                 aml_audio_digital_output(stream, &aml_out->spdifout_handle, dec_pcm_data, output_flag);
             }
@@ -1115,6 +1143,9 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
             if (!dts_mpegh_continuous && dec_multich_pcm_data->data_len > 0 && is_dts_format(aml_out->hal_internal_format) && (dec_multich_pcm_data->data_format == AUDIO_FORMAT_PCM_16_BIT ||
                 dec_multich_pcm_data->data_format ==AUDIO_FORMAT_PCM_32_BIT)) {
                 aml_audio_stream_volume_process(stream, dec_multich_pcm_data->buf, audio_bytes_per_sample(dec_multich_pcm_data->data_format), dec_multich_pcm_data->data_ch, dec_multich_pcm_data->data_len);
+                if (!is_TABLET(adev)) {
+                    aml_audio_apply_sink_gain(adev, dec_multich_pcm_data->buf, audio_bytes_per_sample(dec_multich_pcm_data->data_format), dec_multich_pcm_data->data_ch, dec_multich_pcm_data->data_len);
+                }
                 aml_audio_digital_output(stream, &aml_out->spdifout2_handle, dec_multich_pcm_data, output_flag);
             }
 

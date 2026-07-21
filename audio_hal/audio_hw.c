@@ -8931,6 +8931,7 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev, const struct 
         float pre_sink_gain = aml_dev->sink_gain[outport];
         float cur_sink_gain = DbToAmpl(config->gain.values[0] / 100.0);
         aml_dev->sink_gain[outport] = cur_sink_gain;
+        aml_dev->last_sink_gain[outport] = pre_sink_gain;
         if (outport == OUTPORT_ANLG_DOCK_HEADSET || outport == OUTPORT_HDMI_ARC) {
             aml_dev->sink_gain[outport] = 1.0;
         }
