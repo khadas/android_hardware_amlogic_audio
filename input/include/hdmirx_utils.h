@@ -106,6 +106,7 @@ struct format_desc {
      */
     bool enforce_single_oa_element;//mat sad byte3 is 0x1
     bool mat_truehd_only;   // ony support truehd, not support MAT PCM
+    bool enable_force_output; // manual setting enable forced output.
 };
 
 /*

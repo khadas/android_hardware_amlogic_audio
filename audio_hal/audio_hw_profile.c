@@ -753,9 +753,11 @@ void update_hdmi_manual_sink_cap(struct aml_arc_hdmi_desc *p_hdmi_descs, audio_m
     if (p_hdmi_descs->dts_fmt.is_support == 0 && b_support) {
         p_hdmi_descs->dts_fmt.is_support = 1;
         p_hdmi_descs->dts_fmt.max_channels = 8;
+        p_hdmi_descs->dts_fmt.enable_force_output = true;
         ALOGV("%s manual enable DTS", __func__);
     } else if (p_hdmi_descs->dts_fmt.is_support == 1 && !b_support) {
         p_hdmi_descs->dts_fmt.is_support = 0;
+        p_hdmi_descs->dts_fmt.enable_force_output = false;
         ALOGV("%s manual disable DTS", __func__);
     }
 
@@ -764,9 +766,11 @@ void update_hdmi_manual_sink_cap(struct aml_arc_hdmi_desc *p_hdmi_descs, audio_m
     if (p_hdmi_descs->dtshd_fmt.is_support == 0 && b_support) {
         p_hdmi_descs->dtshd_fmt.is_support = 1;
         p_hdmi_descs->dtshd_fmt.max_channels = 8;
+        p_hdmi_descs->dtshd_fmt.enable_force_output = true;
         ALOGV("%s manual enable DTSHD", __func__);
     } else if (p_hdmi_descs->dtshd_fmt.is_support == 1 && !b_support) {
         p_hdmi_descs->dtshd_fmt.is_support = 0;
+        p_hdmi_descs->dtshd_fmt.enable_force_output = false;
         ALOGV("%s manual disable DTSHD", __func__);
     }
 

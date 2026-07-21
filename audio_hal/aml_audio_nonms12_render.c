@@ -1454,6 +1454,16 @@ static void dts_decoder_config_prepare(struct audio_stream_out *stream, aml_dec_
         } else {
             dtsx_config->sink_dev_type = 0; //CA(0),MA(1),P1(2),P2(4)
         }
+        if (adev->is_manual) {
+            /*manual setting enforce dts output*/
+            if (p_hdmi_descs->dts_fmt.enable_force_output) {
+                dtsx_config->sink_dev_type = 0;
+            }
+            /*manual setting enforce dts-hd output*/
+            if (p_hdmi_descs->dtshd_fmt.enable_force_output) {
+                dtsx_config->sink_dev_type = 1;
+            }
+        }
 
         dtsx_config->output_bw = output_bitwidth;
 
