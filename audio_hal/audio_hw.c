@@ -9436,9 +9436,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
     } else {
         adev->sink_gain[OUTPORT_HEADPHONE] = 0;
         adev->sink_gain[OUTPORT_USB_HEADSET] = 0;
-        if (is_TV(adev)) {
-            adev->sink_gain[OUTPORT_SPEAKER] = 0;
-        }
+        adev->sink_gain[OUTPORT_SPEAKER] = 0;
     }
 
     adev->continuous_audio_mode_default = 0;
