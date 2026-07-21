@@ -327,7 +327,7 @@ int aml_audio_ms12_render(struct audio_stream_out *stream, void *abuffer)
                     }
                     aml_out->hal_dec_pcm_format = dec_pcm_data->data_format;
                     outPBuffer->size = dec_pcm_data->data_len;
-                    outPBuffer->pData = dec_pcm_data->buf;
+                    outPBuffer->pData = dec_data;
                     outPBuffer->isAptsValid = inBuffer->isAptsValid;
                     outPBuffer->bufFormat.channelCount = dec_pcm_data->data_ch;
                     outPBuffer->bufFormat.format = dec_pcm_data->data_format;
