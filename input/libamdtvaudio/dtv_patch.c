@@ -2891,7 +2891,7 @@ bool on_stream_format_changed(struct aml_stream_out *aml_out) {
     //The KPI requirement for PVR exit is within 200ms. To prevent frequent scheduling from affecting CPU performance,
     //latency is reported every 500ms when it is above 500ms, and all the time when it is below 500ms.
     if ((latency_diff >= REPORT_LATENCY_THRESHOLD && dtv_audio_instance->dtv_latency > REPORT_LATENCY_THRESHOLD) ||
-        (dtv_audio_instance->dtv_latency <= REPORT_LATENCY_THRESHOLD)) {
+        (dtv_audio_instance->dtv_latency > 0 && dtv_audio_instance->dtv_latency <= REPORT_LATENCY_THRESHOLD)) {
         aml_out->report_latency = dtv_audio_instance->dtv_latency;
         aml_out->audio_info_change_mask =aml_out->audio_info_change_mask | OUTPUT_LATENCY_CHANGE;
     }
