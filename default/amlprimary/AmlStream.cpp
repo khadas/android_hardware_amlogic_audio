@@ -100,7 +100,11 @@ AmlStream::AmlStream(StreamContext* context, const Metadata& metadata,audio_stre
       context->startStreamDataProcessor();
 }
 
+#if PLATFORM_SDK_VERSION == 35
+::android::status_t AmlStream::init() {
+#else
 ::android::status_t AmlStream::init(DriverCallbackInterface*) {
+#endif
     AudioIoFlags primary_outputflags =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::PRIMARY));
     AudioIoFlags deepbuffer_outputflags =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::DEEP_BUFFER));
     mIsPrimaryOutput = (primary_outputflags == getContext().getFlags() || deepbuffer_outputflags ==  getContext().getFlags());

@@ -1253,6 +1253,45 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
     return ndk::ScopedAStatus::ok();
 }
 
+#if PLATFORM_SDK_VERSION == 35
+ndk::ScopedAStatus AmlModule::createMmapBuffer(
+        const ::aidl::android::hardware::audio::core::StreamContext& context,
+        ::aidl::android::hardware::audio::core::StreamDescriptor* desc) {
+    if (context.getFlags().getTag() == ::aidl::android::media::audio::common::AudioIoFlags::input) {
+        LOG(DEBUG) << __func__ << " Stream is input return ok";
+        return ndk::ScopedAStatus::ok();
+    }
+    if (auto it = mAmlOutStreams.find(context.getMixPortHandle()); it != mAmlOutStreams.end()) {
+        audio_stream_out_t* HWStreamOut = it->second;
+        LOG(DEBUG) << __func__ << " iohand:" << context.getMixPortHandle();
+        struct audio_mmap_buffer_info halInfo;
+        ::android::status_t halstatus = HWStreamOut->create_mmap_buffer(HWStreamOut, context.getBufferSizeInFrames(), &halInfo);
+        if (halstatus == ::android::OK) {
+            LOG(DEBUG) << __func__ << " iohand:" << context.getMixPortHandle() << "frame size:" << context.getFrameSize()
+                       << "fd:"<< halInfo.shared_memory_fd << "buffer_size_frames:" << halInfo.buffer_size_frames << "burst_size_frames:" <<  halInfo.burst_size_frames << "BufferSizeInFrames:" << context.getBufferSizeInFrames();
+            bool applicationShareable = halInfo.flags & AUDIO_MMAP_APPLICATION_SHAREABLE || halInfo.buffer_size_frames < 0;
+            halInfo.buffer_size_frames = abs(halInfo.buffer_size_frames);
+            int flags  = halInfo.flags | (applicationShareable ?  AUDIO_MMAP_APPLICATION_SHAREABLE : NONE);
+            MmapBufferDescriptor mmap = {.sharedMemory.fd = ndk::ScopedFileDescriptor(std::move(halInfo.shared_memory_fd)),
+                                     .sharedMemory.size = static_cast<int64_t>(context.getFrameSize()) * halInfo.buffer_size_frames,
+                                     .burstSizeFrames = halInfo.burst_size_frames,
+                                     .flags = flags};
+            desc->audio.set<StreamDescriptor::AudioBuffer::Tag::mmap>(std::move(mmap));
+            desc->frameSizeBytes = context.getFrameSize();
+            desc->bufferSizeFrames = halInfo.buffer_size_frames;
+            LOG(DEBUG) << __func__ << ": StreamDescriptor:" <<  desc->toString();
+            return ndk::ScopedAStatus::ok();
+        } else {
+            LOG(ERROR) << __func__ << ": halstatus:" << halstatus;
+            return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->createMmapBuffer",halstatus, {ENOSYS});
+        }
+        return ndk::ScopedAStatus::ok();
+    } else {
+        LOG(ERROR) << __func__ << ":ioHandle: " << context.getMixPortHandle() << "mAmlOutStreams not find return EX_ILLEGAL_ARGUMENT";
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+}
+#else
 ndk::ScopedAStatus AmlModule::createMmapBuffer(
         const AudioPortConfig& portConfig, int32_t bufferSizeFrames, int32_t frameSizeBytes,
         MmapBufferDescriptor* mmap) {
@@ -1287,6 +1326,7 @@ ndk::ScopedAStatus AmlModule::createMmapBuffer(
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
 }
+#endif
 
 ndk::ScopedAStatus AmlModule::getVendorParameters(const std::vector<std::string>& in_ids,
                                                std::vector<VendorParameter>* _aidl_return) {

@@ -29,6 +29,11 @@ cc_defaults {
         "latest_android_hardware_audio_core_ndk_shared",
         "aidlaudioeffectservice_defaults_aml",
     ],
+    product_variables: {
+        platform_sdk_version: {
+            cflags: ["-DPLATFORM_SDK_VERSION=%d"],
+        },
+    },
 
     shared_libs: [
         "libbinder_ndk",

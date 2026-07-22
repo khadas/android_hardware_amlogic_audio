@@ -32,7 +32,7 @@ AmlAudioStreamOut::AmlAudioStreamOut(AmlAudioHwDevice *dev)
 AmlAudioStreamOut::~AmlAudioStreamOut() {
     ALOGI("%s %p", __FUNCTION__, this);
     if (stream != nullptr) {
-#ifdef AML_BOARD_COMPILE_AOSP_TYPE
+#if defined(AML_BOARD_COMPILE_AOSP_TYPE) && PLATFORM_SDK_VERSION >= 36
         // Ask HAL stream to release its resources explicitly.
         // Most StreamOutHalInterface implementations provide a close() method.
         stream->exit();
@@ -73,7 +73,7 @@ sp<DeviceHalInterface> AmlAudioStreamOut::hwDev() const
           status = stream->getFrameSize(&mHalFrameSize);
           if (status != OK || mHalFrameSize == 0) {
               ALOGE("Error: status=%d, mHalFrameSize=%zu", status, mHalFrameSize);
-#ifdef AML_BOARD_COMPILE_AOSP_TYPE
+#if defined(AML_BOARD_COMPILE_AOSP_TYPE) && PLATFORM_SDK_VERSION >= 36
               stream->exit();
               stream->close();
 #endif

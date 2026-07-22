@@ -109,9 +109,15 @@ class AmlModule final : public Module  {
 
     ndk::ScopedAStatus populateConnectedDevicePort(
             ::aidl::android::media::audio::common::AudioPort* audioPort, int32_t nextPortId);
+#if PLATFORM_SDK_VERSION == 35
+    ndk::ScopedAStatus createMmapBuffer(
+            const ::aidl::android::hardware::audio::core::StreamContext& context,
+            ::aidl::android::hardware::audio::core::StreamDescriptor* desc);
+#else
     ndk::ScopedAStatus createMmapBuffer(
             const ::aidl::android::media::audio::common::AudioPortConfig& portConfig,
             int32_t bufferSizeFrames, int32_t frameSizeBytes, MmapBufferDescriptor* desc) override;
+#endif
     ndk::ScopedAStatus getVendorParameters(const std::vector<std::string>& in_ids,
                                            std::vector<VendorParameter>* _aidl_return) override;
     ndk::ScopedAStatus setVendorParameters(const std::vector<VendorParameter>& in_parameters,
