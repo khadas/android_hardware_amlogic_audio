@@ -4696,4 +4696,17 @@ bool netflix_audio_data_detect_is_zero(const void *in_data, int samples, audio_f
     return ret;
 }
 
+int aml_get_nrdp_validation_version(void)
+{
+    char prop_val[PROPERTY_VALUE_MAX] = {0};
+    int validation_version = 8;
 
+    if (property_get("ro.vendor.nrdp.validation", prop_val, NULL) > 0) {
+        // `%*[^_]` skips all non-underscore characters, and `_%d` matches the integer following the underscore.
+        if (sscanf(prop_val, "%*[^_]_%d", &validation_version) != 1) {
+            ALOGE("Failed to parse int from property: %s", prop_val);
+        }
+    }
+    ALOGI("%s %d", __func__, validation_version);
+    return validation_version;
+}

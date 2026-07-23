@@ -614,6 +614,9 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 if (dec_pcm_data->data_len)
                 check_audio_level("dec pcm", dec_pcm_data->buf, dec_pcm_data->data_len);
             }
+            if (aml_dec->stream_frame_size > 0) {
+                aml_stream_add_npcm_frame_size(aml_out, aml_dec->stream_frame_size);
+            }
 
             /*when it is in TV src, drop other active streaming data*/
             if (!aml_out->is_dtv_src_stream && !aml_out->is_tv_src_stream &&

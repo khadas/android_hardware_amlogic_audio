@@ -94,6 +94,15 @@
 #define get_rear_ch_num_raw(mask)   __builtin_popcount(mask & AUDIO_CHANNEL_OUT_REAR_ALL)
 #define lfe_is_effect_raw(mask)  !!((mask) & AUDIO_CHANNEL_OUT_LOW_FREQUENCY)
 
+
+#define AML_NPCM_DETECT_FRAME_COUNT   3
+
+typedef struct aml_npcm_detect_info_s {
+    int frame_size[AML_NPCM_DETECT_FRAME_COUNT];
+    uint64_t frame_size_count;
+} aml_npcm_detect_info_t;
+
+
 static audio_format_t ms12_max_support_output_format() {
 #ifndef MS12_V24_ENABLE
     return AUDIO_FORMAT_E_AC3;
@@ -2409,6 +2418,9 @@ void aml_stream_update_write_time(struct aml_stream_out *aml_out, uint64_t start
     uint64_t curr_time_us = 0;
     uint64_t last_timestamp_us = 0;
     int decoded_frame = 0;
+    int codecbuf_delay = 0;
+    int inport_delay = 0;
+    bool is_eac3 = (audio_get_main_format(aml_out->hal_format) == AUDIO_FORMAT_E_AC3);
 
     int min_sleep_time_us = 1200; // sleep a while, make sure the next audio position will be advanced.
     struct aml_audio_device *adev = NULL;
@@ -2417,6 +2429,10 @@ void aml_stream_update_write_time(struct aml_stream_out *aml_out, uint64_t start
 
     if (aml_out == NULL || aml_out->dev == NULL || func_name == NULL) {
         ALOGE("%s invalid param, aml_out %p, adev %p, func_name %p", __func__, aml_out, aml_out->dev, func_name);
+        return;
+    }
+    if (!aml_out->is_netflix_src_stream) {
+        ALOGV("%s : only netflix stream enable", __func__);
         return;
     }
 
@@ -2432,41 +2448,64 @@ void aml_stream_update_write_time(struct aml_stream_out *aml_out, uint64_t start
         }
     }
     last_timestamp_us = convert_monotime2us(&aml_out->last_timestamp_reported);
-
     decoded_frame = aml_out->last_dec_out_frame - aml_out->last_dec_out_frame_prev;
+
     if (aml_out->last_dec_generate_frame >= 1536    // Experience value
         && aml_out->last_dec_generate_frame <= 3072 // Experience value
-        && (audio_get_main_format(aml_out->hal_format) == AUDIO_FORMAT_E_AC3)
-        && aml_out->last_dec_out_frame > 300 *48) { // playback is stable , Experience value
-        min_sleep_time_us = 7200;  // Experience value
-    }
-    aml_out->last_dec_generate_frame = decoded_frame;
+        && is_eac3
+        && aml_out->last_dec_out_frame > 100 *48) { // playback is stable , Experience value
+        min_sleep_time_us = 7200;  // default value
 
-    if (aml_out->is_netflix_src_stream && cost_time_us < min_sleep_time_us) {
         if (eDolbyMS12Lib == adev->dolby_lib_type) {
-            int codecbuf_delay = 0;
             int parameter_type = MS12_CODEC_PARAMETER_CODEC_BUFFER_FRAME;
             ret = aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, parameter_type, &codecbuf_delay, sizeof(int));
-            if (ret == 0 && codecbuf_delay < 1280) {  // 26 ms, Experience value
-                ALOGW("%s codec buffer(%d) is too low, don't sleep", __func__, codecbuf_delay);
-                sleep_time_us = 0;
-            } else {
-                sleep_time_us = min_sleep_time_us - cost_time_us;
+            if (ret == 0) {
+                if (codecbuf_delay >= 72 * 48) {        // 72 ms , Experience value
+                    min_sleep_time_us = 13200;
+                } else if (codecbuf_delay >= 56 * 48) { // 56 ms , Experience value
+                    if (adev->nrdp_validation < 12) {
+                        min_sleep_time_us = 13200;
+                    } else {
+                        min_sleep_time_us = 8200;
+                    }
+                } else if (codecbuf_delay >= 40 * 48) { // 40 ms , Experience value
+                    if (adev->nrdp_validation < 12) {
+                        min_sleep_time_us = 8200;
+                    } else {
+                        min_sleep_time_us = 5200;
+                    }
+                } else if (codecbuf_delay >= 24 * 48) { // 24 ms , Experience value
+                    min_sleep_time_us = 3200;
+                } else {
+                    ALOGW("%s codec buffer(%d) is too low, don't sleep", __func__, codecbuf_delay);
+                    min_sleep_time_us = 0;
+                }
             }
         } else {
-            int inport_delay = 0;
             if (adev->mixerData && (aml_out->inputPortID >= 0)) {
                 ret = 0;
                 inport_delay = mixer_get_inport_latency_frames(adev->mixerData, aml_out->inputPortID);
             }
-            if (ret == 0 && inport_delay < 768) {  // 16 ms, Experience value
-                ALOGW("%s inport buffer(%d) is too low, don't sleep", __func__, inport_delay);
-                sleep_time_us = 0;
-            } else {
-                sleep_time_us = min_sleep_time_us - cost_time_us;
+            if (ret == 0) {
+                if (inport_delay >= 48 * 48) {        // 48 ms , Experience value
+                    min_sleep_time_us = 12200;
+                } else if (inport_delay >= 40 * 48) { // 40 ms , Experience value
+                    min_sleep_time_us = 8200;
+                }else if (inport_delay >= 32 * 48) {  // 32 ms , Experience value
+                    min_sleep_time_us = 5200;
+                } else if (inport_delay >= 16 * 48) { // 16 ms , Experience value
+                    min_sleep_time_us = 2200;
+                } else  {
+                    ALOGW("%s inport buffer(%d) is too low, don't sleep", __func__, inport_delay);
+                    min_sleep_time_us = 0;
+                }
             }
         }
+    }
+    aml_out->last_dec_generate_frame = decoded_frame;
 
+    if (cost_time_us < min_sleep_time_us) {
+        sleep_time_us = min_sleep_time_us - cost_time_us;
         if (sleep_time_us > 0) {
             aml_audio_sleep(sleep_time_us);
             cost_time_us = min_sleep_time_us;
@@ -2474,9 +2513,101 @@ void aml_stream_update_write_time(struct aml_stream_out *aml_out, uint64_t start
     }
 
     if (debug_value) {
-        ALOGD("%s cost %d ms, timestamp(time diff %"PRIu64" ms, frame %"PRIu64"), min_sleep_time_us %d, decoded frame %d", \
+        ALOGD("%s cost %d ms, timestamp(time diff %"PRIu64" ms, frame %"PRIu64"), min_sleep_time_us %d, decoded frame %d, %s_frame_size %d (joc %d, delay %d)", \
             func_name, cost_time_us/1000, (curr_time_us - last_timestamp_us)/1000, aml_out->last_frame_reported, \
-            min_sleep_time_us, decoded_frame);
+            min_sleep_time_us, decoded_frame, (is_eac3 ? "ddp" : "pcm") ,
+            aml_stream_get_npcm_frame_size(aml_out), aml_out->hal_format == AUDIO_FORMAT_E_AC3_JOC,
+            eDolbyMS12Lib == adev->dolby_lib_type ? codecbuf_delay : inport_delay);
     }
     aml_volume_shaper_update_write_time(&aml_out->volume_shaper, cost_time_us/1000);
+}
+
+void aml_stream_add_npcm_frame_size(struct aml_stream_out *aml_out, int frame_size)
+{
+    int index = 0;
+    aml_npcm_detect_info_t *p_detect_info = NULL;
+
+    if (aml_out == NULL || frame_size <= 0) {
+        AM_LOGE("invalid aml_out %p, frame_size %d", aml_out, frame_size);
+        return;
+    }
+
+    if (aml_out->npcm_detect_info == NULL) {
+        aml_out->npcm_detect_info = aml_audio_calloc(1, sizeof(aml_npcm_detect_info_t));
+        if (aml_out->npcm_detect_info == NULL) {
+            AM_LOGE("calloc %zu bytes fail", sizeof(aml_npcm_detect_info_t));
+            return;
+        }
+    }
+    p_detect_info = (aml_npcm_detect_info_t *)aml_out->npcm_detect_info;
+
+    index = (p_detect_info->frame_size_count % AML_NPCM_DETECT_FRAME_COUNT);
+    p_detect_info->frame_size[index] = frame_size;
+    p_detect_info->frame_size_count++;
+}
+
+int aml_stream_get_npcm_frame_size(struct aml_stream_out *aml_out)
+{
+    int index = 0;
+    int max_frame_size = 0;
+    aml_npcm_detect_info_t *p_detect_info = NULL;
+
+    if (aml_out == NULL) {
+        AM_LOGE("invalid aml_out %p", aml_out);
+        return 0;
+    }
+    if (aml_out->npcm_detect_info == NULL) {
+        AM_LOGV("stream %p, npcm_detect_info is NULL", aml_out);
+        return 0;
+    }
+    p_detect_info = (aml_npcm_detect_info_t *)aml_out->npcm_detect_info;
+    if (p_detect_info->frame_size_count < AML_NPCM_DETECT_FRAME_COUNT) {
+        AM_LOGD("stream %p, frame_size_count %"PRIu64" not enough", aml_out, p_detect_info->frame_size_count);
+        return 0;
+    }
+
+    for (index = 0; index < AML_NPCM_DETECT_FRAME_COUNT; index++) {
+        if (p_detect_info->frame_size[index] > max_frame_size) {
+            max_frame_size = p_detect_info->frame_size[index];
+        }
+    }
+    return max_frame_size;
+}
+
+int aml_stream_netflix_get_write_bytes(struct aml_stream_out *aml_out, int data_bytes)
+{
+    int ret_bytes = data_bytes;
+    int last_frame_size = 0;
+    int calcu_frame_size = 0;
+
+    if (aml_out == NULL || data_bytes <= 0) {
+        AM_LOGE("invalid aml_out %p, data_bytes %d", aml_out, data_bytes);
+        return 0;
+    }
+    if (!aml_out->is_netflix_src_stream
+        || aml_out->dev == NULL
+        || (audio_get_main_format(aml_out->hal_format) != AUDIO_FORMAT_E_AC3)) {
+        return ret_bytes;
+    }
+
+    last_frame_size = aml_stream_get_npcm_frame_size(aml_out);
+    if (last_frame_size == 0) {
+        if (aml_out->hal_format == AUDIO_FORMAT_E_AC3_JOC) {
+             calcu_frame_size = 1792;
+        } else {
+            calcu_frame_size = 768;
+        }
+    } else {
+        calcu_frame_size = ALIGN(last_frame_size * 2 / 3, 16);
+    }
+    if (calcu_frame_size > 0 && calcu_frame_size < 256) {
+        // maybe something error, limit calcu_frame_size >= 256 to avoid cpu busy spinning.
+        calcu_frame_size = 256;
+    }
+
+    if (calcu_frame_size > 0 && data_bytes > calcu_frame_size) {
+        ret_bytes = calcu_frame_size;
+    }
+
+    return ret_bytes;
 }

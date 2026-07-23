@@ -178,9 +178,9 @@
 
 #define DIRECT_DDP_BUFSIZE                              (768)
 
-// Reduce buffer size for mediavol immediate case
-#define NETFLIX_DDP_BUFSIZE                             (748)    // 768 -> 748
-#define NETFLIX_DDP_ATMOS_BUFSIZE                       (960)    // 1792 -> 960
+// Dynamic control buffer consume rate, satisfy NTS mediavol immediate case and save cpu loading.
+#define NETFLIX_DDP_BUFSIZE                             (1024)   // 768 -> 1024
+#define NETFLIX_DDP_ATMOS_BUFSIZE                       (1792)
 #define NETFLIX_DIRECT_PCM_BUF_FRAME                    (1024)   // 2048 -> 1024
 
 #define OUTPUT_PORT_MAX_COEXIST_NUM                     (3)
@@ -1731,19 +1731,6 @@ static int out_flush_new (struct audio_stream_out *stream)
             aml_decoder_release(out->aml_dec);
             out->aml_dec = NULL;
             out->flush_first_write = true;
-
-            uint64_t curr_time_ms = aml_audio_get_systime() / 1000;
-            if (curr_time_ms > out->pause_time) {
-                int sleep_time_ms = 0;
-                uint64_t diff_time_ms = curr_time_ms - out->pause_time;
-                // Pretend we are consuming the remaining data, then audiotrack switch time will exceed 200ms,
-                // and eleven will detect event "No data received for 200ms, switching to fake source".
-                if (diff_time_ms < 32) {
-                    sleep_time_ms = 32 - diff_time_ms;
-                    AM_LOGI("time_ms %" PRId64 " between pause and flush, sleep %d ms", diff_time_ms, sleep_time_ms);
-                    usleep(sleep_time_ms * 1000);
-                }
-            }
         }
     }
 
@@ -7964,53 +7951,86 @@ ssize_t out_write_new(struct audio_stream_out *stream,
         AM_LOGW(" audio_buffer:%p, please check it.", aml_out->audio_buffer);
     }
 
+    if (aml_out->is_netflix_src_stream) {
+        int suggest_bytes = aml_stream_netflix_get_write_bytes(aml_out, bytes);
+        if (suggest_bytes > 0 && suggest_bytes <= bytes) {
+            audioBuffer->size = suggest_bytes;
+            bytes = suggest_bytes;
+        }
+    }
 
     if (aml_out->aml_parser) {
-        pthread_mutex_lock(&aml_out->parser_MutexLock);
+        int consume_bytes = 0;
+        int retry_count = 1;
+
+        // Try to consume all the framework's data :
+        // 1. reduce framework output thread running frequency, to save cpu loading.
+        // 2. avoid pcm hwsync timing issue : pause -> write little piece of data -> pause
+        if (aml_out->is_netflix_src_stream) {
+            retry_count = 3;
+        }
+
+        while (retry_count > 0) {
+            audioBuffer->pData = (uint8_t *)buffer + consume_bytes;
+            if (bytes > consume_bytes) {
+                audioBuffer->size = bytes - consume_bytes;
+            } else {
+                audioBuffer->size = 0;
+                break;
+            }
+            audioBuffer->apts = 0; //outApts;
+
+            pthread_mutex_lock(&aml_out->parser_MutexLock);
 //current not define USE_CALLBACK_FOR_PARSER_TO_STREAM
 #ifdef USE_CALLBACK_FOR_PARSER_TO_STREAM
-        aml_parser_data_callback_t amlCallback = {
-            .common.pAmlStream = (void *)aml_out,
-            .callback = out_stream_write_callback,
-        };
-        ret = aml_parser_process(aml_out->aml_parser, audioBuffer, (void *)(&amlCallback));
+            aml_parser_data_callback_t amlCallback = {
+                .common.pAmlStream = (void *)aml_out,
+                .callback = out_stream_write_callback,
+            };
+            ret = aml_parser_process(aml_out->aml_parser, audioBuffer, (void *)(&amlCallback));
 #else
-        ret = aml_parser_process(aml_out->aml_parser, audioBuffer, NULL/*callback*/);
+            ret = aml_parser_process(aml_out->aml_parser, audioBuffer, NULL/*callback*/);
 
-        struct aml_audio_buffer *tmpABuffer = pBuffer->parsedBuffer;
-        void *tmpbuf  = aml_out->parsedDataBuf;
-        if (tmpABuffer && tmpbuf) {
-            tmpABuffer->pData = tmpbuf;
-        } else {
-            AM_LOGE(" tmpABuffer:%p  tmpbuf:%p  failed, need to return", tmpABuffer, tmpbuf);
-            pthread_mutex_unlock(&aml_out->parser_MutexLock);
-            return ret;
-        }
-        do {
-            int retValue = aml_parser_get_buffer(aml_out->aml_parser, &tmpABuffer, &tmpbuf);
-            if (tmpABuffer && retValue == AML_AUDIO_BUFFER_VALID) {
+            struct aml_audio_buffer *tmpABuffer = pBuffer->parsedBuffer;
+            void *tmpbuf  = aml_out->parsedDataBuf;
+            if (tmpABuffer && tmpbuf) {
                 tmpABuffer->pData = tmpbuf;
-                //AM_LOGI(" buffer:%p bytes:%zu outApts:0x%" PRIx64 " (%" PRIu64 " ms) ",
-                //    tmpABuffer->pData, tmpABuffer->size, tmpABuffer->apts, tmpABuffer->apts/90);
-                if (aml_out->hal_format == AUDIO_FORMAT_IEC61937 && aml_out->is_tv_src_stream) {
-                    if (AUDIO_FORMAT_INVALID != tmpABuffer->bufFormat.format && AUDIO_FORMAT_DEFAULT != tmpABuffer->bufFormat.format)
-                        aml_out->hal_format = aml_out->hal_internal_format = tmpABuffer->bufFormat.format;
-                }
-            }
-
-            if (retValue == AML_AUDIO_BUFFER_VALID) {
-                aml_out->write(stream, tmpABuffer);
             } else {
-                break;
+                AM_LOGE(" tmpABuffer:%p  tmpbuf:%p  failed, need to return", tmpABuffer, tmpbuf);
+                pthread_mutex_unlock(&aml_out->parser_MutexLock);
+                return ret;
             }
+            do {
+                int retValue = aml_parser_get_buffer(aml_out->aml_parser, &tmpABuffer, &tmpbuf);
+                if (tmpABuffer && retValue == AML_AUDIO_BUFFER_VALID) {
+                    tmpABuffer->pData = tmpbuf;
+                    //AM_LOGI(" buffer:%p bytes:%zu outApts:0x%" PRIx64 " (%" PRIu64 " ms) ",
+                    //    tmpABuffer->pData, tmpABuffer->size, tmpABuffer->apts, tmpABuffer->apts/90);
+                    if (aml_out->hal_format == AUDIO_FORMAT_IEC61937 && aml_out->is_tv_src_stream) {
+                        if (AUDIO_FORMAT_INVALID != tmpABuffer->bufFormat.format && AUDIO_FORMAT_DEFAULT != tmpABuffer->bufFormat.format)
+                            aml_out->hal_format = aml_out->hal_internal_format = tmpABuffer->bufFormat.format;
+                    }
+                }
 
-            if (aml_out->is_insert_zero_data) {
-                AM_LOGD("insert_zero_data state,exit the loop");
-                break;
-            }
-        } while (!aml_out->pause_status);
+                if (retValue == AML_AUDIO_BUFFER_VALID) {
+                    aml_out->write(stream, tmpABuffer);
+                } else {
+                    break;
+                }
+
+                if (aml_out->is_insert_zero_data) {
+                    AM_LOGD("insert_zero_data state,exit the loop");
+                    break;
+                }
+            } while (!aml_out->pause_status);
 #endif
-        pthread_mutex_unlock(&aml_out->parser_MutexLock);
+            pthread_mutex_unlock(&aml_out->parser_MutexLock);
+            retry_count --;
+            consume_bytes += ret;
+        }
+        if (consume_bytes > 0) {
+            ret = consume_bytes;
+        }
     } else {
         if (aml_out->write) {
             ret = aml_out->write(stream, audioBuffer);
@@ -8328,6 +8348,10 @@ void adev_close_output_stream_new(struct audio_hw_device *dev,
     if (aml_out->limiter != NULL) {
         aml_audio_limiter_free(aml_out->limiter);
         aml_out->limiter = NULL;
+    }
+    if (aml_out->npcm_detect_info) {
+        aml_audio_free(aml_out->npcm_detect_info);
+        aml_out->npcm_detect_info = NULL;
     }
 
     if (aml_out->streamType == STREAM_PCM_HWSYNC) {
@@ -9675,6 +9699,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
             set_ms12_app_start_threshold(&adev->ms12, mmap_audio_get_write_frame(adev->mmap_audio_manager) * 2);
         }
     }
+    adev->nrdp_validation = aml_get_nrdp_validation_version();
 
     //adev_open_sys_resource_mgr(adev);
 

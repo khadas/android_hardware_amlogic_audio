@@ -657,6 +657,7 @@ struct aml_audio_device {
     char *tmp_pcm_16bits_buffer;
     size_t tmp_pcm_16bits_buffer_size;
     bool is_tv_tuning_mode;
+    int nrdp_validation;
 };
 
 struct meta_data {
@@ -825,6 +826,7 @@ struct aml_stream_out {
     bool is_device_differ_with_ms12;
     uint64_t total_write_size;
     int  ddp_frame_size;
+    void *npcm_detect_info;
     int dropped_size;
     unsigned long long mute_bytes;
     bool is_get_mute_bytes;

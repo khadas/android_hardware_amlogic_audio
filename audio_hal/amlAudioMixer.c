@@ -225,9 +225,17 @@ int init_mixer_input_port(struct amlAudioMixer *audio_mixer,
         AM_LOGE("new_input_port is NULL");
         return -1;
     }
-    if (aml_out->is_netflix_src_stream && audio_is_linear_pcm(aml_out->hal_internal_format)) {
-        set_inport_start_threshold(in_port, NONMS12_NETFLIX_PCM_START_THRESHOLD);
-        AM_LOGI("netflix stream %p, update start threshold to %d", aml_out, NONMS12_NETFLIX_PCM_START_THRESHOLD);
+    if (aml_out->is_netflix_src_stream) {
+        int start_threshold = 0;
+        if (audio_is_linear_pcm(aml_out->hal_format)) {
+            start_threshold = NONMS12_NETFLIX_PCM_START_THRESHOLD;
+        } else if (audio_get_main_format(aml_out->hal_format) == AUDIO_FORMAT_E_AC3) {
+            start_threshold = NONMS12_NETFLIX_DDP_START_THRESHOLD;
+        }
+        if (start_threshold > 0) {
+            set_inport_start_threshold(in_port, start_threshold * in_port->cfg.frame_size);
+            AM_LOGI("netflix stream %p, update start threshold to %d", aml_out, start_threshold);
+        }
     }
 
     port_index = mixer_get_available_inport_index(audio_mixer);

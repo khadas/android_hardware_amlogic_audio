@@ -884,6 +884,7 @@ int dcv_decoder_process_patch(aml_dec_t * aml_dec, unsigned char *buffer, int by
         return AML_DEC_RETURN_TYPE_CACHE_DATA;
     }
     ddp_dec->curFrmSize = mFrame_size;
+    aml_dec->stream_frame_size = mFrame_size;
     read_pointer += read_offset;
     ddp_dec->remain_size -= read_offset;
     total_used_size += read_offset;

@@ -413,6 +413,8 @@ int dtv_tuner_type_2_loudness_level(int dtv_tuner_type);
 extern void memcpy_by_audio_format(void *dst, audio_format_t dst_format,
           const void *src, audio_format_t src_format, size_t count);
 
+int aml_get_nrdp_validation_version(void);
+
 /**
  * @brief parse real speaker mask by layout config string
  * @param 0 real speaker layout config string

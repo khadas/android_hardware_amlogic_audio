@@ -2115,6 +2115,9 @@ int dolby_ms12_main_process(
                     aml_out->total_ddp_frame_nblks += aml_out->ddp_frame_nblks;
                     dependent_frame = ac3_info.frame_dependent;
                     sample_rate = ac3_info.sample_rate;
+                    if (main_frame_size > 0) {
+                        aml_stream_add_npcm_frame_size(aml_out, main_frame_size);
+                    }
                     if (ac3_info.frame_size == 0) {
                         *use_size = parser_used_size;
                         if (parser_used_size == 0) {

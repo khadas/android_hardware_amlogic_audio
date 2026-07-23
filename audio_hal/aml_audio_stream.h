@@ -593,6 +593,9 @@ int adjust_ch_realloc(struct aml_stream_in *in, int channel_count, void** read_b
 void adjust_ch_process(struct aml_stream_in *in, int channel_count, void* read_buf, void* out_buf, size_t read_bytes);
 void netflix_stream_apply_attenuation(struct aml_stream_out *out, void* buffer, int bytes);
 void aml_stream_update_write_time(struct aml_stream_out *aml_out, uint64_t start_time_us, const char *func_name);
+void aml_stream_add_npcm_frame_size(struct aml_stream_out *aml_out, int frame_size);
+int aml_stream_get_npcm_frame_size(struct aml_stream_out *aml_out);
+int aml_stream_netflix_get_write_bytes(struct aml_stream_out *aml_out, int data_bytes);
 
 /* restore ms12 output for cases like global mic */
 void aml_stream_restore_ms12_output(struct aml_audio_device *adev);

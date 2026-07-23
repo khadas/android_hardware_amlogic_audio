@@ -178,6 +178,7 @@ typedef struct aml_dec {
     int dolby_drc_mode;
     int dolby_lib_type;
     int is_support_multi_ch_pcm;
+    int stream_frame_size;
 } aml_dec_t;
 
 typedef struct aml_dcv_config {
