@@ -355,16 +355,16 @@ int TrebleBass_setParameter(TREBLEBASSContext *pContext, void *pParam, void *pVa
                 __FUNCTION__, tbcfg->bass_gain, tbcfg->treble_gain, value);
         break;
     case TREBLEBASS_PARAM_ENABLE:
-        value = *(int32_t *)pValue;
-        data->enable = value;
-        ALOGD("%s: Set status -> %s", __FUNCTION__, TREBLEBASSStatusstr[value]);
-        break;
     case PARAM_POST_EFFECT_ENABLE:
         value = *(int32_t *)pValue;
-        ALOGD("[FADE_OUT_IN] %s: Set fade state %s -> %s", __FUNCTION__,
+        data->enable = value;
+        if (param == PARAM_POST_EFFECT_ENABLE) {
+            ALOGD("[FADE_OUT_IN] %s: Set fade state %s -> %s", __FUNCTION__,
                     FadeStatusstr[data->fade_state],
-                    FadeStatusstr[value]);
-        data->fade_state = value;
+                    FadeStatusstr[PARAM_FADE_STATE_BASE]);
+            data->fade_state = PARAM_FADE_STATE_BASE;
+        }
+        ALOGD("%s: Set status -> %s", __FUNCTION__, TREBLEBASSStatusstr[value]);
         break;
     case PARAM_POST_EFFECT_FADE_STATE:
         value = *(int32_t *)pValue;

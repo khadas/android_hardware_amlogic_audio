@@ -47,6 +47,7 @@
 
 #include "IniParser.h"
 #include "AmlEffectIniUtils.h"
+#include "../../include/aml_effect_param.h"
 
 extern "C"{
 
@@ -96,6 +97,7 @@ typedef struct Virtualsurroundcfg_s {
 typedef struct Virtualsurrounddata_s {
     /* Virtualsurround API needed data */
     Virtualsurroundcfg      tbcfg;
+    int  fade_state;
 } Virtualsurrounddata;
 
 typedef struct VirtualsurroundContext_s {
@@ -269,6 +271,13 @@ int Virtualsurround_setParameter(VirtualsurroundContext *pContext, void *pParam,
     pthread_mutex_lock(&audio_vir_mutex);
     switch (param) {
         case VIRTUALSURROUND_PARAM_ENABLE:
+        case PARAM_POST_EFFECT_ENABLE:
+            if (param == PARAM_POST_EFFECT_ENABLE) {
+                ALOGD("[FADE_OUT_IN] %s: Set fade state %s -> %s", __FUNCTION__,
+                        FadeStatusstr[data->fade_state],
+                        FadeStatusstr[PARAM_FADE_STATE_BASE]);
+                data->fade_state = PARAM_FADE_STATE_BASE;
+            }
             value = *(int32_t *)pValue;
             tbcfg->enable = value;
             if (tbcfg->enable == 1)
@@ -290,6 +299,11 @@ int Virtualsurround_setParameter(VirtualsurroundContext *pContext, void *pParam,
             LVCS_Control(hCSInstance, CS_Params);
             ALOGD("%s: set effect level -> %d ", __FUNCTION__, tbcfg->effectlevel);
             break;
+        case PARAM_POST_EFFECT_FADE_STATE:
+            value = *(int32_t *)pValue;
+            data->fade_state = (aml_fade_state_type)value;
+            ALOGD("[FADE_OUT_IN] %s: Set fade state -> %s", __FUNCTION__, FadeStatusstr[value]);
+            break;
         default:
             ALOGE("%s: unknown param %08x", __FUNCTION__, param);
             pthread_mutex_unlock(&audio_vir_mutex);
@@ -306,11 +320,16 @@ int Virtualsurround_getParameter(VirtualsurroundContext*pContext, void *pParam, 
     Virtualsurroundcfg *tbcfg=&data->tbcfg;
     switch (param) {
     case VIRTUALSURROUND_PARAM_ENABLE:
+    case PARAM_POST_EFFECT_ENABLE:
         if (*pValueSize < sizeof(int32_t)) {
             *pValueSize = 0;
             return -EINVAL;
         }
-        *(int*)pValue = (int)tbcfg->enable;
+        if (data->fade_state == PARAM_FADE_STATE_BASE) {
+            *(int*)pValue = (int)tbcfg->enable;
+        } else {
+            *(int*)pValue = data->fade_state == PARAM_FADE_STATE_OUT ? 0 : 1;
+        }
         ALOGD("%s: Get enable -> %d ", __FUNCTION__, tbcfg->enable);
         break;
     case VIRTUALSURROUND_PARAM_EFFECTLEVEL:
@@ -336,6 +355,14 @@ int Virtualsurround_getParameter(VirtualsurroundContext*pContext, void *pParam, 
         }
         *(int*)pValue = tbcfg->effect_level_default;
         ALOGD("%s: Get effect level default -> %d ", __FUNCTION__, tbcfg->effect_level_default);
+        break;
+    case PARAM_POST_EFFECT_FADE_STATE:
+        if (*pValueSize < sizeof(int32_t)) {
+            *pValueSize = 0;
+            return -EINVAL;
+        }
+        *(int32_t *) pValue = data->fade_state;
+        ALOGD("[FADE_OUT_IN] %s: Get fade state -> %s", __FUNCTION__, FadeStatusstr[data->fade_state]);
         break;
     default:
         ALOGE("%s: unknown param %d", __FUNCTION__, param);
@@ -525,6 +552,8 @@ int VirtualsurroundLib_Create(const effect_uuid_t * uuid, int32_t sessionId __un
     memset(pContext, 0, sizeof(VirtualsurroundContext));
 
     Virtualsurround_load_ini_file(pContext);
+
+    pContext->gVirtualsurrounddata.fade_state = PARAM_FADE_STATE_BASE;
 
     pContext->itfe = &VirtualsurroundInterface;
     pContext->state = VIRTUALSURROUND_STATE_UNINITIALIZED;

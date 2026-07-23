@@ -1653,7 +1653,7 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         pContext->mRuntimeParams.mLimiter.limitChannel[channel].threshold = threshold;
         pContext->mRuntimeParams.mLimiter.limitChannel[channel].postGain = postGain;
 
-        ALOGV(" Limiter channel: %d, inUse::%d, enabled:%d, linkgroup:%d attackTime:%f,"
+        ALOGD(" Limiter channel: %d, inUse::%d, enabled:%d, linkgroup:%d attackTime:%f,"
                 "releaseTime:%f, ratio:%f, threshold:%f, postGain:%f\n", channel, inUse,
                 enabled, linkGroup, attackTime, releaseTime, ratio, threshold, postGain);
 
