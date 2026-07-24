@@ -734,8 +734,11 @@ static ssize_t dtv_stream_out_write(struct audio_stream_out *stream_out,
             aml_out->output_mode = dtv_audio_info->output_mode;
             aml_out->dec_config.ad_data = dtv_audio_info->ad_data;
             aml_out->dec_config.ad_size = dtv_audio_info->ad_size;
-            ALOGI("mixer_level %d associate_audio_mixing_enable %d advol_level %d",
-                dtv_audio_info->mixing_level, dtv_audio_info->associate_audio_mixing_enable, dtv_audio_info->advol_level);
+            if (get_debug_value(AML_DEBUG_AUDIOHAL_DEBUG)) {
+                ALOGD("mixer_level %d associate_audio_mixing_enable %d advol_level %d",
+                    dtv_audio_info->mixing_level, dtv_audio_info->associate_audio_mixing_enable, dtv_audio_info->advol_level);
+            }
+
             if (get_debug_value(AML_DUMP_AUDIOHAL_DTV)) {
                 aml_dump_audio_bitstreams("/data/audio/audio_main.es",  buffer, bytes);
                 aml_dump_audio_bitstreams("/data/audio/audio_ad.es", dtv_audio_info->ad_data, dtv_audio_info->ad_size);
@@ -749,7 +752,7 @@ static ssize_t dtv_stream_out_write(struct audio_stream_out *stream_out,
         if (!aml_out->aml_dec) {
              config_output(stream_out, true);
         }
-        if (dtv_audio_info) {
+        if (aml_out->aml_dec && dtv_audio_info) {
             aml_out->aml_dec->ad_data = dtv_audio_info->ad_data;
             aml_out->aml_dec->ad_size =  dtv_audio_info->ad_size;
         }
@@ -2864,10 +2867,9 @@ int out_set_volume_for_tunerframework(struct audio_stream_out *stream, float lef
 
 bool on_stream_format_changed(struct aml_stream_out *aml_out) {
     struct aml_audio_device *adev= (struct aml_audio_device *)(aml_out)->dev;
-    struct aml_audio_patch *audio_patch = get_dev_patch(adev);
     aml_dtv_audio_instance_t *dtv_audio_instance =  &get_dtv_audio_context(adev)->instances[aml_out->demux_id];
     int64_t latency_diff = 0;
-    if (!dtv_audio_instance || !dtv_audio_instance->dtv_stream_out.stream_out) {
+    if (dtv_audio_instance->output_thread_exit || !dtv_audio_instance->dtv_stream_out.stream_out) {
         ALOGE("dtv_audio_instance null return false");
         return false;
     }
