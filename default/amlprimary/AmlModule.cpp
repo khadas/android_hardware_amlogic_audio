@@ -1121,7 +1121,7 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
         return ndk::ScopedAStatus::ok();
     }
 
-    if (!hasDynamicProfilesOnly(audioPort->profiles)) {
+    if (!hasDynamicProfilesOnly(audioPort->profiles) && !isHdmiOutDevicePort(*audioPort)) {
         LOG(DEBUG) << __func__ << ": not hasDynamicProfilesOnly, do nothing and return ok";
         return ndk::ScopedAStatus::ok();
     }
