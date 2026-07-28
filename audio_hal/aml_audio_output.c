@@ -1260,7 +1260,12 @@ ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
             audio_hal_data_processing((struct audio_stream_out *)stream, buffer, bytes, data_info,
                  &output_buffer, &output_buffer_bytes, &out_data_info);
 
-            /* headphone/ARC TX/Spdif TX*/
+            /* headphone + spdif/arc pcm output */
+            /* free alsa card if bt_sco exists */
+            if (aml_audio_device_contains_out_sco(adev->cur_out_devices)) {
+                alsa_proxy_close(&out_data_info); // only free once internal
+                return ret;
+            }
             /* same as raw to pcm flag to restart HW same source */
             if (adev->proxy_restart_flag) {
                 ret = alsa_proxy_stop(&out_data_info);

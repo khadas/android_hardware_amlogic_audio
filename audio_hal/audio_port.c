@@ -1075,8 +1075,16 @@ static ssize_t output_port_post_multi_process(output_port *port, void *buffer, i
     if (get_debug_value(AML_DUMP_AUDIOHAL_TV) || get_port_dump_enable(DUMP_OUTPUT_PORT_PROCESS)) {
         aml_dump_audio_bitstreams("/data/vendor/audiohal/audio_port_post_spk_first_in.raw", buffer, bytes);
     }
-    sink_device_volume_config(adev, &out_data_info);
-    alsa_proxy_write(buffer, bytes, &out_data_info);
+
+    /* headphone + spdif/arc pcm output */
+    /* free alsa card if bt_sco exists */
+    if (aml_audio_device_contains_out_sco(adev->cur_out_devices)) {
+        alsa_proxy_close(&out_data_info); // only free once internal
+    } else {
+        /* write data to hp+spdif/arc */
+        sink_device_volume_config(adev, &out_data_info);
+        alsa_proxy_write(buffer, bytes, &out_data_info);
+    }
 
     /*speaker 8ch multi pcm output*/
     size_t multi_pcm_out_buf_bytes = 0;
