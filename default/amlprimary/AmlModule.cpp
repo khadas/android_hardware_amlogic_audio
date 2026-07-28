@@ -146,6 +146,12 @@ bool isInDevicePort(const AudioPort& audioPort) {
          audioPort.ext.get<AudioPortExt::Tag::device>().device.type.type == AudioDeviceType::IN_TELEPHONY_RX);
 }
 
+bool isUsbOutDevicePort(const AudioPort& audioPort) {
+    return audioPort.ext.getTag() == AudioPortExt::Tag::device &&
+           !isInDevicePort(audioPort) &&
+           audioPort.ext.get<AudioPortExt::Tag::device>().device.type.connection == AudioDeviceDescription::CONNECTION_USB;
+}
+
 bool isTifInDevicePort(const  AudioDeviceDescription& description) {
     return description.type == AudioDeviceType::IN_TV_TUNER ||
            (description.type == AudioDeviceType::IN_DEVICE &&
@@ -1121,7 +1127,8 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
         return ndk::ScopedAStatus::ok();
     }
 
-    if (!hasDynamicProfilesOnly(audioPort->profiles) && !isHdmiOutDevicePort(*audioPort)) {
+
+    if (!hasDynamicProfilesOnly(audioPort->profiles) && !isHdmiOutDevicePort(*audioPort) && !isUsbOutDevicePort(*audioPort)) {
         LOG(DEBUG) << __func__ << ": not hasDynamicProfilesOnly, do nothing and return ok";
         return ndk::ScopedAStatus::ok();
     }
