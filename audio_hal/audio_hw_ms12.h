@@ -313,6 +313,8 @@ int dolby_ms12_main_resume_prepare(struct audio_stream_out *stream);
 
 int set_ms12_fadein_max_detect_time_ms(int time_ms);
 
+void aml_ms12_prepare_nonms12_spdif_output(struct aml_audio_device *adev);
+
 #endif //end of _AUDIO_HW_MS12_H_
 
 #else

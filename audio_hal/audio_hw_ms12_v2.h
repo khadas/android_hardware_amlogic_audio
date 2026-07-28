@@ -524,6 +524,12 @@ int get_ms12_main_dec_info(struct audio_stream_out *stream, Aml_MS12_DecInfo_t *
 int set_ms12_fadein_max_detect_time_ms(int time_ms);
 void ms12_close_all_spdifout(struct dolby_ms12_desc *ms12);
 
+/*
+ * When DTS/MPEG-H non-ms12 path is about to open shared SPDIF alsa,
+ * disable MS12 encoder and sync-close MS12 spdif handles first.
+ */
+void aml_ms12_prepare_nonms12_spdif_output(struct aml_audio_device *adev);
+
 void set_ms12_decoder_sleep_time(struct audio_stream_out *stream, int time_us);
 int ms12_tempo_callback(void *priv_data, void *info);
 

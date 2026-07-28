@@ -478,6 +478,10 @@ void ms12_close_all_spdifout(struct dolby_ms12_desc *ms12 __unused) {
     return;
 }
 
+void aml_ms12_prepare_nonms12_spdif_output(struct aml_audio_device *adev __unused) {
+    return;
+}
+
 int set_system_app_mixing_status(struct aml_stream_out *aml_out __unused, int stream_status __unused)
 {
     return 0;

@@ -273,15 +273,11 @@ void aml_stream_raw2pcm_write_check(struct aml_stream_out *amlStream)
                 if (passthrough_stream->spdifout_handle != NULL ||
                     passthrough_stream->spdifout2_handle ) {
                     if (passthrough_stream->spdifout_handle != NULL) {
-                        pthread_mutex_lock(&adev->alsa_pcm_lock);
                         aml_audio_spdifout_close(passthrough_stream->spdifout_handle);
-                        pthread_mutex_unlock(&adev->alsa_pcm_lock);
                         passthrough_stream->spdifout_handle = NULL;
                     }
                     if (passthrough_stream->spdifout2_handle != NULL) {
-                        pthread_mutex_lock(&adev->alsa_pcm_lock);
                         aml_audio_spdifout_close(passthrough_stream->spdifout2_handle);
-                        pthread_mutex_unlock(&adev->alsa_pcm_lock);
                         passthrough_stream->spdifout2_handle = NULL;
                     }
                 }

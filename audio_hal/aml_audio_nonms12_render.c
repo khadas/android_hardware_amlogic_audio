@@ -503,6 +503,15 @@ ssize_t aml_audio_digital_output(struct audio_stream_out *stream, void **spdifou
         spdif_config.rate = data_info->data_sr;
         spdif_config.output_flag = output_flag;
 
+        /*
+         * With MS12 license, DTS/MPEG-H uses nonms12 digital out and shares
+         * adev->alsa_handle[] with MS12 bitstream. Sync-close MS12 SPDIF first.
+         */
+        if (eDolbyMS12Lib == aml_dev->dolby_lib_type_last &&
+            (is_dts_format(aml_out->hal_internal_format) || is_mpegh_format(aml_out->hal_internal_format))) {
+            aml_ms12_prepare_nonms12_spdif_output(aml_dev);
+        }
+
         ret = aml_audio_spdifout_open(spdifout_handle, &spdif_config);
         if (ret != 0) {
             return -1;
@@ -663,15 +672,11 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                 aml_out->sink_format_changed = false;
 
                 if (aml_out->spdifout_handle != NULL) {
-                    pthread_mutex_lock(&adev->alsa_pcm_lock);
                     aml_audio_spdifout_close(aml_out->spdifout_handle);
-                    pthread_mutex_unlock(&adev->alsa_pcm_lock);
                     aml_out->spdifout_handle = NULL;
                 }
                 if (aml_out->spdifout2_handle != NULL) {
-                    pthread_mutex_lock(&adev->alsa_pcm_lock);
                     aml_audio_spdifout_close(aml_out->spdifout2_handle);
-                    pthread_mutex_unlock(&adev->alsa_pcm_lock);
                     aml_out->spdifout2_handle = NULL;
                 }
             }

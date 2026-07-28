@@ -1211,6 +1211,7 @@ void ms12_close_all_spdifout(struct dolby_ms12_desc *ms12) {
     int i = 0;
     bool drop_enable = false;
     struct aml_audio_device *adev = adev_get_handle();
+    /* Lock order: bitstream_lock -> alsa_pcm_lock (taken inside aml_audio_spdifout_close). */
     pthread_mutex_lock(&adev->bitstream_lock);
     for (i = 0; i < BITSTREAM_OUTPUT_CNT; i++) {
         struct bitstream_out_desc * bitstream_out = &ms12->bitstream_out[i];
@@ -1225,6 +1226,46 @@ void ms12_close_all_spdifout(struct dolby_ms12_desc *ms12) {
         memset(bitstream_out, 0, sizeof(struct bitstream_out_desc));
     }
     pthread_mutex_unlock(&adev->bitstream_lock);
+}
+
+static bool ms12_should_yield_spdif_to_nonms12(struct aml_audio_device *adev)
+{
+    if (adev == NULL) {
+        return false;
+    }
+    if (eDolbyMS12Lib != adev->dolby_lib_type_last) {
+        return false;
+    }
+    return (adev->dts_x.status
+            || adev->mpegh_decoder_active_count > 0
+            || dts_stream_active(adev)
+            || is_dts_format(adev->sink_format)
+            || is_dts_format(adev->optical_format));
+}
+
+void aml_ms12_prepare_nonms12_spdif_output(struct aml_audio_device *adev)
+{
+    struct dolby_ms12_desc *ms12 = NULL;
+
+    if (adev == NULL || eDolbyMS12Lib != adev->dolby_lib_type_last) {
+        return;
+    }
+
+    ms12 = &adev->ms12;
+    if (!ms12->dolby_ms12_enable) {
+        return;
+    }
+
+    /* Disable MS12 DD/DDP/MAT encoder when DTS/MPEG-H owns digital out. */
+    dolby_ms12_encoder_reconfig(ms12);
+
+    /*
+     * Always sync-close under bitstream_lock. Cheap if already closed, and
+     * avoids racing the handle check against MS12 output thread.
+     */
+    AM_LOGI("DTS/MPEG-H nonms12 path needs SPDIF, sync close MS12 spdifout");
+    ms12_close_all_spdifout(ms12);
+    ms12->b_encoder_reset = false;
 }
 
 static void ms12_reset_all_spdifout(struct dolby_ms12_desc *ms12) {
@@ -3004,6 +3045,21 @@ static ssize_t aml_ms12_spdif_output_new (struct audio_stream_out *stream,
     int ret = 0, retry_count = 0;
 
     pthread_mutex_lock(&adev->bitstream_lock);
+    /*
+     * DTS/MPEG-H nonms12 owns the shared SPDIF alsa while active.
+     * Do not open/write from MS12 bitstream path; close leftover handles.
+     */
+    if (ms12_should_yield_spdif_to_nonms12(adev)) {
+        if (bitstream_desc->spdifout_handle != NULL) {
+            ALOGI("%s yield spdif to DTS/MPEG-H, close handle %p",
+                  __func__, bitstream_desc->spdifout_handle);
+            aml_audio_spdifout_close(bitstream_desc->spdifout_handle);
+            bitstream_desc->spdifout_handle = NULL;
+        }
+        pthread_mutex_unlock(&adev->bitstream_lock);
+        return 0;
+    }
+
     /*some switch happen*/
     if (bitstream_desc->spdifout_handle != NULL && bitstream_desc->audio_format != output_format) {
         ALOGI("spdif output format changed from =0x%x to 0x%x", bitstream_desc->audio_format, output_format);
@@ -6753,14 +6809,17 @@ int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12) {
     adev = ms12_to_adev(ms12);
     hdmi_descs = get_arc_hdmi_cap(adev);
 
-    if (adev->dts_x.status || adev->mpegh_decoder_active_count) {
+    if (adev->dts_x.status || adev->mpegh_decoder_active_count || dts_stream_active(adev)
+        || is_dts_format(adev->sink_format) || is_dts_format(adev->optical_format)) {
+        /*
+         * 1.for dts stream, only enable the pcm output
+         * 2.for mpegh stream, only enable the pcm output
+         * Always request reset so leftover MS12 spdif can be closed even when
+         * encoder mask is already stereo-only.
+         */
+        output_config = MS12_OUTPUT_MASK_STEREO;
+        b_reset = 1;
         if (b_encoder_enable != 0) {
-            /*
-            1.for dts stream, only enable the pcm output
-            2.for mpegh stream, only enable the pcm output
-            */
-            output_config = MS12_OUTPUT_MASK_STEREO;
-            b_reset = 1;
             AM_LOGI("current play dts or mpegh stream, disable ms12 encoder");
         }
     } else if (adev->digital_audio_mode == AML_DIGITAL_AUDIO_MODE_PCM) {
@@ -6896,6 +6955,10 @@ int dolby_ms12_encoder_reconfig(struct dolby_ms12_desc *ms12) {
             ms12->b_encoder_reset = true;
         } else {
             ALOGI("%s encoder config don't change (curr 0x%x, new 0x%x)", __func__, ms12->output_config, output_config);
+            /* Still ask output path to drop stale spdif when yielding to DTS/MPEG-H. */
+            if (ms12_should_yield_spdif_to_nonms12(adev)) {
+                ms12->b_encoder_reset = true;
+            }
         }
     }
     pthread_mutex_unlock(&ms12->lock);
