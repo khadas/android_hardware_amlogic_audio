@@ -261,6 +261,11 @@ struct audio_board_config {
       default is 800ms.
     */
     int spk_delay_unmute_duration;
+
+    /*
+      it is used to config mpegh system setting ui show or not.
+    */
+    int mpegh_setting_ui_enable;
 };
 
 void aml_audio_board_config_init(struct audio_board_config *config);

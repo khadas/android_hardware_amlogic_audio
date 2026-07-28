@@ -5518,6 +5518,10 @@ static char *adev_get_parameters(const struct audio_hw_device *dev,
             //aml_dump_audio_bitstreams("/data/vendor/audiohal/get_mpegh_persistency_ctx.xml", adev->mpegh_base64_encode_mem, BASE64_BUFSIZE);
             return strdup (adev->mpegh_base64_encode_mem);
         }
+    } else if (strstr(keys, "mpegh_setting_ui_enable")){
+        sprintf(temp_buf, "mpegh_setting_ui_enable=%d", adev->board_config.mpegh_setting_ui_enable);
+        ALOGI("temp_buf %s", temp_buf);
+        return strdup(temp_buf);
     } else if (strstr (keys, "isReconfigA2dpSupported")) {
         ALOGD("isReconfigA2dpSupported = 1");
         return strdup("isReconfigA2dpSupported=1");
