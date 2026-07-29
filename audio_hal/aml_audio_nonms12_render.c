@@ -872,10 +872,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                                 memset(dec_data, 0, pcm_len);
                             }
                         }
-                    } else {
-                        tv_do_ease(aml_out, dec_data, pcm_len);
                     }
-
                     if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
                         aml_dump_audio_bitstreams("/data/vendor/audiohal/tv_non12_before_mixer.raw",
                             dec_data, pcm_len);

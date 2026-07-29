@@ -2729,8 +2729,10 @@ int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
         ALOGD("%s[%d] aml_out->stream_status %d", __func__, __LINE__, aml_out->stream_status);
         return ret;
     }
-    if (dtv_audio_instance && dtv_audio_instance->dtv_package_list)
-        dtv_package_list_flush(dtv_audio_instance->dtv_package_list);
+    int val = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_RESET_OUTPUT);
+    dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, val);
+    pthread_join(dtv_audio_instance->audio_output_threadID, NULL);
+
     if (dmx_info->dual_decoder_support) {
         Stop_Dmx_AD_Audio(demux_handle);
         Start_Dmx_AD_Audio(demux_handle);
@@ -2738,8 +2740,9 @@ int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
     Stop_Dmx_Main_Audio(demux_handle);
     Start_Dmx_Main_Audio(demux_handle);
     Flush_Dmx_Audio(demux_handle);
-    int val = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_RESET_OUTPUT);
-    dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, val);
+    if (dtv_audio_instance && dtv_audio_instance->dtv_package_list)
+        dtv_package_list_flush(dtv_audio_instance->dtv_package_list);
+
     aml_out->standby = 1;
     if (aml_out->stream_status != STREAM_PAUSED || costtime_ms > 200) {
         return ret;

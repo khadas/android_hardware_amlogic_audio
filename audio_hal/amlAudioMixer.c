@@ -2827,6 +2827,9 @@ static ssize_t aml_out_write_to_mixer(struct audio_stream_out *stream, const voi
             if (out->hwsync->apolicy.audiopolicy == HWSYNC_AUDIO_DROP_PCM) {
                return bytes;
             }
+            if (is_dtv_stream_out(&out->stream)) {
+                tv_do_ease(out, (void *)buffer, bytes);
+            }
         }
 
         AM_AOUT_OutputMode_t cur_sound_track_mode = adev->sound_track_mode;
