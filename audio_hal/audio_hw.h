@@ -477,6 +477,12 @@ struct aml_audio_device {
     bool useAudioMixer;
     int tsync_fd;
     bool raw_to_pcm_flag;
+    bool hdmi_connect_triggered;
+    /* raw->pcm stop recovery: mute first 100ms then fade-in; new stop restarts */
+    int raw2pcm_sm_state; /* 0=idle 1=mute 2=fadein */
+    uint32_t raw2pcm_sm_frames_done;
+    uint32_t raw2pcm_sm_mute_frames;
+    uint32_t raw2pcm_sm_fade_frames;
     bool proxy_restart_flag;/* same as raw2pcm flag for proxy device */
     bool is_netflix;
     bool is_xbox;

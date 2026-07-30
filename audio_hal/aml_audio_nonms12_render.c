@@ -985,6 +985,7 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                         adev->useAudioMixer = true;
                         ret = initHalSubMixing(MIXER_LPCM, adev, is_TV(adev));
                         adev->raw_to_pcm_flag = false;
+                        adev->hdmi_connect_triggered = false;
                         init_mixer_input_port(adev->mixerData, &aml_out->audioCfg, aml_out->flags,
                             on_notify_cbk, aml_out, on_input_avail_cbk, aml_out, NULL, NULL, 1.0);
                         AM_LOGI("direct port:%s", mixerInputType2Str(get_input_port_type(&aml_out->audioCfg, aml_out->flags)));

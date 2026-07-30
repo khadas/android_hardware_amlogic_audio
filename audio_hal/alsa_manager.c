@@ -42,8 +42,14 @@
 #include "aml_audio_device_manager.h"
 #include "aml_hwmixer_manager.h"
 #include "audio_hw_resource_mgr.h"
+#include "aml_volume_utils.h"
 
 #define AML_ZERO_ADD_MIN_SIZE 1024
+
+/* raw->pcm switch: mute then fade-in to avoid pop after pcm_stop */
+#define RAW2PCM_MUTE_TIME_MS   1000
+#define RAW2PCM_FADEIN_TIME_MS 50
+#define RAW2PCM_SM_MAX_CH      8
 
 #define AUDIO_EAC3_FRAME_SIZE 16
 #define AUDIO_AC3_FRAME_SIZE 4
@@ -73,6 +79,114 @@ static int aml_audio_get_alsa_debug() {
     int debug_flag = 0;
     debug_flag = get_debug_value(AML_DEBUG_AUDIOHAL_ALSA);
     return debug_flag;
+}
+
+enum {
+    RAW2PCM_SM_IDLE = 0,
+    RAW2PCM_SM_MUTE,
+    RAW2PCM_SM_FADEIN,
+};
+
+static void raw2pcm_sm_restart(struct aml_audio_device *adev, unsigned int rate)
+{
+    if (adev == NULL || rate == 0) {
+        return;
+    }
+    /* New stop interrupts any in-progress mute/fade and restarts from mute */
+    adev->raw2pcm_sm_state = RAW2PCM_SM_MUTE;
+    adev->raw2pcm_sm_frames_done = 0;
+    int mute_ms = property_get_int32("vendor.media.audio.raw2pcm.mute_ms", RAW2PCM_MUTE_TIME_MS);
+    adev->raw2pcm_sm_mute_frames = rate * mute_ms / 1000;
+    adev->raw2pcm_sm_fade_frames = rate * RAW2PCM_FADEIN_TIME_MS / 1000;
+    if (adev->raw2pcm_sm_mute_frames == 0) {
+        adev->raw2pcm_sm_mute_frames = 1;
+    }
+    if (adev->raw2pcm_sm_fade_frames == 0) {
+        adev->raw2pcm_sm_fade_frames = 1;
+    }
+    ALOGI("%s restart mute_frames=%u fade_frames=%u rate=%u",
+          __func__, adev->raw2pcm_sm_mute_frames, adev->raw2pcm_sm_fade_frames, rate);
+}
+
+static void raw2pcm_sm_process(struct aml_audio_device *adev, void *buffer, size_t bytes,
+                               int channels, int sample_size)
+{
+    uint8_t *p;
+    size_t frame_size;
+    size_t total_frames;
+    size_t offset_frames = 0;
+
+    if (adev == NULL || buffer == NULL || bytes == 0 ||
+        channels <= 0 || sample_size <= 0 ||
+        adev->raw2pcm_sm_state == RAW2PCM_SM_IDLE) {
+        return;
+    }
+
+    frame_size = (size_t)channels * (size_t)sample_size;
+    if (frame_size == 0 || (bytes % frame_size) != 0) {
+        return;
+    }
+    total_frames = bytes / frame_size;
+    p = (uint8_t *)buffer;
+
+    while (offset_frames < total_frames && adev->raw2pcm_sm_state != RAW2PCM_SM_IDLE) {
+        if (adev->raw2pcm_sm_state == RAW2PCM_SM_MUTE) {
+            size_t remain = adev->raw2pcm_sm_mute_frames - adev->raw2pcm_sm_frames_done;
+            size_t n = total_frames - offset_frames;
+            if (n > remain) {
+                n = remain;
+            }
+            memset(p + offset_frames * frame_size, 0, n * frame_size);
+            adev->raw2pcm_sm_frames_done += n;
+            offset_frames += n;
+            if (adev->raw2pcm_sm_frames_done >= adev->raw2pcm_sm_mute_frames) {
+                adev->raw2pcm_sm_state = RAW2PCM_SM_FADEIN;
+                adev->raw2pcm_sm_frames_done = 0;
+                ALOGI("%s MUTE -> FADEIN", __func__);
+            }
+        } else if (adev->raw2pcm_sm_state == RAW2PCM_SM_FADEIN) {
+            float last_vol[RAW2PCM_SM_MAX_CH];
+            float next_vol[RAW2PCM_SM_MAX_CH];
+            float vol_start;
+            float vol_end;
+            size_t remain = adev->raw2pcm_sm_fade_frames - adev->raw2pcm_sm_frames_done;
+            size_t n = total_frames - offset_frames;
+            int fade_ch = channels;
+            int i;
+
+            if (n > remain) {
+                n = remain;
+            }
+            vol_start = (float)adev->raw2pcm_sm_frames_done / (float)adev->raw2pcm_sm_fade_frames;
+            vol_end = (float)(adev->raw2pcm_sm_frames_done + n) / (float)adev->raw2pcm_sm_fade_frames;
+            if (vol_end > 1.0f) {
+                vol_end = 1.0f;
+            }
+
+            if (fade_ch > RAW2PCM_SM_MAX_CH) {
+                /* uncommon path: apply average gain for the whole chunk */
+                apply_volume((vol_start + vol_end) * 0.5f,
+                             p + offset_frames * frame_size,
+                             sample_size, (int)(n * frame_size));
+            } else {
+                for (i = 0; i < fade_ch; i++) {
+                    last_vol[i] = vol_start;
+                    next_vol[i] = vol_end;
+                }
+                apply_volume_fade(last_vol, next_vol, p + offset_frames * frame_size,
+                                  sample_size, fade_ch, (int)(n * frame_size));
+            }
+            adev->raw2pcm_sm_frames_done += n;
+            offset_frames += n;
+            if (adev->raw2pcm_sm_frames_done >= adev->raw2pcm_sm_fade_frames) {
+                adev->raw2pcm_sm_state = RAW2PCM_SM_IDLE;
+                adev->raw2pcm_sm_frames_done = 0;
+                ALOGI("%s FADEIN -> IDLE", __func__);
+            }
+        } else {
+            break;
+        }
+    }
 }
 
 static size_t pcm_write_insert_zero(struct pcm *pcm, size_t bytes) {
@@ -519,6 +633,14 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
             aml_out->alsa_running_status = false;
             aml_out->alsa_status_changed = true;
             ALOGI("raw to lpcm switch %s\n",__func__);
+            /* Interrupt previous mute/fade and restart state machine */
+            if (adev->hdmi_connect_triggered) {
+                const struct pcm_config *pcm_cfg = pcm_get_config(aml_out->pcm);
+                unsigned int sm_rate = (pcm_cfg && pcm_cfg->rate) ?
+                        pcm_cfg->rate : MM_FULL_POWER_SAMPLING_RATE;
+                raw2pcm_sm_restart(adev, sm_rate);
+                adev->hdmi_connect_triggered = false;
+            }
 
             /*ms12 continuous mode need stable alsa output*/
             if (eDolbyMS12Lib == adev->dolby_lib_type)
@@ -563,6 +685,16 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
         return bytes;
     }
     aml_audio_trace_int("alsa_pcm_write", bytes);
+
+    /* raw->pcm recovery: mute 100ms then fade-in; skipped for non-PCM */
+    if (adev->raw2pcm_sm_state != RAW2PCM_SM_IDLE &&
+        audio_is_linear_pcm(aml_out->alsa_output_format)) {
+        const struct pcm_config *pcm_cfg = pcm_get_config(aml_out->pcm);
+        if (pcm_cfg) {
+            int sample_size = pcm_format_to_bits(pcm_cfg->format) / 8;
+            raw2pcm_sm_process(adev, buffer, bytes, pcm_cfg->channels, sample_size);
+        }
+    }
 
     /* Mute about 500ms after system wake up */
     if (aml_audio_device_contains(adev->cur_out_devices, AUDIO_DEVICE_OUT_SPEAKER)) {

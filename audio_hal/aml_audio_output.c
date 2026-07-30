@@ -830,6 +830,7 @@ static ssize_t hw_write (struct audio_stream_out *stream
                         ALOGI("disable raw_to_pcm_flag --");
                         pcm_stop(aml_out->pcm);
                         adev->raw_to_pcm_flag = false;
+                        adev->hdmi_connect_triggered = false;
                     }
                 }
             }

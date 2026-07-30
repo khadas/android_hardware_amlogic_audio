@@ -4184,6 +4184,7 @@ static void set_device_connect_state(struct aml_audio_device *adev, struct str_p
                 }
                 set_output_device_avail(adev, device, true);
                 clear_arc_cached_edid(adev);
+                adev->hdmi_connect_triggered = true;
             } else if (device & AUDIO_DEVICE_OUT_ALL_A2DP || device == AUDIO_DEVICE_OUT_HEARING_AID ||
                        device == AUDIO_DEVICE_OUT_BLE_HEADSET || device == AUDIO_DEVICE_OUT_BLE_SPEAKER ||
                        device == AUDIO_DEVICE_OUT_BLE_BROADCAST) {
@@ -9598,6 +9599,7 @@ static int adev_open(const hw_module_t* module, const char* name, hw_device_t** 
 
     if (adev->useAudioMixer) {
         adev->raw_to_pcm_flag = false;
+        adev->hdmi_connect_triggered = false;
     }
     profile_init(&adev->usb_audio.in_profile, PCM_IN); //support both submix and ms12
 
