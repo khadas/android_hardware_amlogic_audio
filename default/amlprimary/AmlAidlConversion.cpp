@@ -87,7 +87,7 @@ audio_mode_t AmlAidlConversion::get_audio_mode_t(AudioMode in_mode){
     return result;
 }
 
-::android::status_t AmlAidlConversion::get_audio_port_config(::aidl::android::media::audio::common::AudioPortConfig aidlconfig, audio_port_config* legacy){
+::android::status_t AmlAidlConversion::get_audio_port_config(const ::aidl::android::media::audio::common::AudioPortConfig& aidlconfig, audio_port_config* legacy){
     bool isinput = false;
     if (aidlconfig.flags->getTag()!= AudioIoFlags::Tag::output) {
         isinput = true;
@@ -96,7 +96,7 @@ audio_mode_t AmlAidlConversion::get_audio_mode_t(AudioMode in_mode){
     return aidl2legacy_AudioPortConfig_audio_port_config(aidlconfig,isinput, legacy,&portId);
 }
 
-::android::status_t AmlAidlConversion::get_audio_port_v7(::aidl::android::media::audio::common::AudioPort aidlport ,audio_port_v7 &legacy){
+::android::status_t AmlAidlConversion::get_audio_port_v7(const ::aidl::android::media::audio::common::AudioPort& aidlport, audio_port_v7 &legacy){
     bool isinput = false;
     if (aidlport.flags.getTag() != AudioIoFlags::Tag::output) {
         isinput = true;
@@ -109,8 +109,8 @@ audio_mode_t AmlAidlConversion::get_audio_mode_t(AudioMode in_mode){
     return ::android::OK;
 }
 
-::android::status_t AmlAidlConversion::sourceMetadataToHalV7(::aidl::android::hardware::audio::common::SourceMetadata  SourceMetadata , std::vector<playback_track_metadata_v7_t>* halTracks){
-    for (::aidl::android::hardware::audio::common::PlaybackTrackMetadata PlaybackTrackMetadata : SourceMetadata.tracks) {
+::android::status_t AmlAidlConversion::sourceMetadataToHalV7(const ::aidl::android::hardware::audio::common::SourceMetadata& SourceMetadata, std::vector<playback_track_metadata_v7_t>* halTracks){
+    for (const auto& PlaybackTrackMetadata : SourceMetadata.tracks) {
         playback_track_metadata_v7_t halTrackMetadata;
         const auto result = aidl2legacy_PlaybackTrackMetadata_playback_track_metadata_v7(PlaybackTrackMetadata);
         if (!result.ok()) {

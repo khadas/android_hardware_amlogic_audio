@@ -502,14 +502,15 @@ size_t AmlModule::getInputBufferSizeFrames(audio_config_t halConfig){
     return size/channel_count/req_format;
 }
 
-void AmlModule::loadAmlAudiohal (){
-    audio_hw_device_t* halDevice;
-    ::android::status_t  halStatus = loadAudioInterface(AUDIO_HARDWARE_MODULE_ID_PRIMARY, &halDevice);
-    if (halStatus == 0) {
-        LOG(DEBUG) << __func__ << "loadAudioInterface audio.primary.amlogic.so success";
+void AmlModule::loadAmlAudiohal() {
+    audio_hw_device_t* halDevice = nullptr;
+    ::android::status_t halStatus = loadAudioInterface(AUDIO_HARDWARE_MODULE_ID_PRIMARY, &halDevice);
+    if (halStatus == 0 && halDevice != nullptr) {
+        LOG(DEBUG) << __func__ << ": loadAudioInterface audio.primary.amlogic.so success";
         mHWDevice = halDevice;
-    }else{
-        LOG(ERROR) << __func__ << "loadAudioInterface audio.primary.amlogic.so fail halStatus:" <<  std::to_string(halStatus);
+    } else {
+        LOG_ALWAYS_FATAL("%s: CRITICAL FATAL - loadAudioInterface audio.primary.amlogic.so failed, halStatus: %d",
+                         __func__, halStatus);
     }
 }
 
@@ -548,18 +549,19 @@ int AmlModule::loadAudioInterface(const char* if_name, audio_hw_device_t** dev) 
 
     rc = hw_get_module_by_class(AUDIO_HARDWARE_MODULE_ID, if_name, &mod);
     if (rc) {
-        ALOGE("%s couldn't load audio hw module %s.%s (%s)", __func__, AUDIO_HARDWARE_MODULE_ID,
-            if_name, strerror(-rc));
+        LOG_ALWAYS_FATAL("%s: CRITICAL FATAL - couldn't load audio hw module %s.%s, rc: %d (%s)",
+                         __func__, AUDIO_HARDWARE_MODULE_ID, if_name, rc, strerror(-rc));
         goto out;
     }
     rc = audio_hw_device_open(mod, dev);
     if (rc) {
-        ALOGE("%s couldn't open audio hw device in %s.%s (%s)", __func__, AUDIO_HARDWARE_MODULE_ID,
-            if_name, strerror(-rc));
+        LOG_ALWAYS_FATAL("%s: CRITICAL FATAL - couldn't open audio hw device in %s.%s, rc: %d (%s)",
+                         __func__, AUDIO_HARDWARE_MODULE_ID, if_name, rc, strerror(-rc));
         goto out;
     }
     if ((*dev)->common.version < AUDIO_DEVICE_API_VERSION_MIN) {
-        ALOGE("%s wrong audio hw device version %04x", __func__, (*dev)->common.version);
+        LOG_ALWAYS_FATAL("%s: CRITICAL FATAL - wrong audio hw device version 0x%04x (expected min: 0x%04x)",
+                         __func__, (*dev)->common.version, AUDIO_DEVICE_API_VERSION_MIN);
         rc = -EINVAL;
         audio_hw_device_close(*dev);
         goto out;
@@ -989,15 +991,18 @@ void AmlModule::onExternalDeviceConnectionChanged(
 
     if (mHWDevice == nullptr || mHWDevice->set_device_connected_state_v7 == nullptr) {
         LOG(ERROR) << __func__ << ": mHWDevice == nullptr :" << (mHWDevice == nullptr)
-                   << "or mHWDevice->set_mic_mute == nullptr :" << (mHWDevice->set_device_connected_state_v7 == nullptr);
+                   << " or mHWDevice->set_device_connected_state_v7 == nullptr :" << (mHWDevice->set_device_connected_state_v7 == nullptr);
+        return;
     }
     audio_port_v7 halPort;
     ::android::status_t status =  AmlAidlConversion::get_audio_port_v7(audioPort,halPort);
     if (status == ::android::OK) {
        ::android::status_t halstatus = mHWDevice->set_device_connected_state_v7(mHWDevice, &halPort, connected);
-        LOG(DEBUG) << __func__ << ":set_device_connected_state_v7 halstatus:" << halstatus << ",audioPort:" <<audioPort.toString();
+        LOG(DEBUG) << __func__ << ":set_device_connected_state_v7 halstatus:" << halstatus
+                   << ", audioPort id:" << audioPort.id << ", name:" << audioPort.name;
     } else {
-        LOG(ERROR) << __func__ << ":AmlAidlConversion::get_audio_port_v7 fail status:" << status << ",audioPort:" <<audioPort.toString();
+        LOG(ERROR) << __func__ << ":AmlAidlConversion::get_audio_port_v7 fail status:" << status
+                   << ", audioPort id:" << audioPort.id << ", name:" << audioPort.name;
     }
 }
 
@@ -1052,24 +1057,24 @@ ndk::ScopedAStatus AmlModule::connectExternalDevice(const AudioPort& in_template
         const int32_t templateId = in_templateIdAndAdditionalData.id;
         std::vector<AudioRoute*> routesToMixPorts = getAudioRoutesForAudioPortImpl(templateId);
         std::set<int32_t> routableMixPortIds = getRoutableAudioPortIds(templateId, &routesToMixPorts);
+        const AudioIoFlags iec_direct_flag = AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask({AudioOutputFlags::DIRECT, AudioOutputFlags::IEC958_NONAUDIO}));
+        const AudioIoFlags tunnel_direct_flag = AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask({AudioOutputFlags::DIRECT, AudioOutputFlags::HW_AV_SYNC}));
+        const AudioIoFlags direct_flag = AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::DIRECT));
         for (auto& port : ports) {
             if (routableMixPortIds.count(port.id) == 0 || !hasIECProfiles(port.profiles)) continue;
-            AudioIoFlags iec_direct_flag =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask({AudioOutputFlags::DIRECT,AudioOutputFlags::IEC958_NONAUDIO}));
-            AudioIoFlags tunnel_direct_flag =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask({AudioOutputFlags::DIRECT,AudioOutputFlags::HW_AV_SYNC}));
-            AudioIoFlags direct_flag =  AudioIoFlags::make<AudioIoFlags::Tag::output>(common::makeBitPositionFlagMask(AudioOutputFlags::DIRECT));
             if (port.flags == iec_direct_flag) {
                 erase_if(port.profiles,[](const auto& profile) { return !isIECProfile(profile); });
-                LOG(DEBUG) << __func__ << "iec_direct_flag port: " << port.toString();
+                LOG(DEBUG) << __func__ << "iec_direct_flag port id: " << port.id << ", name: " << port.name;
             }
             if (port.flags == tunnel_direct_flag || port.flags == direct_flag) {
                 erase_if(port.profiles,[](const auto& profile) { return isIECProfile(profile); });
-                LOG(DEBUG) << __func__ << "tunnel_direct_flag or direct_flag port: " << port.toString();
+                LOG(DEBUG) << __func__ << "tunnel_direct_flag or direct_flag port id: " << port.id << ", name: " << port.name;
             }
         }
     }
     if (isHdmiOutDevicePort(*_aidl_return)) {
         auto isSurroundProfile = [this](const AudioProfile& profile) {
-            for (SurroundSoundConfig::SurroundFormatFamily surroundformatfamily : mSurroundSoundConfig->formatFamilies) {
+            for (const auto& surroundformatfamily : mSurroundSoundConfig->formatFamilies) {
                 if (profile.format == surroundformatfamily.primaryFormat) {
                     return true;
                 }
@@ -1078,15 +1083,20 @@ ndk::ScopedAStatus AmlModule::connectExternalDevice(const AudioPort& in_template
         };
         erase_if(_aidl_return->profiles,[&isSurroundProfile](const auto& profile) { return isSurroundProfile(profile);});
     }
-    LOG(DEBUG) << __func__ << "_aidl_return: " << _aidl_return->toString();
+    LOG(DEBUG) << __func__ << " _aidl_return id: " << _aidl_return->id
+               << ", name: " << _aidl_return->name
+               << ", descriptors count: " << _aidl_return->extraAudioDescriptors.size();
     return result;
 }
 
 ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, int32_t nextPortId) {
-    LOG(DEBUG) << __func__ << ":nextPortId:" << nextPortId << ",audioPort: " << audioPort->toString();
+    LOG(DEBUG) << __func__ << ": nextPortId:" << nextPortId
+               << ", audioPort id:" << audioPort->id
+               << ", name:" << audioPort->name
+               << ", descriptors count:" << audioPort->extraAudioDescriptors.size();
     const AudioDeviceType deviceType = audioPort->ext.get<AudioPortExt::Tag::device>().device.type.type;
     if (audioPort->ext.getTag() != AudioPortExt::device) {
-        LOG(ERROR) << ": not a device port or out_device: " << audioPort->toString();
+        LOG(ERROR) << ": not a device port or out_device, id: " << audioPort->id << ", name: " << audioPort->name;
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
 
@@ -1099,7 +1109,8 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
     //First, connect the device
     if (mHWDevice == nullptr || mHWDevice->set_device_connected_state_v7 == nullptr) {
         LOG(ERROR) << __func__ << ": mHWDevice == nullptr :" << (mHWDevice == nullptr)
-                   << "or mHWDevice->set_mic_mute == nullptr :" << (mHWDevice->set_device_connected_state_v7 == nullptr);
+                   << " or mHWDevice->set_device_connected_state_v7 == nullptr :" << (mHWDevice->set_device_connected_state_v7 == nullptr);
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
     }
     audio_port_v7 halPort;
     ::android::status_t status =  AmlAidlConversion::get_audio_port_v7(*audioPort,halPort);
@@ -1110,7 +1121,7 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
         }
     } else {
-        LOG(ERROR) << __func__ << ":AmlAidlConversion::get_audio_port_v7 fail status:" << status << "return EX_ILLEGAL_ARGUMENT,audioPort:" <<audioPort->toString();
+        LOG(ERROR) << __func__ << ":AmlAidlConversion::get_audio_port_v7 fail status:" << status << " return EX_ILLEGAL_ARGUMENT, audioPort id: " << audioPort->id << ", audioPort name: " << audioPort->name;
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
 
@@ -1123,7 +1134,7 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
                                                     AudioChannelLayout::LAYOUT_STEREO)},
                         .sampleRates = {48000}});
 
-        LOG(DEBUG) << __func__ << ": isTifInDevicePort audioPort :" << audioPort->toString() << "nextPortId:" << nextPortId;
+        LOG(DEBUG) << __func__ << ": isTifInDevicePort audioPort id: " << audioPort->id << " nextPortId: " << nextPortId << ", audioPort name: " << audioPort->name;
         return ndk::ScopedAStatus::ok();
     }
 
@@ -1244,7 +1255,9 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
             AudioProfile audioProfile = {.format = audioFormatDescription,
                                          .channelMasks = channels,
                                          .sampleRates = sampleRates};
-            LOG(DEBUG) << __func__ << ": audioProfile :" << audioProfile.toString() ;
+            LOG(DEBUG) << __func__ << ": format: 0x" << std::hex << format
+                       << ", channels count: " << channels.size()
+                       << ", sample rates count: " << sampleRates.size();
             audioPort->profiles.push_back(std::move(audioProfile));
 
         }
@@ -1256,7 +1269,7 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
     } else {
         mHWDevice->close_output_stream(mHWDevice,halStreamOut);
     }
-    LOG(VERBOSE) << __func__ << ": audioPort :" << audioPort->toString() << "nextPortId:" << nextPortId;
+    LOG(VERBOSE) << __func__ << ": audioPort id: " << audioPort->id << ", name: " << audioPort->name << " nextPortId: " << nextPortId;
     return ndk::ScopedAStatus::ok();
 }
 
@@ -1395,12 +1408,16 @@ ndk::ScopedAStatus AmlModule::setVendorParameters(const std::vector<VendorParame
         param.add(String8(p.id.c_str()),String8(VendorParamvalue->id.c_str()));
     }
     ALOGV("%s() set_parameters:%s", __func__,param.toString().c_str());
-    mHWDevice->set_parameters(mHWDevice, param.toString().c_str());
+    if (mHWDevice != nullptr && mHWDevice->set_parameters != nullptr) {
+        mHWDevice->set_parameters(mHWDevice, param.toString().c_str());
+    }
     return ndk::ScopedAStatus::ok();
 }
 
 binder_status_t AmlModule::dump(int fd, const char** args, uint32_t numArgs) {
-    mHWDevice->dump(mHWDevice, fd);
+    if (mHWDevice != nullptr && mHWDevice->dump != nullptr) {
+        mHWDevice->dump(mHWDevice, fd);
+    }
     return STATUS_OK;
 }
 

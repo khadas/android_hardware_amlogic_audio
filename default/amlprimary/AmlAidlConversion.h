@@ -22,11 +22,11 @@ class AmlAidlConversion  {
 
     static audio_mode_t  get_audio_mode_t(::aidl::android::media::audio::common::AudioMode in_mode);
 
-    static ::android::status_t  get_audio_port_config(::aidl::android::media::audio::common::AudioPortConfig aidlconfig,audio_port_config* legacy);
+    static ::android::status_t  get_audio_port_config(const ::aidl::android::media::audio::common::AudioPortConfig& aidlconfig, audio_port_config* legacy);
 
-    static ::android::status_t  get_audio_port_v7(::aidl::android::media::audio::common::AudioPort aidlport ,audio_port_v7 &legacy);
+    static ::android::status_t  get_audio_port_v7(const ::aidl::android::media::audio::common::AudioPort& aidlport, audio_port_v7 &legacy);
 
-    static ::android::status_t  sourceMetadataToHalV7(::aidl::android::hardware::audio::common::SourceMetadata  SourceMetadata , std::vector<playback_track_metadata_v7_t>* halTracks);
+    static ::android::status_t  sourceMetadataToHalV7(const ::aidl::android::hardware::audio::common::SourceMetadata& SourceMetadata, std::vector<playback_track_metadata_v7_t>* halTracks);
 
     static ::android::status_t  analyzeStatus(const char* className, const char* funcName, ::android::status_t  status,const std::vector<int>& ignoreErrors = {});
 
