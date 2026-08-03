@@ -701,7 +701,7 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
         if (adev->alsa_cnt == 0) {
             ALOGD("%s mute speaker!", __func__);
             aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_CLIP_THD, 0);
-            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_TDMOUT_B_MUTE, 1);
+            set_tdmout_mute(adev, true);
             adev->boot_mute = true;
         }
         adev->alsa_cnt++;
@@ -709,7 +709,7 @@ size_t aml_alsa_output_write(struct audio_stream_out *stream,
             adev->boot_mute = false;
             do_output_device_routing(adev, AUDIO_DEVICE_OUT_SPEAKER, true);
             aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_AED_CLIP_THD, 0x7fffff);
-            aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_TDMOUT_B_MUTE, 0);
+            set_tdmout_mute(adev, false);
             ALOGD("%s unmute speaker!", __func__);
         }
     }

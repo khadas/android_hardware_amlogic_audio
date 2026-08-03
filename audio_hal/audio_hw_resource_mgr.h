@@ -85,6 +85,7 @@ int set_output_device_avail(struct aml_audio_device *adev, audio_devices_t devic
 */
 int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device, bool enable, bool use_fade);
 int set_output_aed_mute(struct aml_audio_device *adev, audio_devices_t device, bool enable, bool use_fade);
+void set_tdmout_mute(struct aml_audio_device *adev, bool mute);
 
 int aml_audio_reset_acodec_dac(struct aml_audio_device *adev);
 

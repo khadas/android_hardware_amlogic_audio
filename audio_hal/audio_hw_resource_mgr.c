@@ -901,6 +901,16 @@ int set_output_aed_mute(struct aml_audio_device *adev, audio_devices_t device, b
     return 0;
 }
 
+void set_tdmout_mute(struct aml_audio_device *adev, bool mute)
+{
+    if (mute)
+        aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_TDMOUT_B_MUTE, 1);
+    else
+        aml_mixer_ctrl_set_int(&adev->alsa_mixer, AML_MIXER_ID_TDMOUT_B_MUTE, 0);
+
+    AM_LOGI("tdmb is set mute:%d", mute);
+}
+
 //reset acodec dac
 int aml_audio_reset_acodec_dac(struct aml_audio_device *adev)
 {

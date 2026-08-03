@@ -81,7 +81,8 @@ int aml_command_process_mute(void *aDev, int cmdDevice, bool isMute)
     struct aml_audio_device *adev = (struct aml_audio_device *)aDev;
 
     if (cmdDevice == AUDIO_DEVICE_OUT_SPEAKER) {
-        set_output_aed_mute(adev, cmdDevice, isMute, true/*fade*/);
+        //set_output_aed_mute(adev, cmdDevice, isMute, true/*fade*/);
+        set_tdmout_mute(adev, isMute);
     } else {
         set_output_device_mute(adev, cmdDevice, isMute, true/*fade*/);
     }
