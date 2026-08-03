@@ -137,6 +137,9 @@ int do_mixing_by_ch_mux(void *data_mixed,
 int do_mixing_2ch(void *data_mixed,
         void *data_in, size_t frames,
         audio_format_t in_format, audio_format_t out_format);
+int do_mixing_2ch_to_multi_ch(void *data_mixed, int main_channels,
+        void *data_in, size_t frames,
+        audio_format_t in_format, audio_format_t out_format);
 int do_mixing_specified_channel_cnt(void *data_mixed,
         void *data_in, size_t frames,
         audio_format_t in_format, audio_format_t out_format,

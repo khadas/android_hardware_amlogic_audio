@@ -701,6 +701,27 @@ free_package:
 
 }
 
+static bool need_init_ad_param(struct audio_stream_out *stream_out)
+{
+    struct aml_stream_out *aml_out = (struct aml_stream_out *)stream_out;
+    struct aml_audio_device *adev = aml_out->dev;
+    if (eDolbyMS12Lib == adev->dolby_lib_type_last) {
+        if (!is_dolby_ms12_support_compression_format(aml_out->hal_internal_format)) {
+            if (!aml_out->aml_dec)
+                return true;
+        } else {
+            if (aml_out->ms12_dec_handle && aml_out->ms12_dec_handle->dec_id == 0) {
+                return true;
+            }
+        }
+    } else {
+        if (!aml_out->aml_dec)
+            return true;
+    }
+
+    return false;
+}
+
 static ssize_t dtv_stream_out_write(struct audio_stream_out *stream_out,
                                      void *buffer,
                                       size_t bytes)
@@ -726,10 +747,15 @@ static ssize_t dtv_stream_out_write(struct audio_stream_out *stream_out,
         audioBuffer->bufFormat.format = aml_out->hal_internal_format;
         audioBuffer->bufFormat.sampleRate = aml_out->hal_rate;
         if (dtv_audio_info) {
-            aml_out->dec_config.ad_decoder_supported = dtv_audio_info->dual_decoder_support;
-            aml_out->dec_config.ad_mixing_enable = dtv_audio_info->associate_audio_mixing_enable;
-            aml_out->dec_config.mixer_level = dtv_audio_info->mixing_level;
-            aml_out->dec_config.advol_level = dtv_audio_info->advol_level;
+            //FIXME:SWPL-281050,AD parameters shall only be updated prior to decoder initialization.
+            //Updating AD parameters after the decoder has already been initialized
+            //will result in the parameters not being propagated to the decoder..
+            if (need_init_ad_param (stream_out)) {
+                aml_out->dec_config.ad_decoder_supported = dtv_audio_info->dual_decoder_support;
+                aml_out->dec_config.ad_mixing_enable = dtv_audio_info->associate_audio_mixing_enable;
+                aml_out->dec_config.mixer_level = dtv_audio_info->mixing_level;
+                aml_out->dec_config.advol_level = dtv_audio_info->advol_level;
+            }
             aml_out->ac4_pres_group_idx = dtv_audio_info->media_presentation_id;
             aml_out->output_mode = dtv_audio_info->output_mode;
             aml_out->dec_config.ad_data = dtv_audio_info->ad_data;

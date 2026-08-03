@@ -295,6 +295,84 @@ int do_mixing_2ch(void *data_mixed,
     return frames;
 }
 
+/* Mix a 2-channel input (AD) into the first two channels of a multi-channel main buffer.
+ * data_mixed  : interleaved main buffer, has main_channels channels.
+ * main_channels: channel count of the main buffer (must be >= 2).
+ * data_in     : interleaved 2-channel input.
+ * frames      : number of frames in the main buffer (data_in must have at least frames*2 samples).
+ * in_format   : sample format of data_in.
+ * out_format  : sample format of data_mixed.
+ * Returns     : number of frames mixed.
+ */
+int do_mixing_2ch_to_multi_ch(void *data_mixed, int main_channels,
+        void *data_in, size_t frames,
+        audio_format_t in_format, audio_format_t out_format)
+{
+    if (main_channels < 2 || frames == 0) {
+        return 0;
+    }
+
+    if (out_format == AUDIO_FORMAT_PCM_32_BIT) {
+        if (in_format == AUDIO_FORMAT_PCM_16_BIT) {
+            int16_t *in = data_in;
+            int32_t *out = data_mixed;
+            for (size_t f = 0; f < frames ; f++) {
+                int64_t tmp = (int64_t)out[0] + ((int64_t)in[0] << 16);
+                out[0] = CLIPINT(tmp);
+                tmp = (int64_t)out[1] + ((int64_t)in[1] << 16);
+                out[1] = CLIPINT(tmp);
+                in += 2;
+                out += main_channels;
+            }
+        } else if (in_format == AUDIO_FORMAT_PCM_32_BIT) {
+            int32_t *in = data_in;
+            int32_t *out = data_mixed;
+            for (size_t f = 0; f < frames ; f++) {
+                int64_t tmp = (int64_t)out[0] + (int64_t)in[0];
+                out[0] = CLIPINT(tmp);
+                tmp = (int64_t)out[1] + (int64_t)in[1];
+                out[1] = CLIPINT(tmp);
+                in += 2;
+                out += main_channels;
+            }
+        } else {
+            ALOGE("do_mixing_2ch_to_multi_ch invalid in_format:%#x out_format:%#x", in_format, out_format);
+            return 0;
+        }
+    } else if (out_format == AUDIO_FORMAT_PCM_16_BIT) {
+        if (in_format == AUDIO_FORMAT_PCM_16_BIT) {
+            int16_t *in = data_in;
+            int16_t *out = data_mixed;
+            for (size_t f = 0; f < frames  ; f++) {
+                int32_t tmp = (int32_t)out[0] + (int32_t)in[0];
+                out[0] = CLIPSHORT(tmp);
+                tmp = (int32_t)out[1] + (int32_t)in[1];
+                out[1] = CLIPSHORT(tmp);
+                in += 2;
+                out += main_channels;
+            }
+        } else if (in_format == AUDIO_FORMAT_PCM_32_BIT) {
+            int32_t *in = data_in;
+            int16_t *out = data_mixed;
+            for (size_t f = 0; f < frames ; f++) {
+                int32_t tmp = (int32_t)out[0] + (in[0] >> 16);
+                out[0] = CLIPSHORT(tmp);
+                tmp = (int32_t)out[1] + (in[1] >> 16);
+                out[1] = CLIPSHORT(tmp);
+                in += 2;
+                out += main_channels;
+            }
+        } else {
+            ALOGE("do_mixing_2ch_to_multi_ch invalid in_format:%#x out_format:%#x", in_format, out_format);
+            return 0;
+        }
+    } else {
+        ALOGE("do_mixing_2ch_to_multi_ch invalid in_format:%#x out_format:%#x", in_format, out_format);
+        return 0;
+    }
+    return frames;
+}
+
 /* do mixing with specified channel count and should be same channel count*/
 int do_mixing_specified_channel_cnt(void *data_mixed,
         void *data_in, size_t frames,
@@ -1858,7 +1936,7 @@ static void _interleaved_to_planar_2ch_float(aml_planar_buf_st *dst_buf, const f
     float *dst_ch1 = (float *)dst_buf->ch_data[1];
 
     for (j = 0; j < neon_frames; j += 4) {
-        // 1. Automatic deinterleaving loadingï¼?        // v_src.val[0] = {L0, L1, L2, L3}
+        // 1. Automatic deinterleaving loading.         // v_src.val[0] = {L0, L1, L2, L3}
         // v_src.val[1] = {R0, R1, R2, R3}
         float32x4x2_t v_src = vld2q_f32(src_buf);
 

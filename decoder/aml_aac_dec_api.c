@@ -409,7 +409,7 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
               ALOGE("decode len %d  > buf_size %d ", dec_pcm_data->data_len, dec_pcm_data->buf_size);
               break;
           }
-          ALOGV("decode_len %d in %d pcm_len %d used_size %d", decode_len,  aac_dec->remain_size , pcm_len, used_size);
+          ALOGV("main_decode_len %d in %d pcm_len %d used_size %d", decode_len,  aac_dec->remain_size , pcm_len, used_size);
 
           if (dec_pcm_data->data_len) {
               aac_dec->remain_size = aac_dec->remain_size - used_size;
@@ -461,10 +461,7 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
         aac_dec->stream_info.stream_drop_num = pAudioInfo.drop_num;
         aac_dec->stream_info.stream_decode_num = pAudioInfo.decode_num;
         aac_dec->stream_info.dual_mono_supported = pAudioInfo.dual_mono_supported;
-    } else {
-       ALOGE("%s pAudioInfo is NULL", __func__);
-       return -1;
-     }
+    }
 
     if (pAudioInfo.channels == 1 && dec_pcm_data->data_len) {
             int16_t *samples_data = (int16_t *)dec_pcm_data->buf;
@@ -484,6 +481,8 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
     dec_pcm_data->data_ch  = pAudioInfo.channels;
     dec_pcm_data->data_format  = output_format;
     aml_decoder_memcpy_by_audio_format(output_format, dec_pcm_data);
+    downmix_channel_layout_swap(dec_pcm_data->buf, dec_pcm_data->data_ch, dec_pcm_data->data_len / (int)(audio_bytes_per_sample(aml_dec->output_format) * dec_pcm_data->data_ch), aml_dec->output_format);
+
 
     if (aac_dec->ad_decoder_supported) {
         used_size = 0;
@@ -504,7 +503,9 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
              aac_dec->ad_need_cache_frames--;
         }
 
-        ALOGV("aac_dec->ad_remain_size %d aac_dec->ad_need_cache_frames %d", aac_dec->ad_remain_size, aac_dec->ad_need_cache_frames);
+
+        ALOGV("aac_dec->ad_remain_size %d used_size %d aac_dec->ad_need_cache_frames %d dec_pcm_data->data_len %d ad_dec_pcm_data->data_len %d", aac_dec->ad_remain_size, used_size,aac_dec->ad_need_cache_frames,dec_pcm_data->data_len,ad_dec_pcm_data->data_len);
+
         while (aac_dec->ad_remain_size > used_size &&  !aac_dec->ad_need_cache_frames &&
             dec_pcm_data->data_len && ad_dec_pcm_data->data_len < dec_pcm_data->data_len) {
             int pcm_len = AAC_MAX_LENGTH;
@@ -555,7 +556,7 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
             }
         }
 
-        if (pAudioInfo.channels == 2 && ad_dec_pcm_data->data_len) {
+        if (pAudioInfo.channels >= 2 && ad_dec_pcm_data->data_len) {
             int16_t *samples_data = (int16_t *)ad_dec_pcm_data->buf;
             int i = 0, samples_num,samples;
             if (pADAudioInfo.channels == 1) {
@@ -600,6 +601,7 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
                     }
                 }
             }
+
             ad_dec_pcm_data->data_ch = 2;
         }
 
@@ -624,12 +626,13 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
                     apply_volume(ad_mixing_coefficient, ad_dec_pcm_data->buf, audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT), ad_dec_pcm_data->data_len);
                 }
 
-                frames_written = do_mixing_2ch(dec_pcm_data->buf, ad_dec_pcm_data->buf ,
-                    dec_pcm_data->data_len / frame_size, AUDIO_FORMAT_PCM_16_BIT, output_format);
+                frames_written = do_mixing_2ch_to_multi_ch(dec_pcm_data->buf, dec_pcm_data->data_ch,
+                    ad_dec_pcm_data->buf, dec_pcm_data->data_len / frame_size, AUDIO_FORMAT_PCM_16_BIT, output_format);
 
                 ALOGV("frames_written %d dec_pcm_data->data_len %d",frames_written, dec_pcm_data->data_len);
                 dec_pcm_data->data_len = frames_written * frame_size;
                 int data_offset = frames_written * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT) * ad_dec_pcm_data->data_ch;
+
                 if (data_offset < ad_dec_pcm_data->data_len) {
                     ad_dec_pcm_data->data_offset += data_offset;
                     ad_dec_pcm_data->data_len -= data_offset;
@@ -644,6 +647,7 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
 
         }
 
+
     }
 
     if (dec_pcm_data->data_len != ad_dec_pcm_data->data_len ) {
@@ -651,7 +655,6 @@ static int faad_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int b
     }
 
     ALOGV("decode len %d buffer len %d used_size_return %d", dec_pcm_data->data_len, dec_pcm_data->buf_size,used_size_return);
-    downmix_channel_layout_swap(dec_pcm_data->buf, dec_pcm_data->data_ch, dec_pcm_data->data_len / (int)(audio_bytes_per_sample(aml_dec->output_format) * dec_pcm_data->data_ch), aml_dec->output_format);
     dump_faad_data(dec_pcm_data->buf, dec_pcm_data->data_len, "/data/vendor/audiohal/faad_output.pcm");
 
     return used_size_return;
