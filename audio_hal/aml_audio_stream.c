@@ -2457,6 +2457,7 @@ void aml_stream_update_write_time(struct aml_stream_out *aml_out, uint64_t start
         min_sleep_time_us = 7200;  // default value
 
         if (eDolbyMS12Lib == adev->dolby_lib_type) {
+#ifndef AUDIO_HAL_DISABLE_MS12
             int parameter_type = MS12_CODEC_PARAMETER_CODEC_BUFFER_FRAME;
             ret = aml_ms12_decoder_getparameter(ms12, aml_out->ms12_dec_handle, parameter_type, &codecbuf_delay, sizeof(int));
             if (ret == 0) {
@@ -2481,6 +2482,7 @@ void aml_stream_update_write_time(struct aml_stream_out *aml_out, uint64_t start
                     min_sleep_time_us = 0;
                 }
             }
+#endif
         } else {
             if (adev->mixerData && (aml_out->inputPortID >= 0)) {
                 ret = 0;
