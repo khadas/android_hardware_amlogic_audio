@@ -635,8 +635,8 @@ static int kara_open_micphone(struct kara_manager *kara, struct audioCfg *cfg)
     }
 
     pthread_mutex_lock(&kara->lock);
-    if (kara->karaoke_start == true) {
-        AM_LOGI("karaoke already started");
+    if (kara->karaoke_start || !kara->karaoke_enable) {
+        AM_LOGI("karaoke already started or disabled");
         pthread_mutex_unlock(&kara->lock);
         return 0;
     }
@@ -909,7 +909,7 @@ static int kara_close_micphone(struct kara_manager *kara)
     AM_LOGI("enter");
     pthread_mutex_lock(&kara->lock);
     if (kara->karaoke_start == false) {
-        AM_LOGI("karaoke already closed");
+        AM_LOGI("karaoke already closed or not start yet");
         pthread_mutex_unlock(&kara->lock);
         return 0;
     }
@@ -1211,10 +1211,9 @@ int karaoke_close(struct kara_manager *kara)
         ret = -ENOSYS;
         return ret;
     }
+    // free alsa card and resource
+    ret = kara->close(kara);
 
-    if (kara->karaoke_start) {
-        kara->close(kara);
-    }
     AM_LOGI("exit");
     return ret;
 }

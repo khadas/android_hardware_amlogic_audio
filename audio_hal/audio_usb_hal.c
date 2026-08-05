@@ -581,7 +581,7 @@ int adev_open_usb_input_stream(struct usb_audio_device *hw_dev,
 #ifdef SUPPORT_KARAOKE
     struct kara_manager *karaoke = &hw_dev->karaoke;
     /* if karaoke is enable, free hardware for usb hal */
-    if (karaoke_get_enable(karaoke)) {
+    if (karaoke_get_enable(karaoke) || karaoke_get_start(karaoke)) {
         karaoke_set_enable(karaoke, false);
         karaoke_close(karaoke);
     }
