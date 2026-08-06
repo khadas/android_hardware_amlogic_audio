@@ -270,15 +270,11 @@ static int mpegh_decoder_init(aml_dec_t **ppaml_dec, aml_dec_config_t *dec_confi
     }
 
     mpegh_dec->rate_factor = 4;//samplerate factor: 4 or 16, Refer to IEC 61937-13-4.5:IEC 61937-13 latency
-    //From my test results, if the factor is 4, the size of IEC is 16384; If the factor is 16, the size of IEC is 65536
-    if (mpegh_config->mpegh_raw_output_switch) {
-        mpegh_dec->encoder_handle = iec61937_encode_open(mpegh_dec->rate_factor);
-        if (!mpegh_dec->encoder_handle) {
-            AM_LOGE("iec61937_encode_open failed!");
-            goto fail;
-        }
-    } else {
-        AM_LOGI("sink don't support mpegh, disable encode process");
+    //if the factor is 4, the size of IEC is 16384; If the factor is 16, the size of IEC is 65536
+    mpegh_dec->encoder_handle = iec61937_encode_open(mpegh_dec->rate_factor);
+    if (!mpegh_dec->encoder_handle) {
+        AM_LOGE("iec61937_encode_open failed!");
+        goto fail;
     }
 
     if (load_mpegh_decoder_lib(mpegh_dec)) {

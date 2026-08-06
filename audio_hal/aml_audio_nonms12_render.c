@@ -1609,11 +1609,7 @@ static void mpegh_decoder_config_prepare(struct audio_stream_out *stream, aml_mp
     }
     mpegh_config->samplerate = aml_out->hal_rate;
     mpegh_config->format = aml_out->hal_internal_format;
-    if (adev->sink_format == AUDIO_FORMAT_MPEGH || adev->optical_format == AUDIO_FORMAT_MPEGH) {
-        mpegh_config->mpegh_raw_output_switch = true;
-        AM_LOGI("sink support mpegh, and enable mpegh output");
-    }
-    AM_LOGI("set mpegh output %dch pcm, mpegh_raw_output_switch %d", mpegh_config->channel, mpegh_config->mpegh_raw_output_switch);
+    AM_LOGI("set mpegh output %dch pcm", mpegh_config->channel);
     return;
 }
 

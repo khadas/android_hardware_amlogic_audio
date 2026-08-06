@@ -260,7 +260,6 @@ typedef struct aml_mpegh_config {
     audio_format_t format;
     int samplerate;
     int channel;
-    bool mpegh_raw_output_switch;//Switch of iec61937 encoder
 } aml_mpegh_config_t;
 
 typedef struct aml_iamf_config {
