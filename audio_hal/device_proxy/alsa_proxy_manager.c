@@ -102,6 +102,7 @@ struct aml_device_proxy {
     size_t buffer_size;
     audio_data_info_t *info;
     struct volume_module vol_mod;
+    pthread_mutex_t pcm_lock;
 };
 
 struct aml_device_proxy *aml_proxy_array[AUDIO_USECASE_MAX] = {0};
@@ -203,6 +204,7 @@ struct aml_device_proxy *alsa_device_proxy_init(struct pcm_config *config, audio
     if (ret < 0)
         goto err_profile;
 
+    pthread_mutex_init(&aml_proxy->pcm_lock, NULL);
     // register to alsa proxy array.
     aml_proxy_array[usecase] = aml_proxy;
     log_config(&proxy_config);
@@ -241,6 +243,7 @@ int alsa_device_proxy_deinit(struct aml_device_proxy *aml_proxy, audio_usecase_t
             aml_proxy->buffer = NULL;
             aml_proxy->buffer_size = 0;
         }
+        pthread_mutex_destroy(&aml_proxy->pcm_lock);
         aml_audio_free(aml_proxy);
     } else {
         return -1;
@@ -411,7 +414,9 @@ static int aml_proxy_process_write(struct aml_device_proxy *aml_proxy, const voi
         aml_dump_audio_bitstreams("/data/vendor/audiohal/proxy_adjusted.pcm", sink, to_write_bytes);
     }
 
+    pthread_mutex_lock(&aml_proxy->pcm_lock);
     ret = proxy_write(proxy, sink, to_write_bytes);
+    pthread_mutex_unlock(&aml_proxy->pcm_lock);
 
     return ret;
 }
@@ -457,7 +462,19 @@ int alsa_proxy_write(const void *buffer, size_t bytes, audio_data_info_t *info)
     ret = aml_proxy_process_write(aml_proxy, buffer, bytes);
     return ret;
 }
+#if ANDROID_PLATFORM_SDK_VERSION < 36
+// android16 SDK API level = 36
+static int proxy_stop(alsa_device_proxy *proxy)
+{
+    int ret = 0;
 
+    ALOGD("proxy_stop() [pcm:%p]", proxy->pcm);
+    if (proxy->pcm != NULL)
+        ret = pcm_stop(proxy->pcm);
+
+    return ret;
+}
+#endif
 int alsa_proxy_stop(audio_data_info_t *info)
 {
     audio_usecase_t usecase = aml_proxy_get_use_case();
@@ -474,13 +491,11 @@ int alsa_proxy_stop(audio_data_info_t *info)
         return -1;
 
     if (aml_proxy) {
-        proxy_close(proxy);
-        ret = proxy_open(proxy);
-        if (ret < 0) {
-            ALOGE("%s(), alsa proxy open fail.", __func__);
-        }
+        pthread_mutex_lock(&aml_proxy->pcm_lock);
+        ret = proxy_stop(proxy);
+        pthread_mutex_unlock(&aml_proxy->pcm_lock);
     }
-    ALOGD("%s(), alsa proxy restart done.", __func__);
+    ALOGD("%s(), alsa proxy raw2pcm restart: %d.", __func__, ret);
 
     return ret;
 }
