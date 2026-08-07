@@ -430,7 +430,7 @@ int aml_decoder_process(aml_dec_t *aml_dec, unsigned char*buffer, int bytes, int
 
         memmove(dec_pcm_data->buf,
             (unsigned char *)dec_pcm_data->buf + fragment_frames * bytes_per_pcm_frame * pcm_sr_mul,
-            aml_dec->fragment_left_size * bytes_per_pcm_frame * pcm_sr_mul);
+            aml_dec->fragment_left_size * bytes_per_pcm_frame);
         memmove(dec_raw_data->buf,
                 (unsigned char *)dec_raw_data->buf + fragment_frames * bytes_per_raw_frame * raw_sr_mul,
                 aml_dec->fragment_left_size * bytes_per_raw_frame * raw_sr_mul);
@@ -457,7 +457,7 @@ int aml_decoder_process(aml_dec_t *aml_dec, unsigned char*buffer, int bytes, int
             }
             aml_dec->fragment_left_size -= fragment_frames * pcm_sr_mul;
         } else {
-            dec_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_pcm_frame * pcm_sr_mul;
+            dec_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_pcm_frame;
             dec_raw_data->data_len = aml_dec->fragment_left_size * bytes_per_raw_frame * raw_sr_mul;
             if (dec_multich_pcm_data->buf) {
                 dec_multich_pcm_data->data_len = aml_dec->fragment_left_size * bytes_per_multich_pcm_frame * multich_pcm_sr_mul;
@@ -487,6 +487,13 @@ int aml_decoder_process(aml_dec_t *aml_dec, unsigned char*buffer, int bytes, int
     if (get_audio_info_enable(DUMP_AUDIO_INFO_DECODE)) {
         aml_dec_info_t dec_info = {0};
         get_audio_decoder_info(dec_info, aml_dec);
+    }
+    /*Before decoding the first frame, the sample rate is 0 and the coefficients need to be recalculated*/
+    if (pcm_sr_mul == 0 || raw_sr_mul == 0) {
+        pcm_sr_mul = dec_pcm_data->data_sr / OUTPUT_ALSA_SAMPLERATE;
+        raw_sr_mul = dec_raw_data->data_sr / OUTPUT_ALSA_SAMPLERATE;
+        multich_pcm_sr_mul = dec_multich_pcm_data->data_sr / OUTPUT_ALSA_SAMPLERATE;
+        spdif_pcm_sr_mul = spdif_pcm_data->data_sr / OUTPUT_ALSA_SAMPLERATE;
     }
 
     bytes_per_pcm_frame = audio_bytes_per_sample(dec_pcm_data->data_format) * dec_pcm_data->data_ch;
