@@ -2238,7 +2238,7 @@ static unsigned int select_port_by_device(struct aml_stream_in *in)
         else
             inport = PORT_I2S;
     } else if (in_device & AUDIO_DEVICE_IN_WIRED_HEADSET) {
-        inport = PORT_I2S;
+        inport = PORT_PCM;
     } else {
         /* fix auge tv input, hdmirx, tuner */
         if (alsa_device_is_auge()
