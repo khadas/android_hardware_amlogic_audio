@@ -58,6 +58,7 @@
 #include "aml_fast_mixer.h"
 #include "aml_hfp.h"
 #include "audio_hwsync_utils.h"
+#include "device_proxy/alsa_proxy_manager.h"
 
 #ifdef ENABLE_AUTOMOTIVE_AUDIO_FUNCTION
 #include "../automotive/aml_channel_index.h"
@@ -690,6 +691,11 @@ static int mixer_output_write(struct amlAudioMixer *audio_mixer)
                 apply_volume(adev->sink_gain[OUTPORT_BT_SCO], adev->out_16_buf, sizeof(uint16_t),
                     samples * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT));
             }
+            /* free tdm resource when multichannel spk on */
+            audio_data_info_t out_data_info = { 0 };
+            out_data_info.target_audio_device_out = AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
+            alsa_proxy_close(&out_data_info); // only free once internal or do nothing when not open
+
             ret = write_to_sco(adev, &in_data_config,  adev->out_16_buf, samples * audio_bytes_per_sample(AUDIO_FORMAT_PCM_16_BIT));
             if (ret < 0) {
                 ALOGE("%s write_to_sco fail when insert", __func__);
