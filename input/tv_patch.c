@@ -405,7 +405,7 @@ int teardown_input_format_change(struct aml_audio_patch *patch, struct audio_str
     new_aml_in = (struct aml_stream_in *)stream_in;
 
     reconfig_stream_param(new_aml_in, patch);
-    if (is_game_mode(aml_dev, patch) && audio_is_linear_pcm(new_aml_in->hal_format) && (new_aml_in->config.channels > 2)) {
+    if (is_game_mode(aml_dev, patch) && audio_is_linear_pcm(new_aml_in->hal_format)) {
         struct low_latency_param *game_mode_param = get_game_mode_param(aml_dev);
 
         pthread_mutex_lock(&game_mode_param->game_mode_mutex);
