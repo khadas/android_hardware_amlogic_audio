@@ -742,6 +742,7 @@ int ms12_expand_dts_mix_inport_add(void *handle, aml_fast_mixer_pcm_t pcm_type, 
             AM_LOGE("inport add failed!");
             aml_fast_mixer_free(p_input->fast_mixer);
             p_input->fast_mixer = NULL;
+            pthread_mutex_unlock(&p_input->lock);
             return port_id;
         }
         p_input->is_pending = false;
