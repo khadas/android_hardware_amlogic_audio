@@ -700,6 +700,13 @@ int aml_audio_spdifout_process(void *phandle, void *buffer, size_t byte)
         b_mute = true;
     }
 
+    alsa_handle = aml_dev->alsa_handle[device_id];
+    if (alsa_handle == NULL) {
+      ALOGW("%s: alsa_handle null, need to close spdifout %p", __func__, phandle);
+      return AML_SPDIFOUT_PROCESS_ALSA_IS_NULL;
+    }
+    aml_alsa_output_data_handle(alsa_handle, output_buffer, output_buffer_bytes, 0, b_mute || spdifout_phandle->b_mute);
+
     if (aml_dev->debug_flag) {
         ALOGI("size =%zu format=%x mute =%d %d",
             output_buffer_bytes, spdifout_phandle->audio_format, b_mute, spdifout_phandle->b_mute);
@@ -754,18 +761,8 @@ int aml_audio_spdifout_process(void *phandle, void *buffer, size_t byte)
 
             channel_layout_swap_center_lfe(output_buffer, output_buffer_bytes, spdifout_phandle->out_data_ch, spdifout_phandle->audio_format);
         }
-        /*
-         * Re-fetch alsa_handle under alsa_pcm_lock so close cannot free pcm between
-         * check and pcm_write (MS12 vs DTS/nonms12 shared adev->alsa_handle[]).
-         */
+
         pthread_mutex_lock(&aml_dev->alsa_pcm_lock);
-        alsa_handle = aml_dev->alsa_handle[device_id];
-        if (alsa_handle == NULL) {
-            pthread_mutex_unlock(&aml_dev->alsa_pcm_lock);
-            ALOGW("%s: alsa_handle null, need to close spdifout %p", __func__, phandle);
-            return AML_SPDIFOUT_PROCESS_ALSA_IS_NULL;
-        }
-        aml_alsa_output_data_handle(alsa_handle, output_buffer, output_buffer_bytes, 0, b_mute || spdifout_phandle->b_mute);
         ret = aml_alsa_output_write_new(alsa_handle, output_buffer, output_buffer_bytes);
         pthread_mutex_unlock(&aml_dev->alsa_pcm_lock);
     }
