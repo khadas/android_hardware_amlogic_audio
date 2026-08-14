@@ -962,13 +962,26 @@ static int parse_heaac_adts_frame_header(struct audio_bit_parser * bit_parser, c
 
     heaac_info->frame_size = frame_size;
     heaac_info->sample_rate = convert_sampling_frequency_index_to_samplerate(sampling_frequency_index);
-    heaac_info->channel_mask = convert_channel_configuration_to_channelmask(channel_configuration);
-    if (heaac_info->sample_rate == -1 || heaac_info->channel_mask == -1) {
-        ALOGE("Invalid HEAAC ADTS frame sampling_frequency_index %u and  channel_configuration %u", sampling_frequency_index, channel_configuration);
+    if (heaac_info->sample_rate == -1) {
+        ALOGE("Invalid HEAAC ADTS frame sampling_frequency_index %u", sampling_frequency_index);
         heaac_info->frame_size = 0;
         heaac_info->sample_rate = 0;
         heaac_info->channel_mask = 0;
         return -1;
+    }
+
+    if (channel_configuration == 0) {
+        /* Channel layout is defined in GASpecificConfig/PCE inside raw data block. */
+        heaac_info->channel_mask = 0;
+    } else {
+        heaac_info->channel_mask = convert_channel_configuration_to_channelmask(channel_configuration);
+        if (heaac_info->channel_mask == -1) {
+            ALOGE("Invalid HEAAC ADTS frame channel_configuration %u", channel_configuration);
+            heaac_info->frame_size = 0;
+            heaac_info->sample_rate = 0;
+            heaac_info->channel_mask = 0;
+            return -1;
+        }
     }
     if (heaac_info->debug_print) {
         ALOGD("heaac adts sampling_frequency_index=%d sample rate=%d\n", sampling_frequency_index, heaac_info->sample_rate);
@@ -1050,9 +1063,8 @@ int aml_heaac_parser_sniff_format(void *in_buffer, int32_t numBytes)
                         loas_heaac_info.is_loas = 0;
                         buffer_offset++;
                     } else {
-                        ALOGI("guess it is aac format loas!!!");
-                        loas_heaac_info.is_loas = 1;
-                        break;
+                        loas_heaac_info.is_loas = 0;
+                        buffer_offset++;
                     }
                 } else {
                     ALOGI("sniff aac format loas success !!!");
@@ -1081,23 +1093,21 @@ int aml_heaac_parser_sniff_format(void *in_buffer, int32_t numBytes)
                 if (ret != 0) {
                     adts_heaac_info.is_adts = 0;
                     buffer_offset++;
-                } else {
-                    //double check the adts frame
-                    if (adts_heaac_info.frame_size  < numBytes - buffer_offset - 2) {
+                } else if (adts_heaac_info.frame_size > HEAAC_ADTS_HEADER_SIZE &&
+                           adts_heaac_info.frame_size < HEAAC_MAX_FRAMESIZE) {
+                    if (adts_heaac_info.frame_size <= numBytes - buffer_offset - 2) {
                         ret = seek_heaac_adts_sync_word((char*)in_buffer + buffer_offset + adts_heaac_info.frame_size, numBytes - buffer_offset - adts_heaac_info.frame_size);
                         if (ret == 0) {
                             ALOGI("sniff aac format adts success !!!");
-                            adts_heaac_info.is_adts = 1;
-                            break;
                         } else {
                             ALOGI("adts_heaac_info.frame_size %d data left %d ", adts_heaac_info.frame_size,  numBytes - buffer_offset);
-                            adts_heaac_info.is_adts = 0;
-                            buffer_offset++;
                         }
-                    } else {
-                        adts_heaac_info.is_adts = 0;
-                        buffer_offset++;
                     }
+                    adts_heaac_info.is_adts = 1;
+                    break;
+                } else {
+                    adts_heaac_info.is_adts = 0;
+                    buffer_offset++;
                 }
             } else {
                 adts_heaac_info.is_adts = 0;
@@ -1115,6 +1125,10 @@ int aml_heaac_parser_sniff_format(void *in_buffer, int32_t numBytes)
             ALOGI("sniff aac format failed!!!");
             return -1;
         } else {
+           if (adts_sync_word_offset == 0) {
+                ALOGI("guess it is adts adts_sync_word_offset %d", adts_sync_word_offset);
+                return 0;
+           }
            if (loas_sync_word_offset == -1) {
                 ALOGI("guess it is adts adts_sync_word_offset %d", adts_sync_word_offset);
                 return 0;
