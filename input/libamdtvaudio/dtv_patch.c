@@ -617,6 +617,7 @@ int audio_dtv_patch_parser_process_write(struct package *p_package,
                 if (p_package->pts == HWSYNC_INVALID_PTS) {
                      audioBuffer->apts = aml_out->hwsync->last_package_pts;
                 }
+                audioBuffer->frame_samples = mpegh_info.frame_samples;
                 ret = dtv_stream_out_write(stream_out, main_frame_buffer, main_frame_size);
             } else {
                 audioBuffer->apts = HWSYNC_INVALID_PTS;

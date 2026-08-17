@@ -44,8 +44,6 @@
 #include "audio_hw_ms12.h"
 #include "audio_hw_ms12_common.h"
 #include "aml_stream_manager.h"
-#include "aml_parser_manager.h"
-#include "aml_audio_mpeghparser.h"
 #include "audio_data_process.h"
 #include "aml_audio_device_manager.h"
 #include "aml_audio_command_worker.h"
@@ -611,10 +609,12 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
         dec_data_info_t * spdif_pcm_data  = &aml_dec->spdif_pcm_data;
         left_bytes = bytes;
         if (is_mpegh_format(aml_out->hal_internal_format)) {
-            aml_parser_t *pAmlParser = aml_out->aml_parser;
-            aml_mpegh_parser *parser = pAmlParser->parserInfos[AML_PARSER_MPEGH].pHandle;
-            aml_dec->mpegh_dur_samples = parser->parser_info.frame_samples;
-            AM_LOGV("mpegh_dur_samples = %u", aml_dec->mpegh_dur_samples);
+            if (inBuffer->frame_samples > 0) {
+                aml_dec->mpegh_dur_samples = inBuffer->frame_samples;
+                AM_LOGV("mpegh_dur_samples = %u", aml_dec->mpegh_dur_samples);
+            } else {
+                AM_LOGV("skip update mpegh_dur_samples, frame_samples:%u", inBuffer->frame_samples);
+            }
         }
         do {
             ALOGV("%s() in raw len=%d", __func__, left_bytes);

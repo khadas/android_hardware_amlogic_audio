@@ -356,7 +356,7 @@ static int mpegh_decoder_process(aml_dec_t *aml_dec, unsigned char *buffer, int 
     dec_data_info_t * spdif_pcm_data = &aml_dec->spdif_pcm_data;
     dec_data_info_t * dec_raw_data = &aml_dec->dec_raw_data;
     uint32_t duration = 1024;     //Recommend setting: 1024 samples. Refer to IEC 61937-13-4.5:IEC 61937-13 latency
-    if (aml_dec->mpegh_dur_samples != duration) {
+    if (aml_dec->mpegh_dur_samples > 0 && aml_dec->mpegh_dur_samples != duration) {
         duration = aml_dec->mpegh_dur_samples;
     }
     bool b_read_more_data = false;

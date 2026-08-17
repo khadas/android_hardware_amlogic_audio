@@ -539,6 +539,7 @@ int aml_mpegh_parser_process(void *parserhandle, const void *inABuffer, void *ou
             outAudioBuffer->pData = outBuffer;
             outAudioBuffer->size = outBytes;
             outAudioBuffer->apts = audioBuffer->apts;
+            outAudioBuffer->frame_samples = phandle->parser_info.frame_samples;
             memcpy(&outAudioBuffer->bufFormat, &audioBuffer->bufFormat, sizeof(buffer_data_format_t));
 
             retValue = (*__callback)(pCallback->common.pAmlParser, outAudioBuffer, phandle);
