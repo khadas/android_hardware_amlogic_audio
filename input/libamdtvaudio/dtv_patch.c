@@ -2725,9 +2725,9 @@ int out_flush_dtv_stream_for_tunerframework(struct audio_stream_out *stream)
         ALOGD("%s[%d] aml_out->stream_status %d", __func__, __LINE__, aml_out->stream_status);
         return ret;
     }
+
     int val = (path_id << DVB_DEMUX_ID_BASE | AUDIO_DTV_PATCH_CMD_RESET_OUTPUT);
     dtv_patch_handle_event(dev, AUDIO_DTV_PATCH_CMD_CONTROL, val);
-    pthread_join(dtv_audio_instance->audio_output_threadID, NULL);
 
     if (dmx_info->dual_decoder_support) {
         Stop_Dmx_AD_Audio(demux_handle);
