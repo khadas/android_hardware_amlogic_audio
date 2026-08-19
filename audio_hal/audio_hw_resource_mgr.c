@@ -741,6 +741,10 @@ int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device
     }
 
     struct port_info_map* port_info = get_out_port_info_map(mgr, outport);
+    if (!port_info) {
+        AM_LOGE("Warning! [%s] get port_info fail! device:0x%x", (enable? "mute" : "un-mute"), device);
+        return -EINVAL;
+    }
 
     int extern_arc = 0;
     if (check_chip_name("t5", 3, mgr->mixer_ctrl) || check_chip_name("t5d", 3, mgr->mixer_ctrl)) {
@@ -844,10 +848,8 @@ int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device
         break;
     case AUDIO_DEVICE_OUT_USB_HEADSET:
     case AUDIO_DEVICE_OUT_USB_DEVICE:
-        if (enable) {
-            adev->usb->mute_flag = true;
-        } else {
-            adev->usb->mute_flag = false;
+        if (adev->usb) {
+            adev->usb->mute_flag = enable;
         }
         break;
     case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP:
