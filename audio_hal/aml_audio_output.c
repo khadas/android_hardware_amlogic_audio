@@ -1223,39 +1223,6 @@ ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
     struct aml_stream_out *aml_out = (struct aml_stream_out *)stream;
     struct aml_audio_device *adev = aml_out->dev;
 
-#ifdef SUPPORT_KARAOKE
-    /* set config to usb mic karaoke */
-    struct kara_manager *kara = &adev->usb_audio.karaoke;
-    if (karaoke_get_on(kara) && !karaoke_get_start(kara)) {
-        karaoke_get_audioCfg_from_data_info(&kara->mixout_config, data_info);
-    }
-    /* compare new audio_data_info with old audioCfg in karaoke */
-    if (karaoke_get_on(kara) && karaoke_get_start(kara)) {
-        if (!karaoke_compare_data_info(&kara->mixout_config, data_info)) {
-            karaoke_close(kara);// close karaoke to restart
-        }
-    }
-    /*do mix usb mic karaoke */
-    karaoke_check_mix_output(kara, (void *)buffer, bytes);
-
-    /* set config to linein mic karaoke */
-    struct kara_manager *linein_kara = &adev->linein_karaoke;
-    if (karaoke_get_on(linein_kara) && !karaoke_get_start(linein_kara)) {
-        karaoke_get_audioCfg_from_data_info(&linein_kara->mixout_config, data_info);
-        /*fix usb mic noise issue when linein mic work after usb*/
-        if (karaoke_get_start(kara))
-            karaoke_close(kara);
-    }
-    /* compare new audio_data_info with old audioCfg in karaoke */
-    if (karaoke_get_on(linein_kara) && karaoke_get_start(linein_kara)) {
-        if (!karaoke_compare_data_info(&linein_kara->mixout_config, data_info)) {
-            karaoke_close(linein_kara);// close karaoke to restart
-        }
-    }
-    /*do mix linein mic karaoke*/
-    karaoke_check_mix_output(linein_kara, (void *)buffer, bytes);
-#endif
-
     /* MS12 write extra pcm data for headphone/bt/usb/arc, here to drop data if don't support multi ch spk */
     if (data_info->target_audio_device_out & AUDIO_DEVICE_OUT_WIRED_HEADPHONE) {
         if (adev->board_config.is_multi_channel_spk) {
@@ -1278,8 +1245,44 @@ ssize_t aml_audio_pcm_output(struct audio_stream_out *stream,
             sink_device_volume_config(adev, &out_data_info);
             alsa_proxy_write(output_buffer, output_buffer_bytes, &out_data_info);
         }
-    } else if (audio_hal_data_processing((struct audio_stream_out *)stream, buffer, bytes, data_info, &output_buffer, &output_buffer_bytes, &out_data_info) == 0) {
-        ret = hw_write(stream, output_buffer, output_buffer_bytes, &out_data_info);
+    } else {
+    /* karaoke process */
+#ifdef SUPPORT_KARAOKE
+        /* set config to usb mic karaoke */
+        struct kara_manager *kara = &adev->usb_audio.karaoke;
+        if (karaoke_get_on(kara) && !karaoke_get_start(kara)) {
+            karaoke_get_audioCfg_from_data_info(&kara->mixout_config, data_info);
+        }
+        /* compare new audio_data_info with old audioCfg in karaoke */
+        if (karaoke_get_on(kara) && karaoke_get_start(kara)) {
+            if (!karaoke_compare_data_info(&kara->mixout_config, data_info)) {
+                karaoke_close(kara);// close karaoke to restart
+            }
+        }
+        /*do mix usb mic karaoke */
+        karaoke_check_mix_output(kara, (void *)buffer, bytes);
+
+        /* set config to linein mic karaoke */
+        struct kara_manager *linein_kara = &adev->linein_karaoke;
+        if (karaoke_get_on(linein_kara) && !karaoke_get_start(linein_kara)) {
+            karaoke_get_audioCfg_from_data_info(&linein_kara->mixout_config, data_info);
+            /*fix usb mic noise issue when linein mic work after usb*/
+            if (karaoke_get_start(kara))
+                karaoke_close(kara);
+        }
+        /* compare new audio_data_info with old audioCfg in karaoke */
+        if (karaoke_get_on(linein_kara) && karaoke_get_start(linein_kara)) {
+            if (!karaoke_compare_data_info(&linein_kara->mixout_config, data_info)) {
+                karaoke_close(linein_kara);// close karaoke to restart
+            }
+        }
+        /*do mix linein mic karaoke*/
+        karaoke_check_mix_output(linein_kara, (void *)buffer, bytes);
+#endif
+
+        if (audio_hal_data_processing((struct audio_stream_out *)stream, buffer, bytes, data_info, &output_buffer, &output_buffer_bytes, &out_data_info) == 0) {
+            ret = hw_write(stream, output_buffer, output_buffer_bytes, &out_data_info);
+        }
     }
 
     return ret;
