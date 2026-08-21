@@ -1722,7 +1722,6 @@ static void set_dtv_audio_datasource(aml_dtv_audio_instance_t *instance)
     aml_dtv_audiopara_t *dtv_audio_info = &instance->dtv_audio_info;
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
     instance->source_release_flag = false;
-    pthread_mutex_lock(&instance->dtv_input_mutex);
     if (is_dtv_multi_demux(aml_dev)) {
         Open_Dmx_Audio(&demux_handle,dtv_audio_info->demux_id, dtv_audio_info->security_mem_level);
         AM_LOGI("demux_handle %p ", demux_handle);
@@ -1757,7 +1756,6 @@ static void set_dtv_audio_datasource(aml_dtv_audio_instance_t *instance)
             Start_Dmx_AD_Audio(demux_handle);
         }
     }
-    pthread_mutex_unlock(&instance->dtv_input_mutex);
 }
 
 static void unset_dtv_audio_datasource(aml_dtv_audio_instance_t *instance)
@@ -1767,7 +1765,6 @@ static void unset_dtv_audio_datasource(aml_dtv_audio_instance_t *instance)
     struct aml_audio_device *aml_dev = aml_adev_get_handle();
     instance->source_release_flag = true;
     Fast_Exit_Dmx_Audio(demux_handle);
-    pthread_mutex_lock(&instance->dtv_input_mutex);
     if (is_dtv_multi_demux(aml_dev)) {
         if (demux_handle) {
             Stop_Dmx_Main_Audio(demux_handle);
@@ -1791,7 +1788,6 @@ static void unset_dtv_audio_datasource(aml_dtv_audio_instance_t *instance)
         }
         uio_deinit_new(&instance->uio_fd);
     }
-    pthread_mutex_unlock(&instance->dtv_input_mutex);
 }
 
 int dtv_hwsync_prepare(aml_dtv_audio_instance_t *instance, int  sync_id)
@@ -1951,9 +1947,9 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
                     goto exit;
                 }
                 dtv_audio_instance->audio_patch_base.patch_id = handle;
-                create_dtv_input_stream_thread(dtv_audio_instance);
                 set_dtv_audio_datasource(dtv_audio_instance);
                 dtv_hwsync_prepare(dtv_audio_instance, dtv_audio_info->media_sync_id);
+                create_dtv_input_stream_thread(dtv_audio_instance);
                 ALOGI("mediasync %p media_sync_id %d",  dtv_audio_instance->hw_sync, dtv_audio_info->media_sync_id);
                 dtv_audio_instance->dtv_audio_state = AUDIO_DTV_PATCH_DECODER_STATE_PREPARED;
                 dtv_audio_instance->update_stable_count = 0;
@@ -2048,9 +2044,9 @@ static void *audio_dtv_cmd_process_threadloop(void *data)
         case AUDIO_DTV_PATCH_DECODER_STATE_RELEASE:
 
             if (cmd == AUDIO_DTV_PATCH_CMD_CLOSE) {
+                release_dtv_input_stream_thread(dtv_audio_instance);
                 unset_dtv_audio_datasource(dtv_audio_instance);
                 dtv_hwsync_cleanup(dtv_audio_instance);
-                release_dtv_input_stream_thread(dtv_audio_instance);
                 handle = dtv_audio_instance->audio_patch_base.patch_id;
                 ret = aml_dev->hw_device.release_audio_patch(&aml_dev->hw_device, handle);
                 if (ret != 0) {
