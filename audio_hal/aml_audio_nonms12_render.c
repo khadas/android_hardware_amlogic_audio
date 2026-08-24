@@ -253,6 +253,10 @@ static void aml_audio_apply_sink_gain(struct aml_audio_device *adev, void *buf, 
 static void aml_audio_stream_volume_process(struct audio_stream_out *stream, void *buf, int sample_size, int channels, int bytes) {
     struct aml_stream_out *aml_out = (struct aml_stream_out *) stream;
     struct aml_audio_device *aml_dev = aml_out->dev;
+    if (buf == NULL || bytes <= 0 || channels <= 0) {
+        AM_LOGE("invalid param, buf %p, bytes %d, channels %d", buf, bytes, channels);
+        return;
+    }
     float volume[channels], last_volume[channels];
     volume[0]   = aml_out->volume_l;
     volume[1]   = aml_out->volume_r;
@@ -557,7 +561,9 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
     struct aml_native_postprocess *VX_postprocess = &adev->native_postprocess;
     struct aml_mixer_handle *mixer_handle = &(adev->alsa_mixer);
     audio_type_parse_t *audio_type_status = NULL;
-    bool dts_mpegh_continuous = (eDolbyMS12Lib == adev->dolby_lib_type_last) && (is_dts_format(aml_out->hal_internal_format) || is_mpegh_format(aml_out->hal_internal_format)) ;
+    bool dts_mpegh_continuous = (eDolbyMS12Lib == adev->dolby_lib_type_last) &&
+        (is_dts_format(aml_out->hal_format) || is_mpegh_format(aml_out->hal_format)) &&
+        !(aml_out->hal_format == AUDIO_FORMAT_IEC61937 && !aml_out->is_tv_src_stream);
     int return_bytes = bytes;
     int out_frames = 0;
     void *input_buffer = (void *)buffer;
@@ -766,7 +772,8 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
                     }
                 }
                 if (dts_mpegh_continuous) {
-                    aml_audio_stream_volume_process(stream, spdif_pcm_data->buf, audio_bytes_per_sample(output_format), spdif_pcm_data->data_ch, spdif_pcm_data->data_len);
+                    if (spdif_pcm_data->data_len > 0)
+                        aml_audio_stream_volume_process(stream, spdif_pcm_data->buf, audio_bytes_per_sample(output_format), spdif_pcm_data->data_ch, spdif_pcm_data->data_len);
                     if (dec_multich_pcm_data->data_len > 0) {
                         aml_audio_stream_volume_process(stream, dec_multich_pcm_data->buf, audio_bytes_per_sample(dec_multich_pcm_data->data_format), dec_multich_pcm_data->data_ch, dec_multich_pcm_data->data_len);
                         if (!is_TABLET(adev)) {
