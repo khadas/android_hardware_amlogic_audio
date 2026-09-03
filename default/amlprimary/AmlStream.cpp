@@ -552,6 +552,16 @@ ndk::ScopedAStatus AmlStream::addEffect(const std::shared_ptr<::aidl::android::h
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
 
+    if (!mHWStreamOut) {
+        LOG(ERROR) << __func__ << ": Warning! mHWStreamOut is NULL, return!";
+        return ndk::ScopedAStatus::ok();
+    }
+
+    if (!mHWStreamOut->set_callback) {
+        LOG(WARNING) << __func__ << ": Warning! stream.set_callback is NULL, return!";
+        return ndk::ScopedAStatus::ok();
+    }
+
     AmlEffectKey key = effect->asBinder();
     if (mEffectClientsMap.count(key) > 0) {
         LOG(ERROR) << __func__ << ": Warning! Effect already added, remaining effects:" << mEffectClientsMap.size();
