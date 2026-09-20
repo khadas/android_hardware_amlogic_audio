@@ -374,7 +374,8 @@ ndk::ScopedAStatus AmlModule::openInputStream(const OpenInputStreamArguments& in
     halConfig.channel_mask = AmlAidlConversion::get_audio_channel_mask_t(portConfigIt->channelMask.value(),true);
     halConfig.format = AmlAidlConversion::get_audio_format_t(portConfigIt->format.value());
     halConfig.frame_count = in_args.bufferSizeFrames;
-    audio_source_t halSource = AmlAidlConversion::get_audio_source_t(in_args.sinkMetadata.tracks[0].source);
+    audio_source_t halSource = in_args.sinkMetadata.tracks.empty() ? AUDIO_SOURCE_DEFAULT :
+                               AmlAidlConversion::get_audio_source_t(in_args.sinkMetadata.tracks[0].source);
 
     audio_stream_in_t* HWStreamIn;
     ::android::status_t halstatus = mHWDevice->open_input_stream(mHWDevice, ioHandle, halDevice, &halConfig,  &HWStreamIn, halflags,halDeviceAddress,halSource);
@@ -726,7 +727,7 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
             Module::resetAudioPatch(_aidl_return->id);
             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
         }
-        if (isUpdatePatch && sources[0]->ext.getTag() == AudioPortExt::device) {
+        if (isUpdatePatch && !sources.empty() && sources[0]->ext.getTag() == AudioPortExt::device) {
             std::set<int32_t> newsourcePortConfigIds(_aidl_return->sourcePortConfigIds.begin(), _aidl_return->sourcePortConfigIds.end());
             std::set<int32_t> newsinkPortConfigIds(_aidl_return->sinkPortConfigIds.begin(), _aidl_return->sinkPortConfigIds.end());
             if (oldsourcePortConfigIds == newsourcePortConfigIds && oldsinkPortConfigIds == newsinkPortConfigIds) {
@@ -758,7 +759,7 @@ ndk::ScopedAStatus AmlModule::setAudioPatch(const AudioPatch& in_requested, Audi
             mHalBypassPatchIds.insert(_aidl_return->id);
         }
 
-        if (sources[0]->ext.getTag() == AudioPortExt::device && sinks[0]->ext.getTag() == AudioPortExt::device && sources[0]->gain.has_value()) {
+        if (!sources.empty() && !sinks.empty() && sources[0]->ext.getTag() == AudioPortExt::device && sinks[0]->ext.getTag() == AudioPortExt::device && sources[0]->gain.has_value()) {
             halstatus = mHWDevice->set_audio_port_config(mHWDevice, &halSources[0]);
             if (halstatus != 0 ) {
                 LOG(DEBUG) << __func__ <<  ": mHWDevice set_audio_port_config fail:" << halstatus;
@@ -809,8 +810,12 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
             for (const auto& profile : port.profiles) {
                 if (aml_suggested.format == profile.format) {
                     config->format = profile.format;
-                    config->channelMask = *profile.channelMasks.begin();
-                    config->sampleRate = Int{.value = *profile.sampleRates.begin()};
+                    if (!profile.channelMasks.empty()) {
+                        config->channelMask = *profile.channelMasks.begin();
+                    }
+                    if (!profile.sampleRates.empty()) {
+                        config->sampleRate = Int{.value = *profile.sampleRates.begin()};
+                    }
                     config->flags = port.flags;
                     config->ext = port.ext;
                     LOG(DEBUG) << __func__ << "use profile" << " profile:" << profile.toString();
@@ -821,7 +826,8 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
         return generateDefaultPortConfig(port, config);
     };
 
-    const bool isInput = in_requested.flags->getTag() == AudioIoFlags::Tag::input;
+    const bool isInput = in_requested.flags.has_value() &&
+                         in_requested.flags->getTag() == AudioIoFlags::Tag::input;
     if (in_requested.format.has_value() && in_requested.channelMask.has_value()
         && in_requested.sampleRate.has_value() && in_requested.ext.getTag() == AudioPortExt::Tag::mix && isInput) {
         if (in_requested.portId == 0) {
@@ -908,8 +914,12 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
             for (const auto& profile : portIt->profiles) {
                 if (isDynamicProfile(profile)) continue;
                 aml_suggested.format = profile.format;
-                aml_suggested.channelMask = *profile.channelMasks.begin();
-                aml_suggested.sampleRate = Int{.value = *profile.sampleRates.begin()};
+                if (!profile.channelMasks.empty()) {
+                    aml_suggested.channelMask = *profile.channelMasks.begin();
+                }
+                if (!profile.sampleRates.empty()) {
+                    aml_suggested.sampleRate = Int{.value = *profile.sampleRates.begin()};
+                }
                 break;
             }
             LOG(DEBUG) << __func__ << " use aml_suggested:" << aml_suggested.toString();
@@ -948,14 +958,17 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
         }
 
         AudioProfile portProfile;
-        const auto& format = in_requested.format.value();
-        if (in_requested.format.has_value() && existing->format != in_requested.format && findAudioProfile(*portIt, format, &portProfile)) {
+        if (in_requested.format.has_value() && existing->format != in_requested.format && findAudioProfile(*portIt, in_requested.format.value(), &portProfile)) {
             if (mRetryportIds.find(in_requested.portId) == mRetryportIds.end()) {
                 mRetryportIds.insert(in_requested.portId);
                 *out_suggested = *existing;
                 out_suggested->format = portProfile.format;
-                out_suggested->channelMask = *portProfile.channelMasks.begin();
-                out_suggested->sampleRate = Int{.value = *portProfile.sampleRates.begin()};
+                if (!portProfile.channelMasks.empty()) {
+                    out_suggested->channelMask = *portProfile.channelMasks.begin();
+                }
+                if (!portProfile.sampleRates.empty()) {
+                    out_suggested->sampleRate = Int{.value = *portProfile.sampleRates.begin()};
+                }
                 LOG(DEBUG) << __func__ << " return out_suggested :" << out_suggested->toString();
                 return ndk::ScopedAStatus::ok();
             } else {
@@ -967,8 +980,8 @@ ndk::ScopedAStatus AmlModule::setAudioPortConfig(const AudioPortConfig& in_reque
     auto result = Module::setAudioPortConfigImpl(aml_suggested, fillConfig, out_suggested, _aidl_return);
 
     if (result.isOk() && in_requested.gain.has_value() &&  in_requested.ext.getTag() == AudioPortExt::Tag::device) {
-        struct audio_port_config halPortConfig;
-        ::android::status_t status = AmlAidlConversion::get_audio_port_config(in_requested,&halPortConfig);
+        struct audio_port_config halPortConfig = {};
+        ::android::status_t status = AmlAidlConversion::get_audio_port_config(*out_suggested, &halPortConfig);
         if (status == ::android::OK) {
             ::android::status_t halstatus = mHWDevice->set_audio_port_config(mHWDevice, &halPortConfig);
             if (halstatus != 0 ) {
@@ -1094,7 +1107,6 @@ ndk::ScopedAStatus AmlModule::populateConnectedDevicePort(AudioPort* audioPort, 
                << ", audioPort id:" << audioPort->id
                << ", name:" << audioPort->name
                << ", descriptors count:" << audioPort->extraAudioDescriptors.size();
-    const AudioDeviceType deviceType = audioPort->ext.get<AudioPortExt::Tag::device>().device.type.type;
     if (audioPort->ext.getTag() != AudioPortExt::device) {
         LOG(ERROR) << ": not a device port or out_device, id: " << audioPort->id << ", name: " << audioPort->name;
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
@@ -1315,7 +1327,8 @@ ndk::ScopedAStatus AmlModule::createMmapBuffer(
 ndk::ScopedAStatus AmlModule::createMmapBuffer(
         const AudioPortConfig& portConfig, int32_t bufferSizeFrames, int32_t frameSizeBytes,
         MmapBufferDescriptor* mmap) {
-    if (portConfig.flags.value().getTag() == ::aidl::android::media::audio::common::AudioIoFlags::input) {
+    if (portConfig.flags.has_value() &&
+        portConfig.flags.value().getTag() == ::aidl::android::media::audio::common::AudioIoFlags::input) {
         LOG(DEBUG) << __func__ << " Stream is input return ok";
         return ndk::ScopedAStatus::ok();
     }

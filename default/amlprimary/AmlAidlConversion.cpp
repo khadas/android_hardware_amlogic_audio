@@ -10,6 +10,7 @@ using aidl::android::media::audio::common::AudioOffloadInfo;
 using aidl::android::media::audio::common::AudioIoFlags;
 using aidl::android::media::audio::common::AudioPortConfig;
 using aidl::android::media::audio::common::AudioPortExt;
+using aidl::android::media::audio::common::AudioDeviceType;
 using aidl::android::media::audio::common::AudioMode;
 using aidl::android::media::audio::common::AudioPortConfig;
 
@@ -89,11 +90,18 @@ audio_mode_t AmlAidlConversion::get_audio_mode_t(AudioMode in_mode){
 
 ::android::status_t AmlAidlConversion::get_audio_port_config(const ::aidl::android::media::audio::common::AudioPortConfig& aidlconfig, audio_port_config* legacy){
     bool isinput = false;
-    if (aidlconfig.flags->getTag()!= AudioIoFlags::Tag::output) {
-        isinput = true;
+    if (aidlconfig.flags.has_value()) {
+        if (aidlconfig.flags->getTag() == AudioIoFlags::Tag::input) {
+            isinput = true;
+        }
+    } else if (aidlconfig.ext.getTag() == AudioPortExt::Tag::device) {
+        const auto devType = aidlconfig.ext.get<AudioPortExt::Tag::device>().device.type.type;
+        if (devType >= AudioDeviceType::IN_DEFAULT && devType < AudioDeviceType::OUT_DEFAULT) {
+            isinput = true;
+        }
     }
-    int32_t portId;
-    return aidl2legacy_AudioPortConfig_audio_port_config(aidlconfig,isinput, legacy,&portId);
+    int32_t portId = 0;
+    return aidl2legacy_AudioPortConfig_audio_port_config(aidlconfig, isinput, legacy, &portId);
 }
 
 ::android::status_t AmlAidlConversion::get_audio_port_v7(const ::aidl::android::media::audio::common::AudioPort& aidlport, audio_port_v7 &legacy){

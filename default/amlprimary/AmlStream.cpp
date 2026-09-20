@@ -747,9 +747,12 @@ void AmlStreamOut::latencyModeCallback(audio_latency_mode_t* modes, size_t num_m
         ALOGW("%s invalid number of modes returned: %zu", __func__, num_modes);
         return;
     }
-     std::vector<AudioLatencyMode> aidlModes(num_modes);
+     std::vector<AudioLatencyMode> aidlModes;
+    aidlModes.reserve(num_modes);
     for (size_t i = 0; i < num_modes; ++i) {
-        aidlModes[i] = ::aidl::android::legacy2aidl_audio_latency_mode_t_AudioLatencyMode(modes[i]).value();
+        if (auto conv = ::aidl::android::legacy2aidl_audio_latency_mode_t_AudioLatencyMode(modes[i]); conv.ok()) {
+            aidlModes.push_back(conv.value());
+        }
     }
     mOutEventCallback->onRecommendedLatencyModeChanged(aidlModes);
 }
@@ -834,7 +837,12 @@ ndk::ScopedAStatus AmlStreamOut::setPlaybackRateParameters(const AudioPlaybackRa
         LOG(ERROR) << __func__ << ": Invalid fallbackMode: " << in_playbackRate.toString();
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
-    audio_playback_rate_t rate = aidl2legacy_AudioPlaybackRate_audio_playback_rate_t(in_playbackRate).value();
+    auto convRate = aidl2legacy_AudioPlaybackRate_audio_playback_rate_t(in_playbackRate);
+    if (!convRate.ok()) {
+        LOG(ERROR) << __func__ << ": Invalid playbackRate: " << in_playbackRate.toString();
+        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    audio_playback_rate_t rate = convRate.value();
     if (mHWStreamOut->set_playback_rate_parameters != nullptr) {
         ::android::status_t halstatus = mHWStreamOut->set_playback_rate_parameters(mHWStreamOut, &rate);
         return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->set_playback_rate_parameters",halstatus, {ENOSYS});
@@ -866,7 +874,11 @@ ndk::ScopedAStatus AmlStreamOut::getDualMonoMode(AudioDualMonoMode* _aidl_return
     if (mHWStreamOut->get_dual_mono_mode != nullptr) {
         audio_dual_mono_mode_t legacymode = AUDIO_DUAL_MONO_MODE_OFF;
         ::android::status_t halstatus = mHWStreamOut->get_dual_mono_mode (mHWStreamOut, &legacymode);
-        *_aidl_return = legacy2aidl_audio_dual_mono_mode_t_AudioDualMonoMode(legacymode).value();
+        if (halstatus == ::android::OK) {
+            if (auto conv = legacy2aidl_audio_dual_mono_mode_t_AudioDualMonoMode(legacymode); conv.ok()) {
+                *_aidl_return = conv.value();
+            }
+        }
         return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->get_dual_mono_mode ",halstatus, {ENOSYS});
     } else {
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
@@ -876,7 +888,12 @@ ndk::ScopedAStatus AmlStreamOut::getDualMonoMode(AudioDualMonoMode* _aidl_return
 ndk::ScopedAStatus AmlStreamOut::setDualMonoMode(AudioDualMonoMode in_mode) {
     LOG(DEBUG) << __func__ << ": dual mono mode " << toString(in_mode);
     if (mHWStreamOut->set_dual_mono_mode != nullptr) {
-        audio_dual_mono_mode_t legacymode = aidl2legacy_AudioDualMonoMode_audio_dual_mono_mode_t(in_mode).value();
+        auto convMode = aidl2legacy_AudioDualMonoMode_audio_dual_mono_mode_t(in_mode);
+        if (!convMode.ok()) {
+            LOG(ERROR) << __func__ << ": Invalid dual mono mode: " << toString(in_mode);
+            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+        audio_dual_mono_mode_t legacymode = convMode.value();
         ::android::status_t halstatus = mHWStreamOut->set_dual_mono_mode(mHWStreamOut, legacymode);
         return AmlAidlConversion::analyzeScopedAStatus("mHWStreamOut","mHWStreamOut->set_dual_mono_mode",halstatus, {ENOSYS});
     } else {
