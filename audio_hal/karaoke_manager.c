@@ -190,6 +190,24 @@ static ssize_t mic_data_input(struct kara_manager *kara, size_t frames)
         AM_LOGE("kara->buf is null");
         return -1;
     }
+
+    /* pcm_stop to drop data when overrun */
+    struct snd_pcm_status status;
+    struct pcm *pcm_real = NULL;
+    if (KARA_INPUT_TYPE_USB_MIC == kara->kara_input_type) {
+        pcm_real = in->proxy.pcm;
+    } else if (KARA_INPUT_TYPE_LINEIN_MIC == kara->kara_input_type) {
+        pcm_real = in->pcm_handle;
+    }
+    if (pcm_real) {
+        pcm_ioctl(pcm_real, SNDRV_PCM_IOCTL_STATUS, &status);
+    }
+    if (status.avail >= pcm_get_buffer_size(pcm_real)) {
+        AM_LOGI("Overrun happen, reset alsa device buffer_size %d", pcm_get_buffer_size(pcm_real));
+        if (pcm_real)
+            pcm_stop(pcm_real);
+    }
+
     /* Read mic data via different way */
     switch (kara->kara_input_type) {
         case KARA_INPUT_TYPE_USB_MIC:

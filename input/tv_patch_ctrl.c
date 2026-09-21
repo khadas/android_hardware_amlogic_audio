@@ -1124,11 +1124,10 @@ size_t gamemode_data_read(struct aml_audio_device *adev, struct low_latency_para
 {
     size_t read_bytes = 0;
     int frame_size = 0;
-    audio_format_t OutFormat = get_primary_out_format(adev);
 
-    if (OutFormat == AUDIO_FORMAT_PCM_16_BIT)
-        frame_size = 4;
-    else if (OutFormat == AUDIO_FORMAT_PCM_32_BIT)
+    if (game_mode_param->stream_ch > 2)
+        frame_size = 32;
+    else
         frame_size = 8;
 
     if ((game_mode_param->s32PostMixPortId >= 0) && is_tv_game_mode(adev)) {
@@ -1199,21 +1198,19 @@ size_t gamemode_data_read(struct aml_audio_device *adev, struct low_latency_para
 int gamemode_multi_ch_pcm_process(struct aml_audio_device *adev, struct low_latency_param *game_mode_param,
                                                  void* buffer, int bytes)
 {
-    int norminal_channel_cnt = 0;
     int frames = 0, frame_size = 0, ret = 0;
     size_t read_bytes = 0;
-    audio_format_t OutFormat = get_primary_out_format(adev);
 
 
     if (!adev || !buffer || !game_mode_param)
         return 0;
 
     int channel_count = game_mode_param->multi_ch_param.stream_ch_cnt;
-    ALOGI("%s() channel_count %d mask %x", __func__, channel_count);
     if (!channel_count)
         return 0;
 
-    int chan_samp_sz = audio_bytes_per_sample(OutFormat);
+    /* It is 32bit pcm stream. So the sample size should be 4 bytes. */
+    int chan_samp_sz = 4;
     frame_size = chan_samp_sz * channel_count;
     if (bytes % frame_size != 0) {
         AM_LOGE("%s(), read size(%d) isn't frames aligned", __func__, bytes);
@@ -1228,10 +1225,7 @@ int gamemode_multi_ch_pcm_process(struct aml_audio_device *adev, struct low_late
     if (get_debug_value(AML_DUMP_AUDIOHAL_TV)) {
         aml_dump_audio_bitstreams("/data/vendor/audiohal/tv_read_game_mode.raw", game_mode_param->input_buffer, read_bytes);
     }
-    if (game_mode_param->multi_ch_param.format == PCM_FORMAT_S16_LE) {
-        adjust_channels(game_mode_param->input_buffer, norminal_channel_cnt,
-            buffer, channel_count, 2, read_bytes);
-    } else if (game_mode_param->multi_ch_param.format == PCM_FORMAT_S32_LE) {
+    if (game_mode_param->multi_ch_param.format == PCM_FORMAT_S32_LE) {
         /*extract valid slot data to in_buf, from 4lane/8ch original input_tmp_buffer data. */
         audio_channel_mask_t dst_chmask = audio_channel_mask_get_bits(game_mode_param->multi_ch_param.ch_mask);
         audio_channel_mask_t src_chmask = 0xff;//4 lane/8 slots of tdm in device for above pcm  read interface.
@@ -1287,6 +1281,15 @@ int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* bu
 
 
     pthread_mutex_lock(&game_mode_param->game_mode_mutex);
+    if (game_mode_param->pcm) {
+        struct snd_pcm_status status;
+        pcm_ioctl(game_mode_param->pcm, SNDRV_PCM_IOCTL_STATUS, &status);
+        if (status.avail >= pcm_get_buffer_size(game_mode_param->pcm)) {
+            ALOGI("%s Overrun happen, reset alsa device buffer_size %d", __FUNCTION__, pcm_get_buffer_size(game_mode_param->pcm));
+            if (game_mode_param->pcm)
+                pcm_stop(game_mode_param->pcm);
+        }
+    }
     stable = gamemode_signal_status_check(adev, game_mode_param);
     if (!stable) {
         memset((void*)buffer, 0, bytes);
@@ -1326,6 +1329,7 @@ int game_mode_data_read_callback(void *callback_data, bool drop_enable, void* bu
 void gamemode_multi_ch_pcm_param_init(struct aml_stream_in *stream_in, struct aml_audio_patch *patch, struct audioCfg *audio_cfg)
 {
     int channel_cnt = 0, frame_size = 0, buffer_size = 0;
+    struct aml_audio_device *adev = stream_in->dev;
 
     patch->game_mode_param.multi_ch_param.stream_ch_cnt = audio_channel_count_from_out_mask(audio_cfg->channelMask);
     patch->game_mode_param.multi_ch_param.format = stream_in->config.format;
@@ -1333,7 +1337,10 @@ void gamemode_multi_ch_pcm_param_init(struct aml_stream_in *stream_in, struct am
     if (!patch->game_mode_param.input_buffer) {
         channel_cnt = audio_parse_get_audio_in_channel_count(patch->audio_parse_para);
         frame_size = audio_bytes_per_frame(channel_cnt, stream_in->hal_format);
-        buffer_size = frame_size * LOW_LATENCY_CAPTURE_PERIOD_SIZE;
+        if (eDolbyMS12Lib == adev->dolby_lib_type)
+            buffer_size = frame_size * LOW_LATENCY_CAPTURE_PERIOD_SIZE;
+        else if (eDolbyDcvLib == adev->dolby_lib_type)
+            buffer_size = frame_size * MIXER_FRAME_COUNT;
         patch->game_mode_param.input_buffer = aml_audio_realloc(patch->game_mode_param.input_buffer, buffer_size);
         if (!patch->game_mode_param.input_buffer) {
             AM_LOGE("aml_audio_realloc is fail");
