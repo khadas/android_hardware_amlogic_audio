@@ -561,8 +561,9 @@ int aml_audio_nonms12_render(struct audio_stream_out *stream, void *abuffer)
     struct aml_native_postprocess *VX_postprocess = &adev->native_postprocess;
     struct aml_mixer_handle *mixer_handle = &(adev->alsa_mixer);
     audio_type_parse_t *audio_type_status = NULL;
+    /* HDMIIN/ARCIN/SPDIFIN wrap DTS/MPEG-H as IEC61937 in hal_format; use internal format to detect codec. */
     bool dts_mpegh_continuous = (eDolbyMS12Lib == adev->dolby_lib_type_last) &&
-        (is_dts_format(aml_out->hal_format) || is_mpegh_format(aml_out->hal_format)) &&
+        (is_dts_format(aml_out->hal_internal_format) || is_mpegh_format(aml_out->hal_internal_format)) &&
         !(aml_out->hal_format == AUDIO_FORMAT_IEC61937 && !aml_out->is_tv_src_stream);
     int return_bytes = bytes;
     int out_frames = 0;
