@@ -46,13 +46,15 @@ enum OUT_PORT {
     OUTPORT_A2DP                = 7,
     OUTPORT_BT_SCO              = 8,
     OUTPORT_BT_SCO_HEADSET      = 9,
-    OUTPORT_USB_HEADSET         = 10,
-    OUTPORT_FM                  = 11,
-    OUTPORT_ANLG_DOCK_HEADSET   = 12,
-    OUTPORT_BUS                 = 13,
+    OUTPORT_BT_LE_UNICAST       = 10,
+    OUTPORT_BT_LE_BROADCAST     = 11,
+    OUTPORT_USB_HEADSET         = 12,
+    OUTPORT_FM                  = 13,
+    OUTPORT_ANLG_DOCK_HEADSET   = 14,
+    OUTPORT_BUS                 = 15,
     /*if the audio_hal_primary unsupport the output devices, we need to route to OUTPUT_NULL*/
-    OUTPORT_NULL                = 14,
-    OUTPORT_MAX                 = 15,
+    OUTPORT_NULL                = 16,
+    OUTPORT_MAX                 = 17,
 };
 
 enum IN_PORT {

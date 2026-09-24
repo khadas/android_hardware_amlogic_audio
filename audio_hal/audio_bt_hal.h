@@ -40,8 +40,7 @@ int32_t aml_bluetooth_audio_set_parameters(audio_devices_t device, const char *k
 
 int32_t aml_bluetooth_audio_dump(int fd);
 
-int32_t aml_bluetooth_audio_set_mute(bool isMute);
-bool aml_bluetooth_audio_get_mute(void);
+int32_t aml_bluetooth_audio_set_mute(audio_devices_t device, bool isMute);
 
 #ifdef __cplusplus
 }

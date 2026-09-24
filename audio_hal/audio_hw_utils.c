@@ -2569,6 +2569,13 @@ int android_dev_convert_to_hal_dev(audio_devices_t android_dev, int *hal_dev_por
     case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER:
         *hal_dev_port = OUTPORT_A2DP;
         break;
+    case AUDIO_DEVICE_OUT_BLE_HEADSET:
+    case AUDIO_DEVICE_OUT_BLE_SPEAKER:
+        *hal_dev_port = OUTPORT_BT_LE_UNICAST;
+        break;
+    case AUDIO_DEVICE_OUT_BLE_BROADCAST:
+        *hal_dev_port = OUTPORT_BT_LE_BROADCAST;
+        break;
     case AUDIO_DEVICE_OUT_ANLG_DOCK_HEADSET:
         *hal_dev_port = OUTPORT_ANLG_DOCK_HEADSET;
         break;
@@ -2853,6 +2860,8 @@ const char* outputPort2Str(enum OUT_PORT type)
     ENUM_TYPE_TO_STR(OUTPORT_A2DP)
     ENUM_TYPE_TO_STR(OUTPORT_BT_SCO)
     ENUM_TYPE_TO_STR(OUTPORT_BT_SCO_HEADSET)
+    ENUM_TYPE_TO_STR(OUTPORT_BT_LE_UNICAST)
+    ENUM_TYPE_TO_STR(OUTPORT_BT_LE_BROADCAST)
     ENUM_TYPE_TO_STR(OUTPORT_USB_HEADSET)
     ENUM_TYPE_TO_STR(OUTPORT_FM)
     ENUM_TYPE_TO_STR(OUTPORT_ANLG_DOCK_HEADSET)

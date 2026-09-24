@@ -855,14 +855,12 @@ int set_output_device_mute(struct aml_audio_device *adev, audio_devices_t device
     case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP:
     case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES:
     case AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER:
+    case AUDIO_DEVICE_OUT_BLUETOOTH_SCO:
+    case AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET:
     case AUDIO_DEVICE_OUT_BLE_HEADSET:
     case AUDIO_DEVICE_OUT_BLE_SPEAKER:
     case AUDIO_DEVICE_OUT_BLE_BROADCAST:
-        if (enable) {
-            aml_bluetooth_audio_set_mute(true);
-        } else {
-            aml_bluetooth_audio_set_mute(false);
-        }
+        aml_bluetooth_audio_set_mute(device, enable);
         break;
     default:
         ret = -EINVAL;

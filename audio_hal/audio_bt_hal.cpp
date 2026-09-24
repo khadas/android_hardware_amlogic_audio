@@ -85,13 +85,14 @@ class AmlBluetoothAudioHal : public BluetoothAudioPortAidl {
 public:
     AmlBluetoothAudioHal(struct aml_audio_device *dev, audio_devices_t device);
     ~AmlBluetoothAudioHal();
-    int open();
-    int close();
+    int32_t open();
+    int32_t close();
+    int32_t setMute(bool isMute);
     ssize_t write(struct audio_config_base *config, const void* buffer, size_t bytes);
     ssize_t read(struct audio_config_base *config, void* buffer, size_t bytes);
     uint32_t getLatency();
-    int setParameters (const char *kvpairs);
-    int dump(int fd);
+    int32_t setParameters (const char *kvpairs);
+    int32_t dump(int fd);
 
 private:
     int32_t standby();
@@ -135,6 +136,7 @@ private:
     bool mTestStopIsBeepData;
     thread mCheckMicThread;
     bool mExitCheckMicThread;
+    bool mIsMute = false;
 };
 
 AmlBluetoothAudioHal::AmlBluetoothAudioHal(
@@ -401,6 +403,12 @@ int32_t AmlBluetoothAudioHal::close() {
     return 0;
 }
 
+int32_t AmlBluetoothAudioHal::setMute(bool isMute) {
+    AM_LOGI("%s mIsMute:%d", btDev2Str(mDevice), mIsMute);
+    mIsMute = isMute;
+    return 0;
+}
+
 int32_t AmlBluetoothAudioHal::resume() {
     AM_LOGI("%s start resume... cur status:%s", btDev2Str(mDevice), streamState2String(mBtState));
     waitStatus(__func__);
@@ -630,6 +638,9 @@ ssize_t AmlBluetoothAudioHal::write_l(audio_config_base_t *config, const void* b
 
     // For debug data.
     aml_audio_read_audio_data_by_file(BT_TEST_AUDIO_FILE_PATH, BT_TEST_AUDIO_FILE_PROP, (char *)buffer, bytes, &testFilePosition);
+    if (mIsMute) {
+        memset((void *)buffer, 0, bytes);
+    }
 
     ssize_t resampleBytes = resampleProcess(config, buffer, inFrames, &wrBuff);
     if (resampleBytes < 0) {
@@ -772,7 +783,7 @@ static std::unordered_map<std::string, std::string> ParseAudioParams(const std::
     return paramsMap;
 }
 
-int AmlBluetoothAudioHal::setParameters(const char *kvpairs) {
+int32_t AmlBluetoothAudioHal::setParameters(const char *kvpairs) {
     std::unordered_map<std::string, std::string> params = ParseAudioParams(kvpairs);
     if (params.empty())
         return 0;
@@ -794,13 +805,14 @@ int AmlBluetoothAudioHal::setParameters(const char *kvpairs) {
     return 0;
 }
 
-int AmlBluetoothAudioHal::dump(int fd) {
+int32_t AmlBluetoothAudioHal::dump(int fd) {
     dprintf(fd, "------------ [AM_HAL][bt_device: %s] --------------------------\n", btDev2Str(mDevice));
     dprintf(fd, "-[AML_HAL]      out_rate      : %10d     | out_ch    :%10d\n", mBtCapabilityCfg.sample_rate,
         audio_channel_count_from_out_mask(mBtCapabilityCfg.channel_mask));
     dprintf(fd, "-[AML_HAL]      outFormat     : %10s     | curState :%10s\n",
         audioFormat2Str(mBtCapabilityCfg.format), streamState2String(GetState()));
     dprintf(fd, "-[AML_HAL]      mLatencyNs    : %" PRIu64" ms\n", mLatencyNs / NSEC_PER_MSEC);
+    dprintf(fd, "-[AML_HAL]      mIsMute       : %10d\n", mIsMute);
     if (mpResample) {
         audio_resample_config_t *config = &mpResample->resample_config;
         dprintf(fd, "-[AML_HAL] mpResample in_sr     : %10d     | out_sr    :%10d\n", config->input_sr, config->output_sr);
@@ -811,7 +823,7 @@ int AmlBluetoothAudioHal::dump(int fd) {
 
 class AmlBluetoothAudioHalManager {
 public:
-    AmlBluetoothAudioHalManager(struct aml_audio_device *dev) : adev(dev), mMuteEnable(false) {
+    AmlBluetoothAudioHalManager(struct aml_audio_device *dev) : adev(dev) {
         mBtDeviceMutexs = {
             {AUDIO_DEVICE_OUT_BLUETOOTH_A2DP, std::make_shared<std::mutex>()},
             {AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES, std::make_shared<std::mutex>()},
@@ -853,6 +865,20 @@ public:
         return ret;
     }
 
+    int32_t setMute(audio_devices_t device, bool isMute) {
+        auto deviceIt = mBtDeviceMutexs.find(device);
+        if (deviceIt == mBtDeviceMutexs.end()) {
+            AM_LOGE("%s is not supported device", audioDevType2Str(device));
+            return -1;
+        }
+        lock_guard<mutex> lock(*mBtDeviceMutexs[device]);
+        auto it = mDevices.find(device);
+        if (it == mDevices.end()) {
+            return 0;
+        }
+        return it->second->setMute(isMute);
+    }
+
     ssize_t write(audio_devices_t device, struct audio_config_base *config, void* buffer, size_t bytes) {
         lock_guard<mutex> lock(*mBtDeviceMutexs[device]);
         auto it = mDevices.find(device);
@@ -861,9 +887,6 @@ public:
                 AM_LOGD("%s disconnected", audioDevType2Str(device));
             }
             return 0;
-        }
-        if (mMuteEnable) {
-            memset(buffer, 0, bytes);
         }
         return it->second->write(config, buffer, bytes);
     }
@@ -901,18 +924,8 @@ public:
         return it->second->setParameters(kvpairs);
     }
 
-    int setMute(bool isMute) {
-        mMuteEnable = isMute;
-        return 0;
-    }
-
-    bool getMute(void) {
-        return mMuteEnable;
-    }
-
     int dump(int fd) {
         dprintf(fd, "------------ [AM_HAL][bt devices dump] --------------------------------\n");
-        dprintf(fd, "-[AML_HAL] is_mute_enable: %10d\n", getMute());
         for (auto& pair : mBtDeviceMutexs) {
             audio_devices_t device = pair.first;
             lock_guard<mutex> lock(*(pair.second));
@@ -929,7 +942,6 @@ private:
     map<audio_devices_t, shared_ptr<AmlBluetoothAudioHal>> mDevices;
     map<audio_devices_t, shared_ptr<mutex>> mBtDeviceMutexs;
     struct aml_audio_device *adev;
-    bool mMuteEnable;
 };
 
 static mutex g_btManagerMutex;
@@ -962,6 +974,11 @@ int32_t aml_bluetooth_audio_close(audio_devices_t device) {
     return g_pAmlBluetoothAudioHalManager->close(device);
 }
 
+int32_t aml_bluetooth_audio_set_mute(audio_devices_t device, bool isMute) {
+    R_CHECK_POINTER_LEGAL(-1, g_pAmlBluetoothAudioHalManager,);
+    return g_pAmlBluetoothAudioHalManager->setMute(device, isMute);
+}
+
 ssize_t aml_bluetooth_audio_write(audio_devices_t device, struct audio_config_base *config, void* buffer, size_t bytes) {
     R_CHECK_POINTER_LEGAL(-1, g_pAmlBluetoothAudioHalManager,);
     return g_pAmlBluetoothAudioHalManager->write(device, config, buffer, bytes);
@@ -983,14 +1000,7 @@ int32_t aml_bluetooth_audio_set_parameters (audio_devices_t device, const char *
 }
 
 int32_t aml_bluetooth_audio_dump(int fd) {
+    R_CHECK_POINTER_LEGAL(-1, g_pAmlBluetoothAudioHalManager,);
     return g_pAmlBluetoothAudioHalManager->dump(fd);
-}
-
-int32_t aml_bluetooth_audio_set_mute(bool isMute) {
-    return g_pAmlBluetoothAudioHalManager->setMute(isMute);
-}
-
-bool aml_bluetooth_audio_get_mute(void) {
-    return g_pAmlBluetoothAudioHalManager->getMute();
 }
 
