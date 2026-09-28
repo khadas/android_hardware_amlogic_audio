@@ -108,6 +108,8 @@ private:
         const void *buffer, size_t inFrames, const void **outputBuffer);
     ssize_t write_l(audio_config_base_t *config, const void* buffer, size_t bytes);
 
+    void checkAudioMute(const struct audio_config *config, const void *buffer, size_t bytes);
+
     bool checkNonSilentFrame(const void *buffer, size_t bytes, int threshold, int* maxParam = nullptr, int* firstFrameIdx = nullptr);
     void checkMicBeepDataThread();
 
@@ -129,6 +131,7 @@ private:
     mutex   mMonitorThreadLock;
     condition_variable  mMonitorThreadCond;
     bool mIsOpended;
+    bool mIsMute = false;
 
     // Latency check for bt sink device
     uint64_t mTestStartTimeUs;  // beep start time
@@ -136,7 +139,9 @@ private:
     bool mTestStopIsBeepData;
     thread mCheckMicThread;
     bool mExitCheckMicThread;
-    bool mIsMute = false;
+    // For bt audio data silent check debug
+    uint64_t mSilentFrames = 0;
+    bool mFirstSilentFramesCheck = true;
 };
 
 AmlBluetoothAudioHal::AmlBluetoothAudioHal(
@@ -250,6 +255,109 @@ void AmlBluetoothAudioHal::monitorThread() {
         }
     }
     AM_LOGI("%s Exit the monitor---", btDev2Str(mDevice));
+}
+
+void AmlBluetoothAudioHal::checkAudioMute(const struct audio_config *config, const void *buffer, size_t bytes) {
+    if (!buffer || bytes == 0) {
+        return;
+    }
+
+    uint32_t sampleRate = config ? config->sample_rate : mBtCapabilityCfg.sample_rate;
+    audio_format_t format = config ? config->format : mBtCapabilityCfg.format;
+    audio_channel_mask_t channelMask = config ? config->channel_mask : mBtCapabilityCfg.channel_mask;
+
+    if (sampleRate == 0) {
+        sampleRate = 48000;
+    }
+    if (format == 0) {
+        format = AUDIO_FORMAT_PCM_16_BIT;
+    }
+    if (channelMask == 0) {
+        channelMask = AUDIO_CHANNEL_OUT_STEREO;
+    }
+
+    size_t channels = 0;
+    if (audio_is_input_device(mDevice)) {
+        channels = audio_channel_count_from_in_mask((audio_channel_mask_t)channelMask);
+    } else {
+        channels = audio_channel_count_from_out_mask((audio_channel_mask_t)channelMask);
+    }
+    if (channels == 0) {
+        channels = 2;
+    }
+
+    size_t bytesPerSample = audio_bytes_per_sample(format);
+    if (bytesPerSample == 0) {
+        bytesPerSample = 2;
+    }
+
+    size_t frameSize = channels * bytesPerSample;
+    if (frameSize == 0 || bytes < frameSize) {
+        return;
+    }
+
+    size_t totalFrames = bytes / frameSize;
+    const uint64_t threshold_10ms_frames = (uint64_t)sampleRate * 10 / 1000;
+    const uint64_t threshold_2ms_frames = (uint64_t)sampleRate * 2 / 1000;
+
+    for (size_t f = 0; f < totalFrames; f++) {
+        const uint8_t *framePtr = (const uint8_t *)buffer + f * frameSize;
+        bool isSilent = true;
+
+        if (format == AUDIO_FORMAT_PCM_16_BIT) {
+            const int16_t *samples = (const int16_t *)framePtr;
+            for (size_t c = 0; c < channels; c++) {
+                if (samples[c] != 0) {
+                    isSilent = false;
+                    break;
+                }
+            }
+        } else if (format == AUDIO_FORMAT_PCM_32_BIT || format == AUDIO_FORMAT_PCM_8_24_BIT) {
+            const int32_t *samples = (const int32_t *)framePtr;
+            for (size_t c = 0; c < channels; c++) {
+                if (samples[c] != 0) {
+                    isSilent = false;
+                    break;
+                }
+            }
+        } else if (format == AUDIO_FORMAT_PCM_FLOAT) {
+            const float *samples = (const float *)framePtr;
+            for (size_t c = 0; c < channels; c++) {
+                if (samples[c] != 0.0f) {
+                    isSilent = false;
+                    break;
+                }
+            }
+        } else {
+            for (size_t b = 0; b < frameSize; b++) {
+                if (framePtr[b] != 0) {
+                    isSilent = false;
+                    break;
+                }
+            }
+        }
+
+        if (isSilent) {
+            mSilentFrames++;
+            if (mSilentFrames == threshold_10ms_frames) {
+                AM_LOGI("%s playing silent data ---------------------", btDev2Str(mDevice));
+                mFirstSilentFramesCheck = false;
+            }
+        } else {
+            if (mSilentFrames >= threshold_10ms_frames || mFirstSilentFramesCheck) {
+                uint64_t duration_ms = (mSilentFrames * 1000) / sampleRate;
+                AM_LOGI("%s playing valid data +++++++++++++++++++++(mute: %" PRIu64 " ms)",
+                    btDev2Str(mDevice), duration_ms);
+                mFirstSilentFramesCheck = false;
+            } else if (mSilentFrames >= threshold_2ms_frames) {
+                uint64_t duration_ms = (mSilentFrames * 1000) / sampleRate;
+                double duration_ms_float = (double)mSilentFrames * 1000.0 / sampleRate;
+                AM_LOGI("%s playing silent_valid ----------+++++++++++ mute: %" PRIu64 " ms (%.2f ms)",
+                    btDev2Str(mDevice), duration_ms, duration_ms_float);
+            }
+            mSilentFrames = 0;
+        }
+    }
 }
 
 bool AmlBluetoothAudioHal::checkNonSilentFrame(const void *buffer, size_t bytes, int threshold, int* maxParam, int* firstFrameIdx) {
@@ -412,6 +520,8 @@ int32_t AmlBluetoothAudioHal::setMute(bool isMute) {
 int32_t AmlBluetoothAudioHal::resume() {
     AM_LOGI("%s start resume... cur status:%s", btDev2Str(mDevice), streamState2String(mBtState));
     waitStatus(__func__);
+    mSilentFrames = 0;
+    mFirstSilentFramesCheck = true;
     if (mBtState == BluetoothStreamState::STARTED) {
         AM_LOGI("%s already resumed. status:%s", btDev2Str(mDevice), streamState2String(mBtState));
         return 0;
@@ -658,12 +768,10 @@ ssize_t AmlBluetoothAudioHal::write_l(audio_config_base_t *config, const void* b
     }
 
     dumpData(mpBuffConvert, outBytes);
+    checkAudioMute(&mBtCapabilityCfg, mpBuffConvert, outBytes);
     uint64_t write_enter_time_us = aml_audio_get_systime();
     while (bytesWritten < outBytes) {
         size_t need_write = outBytes - bytesWritten;
-        if (getprop_bool(BT_TEST_AUDIO_CHECK_MUTE_PROP)) {
-            check_audio_level(btDev2Str(mDevice), (char *)mpBuffConvert + bytesWritten, need_write);
-        }
 
         if (getprop_bool(BT_TEST_SINK_DEVICE_LATENCY_PROP)) {
             int maxVal = 0;
@@ -740,7 +848,7 @@ ssize_t AmlBluetoothAudioHal::write(audio_config_base_t *config, const void* buf
     return writtenSize;
 }
 
-ssize_t AmlBluetoothAudioHal::read(audio_config_base_t *config __unused, void* buffer, size_t bytes) {
+ssize_t AmlBluetoothAudioHal::read(audio_config_base_t *config, void* buffer, size_t bytes) {
     size_t sent = 0;
     sent = ReadData(buffer, bytes);
     return sent;
@@ -806,17 +914,19 @@ int32_t AmlBluetoothAudioHal::setParameters(const char *kvpairs) {
 }
 
 int32_t AmlBluetoothAudioHal::dump(int fd) {
-    dprintf(fd, "------------ [AM_HAL][bt_device: %s] --------------------------\n", btDev2Str(mDevice));
-    dprintf(fd, "-[AML_HAL]      out_rate      : %10d     | out_ch    :%10d\n", mBtCapabilityCfg.sample_rate,
+    uint32_t sampleRate = mBtCapabilityCfg.sample_rate ? mBtCapabilityCfg.sample_rate : 48000;
+    dprintf(fd, "------------ [AM_HAL][bt_device: %s] ------------------------------------\n", btDev2Str(mDevice));
+    dprintf(fd, "-[AML_HAL]      out_rate      : %10d     |     out_ch           :%10d\n", mBtCapabilityCfg.sample_rate,
         audio_channel_count_from_out_mask(mBtCapabilityCfg.channel_mask));
-    dprintf(fd, "-[AML_HAL]      outFormat     : %10s     | curState :%10s\n",
+    dprintf(fd, "-[AML_HAL]      outFormat     : %10s     |     curState         :%10s\n",
         audioFormat2Str(mBtCapabilityCfg.format), streamState2String(GetState()));
     dprintf(fd, "-[AML_HAL]      mLatencyNs    : %" PRIu64" ms\n", mLatencyNs / NSEC_PER_MSEC);
-    dprintf(fd, "-[AML_HAL]      mIsMute       : %10d\n", mIsMute);
+    dprintf(fd, "-[AML_HAL]      mIsMute       : %10d     |     mutePlayTime     :%" PRIu64" ms\n",
+        mIsMute, (mSilentFrames * 1000) / sampleRate);
     if (mpResample) {
         audio_resample_config_t *config = &mpResample->resample_config;
-        dprintf(fd, "-[AML_HAL] mpResample in_sr     : %10d     | out_sr    :%10d\n", config->input_sr, config->output_sr);
-        dprintf(fd, "-[AML_HAL] mpResample ch        : %10d     | type      :%10d\n", config->channels, mpResample->resample_type);
+        dprintf(fd, "-[AML_HAL] mpResample in_sr     : %10d     |     out_sr           :%10d\n", config->input_sr, config->output_sr);
+        dprintf(fd, "-[AML_HAL] mpResample ch        : %10d     |     type             :%10d\n", config->channels, mpResample->resample_type);
     }
     return 0;
 }
