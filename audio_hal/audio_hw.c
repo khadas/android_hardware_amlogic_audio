@@ -2272,6 +2272,9 @@ static void update_alsa_config(struct aml_stream_in *in) {
     _18__48000_AUDIO_CHANNEL_IN_MONO. it uses 1ch and c0d1c, but c0d1c not support 1ch.*/
     if ((in->device | AUDIO_DEVICE_BIT_IN) == AUDIO_DEVICE_IN_ECHO_REFERENCE && in->config.channels == 1)
         in->config.channels = 2;
+
+    if ((in->device | AUDIO_DEVICE_BIT_IN) == AUDIO_DEVICE_IN_WIRED_HEADSET && in->config.channels == 1)
+        in->config.channels = 2;
 }
 static int choose_stream_pcm_config(struct aml_stream_in *in);
 static int add_in_stream_resampler(struct aml_stream_in *in);
