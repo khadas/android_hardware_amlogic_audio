@@ -126,7 +126,7 @@ void set_ms12_full_dap_disable(struct dolby_ms12_desc *ms12, int full_dap_disabl
  * @brief update MS12 DAP route by effect_mode (and DTS activity for AUTO).
  * EFFECT_MODE_DAP  -> full_dap_disable 0 (dap_pcm_output)
  * EFFECT_MODE_VX   -> full_dap_disable 2 (dap_raw_pcm_output)
- * EFFECT_MODE_OFF  -> full_dap_disable 2 (dap_raw_pcm_output)
+ * EFFECT_MODE_OFF  -> Other: 1, DTS: 2
  * EFFECT_MODE_AUTO -> Dolby: 0, DTS: 2
  * Force-disable scenarios (ARC / game / LLP / PureOTT) are left untouched.
  *

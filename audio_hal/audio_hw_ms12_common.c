@@ -582,7 +582,8 @@ void update_ms12_dap_route_by_effect(struct aml_audio_device *adev)
         desired = MS12_FULL_DAP_RAW;
         break;
     case EFFECT_MODE_OFF:
-        desired = MS12_FULL_DAP_MUTE;
+        /* OFF: Dolby -> bypass dap, DTS -> surround decoder via dap_raw */
+        desired = adev->dts_x.status ? MS12_FULL_DAP_RAW : MS12_FULL_DAP_MUTE;
         break;
     case EFFECT_MODE_AUTO:
         /* AUTO: Dolby -> DAP, DTS -> VX via dap_raw */
