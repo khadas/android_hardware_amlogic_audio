@@ -6467,6 +6467,9 @@ void config_output(struct audio_stream_out *stream, bool reset_decoder)
                  is_same_patch_src(adev, SRC_ATV) ||
                  is_same_patch_src(adev, SRC_LINEIN))) {
                 enable_tv_avsync(aml_out, true);
+                if (eDolbyMS12Lib == adev->dolby_lib_type) {
+                    set_ms12_decoder_continuous_mute(&aml_out->stream, true);
+                }
                 aml_audio_set_ease(aml_out, EaseIn, false/*is_async*/);
                 ALOGI("set ms12, then do avsync!");
             }

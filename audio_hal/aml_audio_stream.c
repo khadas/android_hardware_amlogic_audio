@@ -1874,6 +1874,10 @@ void tv_set_ease(struct aml_stream_out *out, int ease_mode, int duration_ms)
                     /* check if decode is muted or not, if muted, do fade in.
                      */
                     need_do_fade = out->is_decoder_muted;
+                    if (!need_do_fade && out->is_tv_src_stream) {
+                        need_do_fade = true;
+                        AM_LOGI("%s() force fade in for tv src", __func__);
+                    }
                 } else {
                     if (aml_dev->audio_ease) {
                         float vol_now = aml_audio_ease_get_current_volume(out->audio_stream_ease);
@@ -1927,7 +1931,14 @@ static int aml_audio_ease_get_duration(struct aml_stream_out *out, int ease_mode
             }
         }
     }else if (out->is_tv_src_stream) {
-        duration_ms = 32;//tv source use 32ms ease duration
+        if (ease_mode == EaseOut) {
+            duration_ms = property_get_int32("vendor.media.audio.tvsrc.fadeout.ms", AUDIO_FADEIN_TV_DURATION_MS);
+        } else {
+            duration_ms = property_get_int32("vendor.media.audio.tvsrc.fadein.ms", AUDIO_FADEIN_TV_DURATION_MS);
+        }
+        if (duration_ms < 32) {
+            duration_ms = 32;   /* It should be at least 32ms. */
+        }
     }
     return duration_ms;
 }

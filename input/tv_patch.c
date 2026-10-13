@@ -56,6 +56,7 @@
 #include "audio_port.h"
 #include "aml_audio_device_manager.h"
 #include "audio_hw_ms12_v2.h"
+#include <cutils/properties.h>
 
 void audio_digital_input_format_check(struct aml_audio_patch *patch)
 {
@@ -776,6 +777,23 @@ void *audio_patch_input_threadloop(void *data)
     return (void *)0;
 }
 
+void do_fade_out_before_teardown_for_output(struct aml_audio_device *adev, struct aml_stream_out *aml_out)
+{
+    if (aml_out->is_tv_src_stream) {
+        int fadeout_ms = property_get_int32("vendor.media.audio.tvsrc.fadeout.ms", AUDIO_FADEIN_TV_DURATION_MS);
+        if (fadeout_ms > 0) {
+            if (eDolbyMS12Lib == adev->dolby_lib_type) {
+                set_ms12_decoder_mute(&aml_out->stream, true, fadeout_ms);
+                usleep(AUDIO_FADEIN_TV_DURATION_1_MS * 1000);
+                set_ms12_decoder_continuous_mute(&aml_out->stream, true);
+                AM_LOGI("%s() fade out %dms before teardown (ms12)", __func__, fadeout_ms);
+            } else {
+                aml_audio_set_ease(aml_out, EaseOut, true);
+                AM_LOGI("%s() fade out %dms before teardown (non-ms12)", __func__, fadeout_ms);
+            }
+        }
+    }
+}
 
 int teardown_output_format_change(struct aml_audio_patch *patch, struct audio_stream_out *old_stream, struct audio_stream_out **new_stream)
 {
@@ -810,6 +828,7 @@ int teardown_output_format_change(struct aml_audio_patch *patch, struct audio_st
         AM_LOGI("old_format:%x new_format:%x for RAW", old_aml_out->hal_format, stream_config.format);
     }
 
+    do_fade_out_before_teardown_for_output(aml_dev, old_aml_out);
     do_output_standby_l((struct audio_stream *)old_aml_out);
     adev_close_output_stream_new(patch->dev, &old_aml_out->stream);
 
