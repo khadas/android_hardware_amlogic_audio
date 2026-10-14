@@ -566,13 +566,14 @@ int reconfig_read_param_through_hdmiin(struct aml_audio_device *aml_dev,
         ALOGD("%s(), game pic mode %d, period size %d",
                 __func__, is_game_mode(aml_dev, patch), period_size);
         stream_in->config.period_size = period_size;
-        if (!stream_in->standby) {
-            do_input_standby(stream_in);
-        }
-        if (!is_game_mode(aml_dev, patch) || patch->switch_to_multi_ch_pcm) {
+        if (!is_game_mode(aml_dev, patch) || patch->switch_to_multi_ch_pcm ||
+             get_game_mode_param(aml_dev)->pcm != NULL) {
             hdmiin_gamemode_audio_stream_deinit(aml_dev, patch);
             if (patch->switch_to_multi_ch_pcm)
                 patch->switch_to_multi_ch_pcm = false;
+        }
+        if (!stream_in->standby) {
+            do_input_standby(stream_in);
         }
         s32Ret = start_input_stream(stream_in);
         stream_in->standby = 0;

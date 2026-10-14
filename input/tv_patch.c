@@ -382,8 +382,7 @@ int teardown_input_format_change(struct aml_audio_patch *patch, struct audio_str
             ALOGI("%s Change to none HBR stream %d", __func__, patch->param_config.change_to_none_HBR);
         }
 
-        if (get_dev_pic_mode(aml_dev) == PQ_GAME && (!audio_is_linear_pcm(patch->aformat) ||
-             old_aml_in->tv_param.change_to_HBR_stream)) {
+        if (get_dev_pic_mode(aml_dev) == PQ_GAME) {
             struct low_latency_param *game_mode_param = get_game_mode_param(aml_dev);
 
             pthread_mutex_lock(&game_mode_param->game_mode_mutex);
